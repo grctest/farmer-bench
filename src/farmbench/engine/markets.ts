@@ -135,7 +135,12 @@ export const FUTURES_MAINTENANCE_MARGIN_RATE = 0.06;
 /** Daily carry applied to a deferred futures quote (basis points per day). */
 export const FUTURES_CARRY_BPS_PER_DAY = 0.6;
 
-/** Horizon over which a futures mark converges to the spot close at expiry. */
+/**
+ * Legacy convergence horizon retained for published-constant compatibility.
+ * Purpose: the futures mark now prices from the entry quote authority, so any
+ * convergence shape must anchor to days since entry, never to days remaining
+ * against an unadjusted entry. Owner: markets.
+ */
 export const FUTURES_CONVERGENCE_DAYS = 120;
 
 /**
@@ -658,8 +663,10 @@ export function futuresQuoteCents(
 }
 
 /**
- * Nightly futures mark using the stored expiry. The deferred quote is blended
- * toward spot and converges exactly to the engine close on the expiry day.
+ * Nightly futures mark using the stored expiry. The position is priced by the
+ * same term-structure quote used at entry, so a same-instant round trip settles
+ * flat instead of minting the blend gap; the quote equals the engine close on
+ * the expiry day.
  */
 export function futuresMarkPriceCents(
   market: MarketState,
@@ -680,7 +687,7 @@ export function futuresMarkPriceCents(
   const remaining =
     (position.expiryYearIndex - yearIndex) * 365 + (position.expiryDay - day);
   if (remaining <= 0) return spot;
-  const quote = futuresQuoteCents(
+  return futuresQuoteCents(
     market,
     position.crop,
     position.expiryDay,
@@ -688,8 +695,6 @@ export function futuresMarkPriceCents(
     yearIndex,
     position.expiryYearIndex,
   );
-  const weight = Math.min(1, remaining / FUTURES_CONVERGENCE_DAYS);
-  return Math.max(1, Math.round(spot + (quote - spot) * weight));
 }
 
 /** Maps crop names to the commodity key used by market profiles. */

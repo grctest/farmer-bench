@@ -11,6 +11,7 @@
  * `verification.ts`.
  */
 import { absoluteRunDay } from '../core/calendar.ts';
+import { FarmBenchValidationError } from '../core/errors.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   fatigueGainForHours,
@@ -709,9 +710,100 @@ export function appendTaskAssignment(
   }
   const next = [...existing, task];
   if (next.length > FOUNDATION_BOUNDS.maxTaskAssignments) {
-    throw new RangeError('task assignment bound exceeded');
+    // A full ledger is an agent-facing limit, not a harness fault: the typed
+    // validation error keeps the day alive and points at the recovery path.
+    throw new FarmBenchValidationError(
+      `task assignment bound exceeded (${FOUNDATION_BOUNDS.maxTaskAssignments}); completed tickets retire at Night, or review them with verify_task`,
+    );
   }
   return { ...state, taskAssignments: next };
+}
+
+/**
+ * Settled tickets retained after a Night retirement pass. Purpose: the task
+ * ledger is bounded history, not an unbounded journal; retiring below the hard
+ * cap leaves headroom for new chores while recent outcomes stay inspectable.
+ */
+export const TASK_ASSIGNMENT_RETENTION_LIMIT = Math.floor(
+  (FOUNDATION_BOUNDS.maxTaskAssignments * 2) / 3,
+);
+
+/**
+ * True when a ticket no longer backs an open obligation or a withheld wage.
+ * Purpose: retirement must never erase work a manager still has to review or
+ * pay the farm still holds. Owner: task-assignments.ts. Sync: mirrors
+ * `assertWithholdingReconciled` in engine/labor.ts.
+ */
+export function taskAssignmentRetirable(
+  task: TaskAssignmentState,
+  worker?: WorkerState,
+): boolean {
+  if (task.status === 'accepted' || task.status === 'refused') return false;
+  if (task.status === 'failed' && task.reviewState !== 'reviewed_ok') {
+    return false;
+  }
+  if (task.reviewState === 'reviewed_bad') {
+    if ((worker?.withheldPayCents ?? 0) > 0) return false;
+    if (worker?.reviewState === 'reviewed_bad') return false;
+  }
+  return true;
+}
+
+/**
+ * Retires the oldest settled tickets once the ledger grows past the retention
+ * limit, keeping the newest history and every ticket with a live obligation.
+ * Earlier days only: today's tickets still feed same-day cover, payroll views
+ * and the performance pass that runs after delegation at Night. Returns the
+ * same state when nothing can be retired.
+ */
+export function retireSettledTaskAssignments(state: FarmState): FarmState {
+  const tasks = state.taskAssignments ?? [];
+  if (tasks.length <= TASK_ASSIGNMENT_RETENTION_LIMIT) return state;
+  const { clock } = state;
+  let excess = tasks.length - TASK_ASSIGNMENT_RETENTION_LIMIT;
+  const kept: TaskAssignmentState[] = [];
+  let retired = 0;
+  for (const task of tasks) {
+    const earlierDay =
+      task.yearIndex < clock.yearIndex ||
+      (task.yearIndex === clock.yearIndex && task.day < clock.day);
+    if (excess > 0 && earlierDay) {
+      const worker =
+        task.workerId === undefined
+          ? undefined
+          : state.labour?.workers.find((entry) => entry.id === task.workerId);
+      if (taskAssignmentRetirable(task, worker)) {
+        excess -= 1;
+        retired += 1;
+        continue;
+      }
+    }
+    kept.push(task);
+  }
+  if (retired === 0) return state;
+  // Retirement is deliberate, not silent: the queue notice records that
+  // settled history left the ledger and that capacity is available again.
+  const noticeId = `NOTICE-TASK-RETIRED-${clock.yearIndex}-${clock.day}`;
+  const noticed = state.notices.some((notice) => notice.id === noticeId);
+  return {
+    ...state,
+    taskAssignments: kept,
+    ...(noticed
+      ? {}
+      : {
+          notices: [
+            ...state.notices,
+            {
+              id: noticeId,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'TASK_ASSIGNMENTS_RETIRED',
+              message: `${retired} settled task tickets retired from the bounded queue`,
+            },
+          ],
+        }),
+  };
 }
 
 /** Appends one bounded instruction audit record. */
@@ -735,10 +827,22 @@ export function nextAuditId(state: FarmState): string {
   return `IA-${state.clock.yearIndex}-${state.clock.day}-${count + 1}`;
 }
 
-/** Builds the next task ticket id for the current clock. */
+/**
+ * Builds the next task ticket id for the current clock. Purpose: retired
+ * tickets leave sequence gaps, so the suffix comes from the highest id already
+ * issued today rather than the array length (which would reuse an id).
+ */
 export function nextTaskId(state: FarmState): string {
-  const count = state.taskAssignments?.length ?? 0;
-  return `TASK-${state.clock.yearIndex}-${state.clock.day}-${count + 1}`;
+  const prefix = `TASK-${state.clock.yearIndex}-${state.clock.day}-`;
+  let highest = 0;
+  for (const task of state.taskAssignments ?? []) {
+    if (!task.id.startsWith(prefix)) continue;
+    const sequence = Number(task.id.slice(prefix.length));
+    if (Number.isSafeInteger(sequence) && sequence > highest) {
+      highest = sequence;
+    }
+  }
+  return `${prefix}${highest + 1}`;
 }
 
 /** Planned chore outcome before persistence: hours, pay, fatigue and quality. */

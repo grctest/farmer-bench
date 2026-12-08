@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { $runs, type RunsFilter, runsFilter } from '@/api/queries';
+import { withErrorBoundary } from '@/components/common/error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +17,7 @@ function setQuery(query: RunQuery): void {
   window.history.pushState(null, '', `/runs?${serializeRunQuery(query)}`);
 }
 
-export function RunsScreen() {
+function RunsScreenInner() {
   const [query, setLocalQuery] = useState<RunQuery>({});
   const filter = useStore(runsFilter);
   const runs = useStore($runs);
@@ -212,3 +213,5 @@ export function RunsScreen() {
     </div>
   );
 }
+
+export const RunsScreen = withErrorBoundary(RunsScreenInner, 'Runs');

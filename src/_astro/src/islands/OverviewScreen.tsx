@@ -1,4 +1,6 @@
 import { $catalog, $config, $runs, $seasons } from '@/api/queries';
+import { withErrorBoundary } from '@/components/common/error-boundary';
+import { ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -14,15 +16,7 @@ function Loading({ label }: { label: string }) {
   return <p className="text-sm text-muted-foreground">{label}…</p>;
 }
 
-function ErrorText({ error }: { error: unknown }) {
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  );
-}
-
-export function OverviewScreen() {
+function OverviewScreenInner() {
   const config = useStore($config);
   const catalog = useStore($catalog);
   const runs = useStore($runs);
@@ -50,7 +44,7 @@ export function OverviewScreen() {
               config.error === undefined ? (
                 <Loading label="Loading configuration" />
               ) : (
-                <ErrorText error={config.error} />
+                <ErrorState error={config.error} />
               )
             ) : (
               <>
@@ -93,7 +87,7 @@ export function OverviewScreen() {
               catalog.error === undefined ? (
                 <Loading label="Loading catalog" />
               ) : (
-                <ErrorText error={catalog.error} />
+                <ErrorState error={catalog.error} />
               )
             ) : (
               <>
@@ -146,7 +140,7 @@ export function OverviewScreen() {
             runs.error === undefined ? (
               <Loading label="Loading runs" />
             ) : (
-              <ErrorText error={runs.error} />
+              <ErrorState error={runs.error} />
             )
           ) : runs.data.items.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -201,7 +195,7 @@ export function OverviewScreen() {
             seasons.error === undefined ? (
               <Loading label="Loading seasons" />
             ) : (
-              <ErrorText error={seasons.error} />
+              <ErrorState error={seasons.error} />
             )
           ) : seasons.data.items.length === 0 ? (
             <p className="text-sm text-muted-foreground">No seasons yet.</p>
@@ -243,3 +237,8 @@ function Row({
     </div>
   );
 }
+
+export const OverviewScreen = withErrorBoundary(
+  OverviewScreenInner,
+  'Overview',
+);

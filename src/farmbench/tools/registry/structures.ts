@@ -19,6 +19,7 @@ import {
   auctionSettlement,
   structureResaleValueAtCondition,
 } from '../../engine/machinery.ts';
+import { blockStructureId } from '../../engine/perennial-blocks.ts';
 import { clearProtectedStructureSeams } from '../../engine/protected-cultivation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
@@ -44,7 +45,11 @@ const IGNORED_STRUCTURE_TRANSPORT_ARGS: readonly string[] = [
 
 /**
  * Occupancy gate for a structure sale. Purpose: a structure still housing a
- * herd or sheltering a laid-up machine cannot be sold out from under it.
+ * herd or sheltering a laid-up machine cannot be sold out from under it, a
+ * structure carrying a live perennial block must be divested through
+ * `remove_perennial_block` so the block and its NAV exit together, and a
+ * structure backing a diversified enterprise must be divested through
+ * `retire_enterprise` so its revenue stream and liability retire with it.
  * Owner: tools/registry/structures. Sync: the enabling tool names must resolve
  * to registered handlers; inventory and work-order checks are unchanged.
  */
@@ -56,6 +61,20 @@ function structureInUse(
   readonly reason?: string;
   readonly enablingTool?: string;
 } {
+  // A live perennial block carries its NAV in this structure; selling it would
+  // decapitalise a bearing block. The supported exit is removing the block.
+  const block = state.fields.find(
+    (field) =>
+      field.perennialBlock !== undefined &&
+      blockStructureId(field.id) === structureId,
+  );
+  if (block !== undefined) {
+    return {
+      inUse: true,
+      reason: 'structure belongs to a perennial block',
+      enablingTool: 'remove_perennial_block',
+    };
+  }
   const occupancy = state.inventory.some(
     (lot) =>
       lot.storageStructureId === structureId &&
@@ -95,6 +114,26 @@ function structureInUse(
       inUse: true,
       reason: 'structure is sheltering a laid-up machine',
       enablingTool: 'draw_machine_from_layup',
+    };
+  }
+  const backsEnergySite = state.extendedSystems?.diversified?.energySites.some(
+    (site) => site.id === structureId,
+  );
+  if (backsEnergySite === true) {
+    return {
+      inUse: true,
+      reason: 'structure backs an energy site',
+      enablingTool: 'retire_enterprise',
+    };
+  }
+  const backsDigester = state.extendedSystems?.diversified?.digesters.some(
+    (digester) => digester.id === structureId,
+  );
+  if (backsDigester === true) {
+    return {
+      inUse: true,
+      reason: 'structure backs a digester',
+      enablingTool: 'retire_enterprise',
     };
   }
   const bound = state.workOrders.some((order) => {

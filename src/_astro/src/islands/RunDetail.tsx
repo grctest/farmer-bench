@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiClientError, api } from '@/api/client';
+import { api } from '@/api/client';
 import {
   $replay,
   $runDetail,
@@ -15,6 +15,7 @@ import type {
   TranscriptView,
   VerifyRunView,
 } from '@/api/types.ts';
+import { ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,22 +29,6 @@ import { useResource } from '@/hooks/use-resource';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime, titleCase } from '@/lib/format';
 import type { RunTab } from '@/lib/route-query';
-
-function ErrorText({ error }: { error: unknown }) {
-  if (error === undefined) return null;
-  if (error instanceof ApiClientError) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error.message} ({error.code}, {error.requestId})
-      </p>
-    );
-  }
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  );
-}
 
 const TABS: readonly RunTab[] = [
   'summary',
@@ -108,7 +93,7 @@ export function RunDetail({
         detail.error === undefined ? (
           <p className="text-sm text-muted-foreground">Loading run…</p>
         ) : (
-          <ErrorText error={detail.error} />
+          <ErrorState error={detail.error} />
         )
       ) : tab === 'summary' ? (
         <SummaryPanel detail={detail.data} runRef={runRef} />
@@ -182,7 +167,7 @@ function SummaryPanel({
           >
             Verify (read-only)
           </Button>
-          <ErrorText error={verifyError} />
+          <ErrorState error={verifyError} />
           {verify === undefined ? null : (
             <div className="text-sm">
               <Badge variant={verify.ok ? 'secondary' : 'destructive'}>
@@ -407,7 +392,7 @@ function ReplayPanel({ runRef }: { runRef: string }) {
                   Next page
                 </Button>
               </div>
-              <ErrorText error={error} />
+              <ErrorState error={error} />
             </>
           )}
         </CardContent>
@@ -508,7 +493,7 @@ function TimelinePanel({ runRef }: { runRef: string }) {
           <option value="day_log">Day logs</option>
           <option value="event">Events</option>
         </select>
-        <ErrorText error={timeline.error} />
+        <ErrorState error={timeline.error} />
         {timeline.loading ? (
           <p className="text-sm text-muted-foreground">Loading timeline…</p>
         ) : entries.length === 0 ? (
@@ -553,7 +538,7 @@ function ReportPanel({ runRef }: { runRef: string }) {
         <CardDescription>Stored score and provenance.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <ErrorText error={report.error} />
+        <ErrorState error={report.error} />
         {report.loading ? (
           <p className="text-muted-foreground">Loading report…</p>
         ) : report.data === undefined ? null : (
@@ -619,7 +604,7 @@ function TranscriptPanel({ runRef }: { runRef: string }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <ErrorText error={transcript.error} />
+        <ErrorState error={transcript.error} />
         {transcript.loading ? (
           <p className="text-muted-foreground">Loading transcript…</p>
         ) : transcript.data === undefined ? null : (

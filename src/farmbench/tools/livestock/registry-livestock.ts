@@ -992,6 +992,8 @@ function feedLivestock(
   // farm-level episode idempotently so the sale gate's 14-day fresh-marker
   // quarantine block reads confirmed truth.
   const fedHerd = livestock[index];
+  // Unreachable from tool input: `index` is the herd lookup index and the
+  // entry was just assigned above. This guards a broken local invariant only.
   if (fedHerd === undefined) throw new TypeError('herd index out of range');
   const materialExposure = resolveMaterialVectorExposure({
     herd: fedHerd,
@@ -1316,7 +1318,7 @@ function collectLivestock(
             machineId: parlor.machineId,
             cowsInSession: sessionCows,
             stalls,
-            enablingTool: 'sell_product product=milk',
+            enablingTool: 'end_day',
           },
         };
       }
@@ -1456,7 +1458,7 @@ function collectLivestock(
       };
       parlorMachine = {
         ...parlor,
-        parlorSessionCows: sessionCows + requestedCows,
+        parlorSessionCows: 0,
         parlorSessionYearIndex: state.clock.yearIndex,
         parlorSessionDay: state.clock.day,
         parlorOperatorHoursToday:

@@ -67,6 +67,19 @@ declare module './state/field-state.ts' {
      */
     readonly diseasePressurePct?: number;
   }
+  interface FieldState {
+    /**
+     * Crop year of the last perennial harvest on this field. Persisted
+     * independently of the block instance so removing and re-establishing a
+     * block cannot reset the once-per-year harvest guard.
+     */
+    readonly lastPerennialHarvestYearIndex?: number;
+    /**
+     * Crop year of the last perennial block removal. Persisted so a block
+     * cannot be re-established on the same field in the year it was removed.
+     */
+    readonly lastPerennialRemovalYearIndex?: number;
+  }
 }
 
 declare module './state/storage-state.ts' {
@@ -317,7 +330,11 @@ export type PerennialResult =
         readonly fieldId: string;
       };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
 
 /** True when a day falls inside an inclusive wrap-around window. */
 function inWindow(day: number, start: number, end: number): boolean {
@@ -340,6 +357,15 @@ export function establishBlock(
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
   if (field.perennialBlock !== undefined) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  // The harvest guard lives on the field, not only on the block, so a block
+  // removed after this year's harvest cannot be re-established and harvested
+  // again in the same year.
+  if (
+    field.lastPerennialHarvestYearIndex === clock.yearIndex ||
+    field.lastPerennialRemovalYearIndex === clock.yearIndex
+  ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (
@@ -860,6 +886,11 @@ export function harvestBlock(
   const cropId = block.cropId as PerennialCropId;
   const profile = PERENNIAL_PROFILES[cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  // Field-level once-per-year guard: it survives block removal, so a
+  // re-established block cannot harvest twice in one year.
+  if (field.lastPerennialHarvestYearIndex === clock.yearIndex) {
+    return { ok: false, code: 'ALREADY_HARVESTED' };
+  }
   const age = clock.yearIndex - block.establishedYearIndex + 1;
   if (age < profile.bearingAgeYears) return { ok: false, code: 'NOT_BEARING' };
   if (
@@ -961,9 +992,20 @@ export function harvestBlock(
         }
       : {}),
   };
+  const withHarvestMark = {
+    ...withSkips,
+    fields: withSkips.fields.map((candidate) =>
+      candidate.id === fieldId
+        ? { ...candidate, lastPerennialHarvestYearIndex: clock.yearIndex }
+        : candidate,
+    ),
+  };
   return {
     ok: true,
-    state: { ...withSkips, inventory: [...withSkips.inventory, lot] },
+    state: {
+      ...withHarvestMark,
+      inventory: [...withHarvestMark.inventory, lot],
+    },
     data: {
       fieldId,
       cropId: block.cropId,
@@ -1189,7 +1231,15 @@ export function disposePerennialFruitLot(
   };
 }
 
-/** Removes a block, releases its NAV asset and recovers its book value as cash. */
+/**
+ * Removes a block together with its NAV structure. Purpose: the supported
+ * capital exit for a block; the structure is never independently sellable
+ * while the block is live. A pledged structure is refused, a missing structure
+ * is refused instead of posting zero, and a block harvested in its
+ * establishment year settles with no salvage so removal cannot refund the
+ * establishment capital. Owner: perennial-blocks. Sync: the `sell_structure`
+ * occupancy gate names this function as the enabling tool.
+ */
 export function removeBlock(
   state: FarmState,
   fieldId: string,
@@ -1207,10 +1257,47 @@ export function removeBlock(
   const structure = state.structures.find(
     (candidate) => candidate.id === structureId,
   );
+  // A block without its NAV structure cannot be settled: posting a zero amount
+  // is rejected by the ledger and would surface as a harness throw.
+  if (structure === undefined) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_STRUCTURE',
+      data: { fieldId, structureId },
+    };
+  }
+  // The structure is the block's collateral; cashing it out without a lender
+  // release is the same covenant sale every other outlet refuses.
+  const lien = lienSaleGuard(
+    state.programsState?.applications ?? [],
+    structureId,
+  );
+  if (!lien.allowed) {
+    return {
+      ok: false,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: {
+        fieldId,
+        structureId,
+        reason: lien.reason,
+        enablingTool: 'pay_off_lien',
+      },
+    };
+  }
   // Salvage tracks the NAV actually carried: the structure's resale value has
   // already been written down by nightly wear. Crediting the undepreciated
   // establishment cost would mint cash above the removed asset basis.
-  const salvageValueCents = structure?.resaleValueCents ?? 0;
+  const carriedSalvageCents = Math.max(0, structure.resaleValueCents);
+  // A harvest in the establishment year has already taken the year's fruit;
+  // returning the full structure resale on top would refund the establishment
+  // capital and turn establish/harvest/remove into a repeatable free option.
+  const harvestedThisYear =
+    field.lastPerennialHarvestYearIndex === clock.yearIndex;
+  const sameYearRemovalChargeCents =
+    block.establishedYearIndex === clock.yearIndex && harvestedThisYear
+      ? carriedSalvageCents
+      : 0;
+  const salvageValueCents = carriedSalvageCents - sameYearRemovalChargeCents;
   const removedDiseasePct = Math.max(
     0,
     Math.min(100, block.diseasePressurePct ?? 0),
@@ -1231,21 +1318,32 @@ export function removeBlock(
         diseasePressurePct: removedDiseasePct,
       },
     ].slice(-4);
-    return { ...rest, fieldHistory: history };
+    return {
+      ...rest,
+      fieldHistory: history,
+      lastPerennialRemovalYearIndex: clock.yearIndex,
+    };
   });
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Perennial block removal: ${block.cropId} on ${fieldId}`,
-    [
-      { accountId: 'cash', direction: 'debit', amountCents: salvageValueCents },
-      {
-        accountId: 'equipment',
-        direction: 'credit',
-        amountCents: salvageValueCents,
-      },
-    ],
-  );
+  const ledger =
+    salvageValueCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Perennial block removal: ${block.cropId} on ${fieldId}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: salvageValueCents,
+            },
+            {
+              accountId: 'equipment',
+              direction: 'credit',
+              amountCents: salvageValueCents,
+            },
+          ],
+        )
+      : state.ledger;
   return {
     ok: true,
     state: {
@@ -1265,6 +1363,7 @@ export function removeBlock(
       cropId,
       salvageValueCents,
       salvageBasis: 'structure-resale',
+      sameYearRemovalChargeCents,
       removedStructureId: structureId,
       removedDiseasePct,
     },

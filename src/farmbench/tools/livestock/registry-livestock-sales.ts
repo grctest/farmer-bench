@@ -2011,6 +2011,8 @@ export function buyLivestock(
   const counterpartyId = 'breeding_stock';
   if (existingIndex >= 0) {
     const existingHerd = state.livestock[existingIndex];
+    // Unreachable from tool input: `existingIndex` comes from findIndex over
+    // this same array. This guards a broken local invariant only.
     if (existingHerd === undefined)
       throw new TypeError('herd index out of range');
     herdId = existingHerd.id;

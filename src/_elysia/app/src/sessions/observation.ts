@@ -159,7 +159,21 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     days: weatherDays,
   };
   const crops = input.session.run.catalog.crops.crops
-    .map((crop) => ({ cropId: crop.id, name: crop.name }))
+    .map((crop) => {
+      const rate = crop.planting.seed_rates[0];
+      return {
+        cropId: crop.id,
+        name: crop.name,
+        ...(crop.category === undefined ? {} : { category: crop.category }),
+        ...(rate === undefined
+          ? {}
+          : { seedRateQuantity: rate.quantity, seedRateUnit: rate.unit }),
+        daysToMaturity: crop.gdd.to_maturity_c_days,
+        ...(crop.stand_life_years === undefined
+          ? {}
+          : { standLifeYears: crop.stand_life_years }),
+      };
+    })
     .sort((left, right) => left.name.localeCompare(right.name))
     .slice(0, 200);
   const products = input.session.run.catalog.products.products

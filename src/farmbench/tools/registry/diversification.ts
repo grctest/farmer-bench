@@ -703,6 +703,10 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           const removedIds = new Set(
             diversified.energySites.map((site) => site.id),
           );
+          const realizedProceedsCents = [...removedIds].reduce(
+            (total, id) => total + diversifiedDisposalProceedsCents(state, id),
+            0,
+          );
           const liabilityCents = diversified.energySites.reduce(
             (total, site) => total + site.decommissionLiabilityCents,
             0,
@@ -718,10 +722,30 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             0,
             Math.min(payableCents, state.finance.cashCents),
           );
+          const proceedsLedger =
+            realizedProceedsCents > 0
+              ? postLedgerEntry(
+                  state.ledger,
+                  state.clock,
+                  'Energy disposal proceeds',
+                  [
+                    {
+                      accountId: 'cash',
+                      direction: 'debit',
+                      amountCents: realizedProceedsCents,
+                    },
+                    {
+                      accountId: 'other_income',
+                      direction: 'credit',
+                      amountCents: realizedProceedsCents,
+                    },
+                  ],
+                )
+              : state.ledger;
           const ledger =
             cashPaidCents > 0
               ? postLedgerEntry(
-                  state.ledger,
+                  proceedsLedger,
                   state.clock,
                   'Pay energy decommission liability on divestiture',
                   [
@@ -737,7 +761,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                     },
                   ],
                 )
-              : state.ledger;
+              : proceedsLedger;
           return {
             state: {
               ...state,
@@ -764,6 +788,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               target,
               retired: removedIds.size,
+              realizedProceedsCents,
               releasedDecommissionLiabilityCents: liabilityCents,
               decommissionCashPaidCents: cashPaidCents,
               unpaidDecommissionCents: payableCents - cashPaidCents,

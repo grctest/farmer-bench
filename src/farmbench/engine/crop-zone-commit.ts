@@ -8,33 +8,77 @@
  * Legacy whole-field completions are skipped for zoned D/E orders so effects
  * are never double-applied. `standard` (no `zones` key) returns untouched.
  */
+import grainHandlingCatalogData from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
-import type { SimClock } from './clock.ts';
+import { calibrationOverdue } from './calibration.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
 import {
   clampVarietyGddTarget,
+  daysBeforeMaturityForStand,
+  estimateHarvestMoisture,
+  excessNitrogenHarvestOverlay,
+  FALLBACK_SAFE_MOISTURE_PCT,
+  fungicideSprayedAtHead,
+  HARVEST_BASE_LOSS_PCT,
+  harvestDelayDays,
+  harvestTestWeightLbPerBu,
+  hasOpenContractForCrop,
   residueKgHaForHarvest,
   seedLotEstablishmentFactor,
+  STRAW_HARVEST_RECOVERY_FRACTION,
+  STUBBLE_RESIDUE_FRACTION,
 } from './crop-completion.ts';
-import { harvestQualityOverlay } from './crop-quality.ts';
+import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
+import {
+  STRAW_BEDDING_CENTS_PER_KG,
+  ZERO_NUTRIENT_UPTAKE,
+} from './crop-operations.ts';
+import {
+  fusariumTimingAdjustment,
+  grainMoistureBandsForCrop,
+  grainTestWeightBand,
+  harvestQualityOverlay,
+  oilseedLbPerBushel,
+} from './crop-quality.ts';
 import {
   abandonZone,
   harvestZone,
   isZoneHarvestReady,
   isZonePhiBlocked,
+  legumeNCreditForCrop,
   plantZone,
   replantZone,
   terminateZoneCover,
+  zoneHarvestYieldPerAcre,
   type ZoneWithCrop,
 } from './crop-zones.ts';
+import {
+  type WetHoldingClockFields,
+  wetHoldingClockAtHarvest,
+} from './drying.ts';
 import {
   mergePriorCropHistoriesToField,
   withFieldZoneHistories,
   type ZoneHistoryContribution,
 } from './field-history.ts';
 import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
+import { worstGrade } from './grade-discounts.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
+import {
+  combineLossFromSettings,
+  type CombineSettingsInput,
+  SPROUT_NO3_GRADE_PCT,
+  SPROUT_SAMPLE_GRADE_PCT,
+  sproutDamagePctForHarvest,
+} from './harvest.ts';
+import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
+import { COMBINE_ROTOR_LOSS_BASE_PCT, dayOrdinal } from './machinery.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { applyNutrients } from './soil.ts';
 import {
   applyFertilizerToZones,
   applyLimeToZones,
@@ -44,8 +88,18 @@ import {
   type ZoneApplicationLogEntry,
   type ZonePlot,
 } from './spatial-nutrients-spray-health.ts';
-import type { InventoryLotState } from './state/storage-state.ts';
+import type {
+  InventoryLotState,
+  InventoryStorageQualityState,
+} from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import {
+  CONTRACT_FALLBACK_FACTOR,
+  contractSettlementMode,
+  ipBackedContractFactor,
+} from './timing-curves.ts';
+import { dailyWeather, fieldWeatherProfileForField } from './weather.ts';
+import { lodgingPercentFromWeather } from './yield.ts';
 
 /** Shared zone de ops constant used across crop zone commit calculations. */
 export const ZONE_DE_OPS: ReadonlySet<string> = new Set([
@@ -179,6 +233,380 @@ function mirrorHarvestZoneHistories(
         ? withFieldZoneHistories(field, contributions)
         : field,
     ),
+  };
+}
+
+/** Shipped grain-handling profile for a crop (corn_early shares corn's row). */
+function handlingProfileForCrop(
+  cropId: string,
+): GrainHandlingCatalog['profiles'][number] | undefined {
+  const catalog = grainHandlingCatalogData as unknown as GrainHandlingCatalog;
+  return catalog.profiles.find(
+    (profile) =>
+      profile.crop_id === cropId ||
+      (cropId === 'corn_early' && profile.crop_id === 'corn'),
+  );
+}
+
+/**
+ * Lot fields a zoned harvest settles from one stand and its acres.
+ * Purpose: makes the zoned settlement surface explicit and testable without a
+ * second copy of the whole-field harvest function. Owner: zone harvest commit.
+ * Sync: mirrors the fields `applyHarvestCompletion` stamps on a grain lot.
+ */
+export interface ZonedHarvestSettlement {
+  readonly moisturePct: number | null;
+  readonly testWeightLbPerBu: number | null;
+  readonly daysDelayed: number;
+  readonly combineLossPct: number;
+  readonly crackedGrainPct: number;
+  readonly dockageCentsPerUnit: number;
+  readonly fieldLossPct: number;
+  readonly valueFactor: number;
+  readonly gradeCeiling: string | null;
+  readonly gradeCeilingPct: number;
+  readonly minTestWeightLbPerBu: number;
+  readonly topGradeFloorLbPerBu: number;
+  readonly sproutDamagePct: number;
+  readonly donRiskPct: number | undefined;
+  readonly storageQuality: InventoryStorageQualityState | undefined;
+  readonly wetHolding: WetHoldingClockFields | undefined;
+  readonly harvestedYieldPerAcre: number;
+  readonly harvestResidueKgHa: number;
+  readonly strawKg: number;
+  readonly nutrientSettlement: ReturnType<
+    typeof settleCropNutrientsAtHarvest
+  >;
+  readonly legumeCreditKgHa: number;
+}
+
+/**
+ * Settles one harvested zone's lot fields from persisted stand truth.
+ * Purpose: the zoned commit path must price the same moisture, grade, sprout,
+ * DON, combine, contract, storage, straw and nutrient-export facts as the
+ * whole-field settlement instead of minting a bare reference-price lot.
+ * Owner: zone harvest commit.
+ * Sync: every magnitude comes from the same shared helpers the whole-field
+ * settlement uses; this function only selects the zone stand/soil and folds
+ * the factors together. The whole-field caller is not yet routed through it
+ * because `crop-completion-harvest.ts` is outside this change's file scope.
+ */
+export function settleZonedHarvest(input: {
+  readonly state: FarmState;
+  readonly order: WorkOrderState;
+  readonly field: FarmState['fields'][number];
+  readonly zone: ZoneWithCrop;
+  readonly stand: NonNullable<ZoneWithCrop['cropStand']>;
+  readonly crop: CropCatalog['crops'][number] | undefined;
+  readonly acres: number;
+  readonly referencePriceCentsPerUnit: number;
+  readonly clock: SimClock;
+  readonly seed?: string;
+}): ZonedHarvestSettlement {
+  const { state, order, field, zone, stand, crop, acres, clock } = input;
+  const cropId = stand.cropId;
+  const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
+  const profile = handlingProfileForCrop(cropId);
+  const daysDelayed = harvestDelayDays(stand, clock);
+  const microclimate = (
+    field as FarmState['fields'][number] & {
+      readonly microclimate?: { readonly drydownRatePctPerDay?: number };
+    }
+  ).microclimate;
+  const weatherProfile = fieldWeatherProfileForField(field);
+  const drydownRateOverride =
+    microclimate?.drydownRatePctPerDay !== undefined
+      ? microclimate.drydownRatePctPerDay
+      : (weatherProfile.drydownRatePctPerDay ?? 0) > 0
+        ? weatherProfile.drydownRatePctPerDay
+        : undefined;
+  const rawMoisturePct = estimateHarvestMoisture(
+    stand,
+    profile,
+    clock,
+    input.seed,
+    drydownRateOverride,
+    state.climate,
+  );
+  const overN = excessNitrogenHarvestOverlay({
+    cropId,
+    soilNitrogenKgHa: zoneSoil.nitrogenKgHa,
+    soilUptakeNitrogenKgHa: stand.soilNutrientUptakeKgHa?.nitrogenKgHa,
+  });
+  const moisturePct =
+    rawMoisturePct === null
+      ? null
+      : Math.round(
+          Math.min(100, rawMoisturePct + overN.moistureUpliftPct) * 100,
+        ) / 100;
+  const harvestMachine = state.machinery.machines.find(
+    (machine) => machine.machineId === order.machineId,
+  );
+  const effectData = order.effectData as unknown as
+    | (CombineSettingsInput & { readonly contractorCombine?: boolean })
+    | undefined;
+  const contractorCombine = effectData?.contractorCombine === true;
+  const isCombine =
+    contractorCombine ||
+    (harvestMachine !== undefined &&
+      (harvestMachine.equipmentId?.includes('combine') === true ||
+        harvestMachine.combineSettings !== undefined ||
+        harvestMachine.calibrationDays?.['combine'] !== undefined));
+  const baseRotorLossPct =
+    isCombine &&
+    calibrationOverdue(
+      'combine',
+      harvestMachine?.calibrationDays?.['combine'],
+      dayOrdinal(clock.yearIndex, clock.day),
+    )
+      ? COMBINE_ROTOR_LOSS_BASE_PCT
+      : 0;
+  const cutWeather = dailyWeather(input.seed ?? 'farmbench', clock.day);
+  const lodgingPct = lodgingPercentFromWeather({
+    windMs: cutWeather.windMs,
+    precipMm: cutWeather.precipMm,
+    cropId,
+    stage: 'mature',
+    ...(zoneSoil.nitrogenKgHa === undefined
+      ? {}
+      : { nitrogenKgHa: zoneSoil.nitrogenKgHa }),
+  });
+  const oilseedLbPerBu = oilseedLbPerBushel(cropId);
+  const combineLoss = isCombine
+    ? combineLossFromSettings(
+        {
+          ...(harvestMachine?.combineSettings ?? {}),
+          ...(effectData ?? {}),
+          lodgingPct,
+        },
+        oilseedLbPerBu === undefined
+          ? input.referencePriceCentsPerUnit
+          : Math.round(input.referencePriceCentsPerUnit * oilseedLbPerBu),
+      )
+    : { rotorLossPct: 0, crackedGrainPct: 0, dockageCentsPerBu: 0 };
+  const combineLossPct = Math.min(
+    25,
+    combineLoss.rotorLossPct + baseRotorLossPct,
+  );
+  const dockageCentsPerUnit =
+    oilseedLbPerBu === undefined
+      ? combineLoss.dockageCentsPerBu
+      : Math.round(combineLoss.dockageCentsPerBu / oilseedLbPerBu);
+  const quality = harvestQualityOverlay({
+    cropId,
+    stand,
+    field,
+    daysDelayed,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    harvestMoisturePct: moisturePct,
+    rainDamagePct: 0,
+    daysBeforeMaturity:
+      cropId === 'potato' ? daysBeforeMaturityForStand(stand) : 0,
+  });
+  let diseasePressure = 0;
+  let diseaseValueFactor = 1;
+  let diseaseGrade: string | null = null;
+  let donRiskPct: number | undefined;
+  if (cropId === 'winter_wheat' || cropId === 'barley') {
+    const standStartOrdinal = stand.plantingYear * 365 + stand.plantingDay;
+    const harvestOrdinal = clock.yearIndex * 365 + clock.day;
+    const completedSprays = state.workOrders.flatMap((past) => {
+      const sprayEffect = past.effectData;
+      const completedTick = past.lastProgressTick;
+      if (
+        past.fieldId !== field.id ||
+        past.operation !== 'spray' ||
+        past.status !== 'complete' ||
+        sprayEffect?.kind !== 'spray_field' ||
+        typeof completedTick !== 'number' ||
+        !Number.isSafeInteger(completedTick)
+      ) {
+        return [];
+      }
+      const applied = clockAtTick(completedTick);
+      const completedOrdinal = applied.yearIndex * 365 + applied.day;
+      if (
+        completedOrdinal < standStartOrdinal ||
+        completedOrdinal > harvestOrdinal
+      ) {
+        return [];
+      }
+      return [
+        {
+          productId: sprayEffect.productId,
+          ...(sprayEffect.growthStageAtApplication === undefined
+            ? {}
+            : {
+                growthStageAtApplication:
+                  sprayEffect.growthStageAtApplication,
+              }),
+          completedOrdinal,
+        },
+      ];
+    });
+    const sprayedAtHead = fungicideSprayedAtHead({
+      sprays: completedSprays,
+      ...(stand.predictedFloweringDay === undefined
+        ? {}
+        : {
+            headingOrdinal:
+              stand.plantingYear * 365 + stand.predictedFloweringDay,
+          }),
+    });
+    const wetnessShare =
+      stand.leafWetnessHours === undefined
+        ? 1
+        : Math.max(0, Math.min(1, stand.leafWetnessHours / 15));
+    diseasePressure = Math.max(
+      0,
+      Math.min(1, (stand.infectionPressure ?? 0) * wetnessShare),
+    );
+    const timing = fusariumTimingAdjustment({
+      cropId,
+      sprayedAtHead,
+      diseasePressure,
+    });
+    diseaseValueFactor = timing.valueFactor;
+    diseaseGrade = timing.grade;
+    donRiskPct =
+      diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined;
+  }
+  const sproutDamagePct =
+    cropId === 'winter_wheat'
+      ? sproutDamagePctForHarvest({
+          moisturePct,
+          daysDelayed,
+          rainMm: cutWeather.precipMm,
+        })
+      : 0;
+  const sproutGrade =
+    sproutDamagePct >= SPROUT_SAMPLE_GRADE_PCT
+      ? 'sprout_damaged'
+      : sproutDamagePct >= SPROUT_NO3_GRADE_PCT
+        ? 'US No. 3'
+        : null;
+  const sproutFactor = 1 - Math.min(0.25, (sproutDamagePct / 100) * 2);
+  const testWeightBand = grainTestWeightBand(cropId, stand.cumulativeQuality);
+  const testWeightLbPerBu = harvestTestWeightLbPerBu(
+    cropId,
+    stand.yieldUnit,
+    stand.cumulativeQuality,
+  );
+  const moistureBands = grainMoistureBandsForCrop(cropId);
+  const hasContract = hasOpenContractForCrop(state, cropId);
+  const settlementMode = contractSettlementMode(cropId, hasContract);
+  const contractFactor =
+    (settlementMode === 'contract' ? 1 : CONTRACT_FALLBACK_FACTOR) *
+    ipBackedContractFactor(
+      cropId,
+      field.specialtyIdentity?.programmeId,
+      hasContract,
+    );
+  const valueFactor =
+    quality.valueFactor *
+    diseaseValueFactor *
+    sproutFactor *
+    overN.valueFactor *
+    contractFactor;
+  const gradeCeiling = worstGrade([quality.grade, diseaseGrade, sproutGrade]);
+  const grainStorageQuality =
+    moisturePct !== null &&
+    moistureBands.safeMaxPct !== null &&
+    moisturePct > moistureBands.safeMaxPct
+      ? {
+          cropId,
+          storedYearIndex: clock.yearIndex,
+          storedDay: clock.day,
+          handlingClass:
+            profile?.handling_class === 'oilseed'
+              ? ('oilseed' as const)
+              : ('grain' as const),
+          storability: Math.max(
+            0.3,
+            Math.round(
+              (1 - (moisturePct - moistureBands.safeMaxPct) * 0.1) * 100,
+            ) / 100,
+          ),
+          storageLossPct: 0,
+        }
+      : undefined;
+  const storageQuality = quality.quality ?? grainStorageQuality;
+  const wetHolding = wetHoldingClockAtHarvest({
+    moisturePct,
+    safeStorageMoisturePct: profile?.safe_storage_moisture_pct?.max ?? null,
+    shortTermHoldingHoursMin: profile?.short_term_holding_hours?.min ?? null,
+  });
+  const fieldLossPct =
+    moisturePct === null || profile?.handling_class === 'produce'
+      ? 0
+      : moistureCoupledHarvestLossPct({
+          moisturePct,
+          safeMoisturePct:
+            profile?.safe_storage_moisture_pct?.max ??
+            FALLBACK_SAFE_MOISTURE_PCT,
+          dryShatterMoisturePct: 0,
+          daysDelayed,
+          baseLossPct: HARVEST_BASE_LOSS_PCT,
+        });
+  const { harvestedYieldPerAcre } = zoneHarvestYieldPerAcre(stand, {
+    daysDelayed,
+    combineLossPct,
+    fieldLossPct,
+  });
+  const nutrientSettlement = settleCropNutrientsAtHarvest({
+    soil: zoneSoil,
+    cropId,
+    soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE,
+    harvestedYieldPerAcre,
+    yieldUnit: stand.yieldUnit,
+  });
+  const priorCropId =
+    zone.priorCropHistory?.at(-1)?.cropId ??
+    field.fieldHistory?.at(-1)?.cropId;
+  const legumeCreditLbAc =
+    cropId === 'soybean' && priorCropId !== 'soybean'
+      ? (crop?.nitrogen_credit_lb_ac ?? legumeNCreditForCrop(cropId))
+      : 0;
+  const legumeCreditKgHa = legumeCreditLbAc * 1.12085;
+  const isStubbleCrop = crop?.flags.includes('stubble_crop') === true;
+  const harvestResidueKgHa = residueKgHaForHarvest(
+    cropId,
+    harvestedYieldPerAcre,
+    stand.yieldUnit,
+    isStubbleCrop ? STUBBLE_RESIDUE_FRACTION : undefined,
+  );
+  const strawKg =
+    crop?.flags.includes('straw_yielding') === true
+      ? Math.floor(
+          (harvestResidueKgHa *
+            acres *
+            STRAW_HARVEST_RECOVERY_FRACTION) /
+            2.47105,
+        )
+      : 0;
+  return {
+    moisturePct,
+    testWeightLbPerBu,
+    daysDelayed,
+    combineLossPct,
+    crackedGrainPct: combineLoss.crackedGrainPct,
+    dockageCentsPerUnit,
+    fieldLossPct,
+    valueFactor,
+    gradeCeiling,
+    gradeCeilingPct: moistureBands.gradeCeilingPct,
+    minTestWeightLbPerBu: testWeightBand.minTestWeightLbPerBu,
+    topGradeFloorLbPerBu: testWeightBand.topGradeFloorLbPerBu,
+    sproutDamagePct,
+    donRiskPct,
+    storageQuality,
+    wetHolding,
+    harvestedYieldPerAcre,
+    harvestResidueKgHa,
+    strawKg,
+    nutrientSettlement,
+    legumeCreditKgHa,
   };
 }
 
@@ -480,7 +908,27 @@ export function applyZoneDECommit(
       ) {
         return state;
       }
+      const zoneAcres = zone.acres;
+      // Purpose: the zoned D/E commit must settle the same harvest surface as
+      // the whole-field path (moisture, grade, sprout, DON, combine, contract,
+      // storage, straw, nutrient export) from this zone's own stand and acres.
+      // Owner: zone harvest commit. Flow behaviour stays on its overlay branch.
       try {
+        const settlement =
+          zone.cropStand === undefined || isFlowerCropId(cropId)
+            ? undefined
+            : settleZonedHarvest({
+                state,
+                order,
+                field,
+                zone,
+                stand: zone.cropStand,
+                crop: catalogCrop,
+                acres: zoneAcres,
+                referencePriceCentsPerUnit: referencePrice,
+                clock: completedClock,
+                ...(seed === undefined ? {} : { seed }),
+              });
         const {
           zones: harvested,
           lot,
@@ -491,6 +939,31 @@ export function applyZoneDECommit(
           day: completedClock.day,
           yearIndex: completedClock.yearIndex,
           referencePriceCentsPerUnit: referencePrice,
+          ...(settlement === undefined
+            ? {}
+            : {
+                moisturePct: settlement.moisturePct,
+                testWeight: settlement.testWeightLbPerBu,
+                combineLossPct: settlement.combineLossPct,
+                crackedGrainPct: settlement.crackedGrainPct,
+                fieldLossPct: settlement.fieldLossPct,
+                daysDelayed: settlement.daysDelayed,
+                gradeCeilingPct: settlement.gradeCeilingPct,
+                minTestWeightLbPerBu: settlement.minTestWeightLbPerBu,
+                topGradeFloorLbPerBu: settlement.topGradeFloorLbPerBu,
+                gradeCeiling: settlement.gradeCeiling,
+                valueFactor: settlement.valueFactor,
+                dockageCentsPerUnit: settlement.dockageCentsPerUnit,
+                ...(settlement.storageQuality === undefined
+                  ? {}
+                  : { storageQuality: settlement.storageQuality }),
+                ...(settlement.sproutDamagePct > 0
+                  ? { sproutDamagePct: settlement.sproutDamagePct }
+                  : {}),
+                ...(settlement.donRiskPct === undefined
+                  ? {}
+                  : { donRiskPct: settlement.donRiskPct }),
+              }),
           ...(flowerQuality === undefined
             ? {}
             : {
@@ -504,11 +977,8 @@ export function applyZoneDECommit(
           field.id,
           zoneHistoryContributions,
         );
-        const harvestedZone = zones.find((zoneRow) => zoneRow.id === zoneId);
-        const zoneAcres = harvestedZone?.acres ?? 1;
         const lotUnit = (lot as { readonly unit?: string }).unit ?? 'bu';
-        const lotQuantity =
-          (lot as { readonly quantity?: number }).quantity ?? 0;
+        const lotQuantity = (lot as { readonly quantity?: number }).quantity ?? 0;
         // Purpose: a bunch lot is a count, not a ton. Mass-based residue math
         // receives the flower net-weight pounds so no generic ton fallback can
         // mint residue from a florist bunch. Owner: zone harvest commit. Sync:
@@ -517,11 +987,39 @@ export function applyZoneDECommit(
         const massYieldPerAcre = isFlowerLot
           ? flowerBunchesToPounds(cropId, lotQuantity) / zoneAcres
           : lotQuantity / zoneAcres;
-        const residue = residueKgHaForHarvest(
-          cropId,
-          Number.isFinite(massYieldPerAcre) ? massYieldPerAcre : 0,
-          isFlowerLot ? 'lb' : lotUnit,
-        );
+        const residue =
+          settlement?.harvestResidueKgHa ??
+          residueKgHaForHarvest(
+            cropId,
+            Number.isFinite(massYieldPerAcre) ? massYieldPerAcre : 0,
+            isFlowerLot ? 'lb' : lotUnit,
+          );
+        // Baled straw leaves the field, so it is not carried as surface residue.
+        const strawRemovedKgHa =
+          settlement === undefined || settlement.strawKg <= 0
+            ? 0
+            : (settlement.strawKg * 2.47105) / zoneAcres;
+        const residueAddedKgHa = Math.max(0, residue - strawRemovedKgHa);
+        const settlementSoil =
+          settlement === undefined
+            ? undefined
+            : settlement.legumeCreditKgHa > 0
+              ? // Bank the legume credit half nitrate / half ammonium so the
+                // soil invariant nitrogen = nitrate + ammonium still holds.
+                {
+                  ...applyNutrients(settlement.nutrientSettlement.soil, {
+                    nitrogenKgHa: settlement.legumeCreditKgHa,
+                  }),
+                  nitrateNitrogenKgHa:
+                    (settlement.nutrientSettlement.soil.nitrateNitrogenKgHa ??
+                      0) +
+                    settlement.legumeCreditKgHa * 0.5,
+                  ammoniumNitrogenKgHa:
+                    (settlement.nutrientSettlement.soil.ammoniumNitrogenKgHa ??
+                      0) +
+                    settlement.legumeCreditKgHa * 0.5,
+                }
+              : settlement.nutrientSettlement.soil;
         const withResidue: FarmState = {
           ...next,
           fields: next.fields.map((candidate) =>
@@ -530,12 +1028,33 @@ export function applyZoneDECommit(
                   ...candidate,
                   residueKgHa:
                     (candidate.residueKgHa ?? 0) +
-                    residue * (zoneAcres / candidate.acres),
+                    residueAddedKgHa * (zoneAcres / candidate.acres),
+                  ...(settlementSoil === undefined
+                    ? {}
+                    : {
+                        zoneSoils: {
+                          ...(candidate.zoneSoils ?? {}),
+                          [zoneId]: settlementSoil,
+                        },
+                      }),
                 }
               : candidate,
           ),
           inventory: [
             ...next.inventory,
+            ...(settlement === undefined || settlement.strawKg <= 0
+              ? []
+              : [
+                  {
+                    id: `L-${order.id}-STRAW-${zoneId}`,
+                    productId: 'straw-bedding',
+                    quantity: settlement.strawKg,
+                    unit: 'kg',
+                    valueCents:
+                      settlement.strawKg * STRAW_BEDDING_CENTS_PER_KG,
+                    incomePostedStamp: null,
+                  },
+                ]),
             {
               id: lot.id,
               productId: cropId,
@@ -552,6 +1071,22 @@ export function applyZoneDECommit(
               ...(lot.storageQuality === undefined
                 ? {}
                 : { storageQuality: lot.storageQuality }),
+              ...(lot.sproutDamagePct === undefined
+                ? {}
+                : { sproutDamagePct: lot.sproutDamagePct }),
+              ...(lot.donRiskPct === undefined
+                ? {}
+                : { donRiskPct: lot.donRiskPct }),
+              ...(lot.harvestReport === undefined
+                ? {}
+                : { harvestReport: lot.harvestReport }),
+              ...(settlement?.wetHolding === undefined
+                ? {}
+                : {
+                    wetHoldingHours: settlement.wetHolding.wetHoldingHours,
+                    wetHoldingLimitHours:
+                      settlement.wetHolding.wetHoldingLimitHours,
+                  }),
             },
           ],
           harvestLog: [

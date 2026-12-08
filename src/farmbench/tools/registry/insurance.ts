@@ -22,8 +22,13 @@ import {
   insuranceGuaranteeCentsPerAcre,
   PREVENTED_PLANTING_EVENT_IDS,
   PREVENTED_PLANTING_KIND,
+  preventedPlantingAcresBlock,
+  preventedPlantingAcresKey,
   preventedPlantingCentsForCrop,
   preventedPlantingClaimKey,
+  preventedPlantingCumulativeKey,
+  preventedPlantingDedupeKey,
+  preventedPlantingPolicyAcresKey,
   RMA_INSURANCE_DEADLINES,
   reportCropLossNotice,
   rmaInsurancePremiumCents,
@@ -674,6 +679,26 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const yearIndex = state.clock.yearIndex;
+        const blocked = preventedPlantingAcresBlock(state, crop, yearIndex);
+        if (blocked !== null) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              acres,
+              crop,
+              plantedAcres:
+                blocked.code === 'CROP_PLANTED' ? blocked.acres : 0,
+              harvestedAcres:
+                blocked.code === 'CROP_HARVESTED' ? blocked.acres : 0,
+              reason:
+                blocked.code === 'CROP_PLANTED'
+                  ? 'crop stand already present'
+                  : 'crop already harvested this year',
+            },
+          };
+        }
         const guaranteeCentsPerAcre = insuranceGuaranteeCentsPerAcre(policy);
         const factor = rmaPreventedPlantingFactor(crop);
         const indemnity = preventedPlantingCentsForCrop(
@@ -688,11 +713,21 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'indemnity is empty' },
           };
         }
-        const itemId = `PP-${encodeURIComponent(policyId)}-${encodeURIComponent(eventId)}-${state.clock.yearIndex}-${state.clock.day}`;
+        const itemId = `PP-${encodeURIComponent(policyId)}-${encodeURIComponent(eventId)}-${yearIndex}-${state.clock.day}`;
+        const dedupeKey = preventedPlantingDedupeKey(itemId);
+        if (dedupeKey === null) {
+          return { state, code: 'VALIDATION_ERROR', data: { itemId } };
+        }
         const claimKey = preventedPlantingClaimKey(
           policyId,
           eventId,
-          state.clock.yearIndex,
+          yearIndex,
+        );
+        const acresKey = preventedPlantingAcresKey(dedupeKey);
+        const cumulativeKey = preventedPlantingCumulativeKey(crop, yearIndex);
+        const policyAcresKey = preventedPlantingPolicyAcresKey(
+          policyId,
+          yearIndex,
         );
         if (
           state.scheduled.some((scheduled) => scheduled.id === itemId) ||
@@ -702,6 +737,32 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'ALREADY_FILED',
             data: { itemId, claimKey },
+          };
+        }
+        const claimedAcres = state.programsState?.funds?.[cumulativeKey] ?? 0;
+        const policyClaimedAcres =
+          state.programsState?.funds?.[policyAcresKey] ?? 0;
+        const remainingAcres = Math.max(
+          0,
+          Math.min(
+            report.filedAcres - claimedAcres,
+            policy.insuredAcres - policyClaimedAcres,
+          ),
+        );
+        if (acres > remainingAcres) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              acres,
+              filedAcres: report.filedAcres,
+              insuredAcres: policy.insuredAcres,
+              claimedAcres,
+              policyClaimedAcres,
+              remainingAcres,
+              reason:
+                'prevented-planting acres already claimed this crop year',
+            },
           };
         }
         const item = {
@@ -723,6 +784,9 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [claimKey]: 1,
+                [acresKey]: acres,
+                [cumulativeKey]: claimedAcres + acres,
+                [policyAcresKey]: policyClaimedAcres + acres,
               },
             },
           },
@@ -733,6 +797,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             crop,
             acres,
             claimKey,
+            acresKey,
+            cumulativeKey,
+            policyAcresKey,
+            claimedAcres: claimedAcres + acres,
             guaranteeCentsPerAcre,
             factor,
             finalPlantingDay: policy.finalPlantingDay,

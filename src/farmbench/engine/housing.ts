@@ -112,6 +112,13 @@ export interface PaddockState {
   readonly forageCeilingKgHa?: number;
   /** Undamaged reference ceiling kg/ha for recovery. */
   readonly forageCeilingMaxKgHa?: number;
+  /**
+   * Engine-derived value (cents/kg) of the standing forage, persisted when the
+   * paddock was established. Purpose: grazing converts intake at this basis
+   * instead of a flat nominal mark, so a caller can never price the forage.
+   * Owner: housing establishment; Sync: bounded by the nominal feed value.
+   */
+  readonly forageValueCentsPerKg?: number;
   /** Days since last grazed. */
   readonly restDays: number;
   /** Post-grazing residual sward height (cm). */
@@ -391,6 +398,16 @@ export function validatePaddockState(paddock: PaddockState): void {
       `paddock ${paddock.id} ceiling exceeds its reference maximum`,
     );
   }
+  if (
+    paddock.forageValueCentsPerKg !== undefined &&
+    (!Number.isFinite(paddock.forageValueCentsPerKg) ||
+      paddock.forageValueCentsPerKg < 0 ||
+      paddock.forageValueCentsPerKg > NOMINAL_FEED_VALUE_CENTS_PER_KG)
+  ) {
+    throw new TypeError(
+      `paddock ${paddock.id} forageValueCentsPerKg must be 0..${NOMINAL_FEED_VALUE_CENTS_PER_KG}`,
+    );
+  }
   if (!Number.isSafeInteger(paddock.restDays) || paddock.restDays < 0) {
     throw new TypeError(
       `paddock ${paddock.id} restDays must be a safe integer`,
@@ -428,6 +445,68 @@ export function validatePaddockState(paddock: PaddockState): void {
   ) {
     throw new TypeError(`paddock ${paddock.id} waterHeated is invalid`);
   }
+}
+
+/** Fallback catalog forage mark (cents/kg) when no live catalog price exists. */
+export const PASTURE_FORAGE_BASE_VALUE_CENTS_PER_KG = 18;
+
+/**
+ * Value (cents/kg) credited for standing paddock forage, derived from the
+ * catalog forage mark and the stand's quality. Quality can only discount the
+ * mark; no caller-supplied price is ever accepted.
+ */
+export function paddockForageValueCentsPerKg(input: {
+  readonly catalogForageCentsPerKg: number;
+  readonly standQuality: number;
+}): number {
+  const catalog =
+    Number.isFinite(input.catalogForageCentsPerKg) &&
+    input.catalogForageCentsPerKg >= 0
+      ? input.catalogForageCentsPerKg
+      : PASTURE_FORAGE_BASE_VALUE_CENTS_PER_KG;
+  const quality = Number.isFinite(input.standQuality)
+    ? Math.max(0, Math.min(1, input.standQuality))
+    : 0;
+  return Math.round(catalog * quality);
+}
+
+/**
+ * Stand quality (0..1) of a paddock: standing forage against its site
+ * potential. A depleted or degraded sward discounts the forage mark.
+ */
+export function paddockStandQuality(paddock: {
+  readonly forageKgHa: number;
+  readonly forageCeilingKgHa?: number;
+  readonly forageCeilingMaxKgHa?: number;
+}): number {
+  const potential = Math.max(
+    1,
+    paddock.forageCeilingMaxKgHa ??
+      paddock.forageCeilingKgHa ??
+      paddock.forageKgHa,
+  );
+  return Number.isFinite(paddock.forageKgHa)
+    ? Math.max(0, Math.min(1, paddock.forageKgHa / potential))
+    : 0;
+}
+
+/**
+ * Stand quality (0..1) of a pasture field: measured stand quality when the
+ * field carries a crop stand, else standing forage against the published
+ * pasture ceiling.
+ */
+export function pastureStandQuality(field: {
+  readonly forageKgHa?: number;
+  readonly cropStand?: { readonly cumulativeQuality?: number };
+}): number {
+  const measured = field.cropStand?.cumulativeQuality;
+  if (measured !== undefined && Number.isFinite(measured)) {
+    return Math.max(0, Math.min(1, measured));
+  }
+  const forage = field.forageKgHa ?? 0;
+  return Number.isFinite(forage)
+    ? Math.max(0, Math.min(1, forage / PASTURE_FORAGE_CEILING_KG_HA))
+    : 0;
 }
 
 export type EstablishPaddockResult =
@@ -529,25 +608,34 @@ export function validatePastureAssignment(
   return { ok: true, code: 'OK' };
 }
 
-/** Credits grazed forage into one herd's feed reserve at the published value. */
+/**
+ * Credits grazed forage into one herd's feed reserve at `valueCentsPerKg`.
+ * Purpose: the conversion authority is the paddock's engine-derived forage
+ * value, never a caller mark; it is capped at the nominal feed value so a
+ * grazing bout can never inflate the herd's NAV-valued reserve.
+ */
 export function creditGrazedIntake(
   state: FarmState,
   herdId: string,
   intakeKg: number,
+  valueCentsPerKg: number = NOMINAL_FEED_VALUE_CENTS_PER_KG,
 ): FarmState {
   if (!Number.isFinite(intakeKg) || intakeKg <= 0) return state;
   const index = state.livestock.findIndex((herd) => herd.id === herdId);
   if (index < 0) return state;
   const herd = state.livestock[index];
   if (herd === undefined) return state;
+  const boundedValue =
+    Number.isFinite(valueCentsPerKg) && valueCentsPerKg >= 0
+      ? Math.min(valueCentsPerKg, NOMINAL_FEED_VALUE_CENTS_PER_KG)
+      : NOMINAL_FEED_VALUE_CENTS_PER_KG;
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
     feedReserveKg:
       Math.round(((herd.feedReserveKg ?? 0) + intakeKg) * 100) / 100,
     feedReserveValueCents: Math.round(
-      (herd.feedReserveValueCents ?? 0) +
-        intakeKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      (herd.feedReserveValueCents ?? 0) + intakeKg * boundedValue,
     ),
   };
   return { ...state, livestock };

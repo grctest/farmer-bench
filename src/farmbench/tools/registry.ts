@@ -778,7 +778,12 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       ...baseSchema,
     });
     if (declaredSchema !== undefined) {
-      return { ...wrapped, acceptsDryRun, inputSchema };
+      return {
+        ...wrapped,
+        acceptsDryRun,
+        inputSchema,
+        validationInputSchema: aliasExpandedSchema(inputSchema),
+      };
     }
     return REQUIRED_TOOL_ARGS[wrapped.name] === undefined &&
       CONDITIONAL_REQUIRED_TOOL_ARGS[wrapped.name] === undefined

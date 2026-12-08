@@ -39,6 +39,7 @@ import {
   type LedgerState,
   SOIL_SERVICE_CREDIT_MEMO,
 } from './ledger.ts';
+import { isLandMortgageLoanId } from './lender.ts';
 import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
 import { futuresMarginAssetCents } from './market-system.ts';
 import { powerAvailable } from './power-system.ts';
@@ -615,8 +616,12 @@ function collectRawSums(
   const quality = environmentalQualityBreakdown(state, openingState);
   const landEnterprise = landEnterpriseNavBucket(state).valueCents;
   const leaseRent = contractedLeaseRentCents(state);
+  // A parcel mortgage is already an obligation through
+  // `outstandingObligationsCents`; its term-loan record is the ledger/lifecycle
+  // twin, so counting it here too would charge the same debt twice.
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
-    (total, loan) => total + loan.balanceCents,
+    (total, loan) =>
+      isLandMortgageLoanId(loan.id) ? total : total + loan.balanceCents,
     0,
   );
   const debt = state.finance.debtCents + termLoanDebt;

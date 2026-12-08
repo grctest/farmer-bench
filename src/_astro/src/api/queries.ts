@@ -10,7 +10,6 @@ import type {
   RunsPage,
   SeasonDetail,
   SeasonListItem,
-  SessionView,
 } from './types.ts';
 
 const [createFetcherStore] = nanoquery();
@@ -112,13 +111,6 @@ export const $jobDetail = createFetcherStore<{
 }>(['job', selectedJobId], {
   fetcher: (_key, jobId) => api.getJob(String(jobId)),
 });
-
-export const selectedSessionId = atom<string | undefined>(undefined);
-
-export const $session = createFetcherStore<{ session: SessionView }>(
-  ['session', selectedSessionId],
-  { fetcher: (_key, sessionId) => api.getSession(String(sessionId)) },
-);
 
 export function invalidateAll(): void {
   for (const store of [

@@ -133,12 +133,22 @@ declare module '../../engine/state/field-state.ts' {
  */
 export const SOIL_TEST_WORKER_HOURS_PER_COMPOSITE = 0.5;
 
-function soilTestConditionsArg(
-  value: unknown,
-): SoilTestSamplingConditions | null {
-  if (value === undefined) return null;
+type SoilTestConditionsArg =
+  | {
+      readonly ok: true;
+      readonly conditions: SoilTestSamplingConditions | null;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Parses caller-supplied sampling conditions. Invalid agent input is reported
+ * as a reason so the tool can return a VALIDATION_ERROR envelope with the
+ * original state instead of throwing a harness-classified TypeError.
+ */
+function soilTestConditionsArg(value: unknown): SoilTestConditionsArg {
+  if (value === undefined) return { ok: true, conditions: null };
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError('samplingConditions must be an object');
+    return { ok: false, reason: 'samplingConditions must be an object' };
   }
   const input = value as Record<string, unknown>;
   const allowed: readonly string[] = [
@@ -153,18 +163,25 @@ function soilTestConditionsArg(
   for (const key of Object.keys(input)) {
     const entry = input[key];
     if (!allowed.includes(key)) {
-      throw new TypeError(`unknown sampling condition: ${key}`);
+      return { ok: false, reason: `unknown sampling condition: ${key}` };
     }
     if (
       entry !== null &&
       (typeof entry !== 'number' || !Number.isFinite(entry))
     ) {
-      throw new TypeError(`sampling condition ${key} must be a number`);
+      return {
+        ok: false,
+        reason: `sampling condition ${key} must be a number`,
+      };
     }
   }
   const conditions = input as unknown as SoilTestSamplingConditions;
-  assessSoilTestSamplingConditions(conditions);
-  return conditions;
+  try {
+    assessSoilTestSamplingConditions(conditions);
+  } catch (error) {
+    return { ok: false, reason: errorMessage(error) };
+  }
+  return { ok: true, conditions };
 }
 
 function closedWindowBlock(
@@ -1087,7 +1104,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (context?.seed === undefined || context.seed.length === 0) {
-          throw new TypeError('soil_test requires the run seed');
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'soil_test requires the run seed' },
+          };
         }
         const requestedMode =
           input['samplingMode'] !== undefined
@@ -1108,15 +1129,16 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const callerProvidedSamplingConditions =
           input['samplingConditions'] !== undefined;
         if (callerProvidedSamplingConditions) {
-          try {
-            soilTestConditionsArg(input['samplingConditions']);
-          } catch (error) {
+          const parsedConditions = soilTestConditionsArg(
+            input['samplingConditions'],
+          );
+          if (!parsedConditions.ok) {
             return {
               state,
               code: 'VALIDATION_ERROR',
               data: {
                 field: 'samplingConditions',
-                reason: errorMessage(error),
+                reason: parsedConditions.reason,
               },
             };
           }

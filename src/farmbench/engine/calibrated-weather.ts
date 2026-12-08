@@ -357,7 +357,7 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
     source: 'Plan 29 §D heat-dome band',
     liveTrigger: {
       kind: 'hot-day-streak',
-      note: 'July-only hot-day streak at 32 C for 1 day, not the declared 35 C for 5 days',
+      note: 'July-only hot-day streak at 32 C for 5 days, not the declared 35 C for 5 days',
     },
     aspirational: true,
   },

@@ -132,7 +132,15 @@ function fileManureManagementPlan(
     ? MMP_INITIAL_FILING_FEE_CENTS + status.constructionPermitFeeQuoteCents
     : status.annualFeeDueCents;
   if (!Number.isSafeInteger(feeCents) || feeCents <= 0) {
-    throw new RangeError('MMP filing fee must be a positive safe integer');
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'MMP filing fee must be a positive safe integer',
+        feeCents,
+        filingKind,
+      },
+    };
   }
   if (state.finance.cashCents < feeCents) {
     return {
@@ -148,9 +156,15 @@ function fileManureManagementPlan(
   const recordsRetainedThroughYearIndex =
     state.clock.yearIndex + MMP_RECORD_RETENTION_YEARS;
   if (!Number.isSafeInteger(recordsRetainedThroughYearIndex)) {
-    throw new RangeError(
-      'MMP record-retention year exceeds safe integer bounds',
-    );
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'MMP record-retention year exceeds safe integer bounds',
+        recordsRetainedThroughYearIndex,
+        yearIndex: state.clock.yearIndex,
+      },
+    };
   }
 
   const manureApplications = compliance?.manureApplicationRecords ?? [];
@@ -171,7 +185,7 @@ function fileManureManagementPlan(
     kind: filingKind,
     filedAt: { ...state.clock },
     coveredCropYearIndices,
-    animalUnitCapacity: status.animalUnitCapacity,
+    animalUnitCapacity: status.effectiveAnimalUnits,
     facilityInstanceIds: [
       ...new Set([
         ...status.facilities.map((facility) => facility.instanceId),

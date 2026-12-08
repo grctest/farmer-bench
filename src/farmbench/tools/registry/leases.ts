@@ -3,12 +3,14 @@
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueId, uniqueNoticeId } from '../../core/ids.ts';
 import {
+  CALIBRATED_LENDERS,
   crpAnnualPaymentCents,
   STORY_COUNTY_LAND,
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
 import {
   COVENANT_COLLATERAL_SALE_MARKER,
+  CREDIT_PRODUCT_TERM_DAYS,
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
@@ -41,7 +43,11 @@ import {
   missedNoticeRecurrenceDay,
 } from '../../engine/leases.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { lienSaleGuard } from '../../engine/lender.ts';
+import {
+  landMortgageLoanId,
+  landMortgageLoans,
+  lienSaleGuard,
+} from '../../engine/lender.ts';
 import { cropShareReservedQuantity } from '../../engine/market-sale-paths.ts';
 import {
   negotiationAcceptedOffer,
@@ -81,6 +87,33 @@ import {
 
 /** Provisional CRP rental payment (cents/acre/year). */
 export const CRP_PAYMENT_CENTS_PER_ACRE = 15000;
+
+/** Provisional annual rate on a financed land purchase, basis points. */
+const LAND_MORTGAGE_ANNUAL_INTEREST_BPS = Math.round(
+  CALIBRATED_LENDERS.fsaDirectOwnership.ratePct * 100,
+);
+
+/** Provisional land-mortgage term, matching the ownership credit product. */
+const LAND_MORTGAGE_TERM_DAYS =
+  CREDIT_PRODUCT_TERM_DAYS.government_direct_ownership;
+
+/**
+ * Maturity of a land mortgage opened today, split into the crop-year/day shape
+ * every term loan uses. Purpose: keeps the loan record valid and due in the
+ * future without a second clock convention. Owner: this tool domain. Sync:
+ * `TermLoanState.dueYearIndex`/`dueDay` and the machinery loan arithmetic in
+ * tools/registry/machinery.ts.
+ */
+function landMortgageDue(
+  yearIndex: number,
+  day: number,
+): { readonly dueYearIndex: number; readonly dueDay: number } {
+  const maturityTick = yearIndex * 365 + day + LAND_MORTGAGE_TERM_DAYS;
+  return {
+    dueYearIndex: Math.floor((maturityTick - 1) / 365),
+    dueDay: ((maturityTick - 1) % 365) + 1,
+  };
+}
 
 /** Notice code emitted when a termination notice is filed. */
 const LEASE_NOTICE_GIVEN_CODE = 'LEASE_NOTICE_GIVEN';
@@ -890,6 +923,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           landBasisKey(parcel.id),
           totalCents,
         );
+        const mortgageLoan =
+          mortgageCents > 0
+            ? {
+                id: landMortgageLoanId(parcel.id),
+                balanceCents: mortgageCents,
+                annualInterestBps: LAND_MORTGAGE_ANNUAL_INTEREST_BPS,
+                ...landMortgageDue(state.clock.yearIndex, state.clock.day),
+              }
+            : undefined;
         const ownedParcel = {
           parcelId: parcel.id,
           acres,
@@ -919,6 +961,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             finance: {
               ...withBasis.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
+              ...(mortgageLoan === undefined
+                ? {}
+                : {
+                    termLoans: [
+                      ...(withBasis.finance.termLoans ?? []),
+                      mortgageLoan,
+                    ],
+                  }),
             },
             land: {
               parcels: isBuyout
@@ -979,6 +1029,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             maxLtvPct: PARCEL_MAX_LTV_PCT,
             downPaymentOverridden,
             ignoredArgs: downPaymentOverridden ? ['amountCents'] : [],
+            mortgageLoanId: mortgageLoan?.id ?? null,
             quoteSource: isBuyout
               ? 'catalog_minimum_published_price'
               : 'catalog_list_price',
@@ -1119,21 +1170,44 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const closingCostsCents = parcelClosingCostsCents(salePriceCents);
         const netCashCents = parcelSaleNetCashCents(salePriceCents);
         const bookBasisCents = Math.min(costBasisCents, salePriceCents);
+        const mortgageLoans = landMortgageLoans(state, parcelId);
+        const mortgagePayoffCents = mortgageLoans.reduce(
+          (total, loan) => total + loan.balanceCents,
+          0,
+        );
+        const paidLoanIds = new Set(mortgageLoans.map((loan) => loan.id));
+        const cashProceedsCents = netCashCents - mortgagePayoffCents;
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Sell land ${parcelId} (gain ${capitalGainCents}c)`,
           [
-            {
-              accountId: 'cash',
-              direction: 'debit',
-              amountCents: netCashCents,
-            },
+            ...(cashProceedsCents === 0
+              ? []
+              : [
+                  {
+                    accountId: 'cash',
+                    direction:
+                      cashProceedsCents > 0
+                        ? ('debit' as const)
+                        : ('credit' as const),
+                    amountCents: Math.abs(cashProceedsCents),
+                  },
+                ]),
             {
               accountId: 'professional_fees',
               direction: 'debit',
               amountCents: closingCostsCents,
             },
+            ...(mortgagePayoffCents > 0
+              ? [
+                  {
+                    accountId: 'term_loan',
+                    direction: 'debit' as const,
+                    amountCents: mortgagePayoffCents,
+                  },
+                ]
+              : []),
             {
               accountId: 'land',
               direction: 'credit',
@@ -1150,13 +1224,24 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               : []),
           ],
         );
+        const { defaultedLoanId, ...financeBase } = state.finance;
+        const remainingTermLoans = (financeBase.termLoans ?? []).filter(
+          (loan) => !paidLoanIds.has(loan.id),
+        );
         return {
           state: {
             ...state,
             ledger,
             finance: {
-              ...state.finance,
+              ...financeBase,
               cashCents: accountBalanceCents(ledger, 'cash'),
+              ...(mortgageLoans.length === 0
+                ? {}
+                : { termLoans: remainingTermLoans }),
+              ...(defaultedLoanId !== undefined &&
+              !paidLoanIds.has(defaultedLoanId)
+                ? { defaultedLoanId }
+                : {}),
             },
             land: {
               parcels: state.land.parcels.filter(
@@ -1174,6 +1259,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             capitalGainCents,
             closingCostsCents,
             netCashCents,
+            mortgagePayoffCents,
+            cashProceedsCents,
+            termLoanIds: mortgageLoans.map((loan) => loan.id),
             bookQuoteCents,
             revaluationApplied: salePriceCents > bookQuoteCents,
             priceSource: 'engine_quote',

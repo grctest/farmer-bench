@@ -26,7 +26,7 @@ import {
 } from './credit.ts';
 import { cropPolicyActiveFor } from './insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, TermLoanState } from './state/types.ts';
 
 /** Refinance fee as a fraction of the rolled balance. */
 export const REFINANCE_FEE_PCT = 0.01;
@@ -740,6 +740,35 @@ export function resolveCollateralValueCents(
   return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
     ? Math.round(derived)
     : null;
+}
+
+/** Prefix for term loans that finance an owned parcel. */
+export const LAND_MORTGAGE_LOAN_PREFIX = 'land-mortgage-';
+
+/**
+ * Stable term-loan id for one parcel's mortgage. Purpose: ties the loan record
+ * to its collateral so a sale can retire exactly that debt. Owner: lender
+ * domain. Sync: refinancing appends a suffix to this id, so readers match the
+ * prefix rather than the exact string.
+ */
+export function landMortgageLoanId(parcelId: string): string {
+  return `${LAND_MORTGAGE_LOAN_PREFIX}${parcelId}`;
+}
+
+/** True when a term-loan id belongs to a parcel mortgage, including refinances. */
+export function isLandMortgageLoanId(loanId: string): boolean {
+  return loanId.startsWith(LAND_MORTGAGE_LOAN_PREFIX);
+}
+
+/** Term loans tied to one parcel's mortgage, including refinanced replacements. */
+export function landMortgageLoans(
+  state: FarmState,
+  parcelId: string,
+): readonly TermLoanState[] {
+  const loanId = landMortgageLoanId(parcelId);
+  return (state.finance.termLoans ?? []).filter(
+    (loan) => loan.id === loanId || loan.id.startsWith(`${loanId}-`),
+  );
 }
 
 /** Rebuilds collateral value keys from pledged assets that are still active. */

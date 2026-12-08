@@ -13,6 +13,7 @@ import type {
   JobView,
   LogLine,
 } from '@/api/types.ts';
+import { withErrorBoundary } from '@/components/common/error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,7 +29,7 @@ import { useStore } from '@/hooks/use-store';
 import { shortTime } from '@/lib/format';
 import { parseJobsQuery, serializeJobsQuery } from '@/lib/route-query';
 
-export function JobsScreen() {
+function JobsScreenInner() {
   const jobs = useStore($jobs);
   const status = useStore(jobStatusFilter);
   const detail = useStore($jobDetail);
@@ -497,3 +498,5 @@ function StatusBadge({ status }: { status: string }) {
         : 'outline';
   return <Badge variant={variant}>{status}</Badge>;
 }
+
+export const JobsScreen = withErrorBoundary(JobsScreenInner, 'Jobs');

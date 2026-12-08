@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiClientError, api } from '@/api/client';
+import { api } from '@/api/client';
 import { $jobs, $runs } from '@/api/queries';
 import type {
   JobEvent,
@@ -8,6 +8,8 @@ import type {
   JobView,
   LogLine,
 } from '@/api/types.ts';
+import { withErrorBoundary } from '@/components/common/error-boundary';
+import { ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,22 +24,6 @@ import { useEventStream } from '@/hooks/use-event-stream';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime } from '@/lib/format';
 import { parseJobsQuery, serializeJobsQuery } from '@/lib/route-query';
-
-function ErrorText({ error }: { error: unknown }) {
-  if (error === undefined) return null;
-  if (error instanceof ApiClientError) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error.message} ({error.code}, {error.requestId})
-      </p>
-    );
-  }
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  );
-}
 
 function StatusBadge({ status }: { status: string }) {
   const variant =
@@ -59,7 +45,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export function AIScreen() {
+function AIScreenInner() {
   const jobs = useStore($jobs);
   const runs = useStore($runs);
   const [selectedJobId, setSelectedJobId] = useState<string | undefined>();
@@ -579,7 +565,7 @@ export function AIScreen() {
             <Button className="w-full" onClick={start}>
               Launch job
             </Button>
-            <ErrorText error={startError} />
+            <ErrorState error={startError} />
           </CardContent>
         </Card>
 
@@ -683,7 +669,7 @@ export function AIScreen() {
                     )
                     .join('\n')}
             </pre>
-            <ErrorText error={error} />
+            <ErrorState error={error} />
           </CardContent>
         </Card>
 
@@ -773,3 +759,5 @@ export function AIScreen() {
     </div>
   );
 }
+
+export const AIScreen = withErrorBoundary(AIScreenInner, 'AI cockpit');

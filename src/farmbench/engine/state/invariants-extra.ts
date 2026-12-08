@@ -1949,7 +1949,7 @@ export function assertDrainageState(state: FarmState): void {
  * Rotation-history and graded-lot seams. Purpose: keep the bounded crop-history
  * series and dated graded-lot stamps trustworthy so rotation quality and
  * shelf-life settlement cannot be forged by an out-of-band record. Owner:
- * state invariants; Sync: history cap/uniqueness follows the field seam's
+ * state invariants; Sync: history cap/uniqueness/order follows the field seam's
  * documented four-year merge, graded stamps follow post-harvest shelf life.
  */
 export function assertHistoryAndGradedLots(state: FarmState): void {
@@ -1967,17 +1967,20 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
       throw new TypeError(`field history on ${field.id} exceeds its cap`);
     }
     const years = new Set<number>();
+    let previousFieldYear = -1;
     for (const entry of history) {
       if (
         entry.cropId.length === 0 ||
         !Number.isSafeInteger(entry.yearIndex) ||
         entry.yearIndex < 0 ||
+        entry.yearIndex < previousFieldYear ||
         years.has(entry.yearIndex) ||
         (entry.yieldPerAcre !== undefined &&
           (!Number.isFinite(entry.yieldPerAcre) || entry.yieldPerAcre < 0))
       ) {
         throw new TypeError(`field history on ${field.id} is invalid`);
       }
+      previousFieldYear = entry.yearIndex;
       years.add(entry.yearIndex);
     }
     for (const [zoneId, series] of Object.entries(field.zoneHistories ?? {})) {

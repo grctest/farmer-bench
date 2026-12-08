@@ -102,6 +102,28 @@ import {
 } from '../registry-types.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
 
+/**
+ * Shared refusal envelope for a settlement that would move pledged
+ * collateral. Purpose: every newly guarded outlet in this file reports the
+ * same SALE_REQUIRES_LIEN_RELEASE code and next-tool guidance instead of
+ * drifting into an untyped error.
+ */
+function pledgedLotRefusal(
+  state: FarmState,
+  lien: ReturnType<typeof lienSaleGuard>,
+  data: Record<string, unknown>,
+) {
+  return {
+    state,
+    code: 'SALE_REQUIRES_LIEN_RELEASE',
+    data: {
+      ...data,
+      reason: lien.reason ?? 'lender is co-payee on pledged proceeds',
+      enablingTool: lien.enablingTool ?? 'pay_off_lien',
+    },
+  };
+}
+
 /** Clears the residual violation count left by a reversed buyer default. */
 function clearReputationViolations(state: FarmState, buyer: string): FarmState {
   const record = state.reputation?.counterparties?.[buyer];
@@ -656,6 +678,19 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 persistedFlowerSaleGrade(candidate) === 'cull'),
           );
           if (refusedCandidate !== undefined) {
+            // The forced-sale disposal permanently removes the lot, so a
+            // pledged lot is refused here exactly like a cash sale.
+            const lien = lienSaleGuard(
+              state.programsState?.applications ?? [],
+              refusedCandidate.id,
+            );
+            if (!lien.allowed) {
+              return pledgedLotRefusal(state, lien, {
+                channel: channelId,
+                crop,
+                lotId: refusedCandidate.id,
+              });
+            }
             const refusedDisposal = disposeRefusedLotForForcedSale(
               state,
               refusedCandidate.id,
@@ -713,6 +748,19 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         if (!gradeAccepted(lot)) {
+          // Disposal below removes the lot and posts its cost, so the lien
+          // lock applies before the outlet decides it is unsaleable.
+          const lien = lienSaleGuard(
+            state.programsState?.applications ?? [],
+            lot.id,
+          );
+          if (!lien.allowed) {
+            return pledgedLotRefusal(state, lien, {
+              channel: channelId,
+              crop,
+              lotId: lot.id,
+            });
+          }
           const refusedDisposal = disposeRefusedLotForForcedSale(state, lot.id);
           if (refusedDisposal !== null) {
             return refusedDisposal.ok
@@ -918,6 +966,36 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               code: 'INSUFFICIENT_FUNDS',
               data: { requiredCents: labourCents, labourCents },
             };
+          }
+          // sellLivestockProduct draws from every matching product lot, not
+          // only the resolved `lot` guarded above, so each lot it can consume
+          // is lien-checked before any cash or inventory moves.
+          const productDefinition = context?.catalog?.products.products.find(
+            (candidate) => candidate.id === crop,
+          );
+          const inventoryUnit =
+            crop === 'eggs' && productDefinition?.base_price.unit === 'dozen'
+              ? 'egg'
+              : productDefinition?.base_price.unit;
+          const settlementLots = state.inventory.filter(
+            (candidate) =>
+              candidate.productId === crop &&
+              candidate.quantity > 0 &&
+              (inventoryUnit === undefined ||
+                candidate.unit === inventoryUnit),
+          );
+          for (const settlementLot of settlementLots) {
+            const lien = lienSaleGuard(
+              state.programsState?.applications ?? [],
+              settlementLot.id,
+            );
+            if (!lien.allowed) {
+              return pledgedLotRefusal(state, lien, {
+                channel: channelId,
+                crop,
+                lotId: settlementLot.id,
+              });
+            }
           }
           // Reuse the ordinary livestock-product path so quarantine, residue
           // testing, certification and welfare pricing stay identical.

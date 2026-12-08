@@ -1,0 +1,365 @@
+/** Enhanced audit: zoned harvest settles moisture/grade/export like the whole-field path. */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { applyZoneDECommit } from '../../../src/farmbench/engine/crop-zone-commit.ts';
+import {
+  createFlowerCuttingState,
+  type FlowerCutWindow,
+} from '../../../src/farmbench/engine/flower-contract.ts';
+import {
+  createCropStand,
+  type CropStand,
+  type DailyQualityRecord,
+} from '../../../src/farmbench/engine/phenology.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+
+const catalog = await loadCatalogBundle();
+
+function standFor(
+  cropId: string,
+  overrides: Partial<CropStand> = {},
+): CropStand {
+  const crop = catalog.crops.crops.find((candidate) => candidate.id === cropId);
+  const gddTarget = crop?.gdd.to_maturity_c_days ?? 1_000;
+  const yieldUnit = crop?.yield_ceiling?.unit.split('/')[0] ?? 'bu';
+  return {
+    ...createCropStand({
+      cropId,
+      baseTempC: crop?.gdd.base_c ?? 0,
+      gddTarget,
+      plantingDay: 100,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: crop?.yield_ceiling?.quantity ?? 50,
+      yieldUnit,
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: crop?.base_price?.amount_cents ?? 500,
+        harvestCostCentsPerUnit: 0,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    }),
+    stage: 'mature',
+    gddAccrued: gddTarget,
+    // createCropStand starts biomass at 0 and only the tick grows it; a mature
+    // fixture stand must carry realized biomass or the harvest mints nothing.
+    biologicalYieldPerAcre: crop?.yield_ceiling?.quantity ?? 50,
+    ...overrides,
+  };
+}
+
+function maturityRecord(day: number, growthGdd: number): DailyQualityRecord {
+  return {
+    day,
+    yearIndex: 0,
+    tickCount: 4,
+    waterQuality: 1,
+    nutrientQuality: 1,
+    thermalQuality: 1,
+    pestQuality: 1,
+    physicalQuality: 1,
+    managementQuality: 1,
+    dailyQuality: 1,
+    growthGdd,
+  };
+}
+
+function combineMachine(): FarmState['machinery']['machines'][number] {
+  return {
+    machineId: 'M-COMBINE',
+    equipmentId: 'combine_class7',
+    condition: 100,
+    engineHours: 0,
+    resaleValueCents: 1_000_000,
+  };
+}
+
+function zonedState(
+  stand: CropStand,
+  options: {
+    readonly acres?: number;
+    readonly machines?: FarmState['machinery']['machines'];
+    /** Field drydown override; a high value models fast dry weather. */
+    readonly drydownRatePctPerDay?: number;
+  } = {},
+): FarmState {
+  const base = buildStartingState(catalog);
+  const field = base.fields[0];
+  if (field === undefined) throw new Error('missing starting field');
+  const acres = options.acres ?? 40;
+  // A nutrient-rich zone soil makes the harvest export observable; the N split
+  // keeps the nitrogen = nitrate + ammonium invariant intact.
+  const zoneSoil = {
+    ...field.soil,
+    nitrogenKgHa: 120,
+    nitrateNitrogenKgHa: 60,
+    ammoniumNitrogenKgHa: 60,
+    phosphorusKgHa: Math.max(40, field.soil.phosphorusKgHa ?? 0),
+    potassiumKgHa: Math.max(120, field.soil.potassiumKgHa ?? 0),
+  };
+  return {
+    ...base,
+    fields: [
+      {
+        ...field,
+        zones: [
+          {
+            id: 'Z-01',
+            acres,
+            standStatus: 'active' as const,
+            cropStand: stand,
+          },
+        ],
+        zoneSoils: { 'Z-01': zoneSoil },
+        zoneHistories: {},
+        fieldHistory: [],
+        ...(options.drydownRatePctPerDay === undefined
+          ? {}
+          : {
+              microclimate: {
+                drydownRatePctPerDay: options.drydownRatePctPerDay,
+              },
+            }),
+      },
+    ],
+    machinery: {
+      ...base.machinery,
+      machines: options.machines ?? [],
+    },
+  };
+}
+
+function harvestOrder(
+  fieldId: string,
+  cropId: string,
+  acres: number,
+  options: {
+    readonly extra?: Record<string, unknown>;
+    readonly machineId?: string | null;
+  } = {},
+): Parameters<typeof applyZoneDECommit>[1] {
+  return {
+    id: 'WO-ZONE-SETTLE',
+    operation: 'harvest',
+    fieldId,
+    acres,
+    zones: [{ id: 'Z-01', acres }],
+    machineId: options.machineId ?? null,
+    effectData: { kind: 'harvest_crop', cropId, ...(options.extra ?? {}) },
+    status: 'complete',
+  } as unknown as Parameters<typeof applyZoneDECommit>[1];
+}
+
+function harvest(
+  state: FarmState,
+  cropId: string,
+  seed: string | undefined,
+  options: {
+    readonly extra?: Record<string, unknown>;
+    readonly machineId?: string | null;
+    readonly day?: number;
+  } = {},
+): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing test field');
+  return applyZoneDECommit(
+    state,
+    harvestOrder(field.id, cropId, 40, options),
+    'Z-01',
+    { ...state.clock, day: options.day ?? 280, yearIndex: 0 },
+    catalog.crops,
+    seed,
+  );
+}
+
+function grainLot(state: FarmState, cropId: string) {
+  const lot = [...state.inventory]
+    .reverse()
+    .find((candidate) => candidate.productId === cropId);
+  if (lot === undefined) throw new Error(`missing ${cropId} lot`);
+  return lot;
+}
+
+describe('zoned harvest settlement', () => {
+  test('a wet zone harvest is docked more than a dry one and exports nutrients', () => {
+    const seed = 'zone-settlement-moisture';
+    const wetState = zonedState(standFor('corn', { qualityHistory: [] }));
+    const dryState = zonedState(
+      standFor('corn', {
+        qualityHistory: [
+          maturityRecord(
+            130,
+            catalog.crops.crops.find((c) => c.id === 'corn')?.gdd
+              .to_maturity_c_days ?? 1_425,
+          ),
+        ],
+      }),
+      // A midsummer harvest with a strong field drydown; an autumn harvest
+      // rewets faster than this model dries grain.
+      { drydownRatePctPerDay: 5 },
+    );
+    const wetBefore = wetState.fields[0]?.zoneSoils?.['Z-01'];
+    const wetAfter = harvest(wetState, 'corn', seed, { day: 150 });
+    const dryAfter = harvest(dryState, 'corn', seed, { day: 150 });
+    const wetLot = grainLot(wetAfter, 'corn');
+    const dryLot = grainLot(dryAfter, 'corn');
+
+    expect(wetLot.moisturePct).not.toBeNull();
+    expect(dryLot.moisturePct).not.toBeNull();
+    expect(wetLot.moisturePct as number).toBeGreaterThan(
+      dryLot.moisturePct as number,
+    );
+    // Wet grain carries a wet-holding clock and a storage-quality record; the
+    // dry lot does not.
+    expect(wetLot.wetHoldingHours).toBe(0);
+    expect(wetLot.wetHoldingLimitHours).toBe(24);
+    // A dry lot carries no pending wet-holding hours (the field may be absent
+    // or zero; both mean "not wet").
+    expect(dryLot.wetHoldingHours ?? 0).toBe(0);
+    expect(wetLot.storageQuality?.storability).toBeLessThan(1);
+    // Grain always carries a storage-quality record; dry grain is at least as
+    // storable as wet grain.
+    expect(dryLot.storageQuality?.storability ?? 1).toBeGreaterThanOrEqual(
+      wetLot.storageQuality?.storability ?? 1,
+    );
+
+    // Nutrient export is written back to the zone soil, not just the lot.
+    const wetAfterSoil = wetAfter.fields[0]?.zoneSoils?.['Z-01'];
+    expect(wetAfterSoil).toBeDefined();
+    expect(wetAfterSoil?.nitrogenKgHa).toBeLessThan(
+      wetBefore?.nitrogenKgHa ?? Number.POSITIVE_INFINITY,
+    );
+    expect(wetAfterSoil?.potassiumKgHa).toBeLessThan(
+      wetBefore?.potassiumKgHa ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  test('a dry well-set corn zone keeps US No. 1 at the reference price', () => {
+    const stand = standFor('corn', {
+      qualityHistory: [
+        maturityRecord(
+          130,
+          catalog.crops.crops.find((c) => c.id === 'corn')?.gdd
+            .to_maturity_c_days ?? 1_425,
+        ),
+      ],
+    });
+    const after = harvest(
+      zonedState(stand, { drydownRatePctPerDay: 5 }),
+      'corn',
+      'zone-settlement-dry',
+      { day: 150 },
+    );
+    const lot = grainLot(after, 'corn');
+    const reference = stand.valuation?.referencePriceCentsPerUnit ?? 0;
+    expect(lot.grade).toBe('US No. 1');
+    expect(lot.wetHoldingHours).toBeUndefined();
+    expect(lot.sproutDamagePct).toBeUndefined();
+    expect(lot.valueCents).toBe(lot.quantity * reference);
+  });
+
+  test('a mis-set combine prices rotor loss on the zone lot', () => {
+    const seed = 'zone-settlement-combine';
+    const wellSet = zonedState(standFor('corn', { qualityHistory: [] }), {
+      machines: [combineMachine()],
+    });
+    const misSet = zonedState(standFor('corn', { qualityHistory: [] }), {
+      machines: [combineMachine()],
+    });
+    const good = harvest(wellSet, 'corn', seed, { machineId: 'M-COMBINE' });
+    const bad = harvest(misSet, 'corn', seed, {
+      machineId: 'M-COMBINE',
+      extra: { groundSpeedKph: 11 },
+    });
+    const goodLot = grainLot(good, 'corn');
+    const badLot = grainLot(bad, 'corn');
+    expect(badLot.quantity).toBeLessThan(goodLot.quantity);
+    expect(badLot.harvestReport?.rotorLossPct ?? 0).toBeGreaterThan(
+      goodLot.harvestReport?.rotorLossPct ?? 0,
+    );
+  });
+
+  test('an oilseed zone lot stores its oilseed test-weight band', () => {
+    const after = harvest(
+      zonedState(standFor('sunflower', { qualityHistory: [] })),
+      'sunflower',
+      'zone-oilseed',
+    );
+    const lot = grainLot(after, 'sunflower');
+    // Sunflower publishes a 28-32 lb/bu oilseed band; the old zone default was
+    // a grain-like 54-60.
+    expect(lot.testWeight ?? 0).toBeGreaterThanOrEqual(26);
+    expect(lot.testWeight ?? 0).toBeLessThanOrEqual(32);
+    expect(lot.testWeight ?? 0).toBeLessThan(54);
+    expect(lot.grade).not.toBe('light test weight');
+  });
+
+  test('winter wheat mints straw and persists sprout/DON evidence', () => {
+    const gdd = catalog.crops.crops.find((c) => c.id === 'winter_wheat')?.gdd
+      .to_maturity_c_days ?? 1_650;
+    const stand = standFor('winter_wheat', {
+      qualityHistory: [maturityRecord(260, gdd)],
+      infectionPressure: 0.8,
+      leafWetnessHours: 20,
+    });
+    const after = harvest(zonedState(stand), 'winter_wheat', 'zone-straw');
+    const lot = grainLot(after, 'winter_wheat');
+    expect(
+      after.inventory.some((candidate) => candidate.productId === 'straw-bedding'),
+    ).toBe(true);
+    expect(lot.sproutDamagePct ?? 0).toBeGreaterThan(0);
+    expect(lot.donRiskPct).toBe(80);
+    expect(lot.grade).not.toBe('US No. 1');
+  });
+
+  test('a zone-less field is returned untouched by the zoned commit', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const state: FarmState = {
+      ...base,
+      fields: [{ ...field, zones: [], zoneSoils: {} }],
+    };
+    expect(
+      applyZoneDECommit(
+        state,
+        harvestOrder(field.id, 'corn', field.acres),
+        'Z-01',
+        state.clock,
+        catalog.crops,
+      ),
+    ).toBe(state);
+  });
+
+  test('a flower zone keeps its ornamental overlay', () => {
+    const flowerCrop = catalog.crops.crops.find((c) => c.id === 'cut_flowers');
+    const windows = (flowerCrop?.cutting?.windows ??
+      []) as readonly FlowerCutWindow[];
+    const stand = standFor('cut_flowers', {
+      stage: 'flowering',
+      flowerCutting: createFlowerCuttingState({
+        expectedCutsPerYear: flowerCrop?.cutting?.expected_cuts_per_year ?? 4,
+        windows,
+        yearIndex: 0,
+        day: 160,
+      }),
+    });
+    // Day 160 is inside the August cut window, so the zoned flower harvest is
+    // ready; day 280 (the grain fixture day) is outside every window.
+    const after = harvest(zonedState(stand), 'cut_flowers', undefined, {
+      day: 160,
+    });
+    const lot = grainLot(after, 'cut_flowers');
+    expect(lot.moisturePct).toBeNull();
+    expect(lot.testWeight).toBeNull();
+    expect(lot.storageQuality?.handlingClass).toBe('ornamental');
+    expect(lot.storageQuality?.flowerQuality).toBeDefined();
+    expect(lot.sproutDamagePct).toBeUndefined();
+  });
+});

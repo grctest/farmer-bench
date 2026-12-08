@@ -696,6 +696,63 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
   },
 };
 
+/** Longest caller-supplied position id accepted, matching the state id bound. */
+const POSITION_ID_MAX_LENGTH = 64;
+
+/** A position id must be visible, bounded and free of control characters. */
+function wellFormedPositionId(value: string): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= POSITION_ID_MAX_LENGTH &&
+    value.trim() === value &&
+    !/[\u0000-\u001f\u007f]/.test(value)
+  );
+}
+
+/** One position id already held by a position store in state. */
+interface TakenPositionId {
+  readonly id: string;
+  readonly store: 'options' | 'futures';
+  readonly status?: string;
+}
+
+/** Every position id in state: option positions (open or settled) and futures positions. */
+function takenPositionIds(state: FarmState): readonly TakenPositionId[] {
+  return [
+    ...(state.options?.positions ?? []).map((position) => ({
+      id: position.id,
+      store: 'options' as const,
+      status: position.status,
+    })),
+    ...(state.market?.positions ?? []).map((position) => ({
+      id: position.id,
+      store: 'futures' as const,
+      status: 'open',
+    })),
+  ];
+}
+
+/**
+ * Next free option id sequence. Options state keeps no sequence counter, so the
+ * high-water is read from retained position ids: settled positions keep their
+ * id, and a caller-supplied numeric id also advances the sequence. Allocating
+ * above the high-water makes auto ids monotonic and immune to count-based reuse.
+ */
+function nextOptionPositionSequence(
+  taken: readonly TakenPositionId[],
+): number {
+  let highest = 0;
+  for (const position of taken) {
+    const match = /^OPT-\d+-\d+-(\d+)$/.exec(position.id);
+    if (match?.[1] === undefined) continue;
+    const sequence = Number(match[1]);
+    if (Number.isSafeInteger(sequence) && sequence > highest) {
+      highest = sequence;
+    }
+  }
+  return highest + 1;
+}
+
 const openOptionTool: OrderedToolDefinition = {
   order: 121,
   tool: {
@@ -724,9 +781,51 @@ const openOptionTool: OrderedToolDefinition = {
       }
       const quantity = numberArg(input, 'quantity', 0);
       const strikeCentsPerUnit = numberArg(input, 'strikeCentsPerUnit', 0);
-      const positionId =
-        stringArg(input, 'positionId') ||
-        `OPT-${state.clock.yearIndex}-${state.clock.day}-${(state.options?.positions ?? []).length + 1}`;
+      const suppliedPositionId = stringArg(input, 'positionId');
+      if (
+        suppliedPositionId !== '' &&
+        !wellFormedPositionId(suppliedPositionId)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            positionId: suppliedPositionId,
+            reason: 'position id must be 1-64 visible characters',
+            enablingTool: 'open_option',
+          },
+        };
+      }
+      const positionsInState = takenPositionIds(state);
+      const existingPosition =
+        suppliedPositionId === ''
+          ? undefined
+          : positionsInState.find(
+              (position) => position.id === suppliedPositionId,
+            );
+      if (existingPosition !== undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            positionId: suppliedPositionId,
+            reason: 'position id is already in use',
+            existingPosition,
+            enablingTool: 'open_option',
+          },
+        };
+      }
+      let positionId = suppliedPositionId;
+      if (positionId === '') {
+        let sequence = nextOptionPositionSequence(positionsInState);
+        positionId = `OPT-${state.clock.yearIndex}-${state.clock.day}-${sequence}`;
+        while (
+          positionsInState.some((position) => position.id === positionId)
+        ) {
+          sequence += 1;
+          positionId = `OPT-${state.clock.yearIndex}-${state.clock.day}-${sequence}`;
+        }
+      }
       const market = state.market ?? createMarketState();
       const underlyingPriceCents = marketPrice(
         market,

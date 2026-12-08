@@ -8,6 +8,7 @@
  */
 
 import { nextSequenceAfter } from '../../core/ids.ts';
+import { acresToHectares } from '../../core/units.ts';
 import {
   checkRotation,
   grazePaddock,
@@ -29,6 +30,10 @@ import {
   housingOccupancy,
   isFenceDown,
   isHousingKind,
+  PASTURE_FORAGE_BASE_VALUE_CENTS_PER_KG,
+  paddockForageValueCentsPerKg,
+  paddockStandQuality,
+  pastureStandQuality,
   validateHousingState,
   validatePastureAssignment,
 } from '../../engine/housing.ts';
@@ -79,6 +84,89 @@ function paddockTMinC(
       day: state.clock.day,
     })?.tMinC ?? 10
   );
+}
+
+/**
+ * Catalog hay mark (cents/kg) that ceilings paddock forage value. The catalog
+ * is the authority; the engine fallback only covers invocations without one.
+ */
+function catalogForageCentsPerKg(context?: ToolInvocationContext): number {
+  return (
+    context?.catalog?.products.products.find((product) => product.id === 'hay')
+      ?.base_price.amount_cents ?? PASTURE_FORAGE_BASE_VALUE_CENTS_PER_KG
+  );
+}
+
+/** Caller price-like arguments that establishment never honors. */
+const PADDOCK_IGNORED_VALUE_ARGS = [
+  'valueCents',
+  'valueCentsPerKg',
+  'forageValueCents',
+  'forageValueCentsPerKg',
+  'priceCents',
+  'priceCentsPerKg',
+  'foragePriceCents',
+  'foragePriceCentsPerKg',
+  'centsPerKg',
+] as const;
+
+/** Standing pasture available to seed a paddock, read only from engine state. */
+interface PastureForageSource {
+  readonly fields: readonly FarmState['fields'][number][];
+  readonly acres: number;
+  readonly standingKg: number;
+  readonly standQuality: number;
+}
+
+/**
+ * Pasture source for a paddock transfer: fields already assigned to pasture
+ * with standing forage. A caller cannot seed a paddock from cropland, and a
+ * named field without pasture contributes nothing.
+ */
+function pastureForageSource(
+  state: FarmState,
+  fieldId: string,
+): PastureForageSource | null {
+  const candidates = state.fields.filter(
+    (field) =>
+      (field.pastureAcres ?? 0) > 0 &&
+      (field.forageKgHa ?? 0) > 0 &&
+      (fieldId.length === 0 || field.id === fieldId),
+  );
+  const acres = candidates.reduce(
+    (total, field) => total + (field.pastureAcres ?? 0),
+    0,
+  );
+  if (acres <= 0) return null;
+  const standingKg = candidates.reduce(
+    (total, field) =>
+      total +
+      (field.forageKgHa ?? 0) * acresToHectares(field.pastureAcres ?? 0),
+    0,
+  );
+  const standQuality =
+    candidates.reduce(
+      (total, field) =>
+        total + pastureStandQuality(field) * (field.pastureAcres ?? 0),
+      0,
+    ) / acres;
+  return { fields: candidates, acres, standingKg, standQuality };
+}
+
+/**
+ * Conversion mark for grazed intake: the paddock's engine-derived forage
+ * value, discounted by its persisted establishment basis and never above the
+ * catalog mark.
+ */
+function grazedForageValueCentsPerKg(
+  paddock: HousingPaddockState,
+  context?: ToolInvocationContext,
+): number {
+  const derived = paddockForageValueCentsPerKg({
+    catalogForageCentsPerKg: catalogForageCentsPerKg(context),
+    standQuality: paddockStandQuality(paddock),
+  });
+  return Math.min(paddock.forageValueCentsPerKg ?? derived, derived);
 }
 
 /** True when the herd already had its one grazing bout today. */
@@ -637,7 +725,12 @@ function invokeRotatePasture(
     },
     { tMinC, waterHeated: waterHeatedOf(destination) },
   );
-  const credited = creditGrazedIntake(next, found.herd.id, graze.intakeKg);
+  const credited = creditGrazedIntake(
+    next,
+    found.herd.id,
+    graze.intakeKg,
+    grazedForageValueCentsPerKg(destination, context),
+  );
   const grazed: HousingPaddockState = {
     ...destination,
     restDays: graze.paddock.restDays,
@@ -825,7 +918,12 @@ function invokeGrazePaddock(
     },
     { tMinC, waterHeated: waterHeatedOf(paddock) },
   );
-  const credited = creditGrazedIntake(state, herdId, graze.intakeKg);
+  const credited = creditGrazedIntake(
+    state,
+    herdId,
+    graze.intakeKg,
+    grazedForageValueCentsPerKg(paddock, context),
+  );
   const stamped: FarmState = {
     ...credited,
     livestock: credited.livestock.map((herd, index) =>
@@ -1055,8 +1153,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'establish_paddock',
       phase: 'M/A/E',
       description:
-        "Establish a validated paddock on the farm's own acres with capped forage (<=4,000 kg/ha). A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.",
-      invoke: (state, args) => {
+        "Establish a paddock by transferring standing forage from the farm's assigned pasture fields (capped at 4,000 kg/ha); its value comes from the catalog forage mark and stand quality. Caller forageKgHa or price arguments are ignored. A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.",
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const paddocks = state.paddocks ?? [];
         const sequence = nextSequenceAfter(
@@ -1068,22 +1166,91 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
           stringArgAny(input, 'paddockId', 'id') ||
           `PADDOCK-${state.clock.yearIndex}-${sequence}`;
         const acres = numberArg(input, 'acres', 0);
-        const requestedForageKgHa = numberArg(input, 'forageKgHa', 1_200);
+        const requestedForageKgHa = numberArg(input, 'forageKgHa', 0);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        if (
+          fieldId.length > 0 &&
+          !state.fields.some((field) => field.id === fieldId)
+        ) {
+          return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+        }
+        const source = pastureForageSource(state, fieldId);
+        if (fieldId.length > 0 && source === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              paddockId: id,
+              fieldId,
+              reason: 'field has no standing pasture forage',
+              enablingTool: 'assign_pasture',
+            },
+          };
+        }
+        if (source !== null && acres > source.acres) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: { paddockId: id, acres, pastureAcres: source.acres },
+          };
+        }
+        const sourceShare =
+          source === null || !(acres > 0) ? 0 : acres / source.acres;
+        const transferredKg =
+          source === null ? 0 : source.standingKg * sourceShare;
+        const paddockHa = acresToHectares(acres);
         const forageKgHa = Math.max(
           0,
-          Math.min(PASTURE_FORAGE_CEILING_KG_HA, requestedForageKgHa),
+          Math.min(
+            PASTURE_FORAGE_CEILING_KG_HA,
+            paddockHa > 0 ? transferredKg / paddockHa : 0,
+          ),
         );
-        const established = establishPaddockResult(state, {
-          id,
-          acres,
-          forageKgHa,
-          forageCeilingKgHa: forageKgHa,
-          forageCeilingMaxKgHa: PASTURE_FORAGE_CEILING_KG_HA,
-          restDays: PADDOCK_REST_DAYS_REQUIRED,
-          ...(numberArg(input, 'residualCm', -1) >= 0
-            ? { residualCm: numberArg(input, 'residualCm', 0) }
-            : {}),
-        });
+        const forageValueCentsPerKg =
+          source === null
+            ? 0
+            : paddockForageValueCentsPerKg({
+                catalogForageCentsPerKg: catalogForageCentsPerKg(context),
+                standQuality: source.standQuality,
+              });
+        const sourceFieldIds = new Set(
+          source?.fields.map((field) => field.id) ?? [],
+        );
+        const fields =
+          source === null || sourceShare <= 0
+            ? state.fields
+            : state.fields.map((field) =>
+                sourceFieldIds.has(field.id)
+                  ? {
+                      ...field,
+                      forageKgHa:
+                        Math.round(
+                          (field.forageKgHa ?? 0) * (1 - sourceShare) * 1000,
+                        ) / 1000,
+                    }
+                  : field,
+              );
+        const ignoredArgs = [
+          ...(input['forageKgHa'] === undefined ? [] : ['forageKgHa']),
+          ...PADDOCK_IGNORED_VALUE_ARGS.filter(
+            (key) => input[key] !== undefined,
+          ),
+        ];
+        const established = establishPaddockResult(
+          { ...state, fields },
+          {
+            id,
+            acres,
+            forageKgHa,
+            forageCeilingKgHa: forageKgHa,
+            forageCeilingMaxKgHa: PASTURE_FORAGE_CEILING_KG_HA,
+            forageValueCentsPerKg,
+            restDays: PADDOCK_REST_DAYS_REQUIRED,
+            ...(numberArg(input, 'residualCm', -1) >= 0
+              ? { residualCm: numberArg(input, 'residualCm', 0) }
+              : {}),
+          },
+        );
         if (!established.ok) {
           return {
             state,
@@ -1105,9 +1272,15 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             paddockId: id,
+            acres,
             requestedForageKgHa,
             forageKgHa,
+            forageValueCentsPerKg,
+            forageSourceFieldIds:
+              source?.fields.map((field) => field.id) ?? [],
+            transferredForageKg: Math.round(transferredKg * 100) / 100,
             restDays: PADDOCK_REST_DAYS_REQUIRED,
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       },

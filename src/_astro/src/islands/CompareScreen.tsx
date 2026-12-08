@@ -9,6 +9,7 @@ import {
 } from 'recharts';
 import { api } from '@/api/client';
 import type { CompareView } from '@/api/types.ts';
+import { withErrorBoundary } from '@/components/common/error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { money } from '@/lib/format';
 import { parseCompareQuery, serializeCompareQuery } from '@/lib/route-query';
 
-export function CompareScreen() {
+function CompareScreenInner() {
   const [left, setLeft] = useState('');
   const [right, setRight] = useState('');
   const [view, setView] = useState<CompareView | undefined>(undefined);
@@ -237,3 +238,5 @@ function Row({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+export const CompareScreen = withErrorBoundary(CompareScreenInner, 'Compare');

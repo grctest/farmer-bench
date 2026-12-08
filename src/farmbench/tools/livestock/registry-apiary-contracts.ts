@@ -9,7 +9,12 @@ import {
   requiredHivesPerAcre,
 } from '../../engine/bees.ts';
 import { calibratedPollinationFeeCentsPerHive } from '../../engine/calibrated-livestock.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from '../../engine/ledger.ts';
 import { gddForDay, stageForGdd } from '../../engine/phenology.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
@@ -63,6 +68,20 @@ function pollinationOfferKey(offerId: string): string | undefined {
     return undefined;
   }
   return parts.slice(0, -2).join('-');
+}
+
+/**
+ * Retained ledger markers for the booking deposit. The deposit key survives a
+ * cancelled contract, so the same offer can never post a second deposit in the
+ * same year, and the refund key makes the reversal post at most once.
+ */
+function pollinationDepositOnceKey(offerId: string): string {
+  const offerKey = pollinationOfferKey(offerId) ?? offerId;
+  return `apiary:pollination-booking-deposit:${offerKey}`;
+}
+
+function pollinationDepositRefundOnceKey(contractId: string): string {
+  return `apiary:pollination-booking-refund:${contractId}`;
 }
 
 /** Builds crop-bloom-timed offers, falling back to the catalog nectar season. */
@@ -298,9 +317,44 @@ export function manageApiaryContracts(
     const apiarySeams = state.apiarySeams?.filter(
       (seam) => !released.has(seam.colonyId),
     );
+    // Reverse the advance exactly once: acceptance posted debit cash /
+    // credit custom_work, so the refund posts debit custom_work / credit cash
+    // under a retained once-key.
+    const depositCents =
+      contract.feePosted === true ? (contract.feeDepositCents ?? 0) : 0;
+    const refund =
+      depositCents > 0
+        ? postOnceKeyedLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Apiary pollination booking deposit refund: ${contract.id}`,
+            [
+              {
+                accountId: 'custom_work',
+                direction: 'debit',
+                amountCents: depositCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: depositCents,
+              },
+            ],
+            pollinationDepositRefundOnceKey(contract.id),
+          )
+        : { ledger: state.ledger, posted: false };
     return {
       state: {
         ...state,
+        ...(refund.ledger === state.ledger
+          ? {}
+          : {
+              ledger: refund.ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(refund.ledger, 'cash'),
+              },
+            }),
         apiaryContracts: contracts.filter(
           (candidate) => candidate.id !== contractId,
         ),
@@ -311,7 +365,8 @@ export function manageApiaryContracts(
         contractId,
         colonyIds: contract.colonyIds,
         cancellationFeeCents: 0,
-        feePolicy: 'none',
+        feePolicy: refund.posted ? 'deposit_refunded' : 'none',
+        refundedCents: refund.posted ? depositCents : 0,
       },
     };
   }
@@ -424,7 +479,8 @@ export function manageApiaryContracts(
     if (
       (state.apiaryContracts ?? []).some(
         (prior) => prior.id === offer.offerId && prior.feePosted === true,
-      )
+      ) ||
+      hasLedgerOnceKey(state.ledger, pollinationDepositOnceKey(offer.offerId))
     ) {
       return {
         state,
@@ -505,6 +561,7 @@ export function manageApiaryContracts(
                 amountCents: feeDepositCents,
               },
             ],
+            pollinationDepositOnceKey(contract.id),
           )
         : state.ledger;
     return {

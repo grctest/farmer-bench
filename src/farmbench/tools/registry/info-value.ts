@@ -94,12 +94,26 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
           'field',
           'field_id',
         );
-        const histories =
-          fieldId.length === 0
-            ? (info.scoutingHistory ?? [])
-            : (info.scoutingHistory ?? []).filter(
-                (entry) => entry.fieldId === fieldId,
-              );
+        const fieldsById = new Map(
+          state.fields.map((field) => [field.id, field] as const),
+        );
+        if (fieldId.length > 0 && !fieldsById.has(fieldId)) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              fieldId,
+              reason:
+                'field no longer exists; it may have been sold with its parcel',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
+        const histories = (info.scoutingHistory ?? []).filter(
+          (entry) =>
+            fieldsById.has(entry.fieldId) &&
+            (fieldId.length === 0 || entry.fieldId === fieldId),
+        );
         const currentAbsolute = state.clock.yearIndex * 365 + state.clock.day;
         const priceForecasts = (info.forecastSubmissions ?? []).filter(
           (entry) =>
@@ -168,16 +182,23 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 durationDays: offer.durationDays,
                 enablingTool: 'subscribe',
               })),
-              scouting: histories.map((entry) => {
-                const acres =
-                  state.fields.find((field) => field.id === entry.fieldId)
-                    ?.acres ?? 0;
-                return {
-                  fieldId: entry.fieldId,
-                  costCentsPerVisit: scoutingCostCents(acres),
-                  ownerHoursPerVisit: scoutingOwnerHours(acres),
-                  enablingTool: 'scout_field_visit',
-                };
+              scouting: histories.flatMap((entry) => {
+                const acres = fieldsById.get(entry.fieldId)?.acres;
+                if (
+                  acres === undefined ||
+                  !Number.isFinite(acres) ||
+                  acres <= 0
+                ) {
+                  return [];
+                }
+                return [
+                  {
+                    fieldId: entry.fieldId,
+                    costCentsPerVisit: scoutingCostCents(acres),
+                    ownerHoursPerVisit: scoutingOwnerHours(acres),
+                    enablingTool: 'scout_field_visit',
+                  },
+                ];
               }),
               trials: (info.stripTrials ?? []).map((trial) => ({
                 trialId: trial.id,

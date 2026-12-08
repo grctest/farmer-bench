@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Guided Farm gains a plan queue that batches multiple chores into one dispatcher round, static next-step suggestions, a tabbed journal, acre-scaled field tiles, and extracted plan/suggestion/journal modules with unit tests. Comparability: unchanged.
+
+- Frontend hardening: every island is wrapped in a React error boundary, shared loading/empty/error views and the session list are consolidated, unused client stores and the unused session reducer were removed, and Guided Farm gains metadata-rich pickers, field/inventory read actions, grouped journal entries, a focus-trapped dialog, and a manual-mode escape hatch. The dispatcher autoplay test now covers a full no-op year. Comparability: unchanged.
+
+- Guided Farm now shows crop category, seed-rate, maturity and stand-life metadata, suggests seed units from acres × catalog rate, defaults machine/operator fields to Auto-bind with manual pickers, and has a dispatcher-backed autoplay test. Comparability: unchanged.
+
+- Expanded Guided Farm with more crop and animal actions, plain-language result explanations, a filtered and persisted turn journal, keyboard confirm/close shortcuts, and action-catalog unit tests. Comparability: unchanged.
+
+- Added Guided Farm (`/game`), an intent-level human mode over the same scored session: a three-way launch choice, farm HUD, ASCII-style entity grid, plain-language journal, first-week objectives, and a declarative crop/animal action catalog with preview and dispatch. A developer toggle exposes the underlying tool call. Comparability: unchanged; the UI submits the same tool calls through the same dispatcher.
+
 - Restored the missing play controls and practice branch route, applied theme/density/event-rail/seed preferences, and added context-aware tool filtering, pinned and recent tools, durable inbox persistence with read state, and richer turn-result details. Provider prompts now carry a bounded summary of the previous batch's tool results, and positive informational result codes are classified as successes. Comparability: prompt text changes; engine state hashes are untouched.
 
 - Narrowed every generated mutation tool schema to arguments named in its description plus the action verb, and tightened read-only dispatch validation to the narrowed key set with alias expansion. Comparability: provider tool signatures change; engine state hashes are untouched.

@@ -56,7 +56,6 @@ import {
 import {
   compoundLossFactor,
   droughtActiveForState,
-  HEAT_DOME_REQUIRED_HOT_DAYS,
   HEAT_DOME_TRIGGER_TEMP_C,
   isEventActive,
 } from './events.ts';
@@ -251,6 +250,22 @@ export const HAIL_BACKGROUND_INTENSITY_SHARE = 0.3;
 /** Pre-drain wetness at which a young stand drowns; ponding is an alternative. */
 export const DROWN_WFPS = 0.75;
 export const DROWN_POND_MM = 10;
+
+/** Hot-day count for flowering heat effects when a crop has no flowering-heat rule. */
+export const FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT = 1;
+
+/**
+ * Consecutive flowering hot days before a crop's heat effects are armed.
+ * Purpose: reads each crop's FLOWERING_HEAT_RULES minimum so crop damage is
+ * independent of the heat-dome arming threshold in events.ts.
+ */
+export function floweringHeatMinimumHotDays(
+  heatGroup: ReturnType<typeof floweringHeatGroup>,
+): number {
+  return heatGroup === undefined
+    ? FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT
+    : FLOWERING_HEAT_RULES[heatGroup.crop].minimumHotDays;
+}
 
 /** Vernalization chilling hours required by winter wheat (provisional, pending M13-10 review). */
 export const WINTER_WHEAT_CHILLING_HOURS = 600;
@@ -1792,6 +1807,7 @@ export function createAgronomySystem(
             heatGroup === undefined
               ? HEAT_DOME_TRIGGER_TEMP_C
               : FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC;
+          const floweringHeatHotDays = floweringHeatMinimumHotDays(heatGroup);
           if (
             heatGroup !== undefined &&
             field.cropStand.stage === 'flowering'
@@ -1807,13 +1823,15 @@ export function createAgronomySystem(
               localWeather.tMaxC,
               floweringHotDays,
             );
+            // Dome impact band: gated by the crop's own hot-day minimum,
+            // never by the heat-dome arming threshold.
             if (
               domeLossPerDay !== undefined &&
               Number.isFinite(domeLossPerDay) &&
               domeLossPerDay >= 0 &&
               domeLossPerDay < 1 &&
               localWeather.tMaxC > heatDomeTriggerC &&
-              floweringHotDays >= HEAT_DOME_REQUIRED_HOT_DAYS
+              floweringHotDays >= floweringHeatHotDays
             ) {
               floweringHeatFactor = Math.max(
                 0,
@@ -1903,11 +1921,11 @@ export function createAgronomySystem(
             field.cropStand.stage === 'flowering' &&
             heatGroup !== undefined &&
             localWeather.tMaxC > heatDomeTriggerC &&
-            floweringHotDays >= HEAT_DOME_REQUIRED_HOT_DAYS
+            floweringHotDays >= floweringHeatHotDays
           ) {
-            // The calibrated heat-dome band: at least five consecutive days
-            // above the crop's flowering-heat threshold (35 C for corn, 38 C
-            // for sorghum) during flowering blast pollination.
+            // Per-crop flowering-heat kill: the crop's own calibrated minimum
+            // hot days (FLOWERING_HEAT_RULES), independent of dome arming.
+            // Past the threshold, heat blasts pollination.
             failedStand = true;
             killCause = 'heat';
           }

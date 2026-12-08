@@ -2002,6 +2002,136 @@ export function fleeceConditionGrade(
   return order[healthBand] >= order[tainted] ? healthBand : tainted;
 }
 
+/** Caller-supplied settlement facts for one annual wool clip. */
+export interface WoolClipInput {
+  /** Fleece grade stamped on the lot; callers grade from the pre-shear herd. */
+  readonly grade: FleeceGrade;
+  /**
+   * Grade-adjusted cents per lb. The caller owns the price authority
+   * (`WOOL_CENTS_PER_LB` times the grade multiplier), so this module never
+   * hard-codes a second wool price.
+   */
+  readonly priceCentsPerLb: number;
+}
+
+/** Outcome of one `applyWoolClip` call: at most one new saleable wool lot. */
+export interface WoolClipResult {
+  readonly state: FarmState;
+  readonly code:
+    | 'OK'
+    | 'ALREADY_SHEARED'
+    | 'UNKNOWN_HERD'
+    | 'WRONG_SPECIES'
+    | 'EMPTY_HERD';
+  /** Clip weight booked into the lot; 0 when no clip was taken. */
+  readonly woolLb: number;
+  readonly lotId?: string;
+  readonly grade?: FleeceGrade;
+  readonly valueCents?: number;
+}
+
+/**
+ * Single authority for taking a sheep's annual wool clip.
+ *
+ * Purpose: one clip must become exactly one saleable outcome. The clip is
+ * minted as one `WOOL-<year>-<herd>` inventory lot and the herd's collectable
+ * wool units are consumed with it, so `manage_livestock action:collect` cannot
+ * mint a second lot from the same fleece. `woolLastShearYearIndex` is written
+ * on the herd, so a repeated shear in the same year is rejected even when the
+ * caller forgot its own gate; the lot-id check also rejects a replay from a
+ * legacy state whose herd guard is missing.
+ *
+ * Owner: livestock husbandry. Sync: callers pass the pre-shear fleece grade and
+ * the grade-adjusted cents/lb, and keep `recordCareTask` as the relief stamp
+ * (`shearReliefActive` reads `care.lastShearYearIndex`). Both shear producers
+ * (the care task and `shearWool`) delegate here instead of minting wool.
+ */
+export function applyWoolClip(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock,
+  clip: WoolClipInput,
+): WoolClipResult {
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
+  const herd = state.livestock[index];
+  if (herd === undefined) {
+    return { state, code: 'UNKNOWN_HERD', woolLb: 0 };
+  }
+  if (herd.speciesId !== 'sheep') {
+    return { state, code: 'WRONG_SPECIES', woolLb: 0 };
+  }
+  if (herd.head <= 0) {
+    return { state, code: 'EMPTY_HERD', woolLb: 0 };
+  }
+  if (herd.woolLastShearYearIndex === clock.yearIndex) {
+    return { state, code: 'ALREADY_SHEARED', woolLb: 0 };
+  }
+  const lotId = `WOOL-${clock.yearIndex}-${herdId}`;
+  if (state.inventory.some((lot) => lot.id === lotId)) {
+    return { state, code: 'ALREADY_SHEARED', woolLb: 0 };
+  }
+  const { woolLb } = shearingYield(herd.head);
+  if (woolLb <= 0) {
+    return { state, code: 'EMPTY_HERD', woolLb: 0 };
+  }
+  const grade = clip.grade;
+  const valueCents = Math.round(woolLb * Math.max(0, clip.priceCentsPerLb));
+  // The clip is the fleece the herd was carrying: its collectable wool units
+  // are consumed by the lot rather than left for a second collectable mint.
+  const byProduct = herd.productUnitsByProductId;
+  const woolUnits =
+    byProduct === undefined
+      ? Math.max(0, Math.floor(herd.productUnits ?? 0))
+      : Math.max(0, Math.floor(byProduct['wool'] ?? 0));
+  const livestock = [...state.livestock];
+  livestock[index] = {
+    ...herd,
+    woolLastShearYearIndex: clock.yearIndex,
+    ...(woolUnits <= 0
+      ? {}
+      : {
+          productUnits: Math.max(0, (herd.productUnits ?? 0) - woolUnits),
+          ...(byProduct === undefined
+            ? {}
+            : {
+                productUnitsByProductId: {
+                  ...byProduct,
+                  wool: 0,
+                },
+              }),
+        }),
+  };
+  return {
+    state: {
+      ...state,
+      livestock,
+      inventory: [
+        ...state.inventory,
+        {
+          id: lotId,
+          productId: 'wool',
+          quantity: woolLb,
+          unit: 'lb',
+          valueCents,
+          grade,
+          origin: {
+            herdId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+          },
+        },
+      ],
+    },
+    code: 'OK',
+    woolLb,
+    lotId,
+    grade,
+    valueCents,
+  };
+}
+
 /** Lameness score ceiling (0 sound .. 3 severely lame). */
 export const LAMENESS_SCORE_CAP = 3;
 /** Lameness score at which a ewe reads as cull-lame. */

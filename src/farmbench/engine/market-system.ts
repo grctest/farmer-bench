@@ -1756,9 +1756,10 @@ export function markFuturesToMarket(
 }
 
 /**
- * Settles futures positions at their stored expiry date using the convergence
- * mark (which equals the engine close on expiry), releasing margin and
- * realizing P&L through the balanced settlement helper.
+ * Settles futures positions at their stored expiry date using the same
+ * term-structure mark as the nightly pass (which equals the engine close on
+ * expiry), releasing margin and realizing P&L through the balanced settlement
+ * helper.
  */
 export function settleExpiredFutures(
   state: FarmState,

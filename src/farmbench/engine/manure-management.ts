@@ -41,9 +41,9 @@ export const MANURE_STORAGE_AU_PER_KG_CAPACITY =
 /**
  * Single authority for the animal units represented by registered storage
  * design capacity. Purpose: a lagoon registered in `manureStorage` must feed
- * MMP status and, through the filed `animalUnitCapacity`, the construction
- * review sweep; Owner: manure management; Sync: keep this the only kg→AU
- * conversion so filing and review quote the same threshold.
+ * MMP status and, through the filed effective animal-unit capacity, the
+ * construction review sweep; Owner: manure management; Sync: keep this the
+ * only kg→AU conversion so filing and review quote the same threshold.
  */
 export function manureStorageAnimalUnits(state: FarmState): number {
   const facilities = state.extendedSystems?.manureStorage?.facilities ?? [];
@@ -205,11 +205,13 @@ const STARTING_FACILITIES_BY_CONFIG: Readonly<
 };
 
 /**
- * Evaluates MMP applicability and fee quotes from design capacity. Purpose:
- * CFO classification and the construction review need one AU authority that
- * includes registered storage; Owner: manure management; Sync: the returned
- * `animalUnitCapacity` is persisted on the filing and later read by the review
- * sweep, so it must include `manureStorageAnimalUnits` exactly once.
+ * Evaluates MMP applicability and fee quotes from design capacity plus herd.
+ * Purpose: CFO classification and the construction review need one AU
+ * authority, so `effectiveAnimalUnits` (the greater of design-plus-storage
+ * capacity and live herd AU) is what filings persist and the review sweep
+ * reads; Owner: manure management; Sync: `animalUnitCapacity` remains the
+ * design-plus-storage figure used by the winter-spread gate, so the two must
+ * not be conflated.
  */
 export function manureManagementStatus(
   state: FarmState,

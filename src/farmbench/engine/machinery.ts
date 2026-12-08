@@ -25,6 +25,7 @@ export {
   fuelDeliveryCostCents,
 };
 
+import { uniqueId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   CONSTRUCT_SUB_TASKS,
@@ -36,7 +37,7 @@ import {
   commodityReferenceMovePct,
   macroAdjustedUnitPriceCents,
 } from './input-market.ts';
-import type { StructureState } from './state/storage-state.ts';
+import type { InventoryLotState, StructureState } from './state/storage-state.ts';
 import type {
   DryerAssetState,
   FarmState,
@@ -149,6 +150,19 @@ declare module './state/land-state.ts' {
       readonly chemicalSegregated: boolean;
       readonly layUpYearIndex: number;
     };
+  }
+}
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    /**
+     * Root harvest lot an onboard tank remainder descends from. Purpose: a
+     * partial `unload_grain` splits the lot its work order names, and the
+     * remainder must still resolve back to that order for the next unload.
+     * Owner: machinery grain-tank unload; Sync: always the root `L-<order id>`
+     * (never a chained remainder id), so one lookup reaches every descendant.
+     */
+    readonly grainTankRemainderOf?: string;
   }
 }
 
@@ -1678,6 +1692,53 @@ export function crackedGrainDockPct(settings: CombineSettingsInput): number {
     dock += 0.5;
   }
   return Math.round((Math.min(4, dock) / 100) * 10_000) / 10_000;
+}
+
+/* ---------------- combine grain tank unload --------------------- */
+
+/** One onboard grain lot split into the bin-transfer share and the tank remainder. */
+export interface GrainLotUnloadSplit {
+  /** Share leaving the tank; keeps the lot id the harvest work order names. */
+  readonly moved: InventoryLotState;
+  /** Onboard share left in the tank, or null when the whole lot moved. */
+  readonly remainder: InventoryLotState | null;
+}
+
+/**
+ * Splits one onboard grain lot so exactly `moveBu` leaves the combine tank.
+ * Purpose: a partial `unload_grain` must bind only the bushels it removes from
+ * the tank; transferring a whole lot on a partial request duplicates grain
+ * between the bin and the tank counter. Owner: machinery grain-tank unload.
+ * Sync: the moved share keeps the lot id (the work order names it), the
+ * remainder gets a unique sibling id stamped with the root lot id, quality
+ * fields are copied intact, and moved + remainder value equals the input.
+ */
+export function splitGrainLotForUnload(
+  lot: InventoryLotState,
+  moveBu: number,
+  taken: readonly { readonly id: string }[],
+): GrainLotUnloadSplit {
+  if (!Number.isFinite(moveBu) || moveBu <= 0) {
+    throw new RangeError('unload quantity must be finite and positive');
+  }
+  if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
+    throw new RangeError('grain lot quantity must be finite and positive');
+  }
+  if (moveBu >= lot.quantity) {
+    return { moved: lot, remainder: null };
+  }
+  const movedValueCents = Math.round((lot.valueCents * moveBu) / lot.quantity);
+  const rootId = lot.grainTankRemainderOf ?? lot.id;
+  return {
+    moved: { ...lot, quantity: moveBu, valueCents: movedValueCents },
+    remainder: {
+      ...lot,
+      id: uniqueId(`${rootId}-REMAINDER`, taken),
+      quantity: lot.quantity - moveBu,
+      valueCents: Math.max(0, lot.valueCents - movedValueCents),
+      grainTankRemainderOf: rootId,
+    },
+  };
 }
 
 /* ---------------- auction economics ----------------------------- */

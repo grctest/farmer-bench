@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ApiClientError, api } from '@/api/client';
+import { api } from '@/api/client';
 import type {
   BatchCall,
   CreateSessionRequest,
@@ -10,6 +10,9 @@ import type {
   TurnResultView,
   TurnView,
 } from '@/api/types.ts';
+import { withErrorBoundary } from '@/components/common/error-boundary';
+import { SessionList } from '@/components/common/session-list';
+import { ErrorState } from '@/components/common/states';
 import { type EntityOption, SchemaForm } from '@/components/forms/schema-form';
 import { AlertList, DeadlineList } from '@/components/play/evidence-lists';
 import { FarmMap } from '@/components/play/farm-map';
@@ -18,6 +21,7 @@ import {
   HoldingsCard,
 } from '@/components/play/holdings-card';
 import { InboxCard } from '@/components/play/inbox-card';
+import { PreviewResults } from '@/components/play/preview-results';
 import { WeatherCard } from '@/components/play/weather-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,7 +34,6 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useEventStream } from '@/hooks/use-event-stream';
-import { useResource } from '@/hooks/use-resource';
 import { useStore } from '@/hooks/use-store';
 import { money } from '@/lib/format';
 import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
@@ -148,23 +151,7 @@ function defaultsFor(
   return value;
 }
 
-function ErrorText({ error }: { error: unknown }) {
-  if (error === undefined) return null;
-  if (error instanceof ApiClientError) {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error.message} ({error.code}, {error.requestId})
-      </p>
-    );
-  }
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  );
-}
-
-export function PlayScreen() {
+function PlayScreenInner() {
   const [sessionId, setSessionId] = useState<string | undefined>(undefined);
   const [detail, setDetail] = useState<SessionDetail | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
@@ -485,7 +472,7 @@ export function PlayScreen() {
             <Button onClick={startSession} disabled={busy}>
               Start session
             </Button>
-            <ErrorText error={error} />
+            <ErrorState error={error} />
           </CardContent>
         </Card>
         <SessionList
@@ -571,12 +558,12 @@ export function PlayScreen() {
               })
             }
           >
-            Save and exit
+            End run
           </Button>
         </div>
       </div>
 
-      <ErrorText error={error} />
+      <ErrorState error={error} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-4">
@@ -1172,57 +1159,6 @@ export function PlayScreen() {
   );
 }
 
-function PreviewResults({ results }: { results: readonly PreviewResult[] }) {
-  if (results.length === 0) return null;
-  return (
-    <ul className="space-y-1 text-sm">
-      {results.map((result, index) => (
-        <li
-          key={`${result.name}-${index}`}
-          className="rounded border p-2 text-xs"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={result.ok ? 'secondary' : 'destructive'}>
-              {result.code}
-            </Badge>
-            <span className="font-mono">{result.name}</span>
-            {result.stateChanged ? (
-              <Badge variant="outline">state changes</Badge>
-            ) : null}
-          </div>
-          {result.changedSections.length === 0 ? null : (
-            <p className="mt-1 text-muted-foreground">
-              Sections: {result.changedSections.join(', ')}
-            </p>
-          )}
-          {result.message === undefined ? null : (
-            <p className="mt-1">{result.message}</p>
-          )}
-          {result.details === undefined ? null : (
-            <dl className="mt-1 grid grid-cols-2 gap-x-3">
-              {Object.entries(result.details).map(([key, value]) => (
-                <div key={key} className="contents">
-                  <dt className="text-muted-foreground">{key}</dt>
-                  <dd className="text-right tabular-nums">
-                    {formatDetail(key, value)}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function formatDetail(key: string, value: string | number | boolean): string {
-  if (typeof value === 'number' && key.toLowerCase().endsWith('cents')) {
-    return money(value);
-  }
-  return String(value);
-}
-
 function EntityList({
   title,
   items,
@@ -1260,57 +1196,4 @@ function EntityList({
   );
 }
 
-function SessionList({ onOpen }: { onOpen: (sessionId: string) => void }) {
-  const sessions = useResource(() => api.listSessions(), []);
-  const items = sessions.data?.sessions ?? [];
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Sessions</CardTitle>
-        <CardDescription>
-          Live and resumable human sessions on this server.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {sessions.loading ? (
-          <p className="text-sm text-muted-foreground">Loading sessions…</p>
-        ) : sessions.error !== undefined ? (
-          <p role="alert" className="text-sm text-destructive">
-            {sessions.error instanceof Error
-              ? sessions.error.message
-              : String(sessions.error)}
-          </p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No human sessions yet.
-          </p>
-        ) : (
-          <ul className="space-y-1">
-            {items.map((session) => (
-              <li key={session.sessionId}>
-                <button
-                  type="button"
-                  onClick={() => onOpen(session.sessionId)}
-                  className="flex w-full flex-wrap items-center gap-2 rounded border px-3 py-2 text-left text-sm hover:bg-muted/50"
-                >
-                  <Badge variant="outline">{session.status}</Badge>
-                  <Badge variant="secondary">{session.autonomyLabel}</Badge>
-                  <span>{session.participant}</span>
-                  <span className="text-xs text-muted-foreground">
-                    day {session.day} · {session.phase} · {session.mode}
-                  </span>
-                  {session.practice ? (
-                    <Badge variant="destructive">practice</Badge>
-                  ) : null}
-                  {session.resumable ? (
-                    <Badge variant="outline">resumable</Badge>
-                  ) : null}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
+export const PlayScreen = withErrorBoundary(PlayScreenInner, 'Play');

@@ -72,17 +72,15 @@ import {
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import {
   borrowOperatingLine,
+  customWorkCompletionKey,
+  isCustomWorkSettled,
   repayOperatingLine,
   requestEmergencyMicro,
 } from '../../engine/finance.ts';
 import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
 import { buildCashFlowReport } from '../../engine/financial-report.ts';
 import { fsaPaymentCents, fsaPaymentReadout } from '../../engine/fsa.ts';
-import {
-  accountBalanceCents,
-  hasLedgerOnceKey,
-  postLedgerEntry,
-} from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   borrowingBaseFromState,
@@ -506,13 +504,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const distressReason = emergencyMicroDistressReason(state);
-        if (distressReason !== null) {
+        if (distressReason === null) {
           return {
             state,
             code: 'NOT_ELIGIBLE',
             data: {
               product: 'emergency_micro',
-              reason: distressReason,
+              reason: 'NO_DISTRESS',
               enablingTool: 'get_insolvency_status',
             },
           };
@@ -524,6 +522,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             code: 'OK',
             data: {
               loanId: drawn.loanId,
+              distressReason,
               requestedCents: requested,
               drawnCents: drawn.drawnCents,
               cappedCents: requested - drawn.drawnCents,
@@ -2520,16 +2519,22 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // Completion key comes from the persisted work order, never the
-        // caller-supplied offer id, so retrying one completed job cannot pay
-        // twice on the same day.
+        // Completion evidence is the persisted work order plus machine, never
+        // the settlement clock or the caller-supplied offer id, so one
+        // completed job settles exactly once across days.
+        const customEvidenceId =
+          !wageOnly &&
+          workEvidence.orderId !== undefined &&
+          workEvidence.machineId !== undefined
+            ? `${workEvidence.orderId}:${workEvidence.machineId}`
+            : undefined;
         const customCompletionKey =
-          !wageOnly && workEvidence.orderId !== undefined
-            ? `custom-work:${state.clock.yearIndex}:${state.clock.day}:${workEvidence.orderId}`
+          customEvidenceId !== undefined
+            ? customWorkCompletionKey(customEvidenceId)
             : undefined;
         if (
-          customCompletionKey !== undefined &&
-          hasLedgerOnceKey(state.ledger, customCompletionKey)
+          customEvidenceId !== undefined &&
+          isCustomWorkSettled(state, customEvidenceId)
         ) {
           return {
             state,
@@ -2773,6 +2778,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 ]
               : state.notices,
+          programsState: {
+            applications: state.programsState?.applications ?? [],
+            funds: {
+              ...(state.programsState?.funds ?? {}),
+              ...(customCompletionKey !== undefined
+                ? { [customCompletionKey]: 1 }
+                : {}),
+            },
+          },
           extendedSystems: {
             ...state.extendedSystems,
             ancillary: {

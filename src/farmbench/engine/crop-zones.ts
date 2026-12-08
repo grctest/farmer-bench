@@ -7,7 +7,10 @@ zones through as {@link ZoneWithCrop} (an intersection of the frozen
 zone-shape proposal to fold into `ZoneState`.
 
 Lot rules (authoritative for this module):
-- One `CommodityLot` per harvested zone: `L-{fieldId}-{zoneId}-{cropId}`.
+- One `CommodityLot` per harvested zone:
+  `L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}[-cutN]`. The crop year scopes the
+  id so a lot carried over from a prior season cannot collide with the next
+  season's harvest; the cut suffix stays last so flower cuts keep their order.
 - Quantity (bu) = round(yieldPerAcre * zoneAcres * quantityFactor), where
  yieldPerAcre = yieldPotentialPerAcre * cumulativeQuality * harvestEfficiency
  - delaySpoilagePerDay * daysDelayed (floored at 0).
@@ -43,7 +46,7 @@ import {
   isFlowerCropId,
 } from './flower-contract.ts';
 import { type FlowerQualityState, isFlowerGrade } from './flower-quality.ts';
-import { GRADE_DISCOUNTS } from './grade-discounts.ts';
+import { GRADE_DISCOUNTS, worstGrade } from './grade-discounts.ts';
 import {
   harvestGrade,
   harvestToInventory,
@@ -919,6 +922,26 @@ export interface ZoneHarvestInput {
   readonly daysDelayed?: number;
   readonly crackedGrainPct?: number;
   readonly combineLossPct?: number;
+  /** Moisture-coupled field loss share (percent); applied once in the yield formula. */
+  readonly fieldLossPct?: number;
+  /** Crop-aware harvest-grade ceiling (percent moisture); defaults to the zone constant. */
+  readonly gradeCeilingPct?: number;
+  /** Crop-aware minimum test weight for the grade ladder; defaults to 54. */
+  readonly minTestWeightLbPerBu?: number;
+  /** Crop-aware US No. 1 test-weight floor; defaults to 58. */
+  readonly topGradeFloorLbPerBu?: number;
+  /** Worst-wins grade from settlement overlay, disease and sprout ceilings. */
+  readonly gradeCeiling?: string | null;
+  /** Multiplier from harvest quality, disease, sprout and contract settlement. */
+  readonly valueFactor?: number;
+  /** Cracked-grain dockage charged against the per-unit value, cents. */
+  readonly dockageCentsPerUnit?: number;
+  /** Immutable storage-quality snapshot stamped on the lot. */
+  readonly storageQuality?: InventoryStorageQualityState;
+  /** Wet-harvest sprout damage persisted on the lot. */
+  readonly sproutDamagePct?: number;
+  /** Fusarium/DON risk persisted on the lot. */
+  readonly donRiskPct?: number;
 }
 
 /** A per-zone commodity lot with grade/moisture/dock provenance. */
@@ -980,6 +1003,45 @@ function assertFlowerCutRolloverReplay(
   ) {
     throw new TypeError('FLOWER_CULL_SETTLEMENT_LOST');
   }
+}
+
+/**
+ * Per-zone harvested yield shared by the lot mint and the settlement helper.
+ * Purpose: moisture-coupled loss, combine loss and delay spoilage must be
+ * applied exactly once on the same numbers whether the caller is minting the
+ * lot or reconciling its nutrient export. Owner: crop zones; Sync: keep this
+ * the only yield formula for the zoned harvest path.
+ */
+export function zoneHarvestYieldPerAcre(
+  stand: CropStand,
+  input: {
+    readonly harvestEfficiency?: number;
+    readonly delaySpoilageBuPerDay?: number;
+    readonly daysDelayed?: number;
+    readonly combineLossPct?: number;
+    readonly fieldLossPct?: number;
+  } = {},
+): {
+  readonly biologicalYieldPerAcre: number;
+  readonly harvestedYieldPerAcre: number;
+} {
+  const efficiency = input.harvestEfficiency ?? 0.97;
+  const spoilage = isFlowerCropId(stand.cropId)
+    ? 0
+    : (input.delaySpoilageBuPerDay ?? 0.5) * Math.max(0, input.daysDelayed ?? 0);
+  const biologicalYieldPerAcre =
+    stand.biologicalYieldPerAcre ??
+    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
+  const keepFactor =
+    (1 - Math.max(0, Math.min(100, input.combineLossPct ?? 0)) / 100) *
+    (1 - Math.max(0, Math.min(100, input.fieldLossPct ?? 0)) / 100);
+  const harvestedYieldPerAcre = Math.max(
+    0,
+    Math.round(
+      (biologicalYieldPerAcre * efficiency * keepFactor - spoilage) * 1000,
+    ) / 1000,
+  );
+  return { biologicalYieldPerAcre, harvestedYieldPerAcre };
 }
 
 /**
@@ -1068,27 +1130,31 @@ export function harvestZone(
       `FLOWER_QUALITY_MISSING: zone ${input.zoneId} has no flower quality snapshot`,
     );
   }
-  const efficiency = input.harvestEfficiency ?? 0.97;
   const daysDelayed = input.daysDelayed ?? 0;
-  const spoilage = isFlower
-    ? 0
-    : (input.delaySpoilageBuPerDay ?? 0.5) * Math.max(0, daysDelayed);
-  const bioYield =
-    stand.biologicalYieldPerAcre ??
-    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
-  const yieldPerAcre = Math.max(
-    0,
-    Math.round(
-      (bioYield * efficiency * (1 - (input.combineLossPct ?? 0) / 100) -
-        spoilage) *
-        1000,
-    ) / 1000,
-  );
+  const {
+    biologicalYieldPerAcre: bioYield,
+    harvestedYieldPerAcre: yieldPerAcre,
+  } = zoneHarvestYieldPerAcre(stand, {
+    ...(input.harvestEfficiency === undefined
+      ? {}
+      : { harvestEfficiency: input.harvestEfficiency }),
+    ...(input.delaySpoilageBuPerDay === undefined
+      ? {}
+      : { delaySpoilageBuPerDay: input.delaySpoilageBuPerDay }),
+    daysDelayed,
+    ...(input.combineLossPct === undefined
+      ? {}
+      : { combineLossPct: input.combineLossPct }),
+    ...(input.fieldLossPct === undefined
+      ? {}
+      : { fieldLossPct: input.fieldLossPct }),
+  });
   const phiViolated = false; // blocked above; harvest here is post-PHI by construction
   void phiViolated;
   const testWeight =
-    input.testWeight ??
-    54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality));
+    input.testWeight === undefined
+      ? 54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality))
+      : input.testWeight;
   const moisture = input.moisturePct ?? null;
   const cracked = input.crackedGrainPct ?? 0;
   // Purpose: an ornamental bunch carries the quality agent's florist grade and
@@ -1113,22 +1179,43 @@ export function harvestZone(
     grade = input.flowerGrade ?? null;
     dockRate = GRADE_DISCOUNTS[grade ?? ''] ?? 0;
   } else {
+    const gradeCeilingPct = input.gradeCeilingPct ?? ZONE_SAFE_MOISTURE_PCT;
+    const minTestWeight = input.minTestWeightLbPerBu ?? 54;
+    const topGradeFloor = input.topGradeFloorLbPerBu ?? 58;
+    let ladderGrade: string | null;
     if (cracked > 0.08) {
-      grade = 'sample';
-    } else if (moisture !== null && moisture > ZONE_SAFE_MOISTURE_PCT) {
-      grade = 'high moisture';
-    } else if (testWeight < 54) {
-      grade = 'light test weight';
+      ladderGrade = 'sample';
+    } else if (moisture !== null && moisture > gradeCeilingPct) {
+      ladderGrade = 'high moisture';
+    } else if (testWeight !== null && testWeight < minTestWeight) {
+      ladderGrade = 'light test weight';
     } else {
-      grade = harvestGrade(moisture ?? 13.5, testWeight);
+      ladderGrade = harvestGrade(
+        moisture ?? 13.5,
+        testWeight ?? minTestWeight,
+        gradeCeilingPct,
+        minTestWeight,
+        topGradeFloor,
+      );
     }
-    dockRate = grade === 'sample' ? 0.12 : grade === 'high moisture' ? 0.06 : 0;
+    // Settlement ceilings (sprout/DON/overlay) are worst-wins over the ladder.
+    grade = worstGrade([ladderGrade, input.gradeCeiling ?? null]);
+    dockRate =
+      grade === 'sample'
+        ? 0.12
+        : grade === 'high moisture'
+          ? 0.06
+          : (GRADE_DISCOUNTS[grade ?? ''] ?? 0);
   }
+  const valueFactor = Math.max(0, input.valueFactor ?? 1);
   const valueCentsPerUnit = Math.max(
     0,
-    Math.round(input.referencePriceCentsPerUnit * (1 - dockRate)),
+    Math.round(input.referencePriceCentsPerUnit * (1 - dockRate) * valueFactor) -
+      Math.max(0, Math.round(input.dockageCentsPerUnit ?? 0)),
   );
-  const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}${cutNumber === undefined ? '' : `-cut${cutNumber}`}`;
+  const cutSuffix = cutNumber === undefined ? '' : `-cut${cutNumber}`;
+  const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}-Y${input.yearIndex}${cutSuffix}`;
+  const storageQuality = input.storageQuality ?? flowerStorageQuality;
   const base = harvestToInventory({
     id: lotId,
     cropId: stand.cropId,
@@ -1138,19 +1225,29 @@ export function harvestZone(
       ? { moisturePct: null, testWeight: null }
       : {
           ...(moisture === null ? {} : { moisturePct: moisture }),
-          testWeight: Math.round(testWeight * 10) / 10,
+          testWeight:
+            testWeight === null ? null : Math.round(testWeight * 10) / 10,
         }),
     grade,
     valueCentsPerUnit,
-    ...(flowerStorageQuality === undefined
+    ...(input.combineLossPct === undefined
       ? {}
-      : { storageQuality: flowerStorageQuality }),
+      : { combineLossApplied: true }),
+    ...(storageQuality === undefined ? {} : { storageQuality }),
+    ...(input.sproutDamagePct === undefined
+      ? {}
+      : { sproutDamagePct: input.sproutDamagePct }),
+    ...(input.donRiskPct === undefined ? {} : { donRiskPct: input.donRiskPct }),
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
       biologicalYieldPerAcre: bioYield,
       harvestedYieldPerAcre: yieldPerAcre,
       cumulativeDailyQuality: stand.cumulativeQuality,
       qualityHistory: stand.qualityHistory,
+      ...(input.combineLossPct === undefined || input.combineLossPct <= 0
+        ? {}
+        : { rotorLossPct: input.combineLossPct }),
+      ...(cracked <= 0 ? {} : { crackedGrainPct: cracked }),
     },
   });
   const lot: ZoneCommodityLot = {

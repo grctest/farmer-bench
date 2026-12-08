@@ -77,12 +77,12 @@ import {
   recordTreatment,
 } from '../../engine/livestock-health.ts';
 import {
+  applyWoolClip,
   disposalClock,
   issueVetScriptForState,
   LATE_DISPOSAL_FINE_CENTS,
   recordFootbath,
   SHEAR_HEAT_RELIEF_MONTHS,
-  shearingYield,
   stockWaterOutage,
   VET_VISIT_FEE_CENTS,
   vetScriptFor,
@@ -622,49 +622,19 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        // Shearing is committable and rewarded: wool lands in product
-        // stores, and shearing before heat cuts flystrike habitat.
+        // Shearing is committable and rewarded: the clip becomes exactly one
+        // wool lot through the shared clip authority (never a lot plus a
+        // collectable bucket), and shearing before heat cuts flystrike
+        // habitat. The grade is read from the pre-shear herd.
         let woolLb = 0;
-        if (
-          rawTask === 'shear' &&
-          herd.speciesId === 'sheep' &&
-          herd.woolLastShearYearIndex !== state.clock.yearIndex
-        ) {
-          const yieldInfo = shearingYield(herd.head);
-          woolLb = yieldInfo.woolLb;
+        if (rawTask === 'shear' && herd.speciesId === 'sheep') {
           const woolGrade = woolGradeForHerd(herd, state.clock);
-          const woolValueCents = yieldInfo.valueCentsAtPrice(
-            WOOL_CENTS_PER_LB * gradeMultiplier(woolGrade),
-          );
-          next = {
-            ...next,
-            inventory: [
-              ...next.inventory,
-              {
-                id: `WOOL-${state.clock.yearIndex}-${herdId}`,
-                productId: 'wool',
-                quantity: woolLb,
-                unit: 'lb',
-                valueCents: woolValueCents,
-                grade: woolGrade,
-              },
-            ],
-            livestock: next.livestock.map((candidate) =>
-              candidate.id === herdId
-                ? {
-                    ...candidate,
-                    productUnits: (candidate.productUnits ?? 0) + woolLb,
-                    productUnitsByProductId: {
-                      ...(candidate.productUnitsByProductId ?? {}),
-                      wool:
-                        (candidate.productUnitsByProductId?.['wool'] ?? 0) +
-                        woolLb,
-                    },
-                    woolLastShearYearIndex: state.clock.yearIndex,
-                  }
-                : candidate,
-            ),
-          };
+          const clip = applyWoolClip(next, herdId, state.clock, {
+            grade: woolGrade,
+            priceCentsPerLb: WOOL_CENTS_PER_LB * gradeMultiplier(woolGrade),
+          });
+          woolLb = clip.woolLb;
+          next = clip.state;
         }
         // Disposal clock: dead stock leaves inside 24-72 h. Timely removal
         // is routine; stale deaths with no disposal record are fined.

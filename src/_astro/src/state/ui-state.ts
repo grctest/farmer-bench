@@ -1,7 +1,7 @@
 import { persistentAtom } from '@nanostores/persistent';
 
 type Theme = 'light' | 'dark' | 'system';
-export type LaunchMode = 'none' | 'human' | 'ai';
+export type LaunchMode = 'none' | 'human' | 'ai' | 'game';
 type Density = 'comfortable' | 'compact';
 
 function booleanCodec(initial: boolean) {
@@ -60,7 +60,13 @@ export const seedVisibilityStore = persistentAtom<boolean>(
 export const lastModeStore = persistentAtom<LaunchMode>(
   'farmbench:last-mode',
   'none',
-  { ...enumCodec<LaunchMode>('none', ['none', 'human', 'ai']) },
+  { ...enumCodec<LaunchMode>('none', ['none', 'human', 'ai', 'game']) },
+);
+
+export const devModeStore = persistentAtom<boolean>(
+  'farmbench:dev-mode',
+  false,
+  booleanCodec(false),
 );
 
 export const favoriteToolsStore = persistentAtom<string[]>(

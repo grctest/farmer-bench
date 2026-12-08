@@ -701,9 +701,14 @@ describe('shearing is committable and rewarded', () => {
     const shorn = invoke(state, { herdId: 'H-SH', task: 'shear' });
     expect(shorn.code).toBe('OK');
     expect((shorn.data as { woolLb: number }).woolLb).toBe(80);
+    // The clip is the fleece: one wool lot is minted and the collectable
+    // bucket is consumed, so it is not double-credited.
     expect(
-      shorn.state.livestock.find((herd) => herd.id === 'H-SH')?.productUnits,
-    ).toBe(80);
+      shorn.state.livestock.find((herd) => herd.id === 'H-SH')?.productUnits ?? 0,
+    ).toBe(0);
+    expect(
+      shorn.state.inventory.filter((lot) => lot.productId === 'wool'),
+    ).toHaveLength(1);
     expect((shorn.data as { heatRelief: boolean }).heatRelief).toBe(true);
   });
 });

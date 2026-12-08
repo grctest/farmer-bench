@@ -1,4 +1,5 @@
 import { $catalog, $runs, $seasons } from '@/api/queries';
+import { withErrorBoundary } from '@/components/common/error-boundary';
 import { useStore } from '@/hooks/use-store';
 import { type LaunchMode, lastModeStore } from '@/state/ui-state';
 
@@ -85,7 +86,7 @@ function ModeLink({
   );
 }
 
-export function ModeChooser() {
+function ModeChooserInner() {
   const last = useStore(lastModeStore);
   const runs = useStore($runs);
   const seasons = useStore($seasons);
@@ -95,12 +96,20 @@ export function ModeChooser() {
     <div className="space-y-5">
       <div className="flex flex-wrap gap-3">
         <ModeLink
+          href="/game"
+          mode="game"
+          eyebrow="Guided farm"
+          title="Run the farm"
+          detail="Crops · Animals · Objectives"
+          primary
+        />
+        <ModeLink
           href="/play"
           mode="human"
-          eyebrow="Human control"
+          eyebrow="Manual control"
           title="Take the wheel"
-          detail="Manual play · every tool"
-          primary
+          detail="Tools · Batch · Inspect"
+          primary={false}
         />
         <ModeLink
           href="/ai"
@@ -139,3 +148,5 @@ export function ModeChooser() {
     </div>
   );
 }
+
+export const ModeChooser = withErrorBoundary(ModeChooserInner, 'Mode chooser');

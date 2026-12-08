@@ -1,4 +1,5 @@
 import { $config } from '@/api/queries';
+import { withErrorBoundary } from '@/components/common/error-boundary';
 import {
   Card,
   CardContent,
@@ -9,18 +10,19 @@ import {
 import { useStore } from '@/hooks/use-store';
 import {
   densityStore,
+  devModeStore,
   eventRailStore,
   seedVisibilityStore,
   themeStore,
 } from '@/state/ui-state';
 
-export function SettingsScreen() {
+function SettingsScreenInner() {
   const config = useStore($config);
   const theme = useStore(themeStore);
   const density = useStore(densityStore);
   const eventRail = useStore(eventRailStore);
   const seedVisibility = useStore(seedVisibilityStore);
-
+  const devMode = useStore(devModeStore);
 
   return (
     <div className="space-y-6">
@@ -118,6 +120,26 @@ export function SettingsScreen() {
           />
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Developer</CardTitle>
+          <CardDescription>
+            Inspection aids for debugging, off by default.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <Toggle
+            label="Show tool inspection in Guided Farm"
+            checked={devMode}
+            onChange={(value) => devModeStore.set(value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            When enabled, the guided farm exposes the underlying tool calls in a
+            dialog. It does not change the run.
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -197,3 +219,8 @@ function Toggle({
     </label>
   );
 }
+
+export const SettingsScreen = withErrorBoundary(
+  SettingsScreenInner,
+  'Settings',
+);

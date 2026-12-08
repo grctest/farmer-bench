@@ -23,7 +23,6 @@ import type {
   SessionDetail,
   SessionView,
   TimelineView,
-  ToolView,
   TranscriptView,
   TurnResultView,
   TurnSubmission,
@@ -274,18 +273,6 @@ export const api = {
       `/sessions/${encodeURIComponent(sessionId)}/advance`,
       { method: 'POST', body: jsonBody({ to }) },
     ),
-  listSessionTools: (
-    sessionId: string,
-    filter: { domain?: string; phase?: string; available?: boolean } = {},
-  ) => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(filter)) {
-      if (value !== undefined) params.set(key, String(value));
-    }
-    return request<{ tools: ToolView[] }>(
-      `/sessions/${encodeURIComponent(sessionId)}/tools?${params.toString()}`,
-    );
-  },
   getSessionHistory: (
     sessionId: string,
     query: { offset?: number; limit?: number } = {},

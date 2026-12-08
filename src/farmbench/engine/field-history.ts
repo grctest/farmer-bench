@@ -16,22 +16,36 @@ export interface FieldHistoryRecord {
 }
 
 /**
- * Appends a record, keeping only the most recent four seasons. `yieldPerAcre`
- * is optional so the same helper seeds a planting (no yield yet) as well as a
- * harvested season.
+ * Writes a record, keeping only the most recent four seasons. The year key is
+ * authoritative: a record for a year already in the series replaces that
+ * season (latest crop wins) instead of appending a second row, so a legitimate
+ * double crop (terminated cover then a cash crop, or wheat then double-crop
+ * soybean) never collides with the one-row-per-year history invariant.
+ * `yieldPerAcre` is optional so the same helper seeds a planting (no yield yet)
+ * as well as a harvested season.
  */
 export function withFieldHistory<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
 >(field: T, cropId: string, yearIndex: number, yieldPerAcre?: number): T {
-  const history = [
-    ...(field.fieldHistory ?? []),
-    {
-      cropId,
-      yearIndex,
-      ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
-    },
-  ].slice(-4);
-  return { ...field, fieldHistory: history };
+  const record: FieldHistoryRecord = {
+    cropId,
+    yearIndex,
+    ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
+  };
+  const history: FieldHistoryRecord[] = [];
+  let replaced = false;
+  for (const entry of field.fieldHistory ?? []) {
+    if (entry.yearIndex !== yearIndex) {
+      history.push(entry);
+      continue;
+    }
+    if (!replaced) {
+      history.push(record);
+      replaced = true;
+    }
+  }
+  if (!replaced) history.push(record);
+  return { ...field, fieldHistory: history.slice(-4) };
 }
 
 /**
@@ -77,7 +91,9 @@ function legumePredecessorQualityCredit(
  * Appends a field history row at most once per crop-year. Purpose: a lifecycle
  * agent may call this after every repeat cut without flooding the bounded four-
  * season store. Owner: engine/field-history; Sync: delegates to
- * `withFieldHistory` when the year is new and is a no-op otherwise.
+ * `withFieldHistory` when the crop-year is new and is a no-op otherwise; a
+ * different crop in the same year replaces that season through the
+ * year-authoritative writer.
  */
 export function withFieldHistoryOncePerCropYear<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },

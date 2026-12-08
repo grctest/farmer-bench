@@ -548,11 +548,18 @@ export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
         field.cropStand !== undefined,
       );
       if (credit === null || credit.creditedKgHa <= 0) return test;
-      soil = applyNutrientFlux(soil, {
-        applied: { nitrogenKgHa: credit.creditedKgHa },
-        cropUptake: {},
-        losses: {},
-      });
+      const nitrateGapKgHa = Math.max(
+        0,
+        credit.measuredKgHa - soil.nitrateNitrogenKgHa,
+      );
+      const appliedKgHa = Math.min(credit.creditedKgHa, nitrateGapKgHa);
+      if (appliedKgHa > 0) {
+        soil = applyNutrientFlux(soil, {
+          applied: { nitrogenKgHa: appliedKgHa },
+          cropUptake: {},
+          losses: {},
+        });
+      }
       credited = true;
       return {
         ...test,

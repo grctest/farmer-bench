@@ -15,7 +15,7 @@ import {
 } from './food-safety.ts';
 import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { fleeceConditionGrade } from './livestock-husbandry.ts';
+import { applyWoolClip, fleeceConditionGrade } from './livestock-husbandry.ts';
 import {
   AQUACULTURE_SEASON_CHAIN,
   POND_SEASON_END_DAY,
@@ -270,10 +270,7 @@ export function shearWool(
   herdId: string,
   clock: SimClock,
 ): AnimalEnterpriseResult {
-  const index = state.livestock.findIndex(
-    (candidate) => candidate.id === herdId,
-  );
-  const herd = state.livestock[index];
+  const herd = state.livestock.find((candidate) => candidate.id === herdId);
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   if (herd.speciesId !== 'sheep') {
     return { ok: false, code: 'WRONG_SPECIES' };
@@ -282,37 +279,20 @@ export function shearWool(
     return { ok: false, code: 'ALREADY_SHEARED' };
   }
   if (herd.head <= 0) return { ok: false, code: 'EMPTY_HERD' };
-  const quantityLb = Math.round((herd.head * WOOL_KG_PER_HEAD) / KG_PER_LB);
   const grade = woolGradeForHerd(herd, clock);
-  const valueCents = Math.round(
-    quantityLb * WOOL_CENTS_PER_LB * gradeMultiplier(grade),
-  );
   const cared = recordCareTask(state, herdId, 'shear', clock);
-  const caredHerd = cared.livestock[index] ?? herd;
-  const livestock = [...cared.livestock];
-  livestock[index] = {
-    ...caredHerd,
-    woolLastShearYearIndex: clock.yearIndex,
-  };
+  const clip = applyWoolClip(cared, herdId, clock, {
+    grade,
+    priceCentsPerLb: WOOL_CENTS_PER_LB * gradeMultiplier(grade),
+  });
+  if (clip.code !== 'OK') {
+    return { ok: false, code: clip.code };
+  }
   return {
     ok: true,
-    quantity: quantityLb,
+    quantity: clip.woolLb,
     revenueCents: 0,
-    state: {
-      ...cared,
-      livestock,
-      inventory: [
-        ...cared.inventory,
-        {
-          id: `WOOL-${clock.yearIndex}-${herdId}`,
-          productId: 'wool',
-          quantity: quantityLb,
-          unit: 'lb',
-          valueCents,
-          grade,
-        },
-      ],
-    },
+    state: clip.state,
   };
 }
 

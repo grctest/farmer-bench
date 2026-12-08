@@ -16,6 +16,7 @@ import type { FarmState } from './state/types.ts';
 import {
   appendInstructionAudit,
   nextAuditId,
+  retireSettledTaskAssignments,
   scoreTaskInstruction,
   TASK_KIND_SPECS,
   upsertWorkerSeam,
@@ -422,8 +423,12 @@ export function advanceDelegationNight(
   seed = 'farmbench',
 ): FarmState {
   const seeded = advanceStandingDuties(state, seed);
-  const tasks = seeded.taskAssignments;
-  if (tasks === undefined) return seeded;
+  // Retire settled history before closing today's overdue work: tickets closed
+  // below must survive to this Night's performance pass. Retention stays well
+  // under the hard state bound, so normal operation never reaches it.
+  const retired = retireSettledTaskAssignments(seeded);
+  const tasks = retired.taskAssignments;
+  if (tasks === undefined) return retired;
   let changed = false;
   const advanced = tasks.map((task) => {
     if (
@@ -440,7 +445,7 @@ export function advanceDelegationNight(
     changed = true;
     const critical = TASK_KIND_SPECS[task.kind]?.critical === true;
     const managerId = task.managerId ?? ORG_OWNER_ID;
-    const managerSeam = seeded.workerSeams?.find(
+    const managerSeam = retired.workerSeams?.find(
       (seam) => seam.workerId === managerId && seam.autoVerify === true,
     );
     const reviewFloor = managerSeam?.reviewThreshold ?? 0;
@@ -449,7 +454,7 @@ export function advanceDelegationNight(
       task.reviewState === undefined &&
       managerId !== ORG_OWNER_ID &&
       managerSeam !== undefined &&
-      taskReviewScore(seeded, task) >= reviewFloor;
+      taskReviewScore(retired, task) >= reviewFloor;
     const failed = critical && task.reviewState === undefined && !autoVerified;
     return {
       ...task,
@@ -463,8 +468,8 @@ export function advanceDelegationNight(
     };
   });
   let next: FarmState = changed
-    ? { ...seeded, taskAssignments: advanced }
-    : seeded;
+    ? { ...retired, taskAssignments: advanced }
+    : retired;
   for (let index = 0; index < advanced.length; index += 1) {
     const updated = advanced[index];
     const prior = tasks[index];

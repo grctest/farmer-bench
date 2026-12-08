@@ -177,3 +177,26 @@ Phase 5-6 are what turns "correct" into "convincing".
 | RC8 invariant leakage | W0.4, W2.1, W2.3, W2.4 |
 | RC9 energy lifecycle | W3.3 |
 | RC10 land finance | W1.4 |
+
+## 9. Implementation progress (this session)
+
+| Workstream | Status | Evidence |
+|---|---|---|
+| W0.1 regression harness | partial | New focused suites under `tests/unit/.../enh-*.test.ts` (50 tests) |
+| W1.1 once-keys | started | custom-hire now keys on persisted completion evidence; apiary deposit uses ledger once-keys |
+| W1.2 cancel/delete reversal | started | pollination `cancel_contract` posts an exactly-once refund and accept refuses a re-deposit |
+| W1.3 evidence-gated payouts | started | prevented planting requires unplanted/unharvested acres, persists acre/policy markers, re-checks at settlement |
+| W1.4 loan lifecycle | started | financed `buy_land` registers a `TermLoanState`; `sell_land` retires it and nets the payoff |
+| W1.5 NAV marks | started | auction win marks at amount paid; dads-place reserve reconciled to parcel value |
+| W1.6 distress gates | done | emergency micro-loan now requires distress instead of rejecting it |
+| W2.2 unique IDs | started | zone harvest lot ids are year-scoped |
+| W2.3 persisted-state invariants | started | MMP filing records effective AU; handler RangeErrors became envelopes |
+| W3.1 shared harvest settlement | started | zoned harvest now settles moisture, test weight, combine loss, storage quality, straw, nutrient export, sprout/DON, contract factor |
+| W4.1 schema honesty | started | declared-schema tools are alias-expanded for validation (fixes a core `buy_land` rejection) |
+| W4.4 heat thresholds | started | dome arming (5 hot days) is decoupled from per-crop flowering heat-kill |
+| W2.1 handler exceptions | started | field-work input errors and missing-seed errors return validation envelopes |
+
+Validation at this checkpoint: all 50 `enh-*` tests pass; `tsc --noEmit` shows the same 58
+pre-existing errors as the baseline (none in changed files). The remaining Medium/Low tail and the
+entity-specific Criticals listed in section 3 still need their own workstream passes; the
+pre-enhancement backup and the per-report findings remain the source of record.

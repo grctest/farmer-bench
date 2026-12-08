@@ -1211,8 +1211,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         if (position === undefined) {
           return { state, code: 'UNKNOWN_POSITION', data: { positionId } };
         }
-        // Engine nightly mark: the deferred quote converges to spot on expiry,
-        // so a mid-life close no longer settles at the current spot outright.
+        // Engine futures mark: the same term-structure quote authority as
+        // entry, so a mid-life close settles at the contract's own quote and a
+        // same-instant round trip settles flat.
         const exitPrice = futuresMarkPriceCents(
           market,
           position,

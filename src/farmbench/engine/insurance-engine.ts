@@ -443,6 +443,91 @@ export function preventedPlantingClaimKey(
   return `pp_claim:${encodeURIComponent(policyId)}:${encodeURIComponent(eventId)}:${yearIndex}`;
 }
 
+/**
+ * Per-claim funds key for the acres a prevented-planting claim consumed.
+ * Purpose: the filing path persists the claimed acres here and settlement
+ * re-reads them, so a stand or harvest recorded after filing drops the item
+ * instead of minting an indemnity. Owner: engine. Sync: keyed on
+ * `preventedPlantingDedupeKey`, the same policy/event/year identity as
+ * `preventedPlantingPaidKey`, so replay, settlement and the cumulative ledger
+ * agree.
+ */
+export function preventedPlantingAcresKey(dedupeKey: string): string {
+  if (dedupeKey.length === 0) {
+    throw new RangeError('prevented-planting dedupe key must not be empty');
+  }
+  return `pp_acres:${dedupeKey}`;
+}
+
+/**
+ * Funds key for the prevented-planting acres already consumed on one
+ * crop-year acreage pool.
+ * Purpose: RMA prevented planting is one coverage per crop year, so the cap
+ * is shared by every event and every policy drawing on the same filed acreage
+ * report instead of resetting per event or per policy. Owner: engine. Sync:
+ * keyed by crop and year only; the filing path increments it and the per-claim
+ * acres marker records which claim consumed the pool.
+ */
+export function preventedPlantingCumulativeKey(
+  crop: string,
+  yearIndex: number,
+): string {
+  if (crop.length === 0) {
+    throw new RangeError('prevented-planting crop must not be empty');
+  }
+  return `pp_claimed:${encodeURIComponent(crop)}:${yearIndex}`;
+}
+
+/**
+ * Funds key for the prevented-planting acres already consumed on one policy
+ * in one crop year.
+ * Purpose: a single policy must not pay several events up to the filed
+ * acreage when its own insured acreage is smaller. Owner: engine. Sync: keyed
+ * by the same encoded policy id as `preventedPlantingClaimKey`.
+ */
+export function preventedPlantingPolicyAcresKey(
+  policyId: string,
+  yearIndex: number,
+): string {
+  if (policyId.length === 0) {
+    throw new RangeError('prevented-planting policy id must not be empty');
+  }
+  return `pp_policy:${encodeURIComponent(policyId)}:${yearIndex}`;
+}
+
+/**
+ * Why the crop's acres no longer resolve to unplanted ground, or null when
+ * they do.
+ * Purpose: the same gate runs when a claim is filed and again when it settles,
+ * so planting or harvesting after filing drops the scheduled indemnity.
+ * Owner: engine. Sync: reads the crop-stand and harvest-log seams that
+ * `indemnityCentsFromPolicy` already treats as planted acres.
+ */
+export function preventedPlantingAcresBlock(
+  state: FarmState,
+  crop: string,
+  yearIndex: number,
+): {
+  readonly code: 'CROP_PLANTED' | 'CROP_HARVESTED';
+  readonly acres: number;
+} | null {
+  let standAcres = 0;
+  for (const field of state.fields) {
+    if (field.cropStand?.cropId === crop) standAcres += field.acres;
+  }
+  if (standAcres > 0) return { code: 'CROP_PLANTED', acres: standAcres };
+  let harvestedAcres = 0;
+  for (const entry of state.harvestLog ?? []) {
+    if (entry.cropId === crop && entry.yearIndex === yearIndex) {
+      harvestedAcres += entry.acres;
+    }
+  }
+  if (harvestedAcres > 0) {
+    return { code: 'CROP_HARVESTED', acres: harvestedAcres };
+  }
+  return null;
+}
+
 /** Settles due prevented-planting payments as other-income indemnity. */
 export function settleDuePreventedPlanting(
   state: FarmState,
@@ -486,6 +571,51 @@ export function settleDuePreventedPlanting(
             phase: clock.phase,
             code: 'PREVENTED_PLANTING_DUPLICATE',
             message: `Duplicate prevented-planting settlement skipped: ${item.id}`,
+          },
+        ],
+      };
+      continue;
+    }
+    const crop = item.productId ?? 'corn';
+    const blocked = preventedPlantingAcresBlock(next, crop, clock.yearIndex);
+    // The persisted claim is the acre marker written at filing. Re-read it so
+    // a crafted item with no filed claim (or one whose acres were since
+    // planted) settles nothing; legacy items without a marker fall back to the
+    // scheduled quantity.
+    const persistedAcres =
+      dedupeKey === null
+        ? item.quantity
+        : (next.programsState?.funds?.[
+            preventedPlantingAcresKey(dedupeKey)
+          ] ?? item.quantity);
+    if (
+      blocked !== null ||
+      persistedAcres === undefined ||
+      persistedAcres <= 0
+    ) {
+      const reason =
+        blocked === null
+          ? 'no persisted claim for the acres'
+          : blocked.code === 'CROP_PLANTED'
+            ? `${blocked.acres} acres of ${crop} stand`
+            : `${blocked.acres} harvested acres of ${crop}`;
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter(
+          (scheduledItem) => scheduledItem.id !== item.id,
+        ),
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-PREVENTED-PLANTING-UNPLANTED-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code:
+              blocked === null
+                ? 'PREVENTED_PLANTING_CLAIM_MISSING'
+                : 'PREVENTED_PLANTING_ACRES_PLANTED',
+            message: `Prevented-planting indemnity dropped for ${item.id}: ${reason}`,
           },
         ],
       };

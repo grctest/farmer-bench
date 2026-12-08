@@ -523,11 +523,14 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           purchasePriceCentsPerAcre: parcel.purchase_price_cents_per_acre,
           acres: parcel.acres,
         });
+        // The catalog quote is an upper bound on the NAV mark: a won lot
+        // books at most the cash paid (bid plus closing costs), so a
+        // discounted reserve cannot mint instant NAV.
         const marketValueCents =
           Number.isSafeInteger(catalogMarketValueCents) &&
           catalogMarketValueCents > 0
-            ? catalogMarketValueCents
-            : (definition.reserve_price_cents ?? definition.opening_bid_cents);
+            ? Math.min(catalogMarketValueCents, totalCents)
+            : totalCents;
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,

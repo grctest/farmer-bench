@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
 import { $seasonDetail, $seasons, selectedSeasonId } from '@/api/queries';
 import type { LeaderboardView, SeasonProgressEventView } from '@/api/types.ts';
+import { withErrorBoundary } from '@/components/common/error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,7 +25,7 @@ import {
 
 const TABS: readonly SeasonTab[] = ['summary', 'leaderboard', 'progress'];
 
-export function SeasonsScreen() {
+function SeasonsScreenInner() {
   const [query, setLocalQuery] = useState<SeasonQuery>({});
   const seasons = useStore($seasons);
   const detail = useStore($seasonDetail);
@@ -356,3 +357,5 @@ function SeasonProgress({ seasonId }: { seasonId: string }) {
     </Card>
   );
 }
+
+export const SeasonsScreen = withErrorBoundary(SeasonsScreenInner, 'Seasons');

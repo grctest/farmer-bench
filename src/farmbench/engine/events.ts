@@ -527,8 +527,13 @@ export const HEAT_DOME_TRIGGER_BAND_C = {
 } as const;
 /** Minimum temperature that counts toward a heat-dome trigger. */
 export const HEAT_DOME_TRIGGER_TEMP_C = 32;
-/** Consecutive hot days required to arm a calibrated heat dome. */
-export const HEAT_DOME_REQUIRED_HOT_DAYS = 1;
+/**
+ * Consecutive hot days required to arm a calibrated heat dome.
+ * Purpose: dome arming only. Crop flowering heat-kill reads the per-crop
+ * `minimumHotDays` in FLOWERING_HEAT_RULES, so changing this threshold cannot
+ * also change crop damage.
+ */
+export const HEAT_DOME_REQUIRED_HOT_DAYS = 5;
 /** Catalog duration floor for a sustained heat-dome event. */
 export const HEAT_DOME_MIN_DURATION_TICKS = 20;
 
@@ -536,6 +541,10 @@ export function heatDomeHotDayThresholdC(): number {
   return Math.max(HEAT_DOME_TRIGGER_BAND_C.minC, HEAT_DOME_TRIGGER_TEMP_C);
 }
 
+/**
+ * Heat-dome arming band.
+ * `requiredHotDays` is the dome threshold, not a crop heat-kill threshold.
+ */
 export function heatDomeTriggerBand(): {
   readonly triggerTempC: number;
   readonly minC: number;

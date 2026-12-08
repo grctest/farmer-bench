@@ -31,6 +31,7 @@ import {
   MACHINE_SERVICE_DISTANCE_KM,
   MACHINE_SERVICE_INTERVAL_HOURS,
   refuelTank,
+  splitGrainLotForUnload,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
 import {
@@ -42,6 +43,7 @@ import {
   drainSprayerForLayUp,
   hygieneFor,
 } from '../../engine/sprayer-hygiene.ts';
+import type { InventoryLotState } from '../../engine/state/storage-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   storageCapacityAvailable,
@@ -597,7 +599,7 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
     action: 'unload_grain',
     phase: 'M/A/E',
     description:
-      'Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate.',
+      'Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -686,42 +688,56 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
           )
           .map((order) => `L-${order.id}`),
       );
-      const onboardLots = state.inventory.filter(
-        (lot) =>
-          onboardLotIds.has(lot.id) &&
-          lot.storageStructureId === undefined &&
-          lot.unit === 'bu',
-      );
-      if (onboardLots.length === 0) {
+      // A split remainder keeps its lineage stamp, so it still resolves to the
+      // harvest order that filled the tank after any number of partial unloads.
+      const isOnboardLot = (lot: InventoryLotState): boolean =>
+        lot.storageStructureId === undefined &&
+        lot.unit === 'bu' &&
+        (onboardLotIds.has(lot.id) ||
+          (lot.grainTankRemainderOf !== undefined &&
+            onboardLotIds.has(lot.grainTankRemainderOf)));
+      const onboardBu = state.inventory
+        .filter(isOnboardLot)
+        .reduce((total, lot) => total + lot.quantity, 0);
+      if (onboardBu <= 0) {
         return {
           state,
           code: 'NO_GRAIN_TO_UNLOAD',
           data: { machineId, grainTankBu: held },
         };
       }
+      // Move exactly what leaves the tank: never more than the request and
+      // never more than the onboard lots hold. A tank counter above the lots
+      // (harvest caps it at capacity) stays behind instead of minting grain.
+      const targetBu = Math.min(requested, onboardBu);
       const unloadedIds = new Set<string>();
+      const remainders: InventoryLotState[] = [];
+      const inventory: InventoryLotState[] = [];
       let movedBu = 0;
-      for (const lot of onboardLots) {
-        if (movedBu >= requested) break;
-        unloadedIds.add(lot.id);
-        movedBu += lot.quantity;
+      for (const lot of state.inventory) {
+        const take = isOnboardLot(lot)
+          ? Math.min(targetBu - movedBu, lot.quantity)
+          : 0;
+        if (take <= 0) {
+          inventory.push(lot);
+          continue;
+        }
+        const split = splitGrainLotForUnload(lot, take, [
+          ...state.inventory,
+          ...remainders,
+        ]);
+        unloadedIds.add(split.moved.id);
+        movedBu += split.moved.quantity;
+        if (split.remainder !== null) {
+          remainders.push(split.remainder);
+          inventory.push(split.remainder);
+        }
+        inventory.push({ ...split.moved, storageStructureId: structureId });
       }
-      if (movedBu > availableBu) {
-        return {
-          state,
-          code: 'TANK_CAPACITY',
-          data: { structureId, requested: movedBu, availableBu },
-        };
-      }
-      const inventory = state.inventory.map((lot) =>
-        unloadedIds.has(lot.id)
-          ? { ...lot, storageStructureId: structureId }
-          : lot,
-      );
       const machines = [...state.machinery.machines];
       machines[index] = {
         ...machine,
-        grainTankBu: Math.max(0, held - Math.min(movedBu, requested)),
+        grainTankBu: Math.max(0, held - movedBu),
       };
       const noticeId = uniqueNoticeId(
         `NOTICE-GRAIN-UNLOADED-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
@@ -740,7 +756,7 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
               code: 'GRAIN_TANK_UNLOADED',
-              message: `Unloaded ${Math.min(movedBu, requested)} bu from ${machineId} into ${structureId}`,
+              message: `Unloaded ${movedBu} bu from ${machineId} into ${structureId}`,
             },
           ],
         },
@@ -748,7 +764,7 @@ export const unloadGrainToolEntry: OrderedToolDefinition = {
         data: {
           machineId,
           structureId,
-          bushels: Math.min(movedBu, requested),
+          bushels: movedBu,
           grainTankBu: machines[index]?.grainTankBu ?? 0,
           lotIds: [...unloadedIds],
         },
