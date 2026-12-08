@@ -34,3 +34,12 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not r
 | committed-artifact | F-28-4 (`lat.md/scoring.md:41`) |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against the current tree (no harness, dispatcher probe, model provider or lat CLI run; runtime not re-probed; fixed setup unchanged: seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** F-28-1 (`scoring.ts:674-722,767-783,798-820,859-869,1430-1487`; `season/attempt.ts:155-187`), F-28-2 (`crop-valuation.ts:47-103`; `scoring.ts:805-806,1190-1220`), F-28-3 (`scoring.ts:696-697,814-815,1135`), F-28-4 (`scoring.ts:1058-1059,1093-1100`; `lat.md/scoring.md` forced-NAV median text), and the rankability claims (`runner/rankability.ts:12,71-136`).
+- **Still not verified:** the pre-existing double-count seams (herd feed reserve inside inventory, mortgage inside obligations) - source alone still does not resolve them and they need a runtime NAV-vs-ledger reconciliation; also whether `weanedHeadPremium` duplicates part of `herd.valueCents`; and any fixed-seed 365-day NAV outcome.
+- **Queries used:** grep for `computeNav|collectRawSums|forcedLiquidationNav|forcedLiquidationBreakdown|scoreFarmRun|terminalSettlementPayout|terminalNavAssessment|navCore|assembleNav|reconcileNavBreakdown|FORCED_LIQUIDATION_HAIRCUTS|RAW_HAIRCUTS|SCORING_POLICY_HASH` in `scoring.ts`; `RANKABLE_OUTCOMES|isRankable|leastLossRanking|shouldExcludeFromRanking` in `rankability.ts`; `environmentalQuality|soilServiceCreditCents` over `src/farmbench`; `totalWeanedHeadPremiumCents`; reads of `scoring.ts` (340-419, 555-783, 1020-1149, 1380-1499), `season/attempt.ts` (140-199), `livestock-value.ts` (290-359), `lat.md/scoring.md`.
+- **Evidence-class summary:** all four original findings re-confirmed (F-28-4 keeps its committed-artifact component); NEW-01 and NEW-02 are source-verified. No runtime-probed or historical claims were added.

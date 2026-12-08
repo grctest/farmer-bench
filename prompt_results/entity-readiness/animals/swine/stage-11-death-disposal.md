@@ -1,6 +1,6 @@
 # Stage 11 - Death, disposal and disease failure
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
+**Verdict: Partially functional** (source-verified; not runtime-probed; unchanged - SW-F02 remains).
 
 | Gate | Evidence | Class |
 |---|---|---|
@@ -12,5 +12,5 @@
 
 ## Findings
 
-- SW-F02 (age clock) also applies.
-- Disposal as a distinct work path (rendering/burial/composting) was not traced in this session; the carcass/mortality record and deadstock rejection are verified.
+- SW-F02 (age clock) also applies - including the 240-day post-farrowing rebreeding block it causes.
+- Disposal as a distinct work path (rendering/burial/composting) IS present: `animal_care` task `dispose` (`src/farmbench/tools/registry/animal-care.ts:683-711`, `:1710`), recorded by the mortality path (`registry-livestock.ts:2958`), with nightly compounding for undisposed dead stock (`src/farmbench/engine/livestock-husbandry.ts:1524-1638`). [Enhancement pass: SW-F06 invalidated - the earlier "not traced" statement is resolved.]

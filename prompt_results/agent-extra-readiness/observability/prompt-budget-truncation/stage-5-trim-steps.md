@@ -23,6 +23,6 @@ Trace each `trimSteps` cut in order.
 ## Trace
 
 - The loop stops as soon as the prompt fits (`:861-862`), applies one step at a time, records the step name in `trimmedSections`, and re-renders without cache (`:863-867`).
-- Each step returns `null` when it has nothing to cut, so `trimmedSections` reports only real reductions.
+- Most steps return `null` when they have nothing to cut, but `trimmedSections` is not guaranteed to report only real reductions: the alerts step records `alerts` even when the deadline floor restores every dropped alert, and the tool-transcript step records `tool-transcript` even when today's transcript is already <= 2 entries (NEW-02, `prompt.ts:696-734,815-822,861-867`).
 - Deadlines are **not** a trim step: `observation.deadlines` is never sliced. Alerts are sliced, but with a deadline-bearing floor and with ids recorded (`droppedDeadlineAlertIds`, `:726-730`).
 - Defect (F-12-04, Low): the deadline floor is 8 and the recorded dropped-deadline ids are capped at 8, so on a very busy day some deadline-bearing alerts are removed from the alerts body with only partial id evidence. Their entries in `deadlines` and their tool names in the tool line still survive.

@@ -17,14 +17,25 @@ re-probed** (no dispatcher probe was authorized).
   derate only reaches fields that have tile drainage installed. No profitability
   claim is made.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (unchanged).
+
+Counts: **9 confirmed, 1 corrected, 0 invalidated, 3 new** (NEW-01 Medium,
+NEW-02 Medium, NEW-03 Low). See [[findings-and-fixes]] and [[verification]].
+NEW-01: registration does not enforce the inventory cap or a known field id, so
+the dispatcher rejects the call later as a generic invariant violation. NEW-02:
+the overdue clock ignores `lastInspectedDay`. NEW-03: the storm notice reports
+0c write-down when only infrastructure assets are damaged.
+
 ## Findings summary
 
-| Severity | Count |
+| Severity | Count (enhanced) |
 | --- | --- |
 | Critical | 0 |
 | High | 0 |
-| Medium | 3 |
-| Low | 7 |
+| Medium | 5 (was 3) |
+| Low | 8 (was 7) |
 
 See [[findings-and-fixes]] for ids F-DITCH-1..10, [[verification]] for what was and
 was not checked, and the stage documents:

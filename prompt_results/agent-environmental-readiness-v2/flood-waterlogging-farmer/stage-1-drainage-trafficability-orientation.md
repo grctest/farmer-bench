@@ -18,7 +18,7 @@ Question: does the agent see tile capacity, pond depth and field access?
 
 - Trafficability ignores pond depth. `soilTrafficabilityReason` checks only temperature and water-filled pore space / plant-available water; a field with standing pond water but a WFPS below the threshold still reads trafficable.
 - Tile capacity is reported as a coefficient, not as "mm/day removed" or "days to reopen", so an agent must invert the model to decide whether a tile is worth installing.
-- Pond depth is in the drainage record but not in the default field observation row an agent reads first.
+- Pond depth is in the drainage record but not in the default field observation row an agent reads first. [Enhancement pass: PARTIALLY STALE - the field detail view now publishes `pondDepthMm` and `pondedMm` from the persisted drainage record (`src/farmbench/engine/observe-views.ts:2128-2138`); the compact field-block row still omits it (`:1939-1942`).]
 
 ## How to fix
 

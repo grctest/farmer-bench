@@ -18,6 +18,11 @@ now has a single ruleset (`realism_v1`), so there is no second ruleset to
 compare (F-12-01). Batching invariance holds for all-successful batches but
 not when a batch contains a failure (F-12-02).
 
+Enhancement pass: `Fully functional (single-ruleset contract); one premise is stale` ->
+`Fully functional (single-ruleset contract); one premise is stale` (unchanged).
+Counts: 3 confirmed, 1 corrected, 0 invalidated, 1 new. F-12-03's scope was widened
+(`_runConfig` is also ignored); NEW-01 records idempotency-key doc drift.
+
 ## Technical vs economic result
 
 - **Technical:** stream isolation, canonical hashing, system-order rejection

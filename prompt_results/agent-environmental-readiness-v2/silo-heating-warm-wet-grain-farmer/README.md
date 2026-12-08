@@ -3,7 +3,7 @@
 Narrow lens: warm wet grain self-heats in bins, with a lower threshold for
 oilseed and a nightly bushel loss rather than a notice.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional
 
 The heating predicate is shared and live, the Night pass debits real bushels and
 emits a matching notice, and the pre-sale readout publishes the flag. The gaps
@@ -15,6 +15,12 @@ predicate.
 - Technical result: heating → bushel loss → value/grade aging works.
 - Economic result: the fixed-seed warm-wet vs aerated counterfactual is **not
   re-probed**, so the profit claim is not verifiable here.
+
+Enhancement pass: FB-SH-03 was invalidated (grain aeration lowers moisture and
+does feed the predicate); FB-SH-01 was downgraded to Low; FB-SH-02's scope was
+extended; one new Medium was added (wet-bin gate missing in the readout and
+contagion predicates). Dispositions: 1 confirmed, 2 corrected, 1 invalidated,
+1 new. Runtime was not re-probed.
 
 ## Stage index
 
@@ -29,7 +35,7 @@ predicate.
 ## Findings
 
 See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0,
-High 0, Medium 3, Low 1.
+High 0, Medium 2, Low 2, plus 1 invalidated (original: Medium 3, Low 1).
 
 ## Evidence setup
 

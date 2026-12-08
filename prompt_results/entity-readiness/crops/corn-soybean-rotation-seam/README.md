@@ -13,6 +13,12 @@
 - **Technical support: largely functional.** History persistence, the continuous-corn penalty and the corn nutrient debit are wired to live harvest callers. The soybean legume N credit is banked at harvest.
 - **Economic viability: not established.** No fixed-seed multi-season run was executed, so a corn→soy→corn profit path and year-boundary durability are unproven at runtime.
 
+## Enhancement pass
+
+- **Verdict:** Partially functional -> Partially functional (unchanged; economic viability still not established).
+- **Counts:** 3 findings - 3 confirmed, 0 corrected, 0 invalidated, 0 new.
+- Every finding was re-derived against current source; no runtime probe was authorised or performed.
+
 ## Stage matrix
 
 | # | Stage | Verdict | Evidence |

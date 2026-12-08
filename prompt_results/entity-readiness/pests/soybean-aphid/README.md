@@ -9,6 +9,16 @@ Source-only audit.
 
 ## Overall verdict: Partially functional
 
+(original verdict -> enhanced verdict: **Partially functional -> Partially
+functional**)
+
+**Enhancement pass:** 5 confirmed, 0 corrected, 0 invalidated, 1 new finding.
+The new finding (`NEW-01`) is that the pest threshold alert consumes scouting
+entries of every focus, so a nutrient or moisture visit can raise an aphid
+spray alert. All claims were re-derived from current source; runtime was not
+re-probed (fixed setup: seed 42, current ruleset, "standard diversified farm",
+365 days).
+
 - **Technical support: partially functional.** Profile, live seeded pressure,
   beneficial suppression (lady beetle, lacewing), same-mode resistance, the
   spray gate and the threshold alert are source-verified live. The degree-day

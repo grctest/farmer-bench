@@ -53,3 +53,26 @@
   "no age adjustment", `registry/perennial-blocks.ts:442`; no such claim in `lat.md/crops.md`).
 - ST-F1/F2/F3/F4 were treated as resolved per the prompt's notes and were not re-reported; the source
   confirms the provisional marker now reaches sale and the `crop_id` alias is admitted.
+
+## Enhancement pass
+Re-verified every material claim of the 7 original findings: 7 confirmed, 0 corrected, 0 invalidated,
+1 new (`NEW-01`).
+- Re-verified: provisional haircut and register rows (`perennial-blocks.ts:937-946`,
+  `source-register.ts:1422-1437`, `provisional.ts:891-899`); un-haircut disclosure versus actual lot
+  value (`registry/perennial-blocks.ts:492-494,548-555`, `observe-alerts.ts:1023-1026`); dead
+  `chillHours` (only literals at `perennial-blocks.ts:88,104,120,136,157`; annual chill at
+  `agronomy.ts:1096-1166`, `phenology.ts:134,595`); structure wear versus ledger/NAV
+  (`finance/structure-wear-night.ts:24-32`, `machinery.ts:521-533`, `scoring.ts:276-299,364-372`);
+  wrap-window prune guard (`perennial-blocks.ts:443-448`); `nextTool` before bearing
+  (`:1360-1365,865-870`); latent skip-marker suppression (`:575-583,773,911`).
+- New: `NEW-01` - `backfillSkippedYears` appends skipped markers after the current-year record and
+  slices to four, evicting the real harvest record after four missed years (`:822-847,919-936`).
+- Could not be re-verified: dispatcher runtime success and the actual seed-42 lot value; runtime not
+  re-probed. No lat CLI was run.
+- Queries used: grep for `chillHours|chillingHours`, `perennial-fast-bearing-yield-price`,
+  `recordBlockDiseasePressure`, `recordBlockSkippedYear`, `isCatalogCropId`,
+  `disposePerennialFruitLot`, `structuresWearNight`, `structureWriteDownCents`, `dry_run`; direct
+  reads of `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `community.ts`, `scoring.ts`,
+  `machinery.ts`, `finance/structure-wear-night.ts`, `finance-system.ts`, `observe-alerts.ts`,
+  `source-register.ts`, `provisional.ts`, `phenology.ts`, `lat.md/crops.md`.
+- Evidence classes this pass: source-verified only.

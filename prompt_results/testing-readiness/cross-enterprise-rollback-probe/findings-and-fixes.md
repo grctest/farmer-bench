@@ -16,6 +16,7 @@ These are intentional behaviors, documented in `lat.md/runner-internals.md#Sessi
 - Why: a failed batch must not erase the strikes that just earned the 3-strike
   `LIMIT_REACHED` lock.
 - Not a fix: changing it would let repeated failing batches evade the lock.
+- Re-verified: `src/farmbench/runner/session-snapshot.ts:122-134` (source-verified).
 
 ### OBS-2: One round is charged after restore
 
@@ -24,6 +25,8 @@ These are intentional behaviors, documented in `lat.md/runner-internals.md#Sessi
 - File/symbol: `src/farmbench/runner/dispatcher.ts#invokeBatch:1728-1735`
 - Why: bounds retries by the phase round budget.
 - Not a fix: removing it would make retry unbounded.
+- Re-verified: `src/farmbench/runner/dispatcher.ts:1728-1735` (source-verified; the
+  charge is the block at 1729-1735, restore is 1728).
 
 ### OBS-3: `harnessErrors` is not part of the snapshot
 
@@ -36,6 +39,9 @@ These are intentional behaviors, documented in `lat.md/runner-internals.md#Sessi
 - Optional hardening (would be a Low if treated as a defect): include the bounded
   `harnessErrors` array in the snapshot if strict "no evidence from a failed batch"
   semantics are ever required.
+- Re-verified: `src/farmbench/runner/session-snapshot.ts:11-35` (no `harnessErrors`
+  field) against `src/farmbench/runner/dispatcher.ts:297` (the session field it would
+  capture) (source-verified).
 
 ## Positive regression scenario
 
@@ -49,3 +55,20 @@ succeeds once.
 A batch where every call succeeds must commit all calls and charge exactly one round;
 the rollback path must not trigger. Additionally, three repeated failing batches must
 still reach the `LIMIT_REACHED` lock despite per-batch rollback (guards are monotonic).
+
+## New findings (enhancement pass)
+
+None. The re-derivation covered the batch snapshot, the restore path, the durable
+prefix truncation, the retained content-addressed ledger rows and the post-restore
+NAV/hash recomputation; no additional defect was established.
+
+## Enhancement pass summary
+
+| Item | Disposition |
+| --- | --- |
+| OBS-1 guard counters monotonic | Confirmed (`session-snapshot.ts:122-134`) |
+| OBS-2 one round charged after restore | Confirmed (`dispatcher.ts:1728-1735`) |
+| OBS-3 `harnessErrors` outside snapshot | Confirmed (`session-snapshot.ts:11-35`, `dispatcher.ts:297`) |
+
+Confirmed 3, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 0.
+No proposed fix exists to assess (observations only). Runtime not re-probed.

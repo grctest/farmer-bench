@@ -37,3 +37,28 @@
 
 Durability and exactly-once posting are source-verified; the literal per-pass journal is
 absent. Verdict: **Partially functional**, Medium 1, Low 2.
+
+## Enhancement pass
+
+Re-verified against current source under the same fixed setup (seed 42,
+`realism_v1`, "standard diversified farm", 365 days). No runtime was run.
+
+- WAL + `synchronous = FULL`: `run-store.ts:291-311` (`:308-309`).
+- Single-transaction phase commit and snapshot cadence:
+  `run-store.ts:1178-1211` (`takeSnapshot` at `:1196-1203`).
+- No per-Night-pass intent table: `migrations.ts` table set (run metadata,
+  snapshots, ledger, events, tasks, memory, day logs, provider requests).
+- Watermark append + rollback rescan: `snapshot-storage.ts:111-160`;
+  snapshot dedupe on `(run_id, tick, state_hash)`: `:62-107`.
+- Row-hash verification on read: `snapshot-storage.ts:266-284`.
+- Atomic writes without parent-directory fsync: `atomic-write.ts:14-40`,
+  `47-86`.
+- Resume path: `cli/commands/replay.ts:189-287`; it compares `stateHash` and
+  gates the exit code on `--strict` (`:249-274`).
+
+What could not be verified: any process-kill/reopen outcome, a double-post
+observed empirically, or directory-rename durability under power loss - no
+runtime probe was authorized. Queries used: `commitPhaseImpl`,
+`journal_mode`, `readWatermarks`, `persistLedgerAndEvents`, `remediation-state`,
+`Canonical state and persistence`, `Snapshot integrity`, `runReplayResume`.
+Evidence classes: source-verified only; runtime not re-probed.

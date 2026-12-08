@@ -31,14 +31,23 @@ only; this section records that no current gap was re-asserted from old text.
 - **Negative regression:** attempt to jump condition 40 → 100 via service for
   less than the repair quote; assert it cannot, and assert a second service in
   the same day posts nothing.
+- **Re-verified:** `runScheduledMaintenance` is defined at
+  `machinery-system.ts:2614`; the full-heal call `repairMachine(machine, 100 - machine.condition, 0)`
+  is at `:2684`, the flat `machineMaintenanceCostCents` debit at `:2657`, and the
+  quote is `2% × value + 12,000c` (`machinery.ts:253-273`) (source-verified).
 
-## FB-EQ01-02 — Uncalibrated till/tyre fuel uplift without the matching notice
+## FB-EQ01-02 (line refs corrected) — Uncalibrated till/tyre fuel uplift without the matching notice
 
 - **Severity:** Medium (observability / material friction)
 - **Evidence:** source-verified
 - **Location:** `[[src/farmbench/engine/machinery-system.ts#createMachinerySystem]]`
-  `regimeFuelUplift` (`machinery-system.ts:992-1031`) vs
-  `applyCalibrationConsequences` guard (`machinery-system.ts:1194-1204`).
+  `regimeFuelUplift` (`machinery-system.ts:993-1031`) vs
+  `applyCalibrationConsequences` guard (`machinery-system.ts:1194-1205`;
+  originally cited as `1194-1204`). The guard now exempts `plant`,
+  `bale_forage` and `bale_straw` but still `continue`s for a never-calibrated
+  till/tyre machine, so the original scope holds: the cultivator-depth notice
+  (`:1307-1317`) and tyre notice (`:1401-1410`) are skipped while the fuel
+  uplift at `:1009-1010` still applies.
 - **Why it matters:** `calibrationOverdue` treats a missing record as
   never-calibrated (`calibration.ts:304-318`), so tyre and cultivator-depth fuel
   uplift applies. But `applyCalibrationConsequences` `continue`s when
@@ -69,6 +78,9 @@ only; this section records that no current gap was re-asserted from old text.
   posts 8,500c once.
 - **Negative regression:** without a request (or after shed capacity is full),
   assert no lay-up cost is posted for unrequested machines.
+- **Re-verified:** `const automatic = true` at `machinery-system.ts:2405`, the
+  loop guard at `:2425`, the per-machine 8,500c debit at `:2457-2474`, and
+  `MACHINE_LAY_UP_COST_CENTS = 8_500` at `:2318` (source-verified).
 
 ## FB-EQ01-04 — Winterisation gate never enabled in the live system
 
@@ -86,6 +98,12 @@ only; this section records that no current gap was re-asserted from old text.
 - **Positive regression:** freezing day with an unwinterised machine emits the
   readiness advisory and a `MACHINE_COLD_EXPOSURE` loss.
 - **Negative regression:** laid-up/winterised machine emits no cold-loss notice.
+- **Re-verified:** the live factory `createStandardSystems` constructs the
+  machinery system with only `{ equipment }` (`systems.ts:200-203`), and
+  `machineWinterisationDue` reports `gateEnabled` only when the option is
+  exactly `true` (`calibration.ts:486`). Cold exposure still reads
+  `winterDiesel` and lay-up protection independently
+  (`machinery-system.ts:2557-2573`) (source-verified).
 
 ## FB-EQ01-05 — Dead neglect helper
 
@@ -98,9 +116,28 @@ only; this section records that no current gap was re-asserted from old text.
 - **Positive regression:** breakdown probability reflects ledger debt points.
 - **Negative regression:** removing the helper does not change seeded breakdown
   outcomes.
+- **Re-verified:** `machineryNeglectUpliftPct` (`machinery.ts:746-756`) still has
+  no caller anywhere under `src/farmbench`; the live tick calls
+  `machineryNeglectUpliftWithLedger` (`machinery.ts:2002-2022`) from
+  `machinery-system.ts:442` (source-verified).
 
 ## Unverified / not asserted
 
 - Buyer refusal or collateral gate for machinery sale: **unverified** (no such
   gate found in the sale path I read).
 - Runtime behaviour at seeds 1/2/3 and 365/730 days: **not re-probed**.
+
+## Enhancement pass summary
+
+| Finding | Disposition | Current evidence |
+|---|---|---|
+| FB-EQ01-01 | Confirmed | `machinery-system.ts:2614`, `:2657`, `:2684`; `machinery.ts:267-273` |
+| FB-EQ01-02 | Corrected (line refs + scope note) | `machinery-system.ts:993-1031`, `:1194-1205`, `:1307-1317`, `:1401-1410` |
+| FB-EQ01-03 | Confirmed | `machinery-system.ts:2318`, `:2405`, `:2425`, `:2457-2474` |
+| FB-EQ01-04 | Confirmed | `systems.ts:200-203`; `calibration.ts:486`; `machinery-system.ts:2557-2573` |
+| FB-EQ01-05 | Confirmed | `machinery.ts:746-756` (no caller); `:2002-2022`; `machinery-system.ts:442` |
+
+Counts: 4 confirmed / 1 corrected / 0 invalidated / 0 new. No new defect was
+added: the surrounding machinery tick, cold-exposure, lay-up and valuation
+paths were re-read and no additional source-verifiable defect was found. Runtime
+was not re-probed.

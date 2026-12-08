@@ -29,4 +29,7 @@ caller-supplied values.
   are not blocked when distance is unresolved (`:567-580`).
 - **Gap hop 2**: processor acceptance reads caller booleans `clinicalSick`, `quarantined`,
   `withdrawalActive` (`livestock-processing.ts:964-999`) rather than persisted herd ids.
+  (Enhancement pass: both callers run `livestockSaleGate` first and return on refusal
+  (`markets.ts:1419`, `registry-livestock-depth.ts:517`) and neither passes these booleans, so this
+  is defense-in-depth drift, not an open hop; F2 is downgraded to Low.)
 See `findings-and-fixes.md` F1, F2.

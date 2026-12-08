@@ -31,3 +31,7 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 ## Findings
 
 Two findings (one Medium, one Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional** (source re-verified; no runtime probe). Counts: **1 confirmed, 1 corrected, 0 invalidated, 2 new**. EG-F01's mechanism is confirmed but its scope is corrected: the sale multiplier already prices live flock shell quality, so the automated lot loses the extra lot-label discount rather than all shell pricing. New: the shared daily egg-lot id serializes multiple collectors, and an unlinked collector ignores the rule's herd scope. See [findings-and-fixes.md](findings-and-fixes.md#new-findings-enhancement-pass).

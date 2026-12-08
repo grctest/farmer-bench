@@ -10,7 +10,7 @@ source-first, with no runtime probe.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged).
 
 - **Technical support**: EQIP now runs through the shared extended-program gate with a
   year-scoped preapproval record, a conservation gate, a `eqip:crp` stacking conflict, a
@@ -24,6 +24,16 @@ source-first, with no runtime probe.
   45,000,000 c pool, which is generous and bounded, but it is not a share of real
   practice cost and cannot be repeated across fields in one season.
 
+## Enhancement pass
+
+Re-verified against current source (no runtime probe): 6 confirmed, 1 corrected,
+0 invalidated, 2 new. The verdict is unchanged, but the new High finding NEW-01 is
+material: the EQIP payment is not bound to a field, a practice or any work evidence -
+`acres` is caller-declared and uncapped except by the pool - so the "generous and
+bounded" economic result is bounded only by the pool, not by the farm. EQ-06's line
+range was corrected. See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
+
 ## Stage documents
 
 | Stage | Document | Verdict |
@@ -36,8 +46,8 @@ source-first, with no runtime probe.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 1 High,
-3 Medium, 3 Low**.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
+3 Medium, 4 Low** (9 findings after the enhancement pass).
 
 ## Verification
 

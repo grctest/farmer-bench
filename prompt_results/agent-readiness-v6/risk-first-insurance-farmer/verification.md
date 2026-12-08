@@ -42,3 +42,31 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - committed-artifact: none consulted.
 - runtime-probed: none.
 - historical: prior note F16-02 treated as a lead only.
+
+## Enhancement pass
+
+Re-verified against current source (all **source-verified**; runtime not re-probed):
+
+- **F16-A:** `emergency-response.ts#advanceIncidentsNight` (556-650) still posts one
+  loss per deadline window (dedupe `:601-604`, cap `:595-596`, increment `:633`) and
+  `#incidentAlerts` (653-679) still omits `lossCount`/`lossPosted`/`lastLossAbsoluteDay`/
+  cumulative cents. Fix valid as written; the optional `get_incident_status` exposure
+  is already satisfied because the tool returns raw incidents
+  (`tools/registry/emergency-response.ts:111`).
+- **Resolved claims re-checked:** `indemnityCents` (`insurance-engine.ts:254`),
+  `indemnityCentsFromPolicy` (`:264`), `settleDuePreventedPlanting` (`:447`) with
+  dedupe (`:398-430`, `:461-548`) and Night caller `finance/lending-night.ts:126`;
+  `insuranceAppealDecision` (`insurance-engine.ts:553`); `claimNoticeMet` /
+  `claimPayoutCents` / `resolveNonCropLoss` (`non-crop-insurance.ts:103,120,669`);
+  `liquidationPriority`/`debtDischarge` (`fsa.ts:214,229`); `bankruptcyReason`/
+  `terminalSettlementPayout` (`scoring.ts:1516,1430`).
+- **Minor stale reference (not material):** stage-5 cites `nonCropSettledClaimKey`
+  at "line 1243-1259"; `:1243` is the call site in `tools/registry/insurance.ts`, the
+  definition is `engine/non-crop-insurance.ts:378`.
+
+Could not re-verify: runtime claim/settlement behaviour, 365-day survival and
+profitability, and full non-crop coinsurance arithmetic (no dispatcher probe
+authorized).
+
+Evidence-class summary for this pass: source-verified for every re-checked claim;
+committed-artifact 0; runtime-probed 0; historical = F16-02 carried note.

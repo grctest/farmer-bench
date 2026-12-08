@@ -24,7 +24,7 @@
 | Prices 900,000 / 472,500 / 20,250 | same row | source-verified | true |
 | Lead time read from catalog | `engine/machinery.ts:652-670` (`equipmentLeadTimeDays`) | source-verified | true |
 | Delivery gate blocks early activation | `engine/machinery.ts:694-703` (`machineDelivered`); `registry-work-order-activation.ts:216-222` | source-verified | true |
-| Used arrives condition 58, immediate | `engine/machinery.ts:639`; `tools/registry/machinery.ts:840-843` | source-verified | true |
+| Used arrives condition 58, immediate | `engine/machinery.ts:639`; `tools/registry/machinery.ts:1154-1156` | source-verified | true |
 | Lease 12 months, repossessed at expiry, not sellable | `tools/registry/machinery.ts:1653`; `:1470-1478` | source-verified | true |
 | Second buy refused (not in starting fleet) | `tools/registry/machinery.ts:607-613` | source-verified | true |
 

@@ -12,7 +12,7 @@ stay solvent for 365 days.
 - Horizon: 365 days
 - Runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`/check chain/model provider run)
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Partially functional -> Partially functional** (re-verified; no change)
 
 Technical support: the crop-claim, non-crop-claim, appeal, incident-response and
 terminal-settlement paths are source-wired end to end (registry → handler → engine
@@ -46,3 +46,10 @@ Verification: [verification.md](verification.md)
 | High | 0 |
 | Medium | 0 |
 | Low | 1 |
+
+## Enhancement pass
+
+Verdict: `Partially functional -> Partially functional`. Counts: confirmed 1 (F16-A),
+corrected 0, invalidated 0, new 0. Runtime not re-probed. The F16-A alert fix stands;
+its optional `get_incident_status` part is already implemented. See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).

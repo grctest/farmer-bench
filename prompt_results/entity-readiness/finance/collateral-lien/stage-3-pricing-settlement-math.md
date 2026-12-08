@@ -21,6 +21,7 @@ The guard is a pure function of the applications marker set: a pledge marker wit
 
 1. The notice-enabling map sends `SALE_REQUIRES_LIEN_RELEASE` to `release_lien` (`observe-alerts.ts:3281`), but the guard and `release_lien` itself say the first step is `pay_off_lien` (`finance-credit.ts:889-898`). The agent is pointed at a tool that will refuse.
 2. Alias tools have no fallback arg keys (`input-schema-fallbacks.ts` has no `record_collateral_pledge`/`record_lien_release` entries).
+3. **NEW-01 (High):** the trace above ("a pledge marker without a release marker blocks the sale") is false after a release: pledge markers are never removed and release/payoff artifacts are permanent, so re-pledging the same id leaves the old release in place and `lienSaleGuard` allows the sale (`engine/lender.ts:631-651`, `:692-706`, `:766-784`, `:815-825`; `finance-credit.ts:811-829`).
 
 ## Stage verdict
 

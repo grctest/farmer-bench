@@ -44,3 +44,18 @@ Scoped to `src/farmbench` and `lat.md` with include filters:
 ## Finding counts
 
 Critical 1, High 0, Medium 4, Low 3.
+
+Enhancement pass: Critical 1, High 0, Medium 4, Low 4 (NEW-01 added).
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (no dispatcher probe, no `bun test`, no lat CLI):
+
+- `src/farmbench/engine/intercropping.ts` in full: profiles `42-84`, constants `90-102`, `plantIntercrop` `161-213`, `coverPaddockFor` `215-252`, `grazeCoverCrop` `254-429`, `terminateIntercrop` `431-480`, `coverTerminationReady` `482-496`, `intercropFactor` `498-512`, `intercropAlerts` `514-568`.
+- `src/farmbench/engine/grazing.ts`: `paddockGrowthKgHa` `173-196`, `grazePaddock` `243-308` (water share `261-267`), `restPaddockGrowth` `322-359`, `checkRotation` `449-486`.
+- `src/farmbench/tools/registry/intercropping.ts`: tool entries `22-193`, terminate branch `95-130`, status filter `146-188`.
+- `src/farmbench/engine/scoring.ts:559-577` (feed reserve in NAV); `src/farmbench/engine/observe-views.ts:2044-2062` (cover-mix view), `3411` (alerts merge); `src/farmbench/engine/livestock-reserves.ts:64` (nominal feed value 30 cents/kg); `lat.md/crops.md:103` (documented first-60-days competition and per-head-day constants).
+
+Dispositions: IC-60-1 through IC-60-8 all Confirmed (IC-60-2's fix improved), NEW-01 New (status omits cover-mix-only stands). Counts: confirmed 8, corrected 0, invalidated 0, new 1.
+
+Could not re-verify: runtime grazing value, herd consumption after the mint, whether a second graze is possible in a real run, and the generated fallback schema parity. All claims above are source-verified; none are runtime-probed.

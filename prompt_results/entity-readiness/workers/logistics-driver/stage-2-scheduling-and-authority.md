@@ -24,9 +24,13 @@ Covers section-3 stages 4-6 for the `logistics` driver.
   (`4,500` c/h) is posted at settlement (`logistics.ts:1905-1940`) and reported at haul time
   (`:1242-1246`). A deferred load returns `DELIVERY_DEFERRED` rather than minting revenue
   (`:1577-1590`).
-- **5 L fuel reserve is a real floor.** `FUEL_TANK_RESERVE_L = 5` (`machinery.ts:1298`) and
-  `usableL = tank - reserve` drives the low-reserve alert (`:1375-1391`, notice `:2273-2297`).
-  It is a reserve floor/alert; it does not by itself hard-refuse a haul in the code read here.
+- **5 L fuel reserve is a real floor and a hard pre-bind gate.** `FUEL_TANK_RESERVE_L = 5`
+  (`machinery.ts:1298`) and `usableL = tank - reserve` drives the low-reserve alert (`:1375-1391`,
+  notice `:2273-2297`). **Correction (enhancement pass, source-verified):** the shared
+  `machineCapabilityVerdict` also refuses a machine whose tank is at or below the reserve with
+  `FUEL_EMPTY` and `enablingTool: 'refuel'` (`scheduler/machine-capability.ts:285-300`), so the
+  reserve does hard-refuse a haul at pre-bind/activation; the original "floor/alert only" claim was
+  wrong.
 - **Per-diem is not simulated.** A repo-wide search for `perDiem|per_diem|per-diem` in `src/`
   returns nothing, consistent with the documented rule that per-diem has no hidden cost line.
 - **Payroll and review.** Wages settle once at Night and `pay_payroll` posts the bill and comp
@@ -36,7 +40,8 @@ Covers section-3 stages 4-6 for the `logistics` driver.
 ## Stage verdicts
 
 - Stage 4: **Fully functional** (source-verified hours, truck slots, queue, fuel reserve; the
-  reserve is an alert floor, not a hard strand gate).
+  reserve is a hard `FUEL_EMPTY` pre-bind gate as well as an alert floor - corrected in the
+  enhancement pass).
 - Stage 5: **Fully functional** (source-verified binding, rollback on rejected activation and haul
   review).
 - Stage 6: **Fully functional** (source-verified payroll once, premium, comp, morale/quit; per-diem

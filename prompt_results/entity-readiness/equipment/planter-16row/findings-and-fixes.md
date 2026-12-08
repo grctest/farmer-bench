@@ -56,3 +56,34 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Align the constant/prompt; add a six-night stop.
 - **Positive regression:** The 7th cold night changes nothing.
 - **Negative regression:** Nights 1-6 lose at most 8%.
+
+## New findings (enhancement pass)
+
+### NEW-01 (Medium) - `calibration_kit` is a no-op (shared)
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/machinery.ts:1223-1233`, `:323-347`; `src/farmbench/engine/machinery.ts:1160-1165`.
+- **What the source does:** the purchase stamp is `kitCalibrationDays(...) ?? deliveredCalibrationDays(...)`, and the first is just the second behind an option check, so buying the 35,000¢ kit changes nothing for a planter (only 30 kg extra weight). The lease path stamps no calibration at all.
+- **Why it matters / fix / regressions:** same root cause and fix as `planter-8row` NEW-01 (canonical). Shared helper - fix once centrally; do not apply a per-planter patch.
+
+### NEW-02 (Medium) - `TYRES_UNCALIBRATED` is emitted for the planter but cannot be cleared (shared)
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/machinery-system.ts:1401-1411`; `src/farmbench/tools/registry/machinery-logistics.ts:99`, `:149-163`; `src/farmbench/tools/registry/machinery.ts:1223-1233`.
+- **What the source does:** the tyre notice branch is unconditional, and a bought 16-row planter is stamped `planter`, so `overdue('tyres')` fires every pass while `calibrate_equipment {kind:'tyres'}` is refused with `CALIBRATION_NOT_APPLICABLE` (the planter mapping is `['planter']`).
+- **Why it matters / fix / regressions:** same root cause and fix as `planter-8row` NEW-02 (canonical); shared with `potato-harvester-2row`. Fix the mapping/notice once centrally.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Enhanced severity |
+|---|---|---|---|
+| P16-01 | Medium | Confirmed | Medium |
+| P16-02 | Medium | Confirmed | Medium |
+| P16-03 | Medium | Confirmed | Medium |
+| P16-04 | Low | Confirmed | Low |
+| P16-05 | Low | Confirmed | Low |
+| NEW-01 | - | New (shared canonical: planter-8row NEW-01) | Medium |
+| NEW-02 | - | New (shared canonical: planter-8row NEW-02) | Medium |
+
+Counts: confirmed 5, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 2.
+No runtime probe was performed; every disposition above is source-verified.

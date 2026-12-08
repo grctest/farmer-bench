@@ -44,3 +44,12 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
 ## Finding counts
 
 Critical 0 · High 2 · Medium 2 · Low 2
+
+## Enhancement pass
+
+Verdict re-derived from current source: **Partially functional -> Partially functional**
+(unchanged - all six original findings reproduced, none invalidated).
+
+Counts: 6 confirmed / 0 corrected / 0 invalidated / 2 new (Medium 1, Low 1).
+Enhanced totals: Critical 0 · High 2 · Medium 3 · Low 3. Runtime behaviour was
+**not re-probed**; every claim remains source-verified.

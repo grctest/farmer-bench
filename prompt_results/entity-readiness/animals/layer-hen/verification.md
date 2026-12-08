@@ -39,3 +39,26 @@ Source-first audit of the current working tree. I did not read `plans/` or `defe
 ## Suggested authorisation probe
 
 `farmbench run --seed 1 --scenario <layers-only>` for 365 days, collecting and selling eggs daily, with a paired run that calls `manage_poultry action=register` on day 1, comparing egg units and final NAV. This directly tests LH-F01 without touching source.
+
+## Enhancement pass
+
+Re-verified in current source this pass:
+
+- LH-F01: `src/farmbench/engine/poultry.ts:147-164`, `:486-504`, `:507-535`; purchase age 126 at `src/farmbench/tools/livestock/registry-livestock-sales.ts:1811-1824`.
+- LH-F02 (invalidated): `src/farmbench/engine/livestock-tick.ts:836-839` (baseline heat intake) and `:876-883` (`effectiveYieldMultiplier` includes `thermalFactor`), consumed at `:1584`; the layer branch is `src/farmbench/engine/livestock-tick-helpers.ts:542-551`.
+- LH-F03: `src/farmbench/engine/poultry.ts:375-385`; `src/farmbench/engine/livestock-cohorts.ts:1516-1527`.
+- LH-F04a: `src/farmbench/engine/poultry.ts:429-463`, `:524-531`, `:636-684`.
+- LH-F08b (corrected): natural draw `src/farmbench/engine/livestock-disease.ts:323-337`; sale block `src/farmbench/engine/livestock-sale-gate.ts:465-474`; `standstillStatus`/`depopulationPlan` `src/farmbench/engine/livestock-reportable.ts:285-309`, `:329-351`; control-zone writer `orderStandstill` `:200-269`.
+- LH-F10 (corrected): `validatePoultryCycle` `src/farmbench/engine/state/invariants-livestock.ts:249-294`; `withUpdatedBatchCounts` `src/farmbench/engine/livestock-value.ts:90-134`; discarded return `src/farmbench/engine/livestock.ts:334-338`; stale readers `src/farmbench/tools/livestock/registry-livestock.ts:1135-1147` and `registry-livestock-sales.ts:229-249`.
+- LH-F05: `src/farmbench/engine/livestock-growth.ts:123-134`.
+- LH-F06: `src/farmbench/engine/calibrated-livestock.ts:163-172`, `:185`; re-export `src/farmbench/engine/livestock.ts:4-9`.
+- LH-F07: `src/farmbench/engine/livestock-reportable.ts:134-137` vs `src/farmbench/engine/livestock-disease.ts:30-32`, `:305-337`.
+- LH-F09: `src/farmbench/tools/livestock/registry-livestock.ts:1605-1624`.
+- NEW-01: `src/farmbench/engine/poultry.ts:429-463`, `:524-531`, `:667-683`, `:860-867`; `src/farmbench/tools/registry/poultry.ts:217-227`.
+- NEW-02: `src/farmbench/engine/poultry.ts:395-426`; `src/farmbench/tools/registry/poultry.ts:196-216`.
+
+Grep/read queries used (repository-wide): `registerPoultryCycle|layerAgeFactor|PULLET_REARING_DAYS`, `productUnitsPerHead`, `survivorsAfterDays`, `cohortSurvivorProjection`, `SPECIES_GROWTH_CURVES`, `layerProductionFactor|layerLayMultiplier`, `honeyTradeBlocked` (not needed for layer conclusions), plus direct reads of `poultry.ts`, `livestock-tick.ts`, `livestock-tick-helpers.ts`, `livestock-growth.ts`, `calibrated-livestock.ts`, `livestock-cohorts.ts`, `livestock-value.ts`, `livestock.ts`, `livestock-reportable.ts`, `livestock-disease.ts`, `livestock-sale-gate.ts`, `invariants-livestock.ts`, `registry-livestock.ts`, `registry-livestock-sales.ts`, `registry/poultry.ts`, `animals.json`, `products/livestock.json`.
+
+Could not re-verify: any runtime behaviour, seed outcome or profitability - no dispatcher probe is authorised; runtime not re-probed.
+
+Evidence-class summary for the enhancement pass: source-verified for all finding dispositions; no committed-artifact or runtime-probed evidence was added.

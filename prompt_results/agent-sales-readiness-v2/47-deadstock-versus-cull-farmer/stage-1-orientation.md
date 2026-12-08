@@ -9,7 +9,7 @@ Does `buildObservation` surface deadstock, disposal deadlines and live cull cand
 | Cull slice | `observe-views.ts` (1040-1072) | source-verified | Works (see 45 F45-2) |
 | Disposal slice | `observe-views.ts` (1075-1106) | source-verified | Partial |
 | Disposal deadline | 1087-1095 `deadStockConditionSeverity` + `deadStockDeadlineHours` | source-verified | Works |
-| Disposed flag | 1083-1086 (care task `dispose` paired to death day) | source-verified | Works |
+| Disposed flag | 1080-1086 (any `dispose` task after the latest death) | source-verified | Partial - not paired per death (enhancement NEW-01) |
 | Disposal enabling tool | 1101 `enablingTool: 'manage_livestock'` | source-verified | Wrong |
 
 ## Trace

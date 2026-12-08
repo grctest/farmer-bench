@@ -10,7 +10,7 @@
 | Observation | blacklist alert `observe-alerts.ts:2858-2870`; standing views `observe-views.ts:1392`, `1409`, `1497-1498` |
 | Evidence class | source-verified |
 
-Exposed: buyer standing, blacklist and a default counter. **Not** exposed: scheduled/due collections and the per-contract `buyer_default:` marker (they are not in any read tool or observation slice). See F35-4.
+Exposed: buyer standing, blacklist and a default counter. The per-contract `buyer_default:` marker is exposed in the observation contracts slice (`observe-views.ts:1379-1415`, fields `defaultMarkers`/`blacklistedBuyers`/`appealEvidenceReady`), though not in `get_market_standing`. **Not** exposed: scheduled/due collections (no `collection` slice in observation or obligations). See F35-4 (corrected: Medium -> Low).
 
 ## Stage 2 — Collection
 

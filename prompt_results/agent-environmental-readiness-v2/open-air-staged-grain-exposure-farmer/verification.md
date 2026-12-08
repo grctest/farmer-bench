@@ -51,3 +51,25 @@
 | 3 Wet bin | source-verified |
 | 4 Night writer | source-verified |
 | 5 Profit | not verifiable; no runtime probe |
+
+## Enhancement pass
+
+Re-verified the 5 findings against current `src/farmbench`; no runtime, provider,
+test suite or lat CLI was run.
+
+- **Re-verified:** ENV72-H1 (`drying.ts:202-204`, `333-344`; no cover state or
+  action), ENV72-H2 (`drying.ts:333-357`; `storage-logistics.ts:806-832`;
+  `market-system.ts:413-417`), ENV72-M1 (`drying.ts:285`, `346-357`),
+  ENV72-M2 (`drying.ts:296-302`), ENV72-L1 (`observe-views-slices.ts:159-170`;
+  `observe.ts:1315-1337`).
+- **Corrected citations (not findings):** `manage_storage` is `storage.ts:1810-1864`
+  and `store_grain` `1866-1875`; the old `1593-1601` reference now points at
+  `estimateStorage`'s allowed-action list.
+- **Could not be re-verified:** the fixed-seed rain-night versus covered/promptly
+  binned profit counterfactual (no covered arm, no runtime probe) - runtime not
+  re-probed under seed 42, current ruleset, "standard diversified farm", 365 days.
+- **Queries used:** `grep grainNightShrinkLossBase|stagedOutdoor|OPEN_AIR_*|WET_BIN_SPOILAGE_RATE_PER_HOUR`
+  and `grep tarp|stagingCover|coverMultiplier|stagedLot|stagingBait` in
+  `src/farmbench`, plus reads of `drying.ts`, `market-system.ts`,
+  `storage-logistics.ts`, `storage.ts`, `observe-views-slices.ts`, `observe.ts`.
+- **Summary:** confirmed 5, corrected 0, invalidated 0, new 0.

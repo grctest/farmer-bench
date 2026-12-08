@@ -41,3 +41,4 @@
 ## Gaps
 
 - `get_field_status` publishes frost risk but no projected harvest moisture. The agent must book hand labour (which has a crew/cash gate) without a moisture/drydown forecast; only a stored lot exposes `projectedMoisturePct` (`observe-views.ts:854`). (Medium, PK-04.)
+  - **Enhancement pass correction:** a `predictedHarvestMoisture` row is now published in `get_field_status` (`observability.ts:1151-1160`), but for produce it is the static catalog fruit-water band from `w3-read-tools.ts:147-164` (basis "no field drydown"), not a weather-driven forecast. The gap is narrowed, not gone.

@@ -24,6 +24,12 @@ Lens: phase locks, deadline visibility and dry-run previews protect the agent. F
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification: [verification.md](verification.md).
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+Re-verification against current source confirmed F10-1, F10-2 and F10-3 and added one new Low finding (NEW-01). Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed (seed 42, standard diversified farm, 365 days).
+
 ## Key sources
 
 - `src/farmbench/runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `#phaseLockRecovery`

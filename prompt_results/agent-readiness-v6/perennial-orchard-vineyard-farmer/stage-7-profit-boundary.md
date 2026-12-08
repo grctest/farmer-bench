@@ -9,7 +9,7 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 | NAV bucket | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` (line 75) | source-verified | Stand value counted. |
 | Scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` (line 1208) | source-verified | `total.perennial += perennialStandValueCents(...)`. |
 | Detailed NAV | `src/farmbench/engine/scoring.ts#computeDetailedNav`; `src/farmbench/engine/state/nav.ts#detailedNavSync` | source-verified | Structure bucket vs stand valuation. |
-| Horizon disclosure | `perennial-blocks.ts#perennialBlockStatus` (1334-1354), registry:567-582 | source-verified | `yearsToBearing`, `paybackBeyondHorizon`. |
+| Horizon disclosure | `perennial-blocks.ts#perennialBlockView` (1327-1367), `tools/registry/perennial-blocks.ts#get_perennial_status` (556-572) | source-verified | `yearsToBearing`, `paybackBeyondHorizon`. |
 
 ## Bearing-age arithmetic (proof of impossibility in-year)
 

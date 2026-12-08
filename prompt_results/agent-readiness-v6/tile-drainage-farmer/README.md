@@ -4,7 +4,9 @@ Audit of the wet-field drainage seam: install tile, set controlled-drainage outl
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 0 new findings. The High NAV gap and the three Mediums all reproduce at their cited symbols.
 
 - **Technical support:** `install_tile`, `manage_water_ops` outlet/block/unblock, `repair_tile`, drainage/infrastructure status and the Night drainage seam are registered and wired. Tile drainage removes real soil water, trafficability gain reaches field reopening, blowouts are seeded and can be repaired, and infrastructure failures derate drainage.
 - **Economic result:** not viable on NAV as implemented. Tile installation and repair debit the `structures` ledger account, but `computeNav`'s structures bucket is built from structure/infrastructure/manure records, not that ledger account, so the capital spend does not add a corresponding NAV asset. The persona pays the full cost and loses it in NAV.
@@ -35,5 +37,5 @@ Audit of the wet-field drainage seam: install tile, set controlled-drainage outl
 
 - `L-63-1` is resolved: status projects drainage fields from `field.drainage`.
 - `TD-03` is resolved: `drainageNightEffects` has a live Night caller in `src/farmbench/engine/automation.ts:305`.
-- `TD-01` is not reproduced as "validates caller design": current `install_tile` ignores `spacingM`, `depthM`, `drainageCoefficientMmPerDay` and related keys and always installs `DEFAULT_TILE_SYSTEM` (`src/farmbench/tools/registry/field-work.ts:1397-1406`). That is recorded as current behavior IC-63-4, not as the old defect.
+- `TD-01` is not reproduced as "validates caller design": current `install_tile` ignores `spacingM`, `depthM`, `drainageCoefficientMmPerDay` and related keys and always installs `DEFAULT_TILE_SYSTEM` (`src/farmbench/tools/registry/field-work.ts:1397-1406`). That is recorded as current behavior IC-63-4, not as the old defect. (The enhancement pass re-checked this: the prompt's TD-01 "resolved" note contradicts source.)
 - `M-63-1` remains: storm blowout queues an unbound `construct` order carrying `repair_tile` effect data; the scheduler has no `repair_tile` activation alias. Direct `repair_tile` is the working recovery path.

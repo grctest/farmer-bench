@@ -33,3 +33,12 @@ one dead field-level delegate, not in the burst money path.
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 farm", horizon 365 days. Runtime behaviour **not re-probed**.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.
+Re-derived at the cited symbols: 4 findings confirmed (FW-02, FW-01, WF-01, FW-04),
+1 corrected (FW-03 Medium -> Low: `manage_water_ops action=frost` validates the field's
+real crop and forecast at `tools/registry/water-operations.ts:129-142`; the lenient
+`cropId === undefined` default remains only for direct engine callers/legacy arms),
+0 invalidated, 0 new. Counts: confirmed/corrected/invalidated/new = 4/1/0/0.

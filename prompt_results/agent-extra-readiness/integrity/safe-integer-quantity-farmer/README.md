@@ -8,14 +8,16 @@ source-verified unless labelled historical.
 
 ## Overall verdict
 
-**Partially functional.** The invariant hub does sweep a concrete list of
+**Partially functional.** Original verdict -> enhanced verdict: **unchanged**
+(Partially functional). The invariant hub does sweep a concrete list of
 inventory, money, ledger and work-order fields for safe non-negative integers at
 every tool commit, and ledger account totals and NAV outputs are asserted at
 their write seams. But `assertSafeInteger` is only called at a few write sites,
 the unit converters return unrounded floating-point values, and only
 `toScaledInteger` rounds. A caller that stores a converted t/cwt/kg value without
 scaling can therefore produce a fractional quantity that the hub then rejects as
-a whole-commit failure rather than rounding it.
+a whole-commit failure rather than rounding it; the enhancement pass confirmed a
+live caller for this in the post-harvest processing line.
 
 Technical result: the invariant is live and fail-fast, with a Medium rounding
 gap and a Low structural-coverage gap. Economic result: not assessed at runtime.
@@ -56,3 +58,10 @@ See `findings-and-fixes.md`.
 
 No `bun test`, no check chain, no model provider, no lat CLI, no dispatcher
 probe, no 365-day season harness.
+
+## Enhancement pass
+
+Re-verified against current source (2026-12-07). Counts: confirmed 1,
+corrected 1, invalidated 0, new 0. F-SI-01 was upgraded from a latent path to a
+confirmed live caller (`postharvest.ts:486,503-518,539-542,581`); F-SI-02 still
+holds. Runtime not re-probed.

@@ -11,6 +11,13 @@ re-probed.**
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional**.
+
+Enhancement pass: 3 findings re-derived - 1 confirmed, 0 corrected, 2
+invalidated (FB-EQ03-02 and FB-EQ03-03: the resistance helpers and label anchors
+are present in `application-constraints.ts`), 0 new. Runtime was not re-probed.
+
 Technical support: label constraints, sprayer hygiene (registration, per-machine
 and per-field residue/contamination, changeover refusal, residue refusal
 threshold), calibration over-application with once-keyed waste posting, drift
@@ -22,9 +29,10 @@ purchase-only (T3, 35-day lead).
 Economic result: hygiene is **opt-in**. Residue is only recorded for a
 registered sprayer (`recordSprayResidue` no-ops otherwise,
 `sprayer-hygiene.ts:229-250`), so unless registration is enforced before
-spraying, the changeover/refusal gates cannot fire for an unregistered unit.
-The resistance-accrual helpers named by the prompt were not found in current
-source in this pass.
+spraying, the changeover/refusal gates cannot fire for an unregistered unit
+(FB-EQ03-01). The resistance-accrual helpers named by the prompt are present and
+live in `application-constraints.ts` (`resistanceStampAfterPass`,
+`crossFieldResistanceUplift`, `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`).
 
 ## Files
 

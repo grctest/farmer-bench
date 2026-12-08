@@ -4,7 +4,9 @@ Narrow lens: soil-test turnaround, sampling conditions and nitrate credit delive
 
 ## Overall verdict
 
-**Partially functional.** Turnaround is seeded and business-day aware, readiness gates every credit consumer, sampling conditions drive an uncertainty multiplier, and Night settlement applies the nitrate credit to field soil exactly once. But the credit does not change the applied `fertilise_field` N rate (it only warns), the settlement state is never surfaced by any observing tool, and a `scout_field_visit` cannot vary soil sampling conditions.
+**Partially functional** (unchanged by the enhancement pass). Turnaround is seeded and business-day aware, readiness gates every credit consumer, sampling conditions drive an uncertainty multiplier, and Night settlement applies the nitrate credit to field soil exactly once per record. But the credit does not change the applied `fertilise_field` N rate (it only warns), the settlement state is never surfaced by any observing tool, and a `scout_field_visit` cannot vary soil sampling conditions.
+
+Enhancement pass: re-verified against current source. 4 confirmed, 1 corrected, 0 invalidated, 3 new findings (High 1, Low 2). The new High finding (`NEW-01`) is that settlement re-adds the nitrate stock it measured, duplicating the pool; `NEW-02`/`NEW-03` are freshness-authority and unreachable-settlement Low findings. Runtime not re-probed.
 
 ## Technical vs economic result
 

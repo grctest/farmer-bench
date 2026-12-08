@@ -41,3 +41,32 @@
 | Renegotiation owner-gated and bounded | source-verified | `src/farmbench/tools/registry/land-auctions.ts:610-623`; `src/farmbench/engine/lease-engine.ts:996-1049` |
 | Alerts use current year index | source-verified | `src/farmbench/engine/observe-alerts.ts:681-699` |
 | Crop-share excluded from NAV payables | source-verified | `src/farmbench/engine/scoring.ts:1240-1305` |
+
+## Enhancement pass
+
+Re-read `src/farmbench/engine/{observe-alerts,lease-engine,lease-shared,scoring}.ts`
+and `src/farmbench/tools/registry/leases.ts`.
+
+- Re-verified: F-M1 (`observe-alerts.ts:681-699` still uses `yearIndex`;
+  persisted indices at `lease-engine.ts:1449-1450`), F-M2
+  (`scoring.ts:1240-1264`, `:1287-1295`; schedule writer
+  `leases.ts:1704-1729`), F-L2 (`lease-engine.ts:1369-1378`).
+- Corrected: F-L1 - `leases.ts:203-205` still passes `noticeDay` (185), so
+  `missedNoticeRecurrenceDay` returns 185; `noticeMissed` (`:209-212`) is also
+  year-blind.
+- Fix assessments: F-M2 Needs improvement (`amountCents` is gross revenue for
+  crop share at `leases.ts:1714` and the annual minimum for flex at `:1581`;
+  the landlord share is `cropshare_${id}_sharePct` at `:1726`); F-L2 Wrong
+  target (shortfall is tenant-side; docking the landlord score misattributes
+  it).
+- Cross-report collision: the outlet report's F-35-1 shared drying/shrink fix
+  touches `settleDueCropShare`'s `sellSpotLot` call (`lease-engine.ts:1314-1325`).
+- Not re-verified: the cash magnitude of F-M2 and year-boundary alert
+  behaviour (runtime not re-probed; no dispatcher probe authorized).
+
+Queries used this pass: `noticeYearIndex|renewalYearIndex`,
+`noticeFiledDay`, `CROP_SHARE_KIND|cropshare_`, `contractedLeaseRentCents`,
+`outstandingObligationsCents`, `settleDueCropShare`.
+
+Evidence classes: source-verified for all findings; runtime-probed none;
+committed-artifact none new; historical none.

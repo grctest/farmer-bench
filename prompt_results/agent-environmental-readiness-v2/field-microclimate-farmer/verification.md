@@ -35,3 +35,14 @@ Static verification by reading `lat.md` design docs and the cited source symbols
 ## Evidence status
 
 All findings in `findings-and-fixes.md` are source-level. H1, M1-M4 are behavior gaps visible in the call graph; L1-L3 are code-quality/API-clarity issues.
+
+## Enhancement pass
+
+Re-derived every material claim against current source; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- Re-verified (source-verified): `registry-work-order-harvest.ts:517-536`, `:855-877` (regional `tMinC`, dead forecast variable); `frostHarvestGateForField` (`water-operations.ts:718`) and `frostHarvestGate` (`weather.ts:1414`); `grid-tick.ts:1240-1246`; `weather-field.ts:228-232` vs `:402-414`; `quotes.ts:1110-1113` vs `crop-completion-harvest.ts:521-526`; `fieldWeatherProfileForField` (`weather.ts:902-913`); `fieldWeather` (`weather.ts:843-899`) vs `frostPocketOffsetForProfile` (`:767-781`); setter bounds (`quotes.ts:1026-1052`); hail guards (`weather.ts:1552-1555`); row-level `enablingTool` (`observability.ts:2401`); `get_field_microclimate` registration (`observability.ts:2334-2345`); scenario identity profile (`scenario.ts:717`).
+- Corrected: the 01-orientation claim that implicit catalog/id-derived profiles are now published. `publishedFieldWeatherForField` (`weather.ts:924-936`) delegates to `fieldWeatherProfileForField`, which does not fall back to `microclimateForIdentity`; a field without an explicit profile is published as neutral with `explicit: false`.
+- New: N1 (farm-wide work-window verdict repeated in per-field rows), N2 (outlook year wrap).
+- Not verified: the magnitude of the profit difference between two fields under one seed, and `microclimateForIdentity` runtime values for shipped fields - runtime not re-probed.
+- Queries used: `weatherForField|fieldWeatherProfileForField|frostHarvestGateForField|dailyWeather|forwardHarvestForecastMinC` in `src/farmbench/tools/registry-work-order-harvest.ts`; `microclimate:` and `microclimateForIdentity` across `src/farmbench`; direct reads of `weather.ts`, `weather-field.ts`, `grid-tick.ts`, `quotes.ts`, `crop-completion-harvest.ts`, `agronomy-field-weather.ts`, `observability.ts`, `observe-views.ts`, `scenario.ts`.
+- Evidence-class summary: 8 original findings - 8 confirmed, 0 corrected, 0 invalidated; 2 new; all source-verified.

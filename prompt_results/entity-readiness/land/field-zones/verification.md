@@ -47,3 +47,36 @@
 
 source-verified (all findings); committed-artifact (`lat.md/spatial-realism.md`,
 `lat.md/precision-agronomy.md`); runtime-probed none; historical none relied on.
+
+## Enhancement pass
+
+Re-verified against current source; runtime still not re-probed.
+
+- ZONE-F01 confirmed: `crop-zones.ts:575` `zoneStandPlanterParity` has no
+  reference outside its definition.
+- ZONE-F02 confirmed: `field-history.ts:497,644,669` are test-only. It is the
+  same set reported by `field-rotation-history` F-02/F-04 (cross-report
+  duplicate; one canonical fix).
+- ZONE-F03 corrected: `mergeZonedHistoryToField` (`field-zones.ts:432`) and
+  `mergeZonedStoreToFieldHistory` (`field-history.ts:314`) have no production
+  caller; the live latest-per-year collapse is
+  `mergeFieldZoneHistoriesToField` (`field-history.ts:339-359`) via
+  `withFieldZoneHistories` (`crop-zone-commit.ts:502`) and `createFieldZones`
+  (`field-zones.ts:504-512`).
+- ZONE-F04 confirmed: `field-zones.ts:90-96` dedupes ids, `:163-170` only
+  upper-bounds acres; no ordering check.
+- NEW-01 found: zone potential is folded into the stand at
+  `crop-zones.ts:484-502`, then multiplied again by
+  `fieldZonesYieldFactor` at `zone-nav.ts:70-73` (annual only; perennials at
+  `:59-65,74` are not scaled). Source arithmetic, no probe needed.
+- Could not verify: the full 365-day `realism_v1` run, second-season
+  persistence, and whether the double-counted NAV changes a scored outcome
+  (no runtime probe authorized).
+- Queries used: grep tool for `zoneStandPlanterParity`,
+  `mergeZonedHistoryToField`, `appendZonedHistory`,
+  `mergeZonedStoreToFieldHistory`, `plantingRotationQuality`,
+  `withPlantingHistoryQuality`, `rotationPenaltyForZonedStore`; reads of
+  `field-zones.ts`, `zone-nav.ts`, `crop-valuation.ts`, `crop-zones.ts`,
+  `field-history.ts`, `invariants-extra.ts`.
+- Evidence-class summary of this pass: source-verified 5 (3 confirmed, 1
+  corrected, 1 new); runtime-probed 0; committed-artifact 0; historical 0.

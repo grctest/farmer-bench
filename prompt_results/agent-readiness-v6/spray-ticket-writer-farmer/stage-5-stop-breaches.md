@@ -12,7 +12,7 @@ Ticket cutoff versus observed field weather before/during execution; whether the
 | Effective | Pass | breach records `spray_drift`, routes drift complaints and debits rebook hours (`spray-ticket-terms.ts:287-339`; `crop-operations.ts:1185-1219`) |
 | Observable | Pass | `SPRAY_STOP_BREACH` notice; alert maps to `get_spray_stop_status` |
 | Settled | Pass | rebook debit posted once (`stopPenaltyCents`), notice deduped by id |
-| Repeatable | Partial | agent cannot be proven to interpose a stop exactly at cutoff; breach is evaluated on completion |
+| Repeatable | Partial | strict tickets pause at dispatch/activation on a stop breach (`src/farmbench/engine/scheduler/index.ts:996-1010`, `:1304-1324`); advisory tickets are only priced at completion |
 
 ## Per-stage trace
 
@@ -30,7 +30,7 @@ Ticket cutoff versus observed field weather before/during execution; whether the
 ## Key observations
 
 - The stop comparison is against the same field weather read by `get_spray_stop_status`, so the agent can see the cutoff before it is breached.
-- The breach is priced at **completion**; the agent can pause/cancel beforehand, but there is no dedicated "stop at cutoff" action, and no source evidence that pausing prevents the completion-time comparison (it is evaluated on the completion clock). Practical stop discipline is therefore agent-driven and only partially enforced.
+- Correction (enhancement pass): the breach is priced at **completion**, but it is also enforced during dispatch for **strict** tickets. `strictStopRuleBreach` (`src/farmbench/engine/scheduler/index.ts:627-647`) runs only when `strictTicketPolicy === true`, and `runScheduler` pauses the order with `STOP_RULE_BREACHED` / `enablingTool: reschedule` both while active (`:996-1010`) and at activation (`:1304-1324`). For the default advisory ticket there is no runtime enforcement, so practical stop discipline is agent-driven and only partially enforced (finding T-01).
 - `stopRule` absent means no breach (`sprayStopBreach` returns false), so a blank ticket can never incur a stop penalty (consistent with T-01).
 
 **Stage verdict: Partially functional.**

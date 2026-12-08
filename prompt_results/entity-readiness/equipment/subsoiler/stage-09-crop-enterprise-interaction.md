@@ -25,7 +25,8 @@
 | Deep compaction feeds NAV sub-bucket | `engine/scoring.ts:404-415` | source-verified | true |
 | Carryover over seasons | `engine/soil-grading.ts:158-173`; `engine/observe-alerts.ts:2418` | source-verified | true |
 | No-till forbids `till` | `engine/tillage-policy.ts:75-83`; `tools/registry-work-orders.ts:531-540` | source-verified | true |
-| Worn implement relieves less | `engine/crop-operations.ts:1760-1788` | source-verified | true |
+| Worn implement relieves less | `engine/crop-operations.ts:1760-1788` | source-verified | **Corrected: shallow only** - `conditionFactor` affects `compactionRetention`, not `deepRelief` (`:1795-1832`, NEW-01) |
+| Deep relief is condition-blind | `engine/crop-operations.ts:1812-1832` | source-verified | **NEW-01: worn and fresh relieve the same deep compaction** |
 
 ## Trace
 

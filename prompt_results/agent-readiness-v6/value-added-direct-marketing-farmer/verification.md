@@ -33,3 +33,18 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 | F10-01 resolved | source-verified |
 | Shelf-life haircut is one-time and cash-neutral | source-verified |
 | Economic viability | not established |
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed):
+
+- **F10-02 (Confirmed, Low)** - `finishedGoodSaleGate` still blocks only on the persisted `batch.spoiled` flag (`value-added-processing.ts:443`), which is set exclusively in the Night pass (`:931-938`, called from `labor-system.ts:500`). A lot past its shelf life during the day is still saleable.
+- **F10-01 (Confirmed resolved)** - the specialty outlet rejects any non-null finished-good block for `processed_*` lots (`markets-specialty.ts:966-984`), and the same gate is enforced at `markets.ts:203`, `market-channels.ts:810` and `market-system.ts:1476`.
+- **One-time, cash-neutral write-down (Confirmed)** - expiry is guarded by `!batch.spoiled` and the ledger posts exactly the haircut (`value-added-processing.ts:933-996`).
+- **Caller price/grade ignored (Confirmed)** - `ignoredArgs` at `value-added-processing.ts:133-138`; output value derives from the source lot's booked value plus cost (`:764-773`).
+
+No new defect was found in the processing/shelf-life/marketing path. What could not be re-verified: runtime capacity, spoilage timing and prices; 365-day economics.
+
+Queries used in this pass: `finishedGoodSaleGate|FinishedGoodSaleBlock|spoiled|shelfLife` over `src/farmbench/engine/value-added-processing.ts`; `finishedGoodSaleGate\(` over `src/farmbench/**/*.ts`; `function activeProcessingBatches`.
+
+Evidence-class summary: every enhancement claim is **source-verified** (file:line); none is committed-artifact, runtime-probed or historical. Runtime remains "not re-probed".

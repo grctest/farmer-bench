@@ -45,3 +45,21 @@ I did not modify source, tests, catalogs, config or `lat.md`. I wrote only insid
 - Line numbers are from the current tree and can drift with later edits; symbols are the stable citation.
 - The economic effect of PK-01 depends on the intended design (fallback vs strict gate); the two source authorities disagree, and I recorded both rather than guessing intent.
 - `MAX_DRYING_AIR_TEMP_C` and other drying facts are recorded under the dry-bean audit, not here, because they do not govern pumpkin produce handling.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-only; no runtime probe):
+
+- `PK-01`: read `engine/timing-curves.ts:1040-1140`, `engine/market-sale-paths.ts:90-140`, `:500-620`, and `tools/registry/observability.ts:790-816`, `:1910-1939`; the strict-set refusal and the "not a hard gate" guidance both persist.
+- `PK-02`: read `tools/registry/storage.ts:2500-2744`; `hold_produce` still has no cooler prerequisite or catalog-band flag, while `configure_root_store` has both.
+- `PK-03`: read `engine/yield.ts:180-300`; pumpkin is still absent from `WATER_STRESS_KY` and `waterStressCropIdFor`.
+- `PK-04`: read `tools/registry/observability.ts:1020-1179` and `tools/registry/w3-read-tools.ts:100-215`; a `predictedHarvestMoisture` row now exists for every field, but produce resolves to the catalog fruit-water band with basis "no field drydown" - the original "no projection" scope is corrected, not confirmed.
+- `PK-05`: read `engine/pests.ts:1245-1292`; no pumpkin spray window.
+- `PK-06`: grep `handHarvestHandling`; only the two type/branch sites remain, no caller.
+- `PK-07`: read `engine/timing-curves.ts:30-160`; the pumpkin gate is 12 C.
+- `PK-08`: read `catalog/data/markets/markets.json:15-42` and `tools/registry/logistics.ts:940-973`; the elevator channel lists pumpkin and `haul_load` refuses non-bushel lots.
+- New: traced `engine/crop-zone-commit.ts:220-580` and `engine/crop-zones.ts:466-573`, `:985-1164`; non-flower zones default to bushels and harvest without the produce overlay (`NEW-01`).
+
+Queries used: grep for `CROP_SPRAY_WINDOWS`, `handHarvestHandling`, `predictedHarvestMoistureFor`, `WATER_STRESS_KY`, `CONTRACT_SALE_STRICT_CROPS`; reads of the files above.
+
+Evidence classes in this pass: source-verified for every disposition; committed-artifact for catalog rows; runtime-probed: none. Not re-verified: any runtime outcome (holding loss, frost injury, sale cash) - runtime not re-probed.

@@ -6,7 +6,16 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.** Meter truth, the seeded outage, generator carry, the shared lien gate and the one-time settlement are all present and wired. Remaining issues are Low (hidden-state trust in the `autoTransfer` flag and loss of the outage cause after recovery).
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged.) Meter truth, the seeded outage, generator carry, the shared lien gate and the one-time settlement are all present and wired. Remaining issues are Low (hidden-state trust in the `autoTransfer` flag and loss of the outage cause after recovery).
+
+## Enhancement pass
+
+Both Low findings were re-derived against `src/farmbench/engine/power-system.ts` and the
+prior M104-01..03 claims re-audited (`power-system.ts:143-151,268-283,350-381`;
+`finance-credit.ts:813,834,888,935`; read/grep only, no dispatcher probe). F104-N1 and
+F104-N2 are confirmed; F104-N1's proposed fix was assessed **Needs improvement** because
+infrastructure registration installs a generator without a `generator_auto_transfer`
+asset. Counts: 2 confirmed, 0 corrected, 0 invalidated, 0 new. The verdict does not change.
 
 ## Technical vs economic result
 

@@ -16,12 +16,14 @@ Evidence classes: **source-verified** (read in current source), **committed-arti
 
 ---
 
-## DW-02 — Re-buying a right resets `usedMl` to 0 within the same crop year
+## DW-02 (High -> High, wording corrected) — Re-buying a right resets `usedMl` to 0 within the same crop year
 
 - **Severity:** High
 - **Evidence class:** source-verified
 - **Location:** `src/farmbench/engine/water-rights.ts:242` (`acquireWaterRight` builds `usedMl: 0`), `:262` (`rights: [...filter(id!==right.id), right]`); `src/farmbench/tools/registry/water.ts:370` (`buy_water_right` calls it with no existing-right guard)
 - **Why it matters:** `buy_water_right` can be called again mid-season. The old right is replaced by a fresh one with `usedMl: 0`, so the annual allocation can be consumed again for the purchase price. This is an economic exploit (allocation mint) and also resets `expiresYearIndex`.
+- **Re-verified:** `water-rights.ts:242-250` (fresh `usedMl: 0`), `:262-265` (replace), `tools/registry/water.ts:370-378` (no existing-right guard) (source-verified).
+- **Correction:** the second allocation is paid for at the full right price (`water.ts:296-300`), so it is a paid bypass of the annual cap and a reset of `priorityYear`/expiry, not a free mint. It is still economically exploitable when 25 ML of irrigation is worth more than the 117,500¢ purchase price, hence High is retained.
 - **Exact fix:** In `buy_water_right`, if a live right for `WR-/WELL-<fieldId>` exists, treat the call as a *renewal*: keep the higher of existing `usedMl` (or refuse until year end) and only extend `expiresYearIndex`; never zero usage within the same `yearIndex`. Alternatively reject with `RIGHT_ALREADY_HELD` and an `enablingTool`.
 - **Positive regression:** Buy 25 ML, use 10 ML, buy again in the same year → `usedMl` is still 10 (or the call is rejected); `remainingLitres` does not jump back to 25 ML.
 - **Negative regression:** In the next crop year, `normalizeWater` resets `usedMl` once and a renewal extends expiry without double-counting.
@@ -57,6 +59,7 @@ Evidence classes: **source-verified** (read in current source), **committed-arti
 - **Severity:** Medium
 - **Evidence class:** source-verified
 - **Location:** `src/farmbench/engine/scenario.ts:694` (distances only applied when `options.setbackDistances !== undefined`), `src/farmbench/tools/registry/water.ts:521` (`set_field_setbacks` writes caller-chosen `distanceTo*`), consumed at `src/farmbench/engine/water-rights.ts:1735` and `field-work-irrigation-gates.ts:85`
+- **Re-verified:** opening opt-in `scenario.ts:694-701`; the tool now defaults omitted distances to the parcel catalog (`water.ts:592-605`) but any caller-supplied number still overrides it and is stamped `source: 'caller'` (`:623-624`); settlement applies `setback.efficacyFactor` (`water-rights.ts:1735-1748`) (source-verified).
 - **Why it matters:** Unless the opening passes `setbackDistances`, fields carry no distances; the order gate then only warns `setback_unknown` and delivers at efficacy 1. The agent can also raise the distances itself via `set_field_setbacks`, defeating the wellhead/stream/house setback check. The gate exists but is not reliably enforced.
 - **Exact fix:** In `scenario.ts`, always seed distances from `parcelSetbackDistances(lease.features)` and let options override. In `set_field_setbacks`, validate against the parcel catalog (or mark `source` and have the settlement use the tighter of catalog and caller value).
 - **Positive regression:** Opening without options still stamps `distanceToWellM` etc.; a 20 mm pass at 10 m from the well yields `setback_breach` and 0.7 efficacy.
@@ -109,3 +112,28 @@ Evidence classes: **source-verified** (read in current source), **committed-arti
 - **Exact fix:** Include `IRRIGATION_STAGE_WEIGHTS` (or the crop-filtered subset) in `get_water_status` output.
 - **Positive regression:** Status returns `{ 'corn:flowering': 1.5, 'corn:grain_fill': 1.25, ... }`.
 - **Negative regression:** Advice weight for the current stage still matches the table entry.
+
+---
+
+## New findings (enhancement pass)
+
+None. The enhancement pass re-derived DW-01..DW-09 at their cited symbols and found no additional
+source-verified defect in this entity's area.
+
+## Enhancement pass summary
+
+| ID | Disposition |
+|---|---|
+| DW-01 | Confirmed (High): `ensureFieldWater` `:195-198`, default well `:154-162` (3,000 LPM) |
+| DW-02 | Confirmed (High); wording corrected: paid cap bypass, not a free mint |
+| DW-03 | Confirmed (Medium): status 22¢/ML vs settled 33¢/ML at 0.65 efficiency |
+| DW-04 | Confirmed (Medium): only the burst gate carries `enablingTool` (`water-rights.ts:1104`) |
+| DW-05 | Confirmed (Medium); caller override remains, tool now defaults to parcel catalog |
+| DW-06 | Confirmed (Low): `expiresYearIndex < yearIndex` at `:199-204` |
+| DW-07 | Confirmed (Low): flat `acres × 1,000¢`, no expiry filter (`scoring.ts:243-249`) |
+| DW-08 | Confirmed (Low): `fieldWaterBudgetView` caller `observability.ts:597`; `frostGuardActiveOn` callers `water-operations.ts:434`, `tools/registry/water-operations.ts:321` |
+| DW-09 | Confirmed (Low): only current-stage advice exposed (`tools/registry/water.ts:219-223`) |
+
+Enhanced counts: **0 Critical · 2 High · 3 Medium · 4 Low** (confirmed 9 / corrected 0 / invalidated 0 / new 0).
+Note: the report's NAV figures are pre-haircut; scored NAV applies `waterRights: 0.7`
+(`scoring.ts:812`), so the 400¢ right residual contributes 280¢.

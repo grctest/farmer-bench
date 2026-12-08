@@ -4,10 +4,14 @@ Source-only audit of the single `cheese` value-added processing line in FarmBenc
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass).
 
 - **Technical support: solid.** The line is registered once, provider-visible, buildable with capital and an idempotence guard, feeds a real batch that mints a bounded finished lot, ages and spoils on the Night pass, is gated and settled at every sale outlet, contributes to NAV once, and persists across ticks and the year boundary.
 - **Economic result: mixed / not runtime-probed.** Selling through `sell_product` realises the published register price and a positive per-day margin; selling the same finished lot through `sell_direct` is capped at the lot's book value, so the advertised 8,500 ¢/kg register is not reachable on the direct channel. The two outlets do not pay the same price for the same lot.
+
+## Enhancement pass
+
+Re-verified every finding against current source (seed 42, `standard` opening, 365-day horizon; runtime not re-probed): **7 confirmed, 2 corrected, 0 invalidated, 1 new** (NEW-01 Medium labour-rate unit mismatch). F-CHEESE-02 gained a scope correction (no `lotId` support; `sell_direct` shares first-lot blocking), F-CHEESE-08 a description correction (`VALIDATION_ERROR`, not silent). Details: [findings-and-fixes.md](findings-and-fixes.md#Enhancement pass summary), [verification.md](verification.md#Enhancement pass).
 
 ## Line profile (source)
 
@@ -36,4 +40,4 @@ Source-only audit of the single `cheese` value-added processing line in FarmBenc
 
 ## Findings summary
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 1 High, 2 Medium, 5 Low (8 findings). Method, evidence classes and limits are in [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 1 High, 2 Medium, 5 Low (8 original findings; +1 new Medium in the enhancement pass). Method, evidence classes and limits are in [verification.md](verification.md).

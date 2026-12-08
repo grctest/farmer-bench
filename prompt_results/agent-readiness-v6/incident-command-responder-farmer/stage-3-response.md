@@ -13,6 +13,7 @@ Each action is applied once and the remaining-action count falls correctly.
 | Remaining count | Pass | `remainingPlaybookActions` from the action set (`282-291`), returned at `510` |
 | Cap | Pass | `MAX_INCIDENT_ACTIONS = 8` (`446-448`) |
 | Funds | Pass | `INSUFFICIENT_FUNDS` before posting (`449-451`) |
+| Late surcharge preserved | **Fail** | Responding to an escalated incident rewrites `status` to `open` (`461-466`), so later actions lose the 1.5x late charge while Night losses continue (`583-596`) - NEW-01 |
 
 ## Trace
 
@@ -22,4 +23,4 @@ Each action is applied once and the remaining-action count falls correctly.
 - Ledger/NAV: one cash debit per action; asset effects change real state.
 - Source symbol: [[src/farmbench/engine/emergency-response.ts#respondToIncident]]. Evidence class: **source-verified**.
 
-Fully functional.
+Fully functional for action accounting (each action applies once, costs once, and the remaining count falls), but partial for incident state: the escalation status is not preserved across a response (NEW-01). Runtime not re-probed.

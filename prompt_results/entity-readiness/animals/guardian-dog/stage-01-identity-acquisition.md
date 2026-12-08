@@ -11,4 +11,4 @@
 
 ## Findings
 
-- GD-F03 (Low): a dog's own age/lifecycle row could not be re-read this session (filesystem I/O errors); the buy-side cap and shared constant are verified.
+- GD-F03 (Low, resolved): the dog's lifecycle baseline exists in `calibrated-livestock.ts:87-92` (`daysToMarket` 0, FCR 3, mortality 0.0002, manure 0.5) with no growth-curve entry by design; the buy-side cap and shared constant are verified.

@@ -6,12 +6,14 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.** Capacity is genuinely one shared, state-derived pool, and the scheduler arbitrates across enterprises with a starvation guard. The unresolved gap is accounting: shared-asset fuel and wear are posted once at farm level with no per-enterprise attribution, so the three enterprises cannot see their own true cost.
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+Enhancement pass: 2 confirmed, 0 corrected, 0 invalidated, 1 new finding (generator fuel is paid twice per litre). Capacity is genuinely one shared, state-derived pool, and the scheduler arbitrates across enterprises with a starvation guard. The unresolved gap is accounting: shared-asset fuel and wear are posted once at farm level with no per-enterprise attribution, so the three enterprises cannot see their own true cost.
 
 ## Technical vs economic result
 
 - Technical: shared pool derivation (`capacityResourcesForState`) and per-enterprise round-robin are wired (`work-orders.ts:1489-1508`). Pause/resume states and resume ranking exist.
-- Economic: not verified by a run. Without per-enterprise cost allocation, per-enterprise profit is not measurable from the ledger; the farm total may still be correct.
+- Economic: not verified by a run. Without per-enterprise cost allocation, per-enterprise profit is not measurable from the ledger; the farm total may still be correct (but see NEW-01: the fuel total itself is double-charged).
 
 ## Index
 

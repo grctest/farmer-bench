@@ -36,6 +36,8 @@ The natural draw creates a 14-day quarantined disease state (severity 0.6), but 
 - Positive regression: HPAI drawn -> same-phase notice with `enablingTool` and a persisted order; control zone blocks sale.
 - Negative regression: no HPAI -> no order, no zone.
 
+Enhancement-pass correction (source-verified): the natural HPAI state (`livestock-disease.ts:323-337`) already blocks sale via `herdQuarantined` (`livestock-sale-gate.ts:465-474`) and already satisfies `depopulationPlan`'s standstill test, because `standstillStatus` derives active/reportable from the persisted disease (`livestock-reportable.ts:285-309`, `:329-351`) once a reason is supplied. What is missing is the explicit order that stamps `controlZoneMiles`/`standstillRadiusMiles` - `orderStandstill` is the only writer (`livestock-reportable.ts:200-269`). The fix should target the control-zone order, not depopulation eligibility.
+
 ### LH-F09 - Egg collection ignores active withdrawal (Low)
 
 `collectLivestock` only runs the withdrawal gate for dairy milk (`src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`, milk-only block). Eggs from a medicated flock are collected into a lot; the sale gate blocks the sale afterwards, so there is no premium leak, but a contaminated lot is created and lingers. The prompt requires the sale block (met) and non-premium shipping (met by the gate).

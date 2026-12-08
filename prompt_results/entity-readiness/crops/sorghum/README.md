@@ -38,3 +38,10 @@
 3. **Low – Dead planting-time rotation-quality helper.** `src/farmbench/engine/field-history.ts:644` `plantingRotationQuality` and `:669` `withPlantingHistoryQuality` have no production caller; the live rotation quality is `refinedRotationQualityFactor` + `zonedRotationPenaltyFactor` in `agronomy.ts:2031-2045`. Capability is covered, the helper is dead code.
 
 See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence method.
+
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict:** Partially functional -> **Partially functional** (no change).
+- **Counts:** 3 confirmed / 0 corrected / 0 invalidated / 1 new.
+- New `NEW-01` (High): the default zoned harvest path bypasses sorghum's moisture discount, shatter, combine loss and nutrient settlement, and applies a 15.5% zone moisture cutoff that matches neither the 13% ideal nor the 18% severe gate. This corrects the "technical support fully functional across all 13 stages" summary to "fully functional on the whole-field path".
+- `SOR-01`..`SOR-03` all reproduce against the current tree. No runtime probe was authorized.

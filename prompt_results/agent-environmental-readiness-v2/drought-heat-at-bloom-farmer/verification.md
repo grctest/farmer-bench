@@ -36,3 +36,11 @@
 | committed-artifact | events/climate catalog JSON |
 | runtime-probed | None |
 | historical | None |
+
+## Enhancement pass
+
+Re-verified against current source: `applyClimateRegime`/`applyClimateRegimeState` split (`weather.ts:1309-1390`, `:1871-1925`, `:1946-1977`); no climate-regime tool in `tools/registry/events.ts`; `droughtDesiccationFactor` and `forageIndex` (`apiary-quality.ts:107-110`, `:398-448`); honey accrual including `forageWeather` (`bees.ts:426-431`, `:1200-1233`); flowering heat rules and kill gate (`timing-curves.ts:275-287`, `:624-717`; `agronomy.ts:1791-1822`, `:1902-1913`); `HEAT_DOME_REQUIRED_HOT_DAYS = 1` (`events.ts:529-531`); declared vs live heat-dome trigger (`calibrated-weather.ts:350-362`).
+
+Queries: `HEAT_DOME_REQUIRED_HOT_DAYS|HEAT_DOME_TRIGGER_TEMP_C`; `floweringHeatFactor|floweringHeatYieldFactor|FLOWERING_HEAT_RULES|minimumHotDays`; `droughtDesiccationFactor|nectarFlow|nectarFactor`; `applyClimateRegime|applyClimateRegimeState|climateRegimeForYear`; `forageWeather`; `droughtSeverity|DROUGHT_DEARTH_SEVERITY` (all scoped to `src/farmbench`).
+
+Dispositions: F34-01 confirmed; F34-02 corrected (Medium -> Low; honey is already drought-scaled via `forageWeather`, so the proposed fix would double-count); F34-03 confirmed; F34-04 confirmed; F34-05 confirmed. Not re-probed: actual seed-42 tMax crossing, heat-kill firing, realized profit. Evidence classes: source-verified for every claim; no runtime probe.

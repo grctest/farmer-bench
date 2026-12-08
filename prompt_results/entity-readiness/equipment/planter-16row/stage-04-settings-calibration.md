@@ -34,3 +34,4 @@
 - The overdue penalty scales with acres planted, so a wrong calibration on a 9 ac/h day is penalised across the whole block (source-verified).
 - Because `planter_16row` is not in the starting fleet and purchase stamps `planter`, the NEW-CAL-DEBT issue does not apply here (unlike the 8-row unit).
 - Repeated calibration is not blocked when current (Low).
+- Enhancement pass: the purchase stamp (`planter`) makes the unconditional tyre check fire (`machinery-system.ts:1401-1411`) while the planter mapping omits `tyres` (`machinery-logistics.ts:99`), so `TYRES_UNCALIBRATED` is emitted and cannot be cleared (NEW-02; source-verified). The `calibration_kit` option is also a no-op because the same stamp is applied with or without it (`registry/machinery.ts:1223-1233`) (NEW-01).

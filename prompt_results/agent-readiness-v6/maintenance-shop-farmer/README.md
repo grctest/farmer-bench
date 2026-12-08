@@ -5,7 +5,8 @@ times, service scheduling, priced repair jobs, throughput-limited shop).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional ->
+Partially functional, unchanged.)
 
 - **Technical support:** the shop seam (`manage_shop`), parts ordering, maintenance-due
   reads, repair jobs, dealer/yard repair and the Night machinery pass are registered and
@@ -13,6 +14,15 @@ times, service scheduling, priced repair jobs, throughput-limited shop).
   defects remain, including a free bay-hours upgrade.
 - **Economic result:** **Not established.** No fixed-seed 365-day dispatcher probe was
   authorized. Prevention-vs-reaction economics are not claimed.
+
+## Enhancement pass
+
+Every finding was re-derived against `src/farmbench/engine/shop.ts`,
+`src/farmbench/tools/registry/shop.ts`, `src/farmbench/engine/machinery.ts` and
+`machinery-system.ts` (read/grep only, no dispatcher probe). MSH-01/02/04/05/06 were
+confirmed, MSH-03 was corrected (completion also erases breakdown/fire downtime), and
+one new Low (NEW-01: replacement-cover availability ignores booked crew days) was added.
+Counts: 5 confirmed, 1 corrected, 0 invalidated, 1 new. The verdict does not change.
 
 ## Fixed evidence setup
 
@@ -44,5 +54,6 @@ times, service scheduling, priced repair jobs, throughput-limited shop).
 | MSH-04 | Medium | Custom-hire cover completion clears out-of-service with zero condition gain |
 | MSH-05 | Low | Infrastructure maintenance-due ignores the year index |
 | MSH-06 | Low | Zero-gain service still consumes bay hours and grounds the machine |
+| NEW-01 | Low | Replacement-cover availability ignores booked crew days |
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

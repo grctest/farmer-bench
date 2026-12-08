@@ -65,3 +65,38 @@
 
 Source-derived arithmetic can show the band/peak relationship and the payback
 saturation; it cannot show that a dispatcher call succeeds.
+
+## Enhancement pass
+
+- **Re-verified:** all 9 original findings plus the stage-gate claims against the current
+  tree (no dispatcher probe; runtime still not re-probed).
+- **Direct reads:** `src/farmbench/engine/wildlife.ts` (whole file),
+  `src/farmbench/tools/registry/wildlife.ts` (whole file),
+  `src/farmbench/engine/pests.ts:1000-1059`,
+  `src/farmbench/engine/agronomy.ts:960-1071,1600-1689`,
+  `src/farmbench/engine/phenology.ts:690-778,930-976`,
+  `src/farmbench/engine/community.ts:1060-1111,1250-1315,1415-1474`,
+  `src/farmbench/engine/state/invariants-extra.ts:510-551`,
+  `src/farmbench/engine/state/field-state.ts:200-239`,
+  `src/farmbench/engine/crop-completion-harvest.ts:1085-1134`,
+  `src/farmbench/tools/registry.ts:260-399,440-619,735-789,905-943`,
+  `src/farmbench/tools/registry/schema-extras.ts`,
+  `src/farmbench/tools/input-schema-fallbacks.ts:80-121`.
+- **Grep queries:** `wildlifeFieldFactor|fieldPestQuality`; `cumulativeQuality`;
+  `record_wildlife_observation`; `REQUIRED_TOOL_ARGS|requiredToolArgs|required.*alternative`;
+  `scout_field|scoutingOwnerHours|ownerHoursError`; `wildlife` in `lat.md/`.
+- **Re-derived arithmetic:** `wildlifeExposureDaysForSpecies('rabbit') = min(120, 90) = 90`;
+  band positive days 1-169 vs vulnerable window 0-90 (79-day mismatch);
+  `maxLossPct = min(0.18, 0.035 x 90 = 3.15) = 0.18`, saturating at pressure 0.057;
+  repellent threshold `900 / (100,000 x 0.18 x 0.38) = 0.1316`; net benefit at the cap
+  5,940 c/acre; repellent efficacy at expiry `0.38 - 30 x 0.009 = 0.11`.
+- **Evidence-class summary:** all re-checked claims remain source-verified;
+  committed-artifact 0; runtime-probed 0; historical 0. `seasonQualityIndex`
+  (`phenology.ts:943-976`) averages daily quality, which supports the payback-saturation
+  finding but still cannot prove a dispatcher call succeeds.
+- **Could not verify:** dispatcher success, a full 365-day fixed-seed run,
+  second-season persistence or rabbit-control profitability - no probe was authorized;
+  runtime not re-probed.
+- **Stale references corrected:** `REQUIRED_TOOL_ARGS` moved from `registry.ts:276-390` to
+  `:446-560` (WLD-RABBIT-04); all other cited symbols still exist.
+- **New:** NEW-01 - rabbit band extends to day 169 while damage stops at day 90.

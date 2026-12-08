@@ -12,7 +12,7 @@ Does the agent see the registered standing rules and their kinds before Night?
 | Engine mutation | none (read-only) |
 | Scheduler/Night caller | n/a |
 | Persisted state/invariants | `state.automation.rules` (`advanced-systems-state.ts:405-408`) is not included in the result |
-| Observation/alert | `buildObservation` exposes automation only as `{ loadKw, withinBackup }` (`observe.ts:1401-1405`) |
+| Observation/alert | The observation exposes automation only as `{ loadKw, withinBackup }` (`observe-views.ts:1586-1588`; moved from `observe.ts`) |
 | Ledger/NAV | n/a |
 | Source symbol | `src/farmbench/tools/registry/operations.ts#get_automation_status` |
 | Evidence class | source-verified |

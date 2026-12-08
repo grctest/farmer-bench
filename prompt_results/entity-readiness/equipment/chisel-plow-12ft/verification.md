@@ -40,3 +40,31 @@ No probe was authorised. Seed/ruleset/scenario/horizon were recorded in the READ
 | COMMON-08 lay-up silent no-op | Resolved: explicit codes and one 8,500¢ line |
 | F-EQ-02 odometer only in realism | Resolved: unconditional Night pass |
 | Depth-calibration seam | Resolved: `cultivator_depth` consumed in completion |
+
+## Enhancement pass
+
+Re-verified with read/grep only (no bash, tests, harness, model provider or lat CLI):
+
+- CP-01: starting-fleet bypass still present (`machinery.ts:602-614`), call sites now `:952`
+  (buy) and `:1731` (lease), and `chisel_plow_12ft` is in `starting_fleet`
+  (`equipment.json:1051`). Confirmed; line numbers updated.
+- CP-02: tankless/non-eligible skip at `machinery-system.ts:2557-2562`. Confirmed.
+- CP-03: `COLD_WEAR_MULTIPLIER = 4` at `machinery.ts:181`, used at `machinery-system.ts:450`.
+  Confirmed.
+- CP-04: `TILLAGE_SYSTEM_CONFLICT` payload lacks `enablingTool`
+  (`registry-work-orders.ts:531-540`). Confirmed.
+- CP-05: no six-night cap; attenuation at `machinery-system.ts:2574-2582`. Confirmed.
+- NEW-01: null `working_speed_kph` means travel uses 8 kph (`machinery.ts:782`) but the planner
+  uses 6 kph (`registry-work-orders.ts:373`), and no `acres_per_hour` overrides the plan.
+
+Could not be re-verified: dispatcher/scheduler/ledger runtime behavior, economic viability, and
+whether the second-buy path is exercised in a real opening state. Runtime not re-probed.
+
+Queries: greps for `chisel_plow_12ft|duplicateEquipmentAcquisition|COLD_WEAR_MULTIPLIER|
+machineColdExposureLossPct|TILLAGE_SYSTEM_CONFLICT|working_speed_kph|PUBLISHED_WORK_SPEED_KMH|
+FALLBACK_TRAVEL_SPEED_KMH`, then direct reads of `equipment.json` (300-328, 1001-1060),
+`machinery.ts` (160-200, 580-615, 760-801, 940-975, 1695-1735), `machinery-system.ts`
+(2529-2608), `registry-work-orders.ts` (360-390, 500-570, 950-997).
+
+Evidence-class summary: source-verified only; no committed-artifact, runtime-probed or
+historical claims added.

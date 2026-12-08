@@ -33,3 +33,11 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+- **Re-verified against current source**: `snapshotSessionMutable`/`restoreSessionMutable` seam list (`session-snapshot.ts:11-35`, `:67-160`); run-scoped checkpoint and truncation (`run-store.ts:97-101`, `:1042-1074`, `:1077-1124`); stale-watermark merge (`session-commit.ts:62-75`); transcript trims (`dispatcher-transcript.ts:105-114`, `session-commit.ts:109-116`, `limits.ts:19`).
+- **Checked and not raised**: `lastNightClosed` reference sharing (`session-snapshot.ts:41-50`), retained ledger/event rows after rollback (`run-store.ts:1076`), the module-level `LAST_PROJECTED_OBSERVATION` WeakMap (`dispatcher-transcript.ts:46`) - immutable-by-convention or consistent with the delta contract.
+- **Could not re-verify**: no two-session contention probe, no transcript-trim probe, no fixed-seed 365-day run, no `bun test`, no provider, no lat CLI. Runtime **not re-probed**; the committed specs were not re-executed.
+- **Queries used**: read of `src/farmbench/runner/session-snapshot.ts`, `session-commit.ts`, `dispatcher-transcript.ts`, `limits.ts`, `run-store.ts` (checkpoint/truncate region), `snapshot-storage.ts` (ledger/event persistence); grep `LAST_PROJECTED_OBSERVATION`, `RunCheckpoint`, `restoreSessionMutable|snapshotSessionMutable`, `session.run =`, `session.idempotency|session.roundsByPhase|session.toolNameCache`.
+- **Evidence classes**: all enhancement claims source-verified (file:line above); no new committed-artifact or runtime-probed claims.

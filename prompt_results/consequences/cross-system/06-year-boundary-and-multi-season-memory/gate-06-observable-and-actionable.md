@@ -6,7 +6,7 @@ New-year observation discloses carried cause, severity, ids, deadline and enabli
   `observe.ts:3326` and `observe-views.ts:3402`.
 - Deep-compaction carryover alerts: `deepCompactionCarryoverAlerts`
   (`observe-alerts.ts:2418-2447`) emit `${DEEP_COMPACTION_CARRYOVER_ID}:${field.id}` with
-  `enablingTool: get_soil_report` (`:3444`).
+  `enablingTool: get_soil_report` (`:2438`).
 - Weed / carryover alerts distinguish advisory projections from persisted state
   (`observe-alerts.ts:2103-2170`), with `projectWeedSeedbank` labeled as one-season-ahead and
   excluded from settlement.

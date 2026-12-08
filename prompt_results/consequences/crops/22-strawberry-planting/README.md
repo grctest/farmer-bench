@@ -18,7 +18,19 @@ source-verified (`file:line`) · committed-artifact (none) · runtime-probed (no
 (prompt premises, may be stale).
 
 ## Overall verdict
-**Partially functional.**
+**Partially functional -> Partially functional** (severity unchanged; five new findings).
+The eight original findings all re-verified against current source; five new findings were added
+(NEW-01: same-year harvest guard resets on remove/re-establish; NEW-02: block structure is
+sellable while the block stays live and removal then throws; NEW-03: removal bypasses the lien
+guard; NEW-04: thinning has no beneficial path at the seeded load; NEW-05: `nextOpenYearIndex`
+is one year late for the wrap prune window).
+
+### Enhancement pass
+Re-verified against `src/farmbench/engine/perennial-blocks.ts`, its tool registry, `scoring.ts`,
+`crop-quality.ts`, `structures.ts`, `ledger.ts` and `source-register.ts`: 8 confirmed, 0
+corrected, 0 invalidated, 5 new (2 High, 2 Medium, 1 Low). Shared fixes (NEW-02..NEW-05)
+collide with the sibling orchard reports 18/19/20/21 - apply once in shared code.
+Runtime behaviour was not re-probed (fixed identity seed 42 / standard / 365 days).
 
 - **Technical support: partial.** The one-year bearing path, provisional haircut, sale,
   refusal/disposal, lien guard, removal and alerts have live callers. Two consequence seams are

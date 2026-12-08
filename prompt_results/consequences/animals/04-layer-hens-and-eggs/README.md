@@ -29,14 +29,16 @@ Scope: the `layer` enterprise and egg/spent-hen/manure outputs, with shared syst
 
 ## Overall verdict
 
-**Partially functional.** Technical support: the egg-collection, grading, floor-egg
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional). Technical support: the egg-collection, grading, floor-egg
 degradation, broodiness and cold-chain storage loops are implemented and
-source-verified. Several flock-level consequences (disease → depopulation →
-indemnity settlement, NAV posting, care-status observation) could not be verified
-in this environment (`care.ts` and `animals.json` are unreadable here; runtime was not
-re-probed). Economic result: egg lots carry a settled grade (`A`/`free-range A`/`B`,
-`contaminated`) that the sale path prices; cold-chain downgrade only triggers when a
-holding temperature is stamped on the lot, which is a seam (see findings).
+source-verified, and the previously unreadable files (`care.ts`, `scenario.ts`,
+`animals.json`) are now confirmed readable - `careStatus` exists at `care.ts:402` and
+the opening layer herd `H-001` (60 head, 126 days) is at `scenario.ts:228-242`.
+Flock-level NAV is scored through `computeNav` (`scoring.ts:777`). Two Medium
+findings remain (floor-egg coop temperature is a constant; egg lots carry no
+`holdingTempC`, so warm-storage downgrades are unreachable). Economic result: egg lots
+carry a settled grade (`A`/`free-range A`/`B`, `contaminated`) that the sale path
+prices from persisted lot and flock state (`registry-livestock-sales.ts:218-298`).
 
 ## Files
 
@@ -47,6 +49,12 @@ holding temperature is stamped on the lot, which is a seam (see findings).
 
 ## Coverage caveats
 
-- Opening `H-001` 60 layers at 126 days: prompt-supplied; `engine/scenario.ts` is
-  unreadable in this environment, so the opening state is **not re-verified**.
+- Opening `H-001` 60 layers at 126 days: now re-verified at `scenario.ts:228-242`.
 - Per-bird claims above the sentinel cap are explicitly bounded (not exercised here).
+
+## Enhancement pass
+
+Re-verified the 4 findings against current source: 2 confirmed (F04-01, F04-04),
+2 corrected (F04-02 evidence completed; F04-03's "symbol does not exist" is wrong),
+0 invalidated, 0 new. The verdict is unchanged, but three previously "unverifiable"
+stage claims (`care.ts`, opening state, egg sale multipliers) are now source-verified.

@@ -15,7 +15,7 @@ Does a fixed-seed 365-day year show the value actually landing in cash, receivab
 | --- | --- | --- | --- |
 | Sale posts real cash and consumes inventory | `sellSpotLot` | src/farmbench/engine/markets.ts:850-974 | source-verified |
 | Direct channels post buyer standing and labour separately | `recordBuyerSale`, `directLabourCostCents` | src/farmbench/tools/registry/market-channels.ts:1024-1049 | source-verified |
-| Elevator/spot path does not apply the lb→bu conversion | conversion guard `expectedUnit === 'lb'` | src/farmbench/tools/registry/market-channels.ts:1064-1069 | source-verified |
+| Elevator/spot path converts via a different formula (catalog per-lb × quote/market ratio), not the direct-channel lb→bu gate | `unitPrice` in `sell_spot` | src/farmbench/tools/registry/markets-tool-sell-spot.ts:438-453 | source-verified |
 | Receivables/deferred settlement supported | `sellSpotLot` settlementAccount | src/farmbench/engine/markets.ts:861, 954-964 | source-verified |
 
 ## Source-derived outcome (not probed)

@@ -5,11 +5,9 @@ evidence**.
 
 ## Overall verdict
 
-**Partially functional.** The *release workflow* is gated: it collects V1-V13 evidence,
-evaluates it with independently recomputed verifiers, refuses to publish on failure, and the
-dominance collector now defaults to four seeds. The *season report* is not gated: the season
-CLI writes `report.json` with no validity argument, so the V1-V9 branch in
-`writeSeasonReport` never runs in production.
+**Partially functional -> Partially functional** (unchanged; every original finding re-confirmed, one Low added).
+
+> **Enhancement pass:** 5 original findings re-verified: 5 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Low). The release workflow is still gated; the season report writer is still ungated in production; dominance default is still 4.
 
 ## Technical result
 
@@ -22,7 +20,8 @@ CLI writes `report.json` with no validity argument, so the V1-V9 branch in
 - `writeSeasonReport` throws on a non-publishable validity report **only when one is
   supplied** (`reports.ts:321-330`); `season/cli.ts:245-275` supplies none.
 - `collectSeasonEvidence` has no production caller (only tests), so season-collected
-  dominance/exploit/archive evidence never reaches the report.
+  dominance/exploit/archive evidence never reaches the report. Its `pass` is also weaker
+  than V6/V7 (NEW-01).
 - The prompt's thin-dominance premise is stale: `collectSeasonEvidence` defaults
   `dominanceSeeds = 4` (`reports.ts:299`) and V7 requires `seeds >= 4 && strategies >= 4`
   (`gates.ts:893-897`).
@@ -52,4 +51,4 @@ Seed 42, current ruleset, "standard diversified farm", 365 days (shared brief); 
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 2 Medium, 2 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 2 Medium, 3 Low.

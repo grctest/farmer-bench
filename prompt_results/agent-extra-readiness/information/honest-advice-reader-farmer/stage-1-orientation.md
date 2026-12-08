@@ -10,7 +10,7 @@ Does `buildObservation` and the info reads surface the published advice sources 
 | Advice sources surfaced before a request | Yes | `src/farmbench/tools/registry/info-advice.ts:361-377` lists every `PUBLISHED_ADVICE_SOURCES` entry with accuracy, bias, cost, lag, owner hours and conflict flag on the free read |
 | Active advice reads and alerts surfaced | Yes | `src/farmbench/tools/registry/info-advice.ts:405-406` |
 | Subscription renewal pointer surfaced | Yes | `src/farmbench/tools/registry/info-advice.ts:407-430` |
-| Owned sensors surfaced in `buildObservation` | No (Low, see findings F3) | `src/farmbench/engine/observe.ts:3025-3074` infoView has subscriptions, advice reads and pending advice, but no sensors |
+| Owned sensors surfaced in `buildObservation` | No (Low, see NEW-01 in findings-and-fixes.md) | `src/farmbench/engine/observe.ts:3025-3074` infoView has subscriptions, advice reads and pending advice, but no sensors |
 
 ## Trace
 

@@ -31,3 +31,7 @@ See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verific
 
 ## Finding counts
 Critical 0 · High 0 · Medium 3 · Low 4
+
+## Enhancement pass
+
+Verdict history: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Re-verification: 6 findings confirmed, 1 corrected (FF-03's cooler gate is whole-field only), 0 invalidated, and 1 new Medium finding (NEW-01: zoned flower harvest bypasses the cooler gate and the flower cut-labour posting). Counts with the new finding: Critical 0 · High 0 · Medium 4 · Low 4. All evidence is source-verified; runtime was not re-probed.

@@ -6,10 +6,18 @@ Run identity: seed 42, ruleset `standard`, opening scenario "standard diversifie
 
 Evidence classes: **source-verified** (read in current source), **committed-artifact**, **runtime-probed** (none), **historical**.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (enhanced)
 
 - Technical support: **Partially functional**. The Night consequence loop is real and wired (wet clocks, bin prep, failed-bin spoilage, wet/dry mixing, silo heating loss, storage-day grade aging, pest spread, co-storage contagion, dust explosion and bale combustion). Recovery seams for dust explosion and dryer service are dead helpers with no public caller.
-- Economic result: **Partially functional**. Spoilage/heating/dockage settle through the market Night ledger and NAV haircuts, but on-farm drying fuel is free when no persisted `dryer` exists (the opening scenario has none), and a broken dryer names a non-existent `repair_dryer` tool.
+- Economic result: **Partially functional**. Spoilage/heating/dockage settle through the market Night ledger and NAV haircuts, but on-farm drying fuel is free because no production path ever creates a persisted `dryer` (only tests do), and a broken dryer names a non-existent `repair_dryer` tool.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: 3 confirmed,
+1 corrected, 0 invalidated, 1 new. F1 and F2 are unchanged; F3 was re-graded
+Medium -> High because `state.dryer` can never exist in a real run (metered fuel,
+service, disposal and controller are all dead); F4 is unchanged; NEW-01 records
+that `NO_DRYER_FUEL` names `refuel_generator`, which cannot refuel a dryer.
 
 ## Key baseline (source-verified)
 

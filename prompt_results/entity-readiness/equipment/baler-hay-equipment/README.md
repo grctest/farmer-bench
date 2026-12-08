@@ -11,6 +11,12 @@
 
 The baler is a real catalog machine with two distinct bale operations. Forage baling settles moisture-derived lots into storage with combustion risk, and straw baling converts residue to bedding. The shared machinery lifecycle (buy/lease, wear, fuel, service, repair, lay-up, auction, NAV) is wired for it. The bale-quality/calibration seam is mis-bound to the tractor, custom baling is recorded-only, and a wet windrow can consume fuel/wear before the bale is refused.
 
+## Enhancement pass
+
+**Verdict:** Partially functional -> Partially functional (unchanged; BALER-01 and BALER-03 remain High).
+
+Counts: **5 confirmed / 1 corrected / 2 invalidated / 1 new**. Re-derived from current source: BALER-04 is now Low (a blocked bale refunds fuel/wear cash via `reverseWorkOrderCosts`; condition wear persists); BALER-05 and BALER-07 are invalidated (private sale is hours-aware; Night lay-up does post the 8,500¢). New: NEW-01 (Low) - Night lay-up charges without the tool's cash guard. No runtime probe was performed.
+
 ## Stage matrix
 
 | # | Stage | Verdict |
@@ -34,7 +40,7 @@ The baler is a real catalog machine with two distinct bale operations. Forage ba
 - **BALER-02 (Medium):** bale quality is priced from the power unit's condition.
 - **BALER-03 (High):** custom baling contractor is recorded-only and moves no forage.
 - **BALER-04 (Medium):** a wet windrow bale order burns tractor fuel and baler wear before settlement refuses it.
-- **BALER-05 (Medium):** `resaleValueAtCondition` ignores engine hours.
+- **[INVALIDATED] BALER-05 (Medium):** `resaleValueAtCondition` ignores engine hours - the sale quote now routes through the hours-aware `realisticResaleValueCents`.
 - **BALER-06 (Low):** cold wear multiplier is 4 (not 2), repair express/yard both shave a day, and several cited machinery-system helpers are module-private.
 
 See `findings-and-fixes.md` for exact locations and regression scenarios, and `verification.md` for evidence classes and unverified claims.

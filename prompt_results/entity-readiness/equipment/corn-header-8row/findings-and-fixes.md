@@ -12,6 +12,8 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Store the window on the combine catalog row/machine and read it in `combineLossFromSettings` and validation.
 - **Positive regression scenario:** A machine with a wider concave band accepts a setting the constant would reject.
 - **Negative regression scenario:** The default machine keeps the current band.
+- **Re-verified:** `COMBINE_SETTING_WINDOWS` at `src/farmbench/engine/machinery.ts:1615-1621`, consumed by `combineRotorLossPct` (`:1636-1662`) and `crackedGrainDockPct` (`:1665-1681`) (source-verified).
+- **Fix assessment:** Valid but broad. The band is read by the harvest validation, the Night loss pass and the direct engine helper; persisting it needs a catalog field with a default and a migration so every existing machine keeps 4-20 mm / 600-1200 rpm / 8 kph.
 
 ## CH-02 - Header loss input is settings/order-derived, not a persisted stand condition
 
@@ -23,6 +25,8 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Read persisted field stand/stone/lodging state into `combineLossFromSettings` rather than only order fields.
 - **Positive regression scenario:** A lodged field loses more bushels than a standing one with identical settings.
 - **Negative regression scenario:** A clean field with in-window settings loses only base rotor loss.
+- **Re-verified:** `applyCombineLoss` (`src/farmbench/engine/machinery-system.ts:1449-1548`) reads persisted `combineSettings` plus order `effectData`; `combineLossFromSettings` (`src/farmbench/engine/harvest.ts:355-413`) takes only settings and an optional `lodgingPct` (`:397-404`) - no weather, trafficability or stone input (source-verified).
+- **Fix assessment:** Valid. Note `lodgingPct` is already consumed when supplied; the gap is sourcing it from persisted stand state at order creation/settlement instead of the caller.
 
 ## CH-03 - Storm damage does not reach stored machine implements
 
@@ -34,17 +38,21 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Extend `applyStructureWeatherDamage` to map stored machinery in damaged structures, or state that only cold exposure affects machines.
 - **Positive regression scenario:** A storm on a shedded header books a condition write-down and a repair path.
 - **Negative regression scenario:** A protected header takes no damage.
+- **Re-verified:** `applyStructureWeatherDamage` (`src/farmbench/engine/infrastructure-assets.ts:1233-1289+`) maps `state.structures` and infrastructure assets; no machinery branch exists (source-verified).
+- **Fix assessment:** Valid but must be scoped. Extending it to machinery while `applyMachineColdExposure` and flood protection also write condition risks double-charging the same asset in one winter; storm damage needs its own marker and a non-overlap rule.
 
-## CH-04 - Prompt cites `repairStructureToolEntries` for header repair, but it is structure-only
+## CH-04 (Low; citation corrected 558 -> 588) - Prompt cites `repairStructureToolEntries` for header repair, but it is structure-only
 
 - **Severity:** Low
-- **Location:** src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (558); #repairToolEntries (43)
+- **Location:** src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (588); #repairToolEntries (43)
 - **What the prompt claims:** `repairStructureToolEntries` exposes the repair path for the combine-mounted header.
 - **What the source does:** `repairStructureToolEntries` filters `repairToolEntries` to the structure entry; the header is repaired by `repair_machine` from the same array.
 - **Why it matters:** Documentation drift only: the capability exists under a different symbol.
 - **Exact fix:** Update the prompt to cite `repairToolEntries`/`repair_machine`.
 - **Positive regression scenario:** n/a.
 - **Negative regression scenario:** n/a.
+- **Re-verified:** `repairToolEntries` is declared at `src/farmbench/tools/registry/machinery-repair.ts:44` and `repairStructureToolEntries` at `:588`; the original citation 558 points inside the structure repair handler, not at the export (source-verified).
+- **Fix assessment:** Valid (documentation-only).
 
 ## CH-05 - Cold-season wear multiplier is 4, not the documented 2
 
@@ -56,6 +64,8 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Correct the prompt/lat.md prose to 4, or lower `COLD_WEAR_MULTIPLIER` if 4 is unintended.
 - **Positive regression scenario:** A documented cold-weather pass matches the applied multiplier.
 - **Negative regression scenario:** n/a (shared constant).
+- **Re-verified:** `COLD_WEAR_MULTIPLIER = 4` (`src/farmbench/engine/machinery.ts:181`), consumed at `src/farmbench/engine/machinery-system.ts:450` (source-verified).
+- **Fix assessment:** Needs improvement. The constant is shared with `src/farmbench/tools/registry/inputs.ts:1005` and `src/farmbench/tools/livestock/registry-livestock.ts:1804`; prefer correcting the documentation, and re-tune all consumers together only if 4 is wrong.
 
 ## CH-06 - Cold exposure has no hard six-night annual cap
 
@@ -67,3 +77,18 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Either add a six-night annual guard in `applyMachineColdExposure`, or update the prompt to describe the attenuating curve.
 - **Positive regression scenario:** A seventh freezing night adds zero loss.
 - **Negative regression scenario:** A laid-up machine takes zero loss on every night.
+- **Re-verified:** `src/farmbench/engine/machinery-system.ts:2574-2592` increments the count without a cap; the 8% ceiling is `src/farmbench/engine/machinery.ts:1537-1541` (source-verified).
+- **Fix assessment:** Valid. Shared with C7-F04 and C9-F05 - fix once centrally. This finding is in the original findings file but was omitted from the README top-5 list.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| CH-01 | Confirmed - setting windows remain a module constant |
+| CH-02 | Confirmed - loss input is settings/order-derived, no persisted stand condition |
+| CH-03 | Confirmed - storm damage still does not reach machinery |
+| CH-04 | Corrected - the symbol exists, but at `machinery-repair.ts:588`, not 558 |
+| CH-05 | Confirmed - shared `COLD_WEAR_MULTIPLIER = 4` |
+| CH-06 | Confirmed - decaying cold loss, no six-night cap |
+
+Counts: 5 confirmed / 1 corrected / 0 invalidated / 0 new.

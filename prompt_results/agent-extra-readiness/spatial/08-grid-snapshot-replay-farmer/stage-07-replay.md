@@ -36,3 +36,10 @@ The replay is a genuine persisted-record replay that asserts hash equality. Howe
 persisted deltas or call `assertRestoredGridChecksum`. The separate
 `restoreGridSnapshotsForReplay` (used at `replay.ts:344` for the non-resume report) is the only
 delta consumer (GS-02).
+
+Correction (enhancement pass): the `end_phase` loop does not actually advance.
+`resumeAt` is the newest snapshot and `run.state` is that same snapshot (`run-store.ts:362-395`,
+`:591-617`), so `targetTick` equals the current tick and the loop body never runs;
+`--until-day` can only select an earlier snapshot, which makes `equal` false by construction.
+`advancedPhases` is always 0 (NEW-01). The state hash also covers `FarmState` only, not the
+session grid world, so hash equality is not a grid-restore check (GS-02 improved fix).

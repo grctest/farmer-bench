@@ -11,6 +11,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** compute the setback and winter assessments before `applySoilAmendment`; if prohibited/breaching and no state variance exists, return `{ ok:false, code:'PRECONDITION_FAILED' }` with reasons. If the "free will with fines" policy is intended, require an explicit caller opt-in and document it.
 - **Positive regression:** a winter application without a variance leaves the windrow and soil unchanged and returns a coded refusal; with a recorded variance it applies at full efficacy.
 - **Negative regression:** a summer application with no breach still applies and settles the same nutrients.
+- **Re-verified:** `applySoilAmendment` is still called first (`src/farmbench/engine/manure-storage.ts:991`), then setback (`:998-1034`) and winter (`:1036-1055`) only halve efficacy and record violations. Confirmed (Medium).
 
 ## F-59-02 - Turn labour is accrued but not paid until the windrow cures
 
@@ -21,6 +22,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** post the turn labour cost in `turnCompost` (or in the same Night pass) and keep only `COMPOST_CURE_LABOUR_HOURS` at cure.
 - **Positive regression:** turning posts a labour ledger line immediately and the cure posts only the cure hours.
 - **Negative regression:** a cured windrow's total labour cost is unchanged.
+- **Re-verified:** `turnCompost` still returns `costCents: 0` while accumulating `labourHours` (`src/farmbench/engine/manure-storage.ts:927-972`); the cure path charges accumulated turn hours plus cure hours once, guarded by `curedOnYearIndex` (`:652-667`). Confirmed (Medium).
 
 ## F-59-03 - Status publishes alerts as ids only and hides condition/mass ledger
 
@@ -31,6 +33,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** return full alert objects and add `conditionPct`, `overflowMarked`, `massLedger`.
 - **Positive regression:** a near-capacity facility shows a high-severity alert with its enabling tool.
 - **Negative regression:** existing scalar fields are unchanged.
+- **Re-verified:** `src/farmbench/tools/registry/manure-storage.ts:124-172` still returns `alerts` as ids only (`:170`) and omits facility `conditionPct`, overflow marks and the mass ledger, although it now publishes capacity/level/fill/freeboard/`daysToFull` and the MMP cadence. Confirmed (Low).
 
 ## F-59-04 - Compost frozen/snow gate uses regional weather, not the field profile
 
@@ -41,6 +44,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** resolve the field profile and use `weatherForField` for the snow/frozen inputs.
 - **Positive regression:** two fields with different profiles can get different winter verdicts on the same day.
 - **Negative regression:** a neutral-profile field matches the regional series.
+- **Re-verified:** the compost gate still calls `dailyWeather(seed, clock.day)` (`src/farmbench/engine/manure-storage.ts:1037`), while `fieldWeatherProfileForField` (`src/farmbench/engine/weather.ts:902-913`) and `weatherForField` (`:939`) exist and are unused there. Confirmed (Low).
 
 ## F-59-05 - `daysToFull` assumes equal headroom across facilities
 
@@ -51,6 +55,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** project per facility using `fillKg * headroom / totalHeadroom`.
 - **Positive regression:** a full facility reports 0 days while an empty one reports more.
 - **Negative regression:** single-facility farms are unchanged.
+- **Re-verified / corrected:** `daysToFull` still divides the pooled daily fill by facility count instead of using each facility's headroom share (`src/farmbench/engine/manure-storage.ts:703-717`), while the Night fill is headroom-proportional (`:579-588`). The original example is imprecise: two facilities do not get the same projection because each divides its own `capacityKg - levelKg` by the same daily figure. The real error is that a nearly full facility's fill rate is overstated (equal-split daily instead of its small headroom share) and an empty facility's is understated. Confirmed (Low), wording corrected.
 
 ## F-59-06 - Unrecognized herd species fall back to the beef-cow manure baseline
 
@@ -61,6 +66,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** map each catalog species to its calibrated baseline and flag any remaining fallback as provisional.
 - **Positive regression:** a goat herd's status generation matches its catalog per-head rate.
 - **Negative regression:** beef herds are unchanged.
+- **Re-verified:** `calibratedSpecies` (`src/farmbench/engine/manure-storage.ts:306-314`) still maps only layer, broiler, sheep, swine and guardian dog; everything else becomes `beef_cow_calf`. A `goat` species is recognized elsewhere (`src/farmbench/engine/species-husbandry.ts:267`), so the fallback is reachable. Confirmed (Low).
 
 ## F-59-07 - Overflow fines post unconditionally and only once per episode
 
@@ -71,6 +77,7 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** decide the policy: if fines are unavoidable, document the overdraft and add a notice; if not, defer to accounts payable. Decide whether a per-day fine is intended and encode it.
 - **Positive regression:** the policy is visible in the result/notice and matches the ledger.
 - **Negative regression:** a single overflow event still charges its published fine.
+- **Re-verified:** the overflow fine is posted through the local `pay` with no cash check (`src/farmbench/engine/manure-storage.ts:589-598`; `pay` at `:251-297`), and the mark is cleared only at `<= 90%` capacity (`:617-622` with `MANURE_PROVISIONAL_FREEBOARD_PCT = 0.1` at `:1119`). Confirmed (Low).
 
 ## F-59-08 - Export needs both the herd pool and storage, and the price basis is undisclosed
 
@@ -81,3 +88,19 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 - **Exact fix:** use storage level as the single mass authority (or assert equality), and publish the resolved price/source.
 - **Positive regression:** a haul is accepted whenever the facility holds the mass, and status shows the price.
 - **Negative regression:** the settled-lot single-credit behaviour is unchanged.
+- **Re-verified:** the export bound is still `kg > facility.levelKg || kg > herdManureKg` (`src/farmbench/engine/manure-storage.ts:762-767`); the catalog/provisional price is resolved in the registry (`src/farmbench/tools/registry/manure-storage.ts:179-195`) and returned only in the haul result, not in status. Confirmed (Low).
+
+## Enhancement pass summary
+
+| Finding | Disposition | Evidence |
+|---|---|---|
+| F-59-01 soft compost gates after charge | Confirmed | `manure-storage.ts:991,998-1055` |
+| F-59-02 turn labour accrued, not paid | Confirmed | `manure-storage.ts:927-972,652-667` |
+| F-59-03 status alerts ids only / hidden ledger | Confirmed | `registry/manure-storage.ts:124-172` |
+| F-59-04 regional weather in compost gate | Confirmed | `manure-storage.ts:1037`; `weather.ts:902-913,939` |
+| F-59-05 `daysToFull` equal-split projection | Corrected (wording; Low kept) | `manure-storage.ts:579-588,703-717` |
+| F-59-06 species fallback to beef | Confirmed | `manure-storage.ts:306-314`; `species-husbandry.ts:267` |
+| F-59-07 unconditional / once-per-episode overflow fine | Confirmed | `manure-storage.ts:251-297,589-622,1119` |
+| F-59-08 export needs pool and storage; price undisclosed | Confirmed | `manure-storage.ts:762-767`; `registry/manure-storage.ts:179-195` |
+
+Counts: confirmed 7, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 0. All source-verified; runtime not re-probed.

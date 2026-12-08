@@ -7,7 +7,7 @@ tree works end-to-end through the public tool surface over a 365-day season.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
 - **Technical support: Partially functional.** The order → delivery → seed-inventory
   → planting loop is implemented and source-traced end to end. The refuge
@@ -16,6 +16,14 @@ tree works end-to-end through the public tool surface over a 365-day season.
 - **Economic result: Not verifiable.** Committed-artifact/source arithmetic only; no
   fixed-seed 365-day run was re-probed, so persona profitability is not established.
   Neither seed 1 nor generic reference profitability proves this persona.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-only; runtime not re-probed):
+4 confirmed (M-64-2, M-64-3, L-64-1, L-64-2), 0 corrected, 0 invalidated, 0 new.
+M-64-2's fix was improved: the persisted refuge lookup is max-over-all-lots, so
+activating the gate would still let one compliant lot cover later orders. See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Fixed evidence setup
 

@@ -7,7 +7,10 @@ diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Enhancement pass: unchanged; Partially functional ->
+Partially functional. 4 confirmed / 1 corrected / 0 invalidated / 0 new. FTW-01
+is downgraded Medium -> Low because the livestock water tool repairs the water
+system directly.)
 
 - Technical support: the two utilities are distinct persisted `StructureState`
   rows with live diesel pricing, bulk tiers, next-morning delivery, 5 L reserve,
@@ -23,8 +26,10 @@ diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 1 |
-| Low | 4 |
+| Medium | 0 |
+| Low | 5 |
+
+(Original counts Medium 1 / Low 4; FTW-01 corrected Medium -> Low.)
 
 See [findings-and-fixes.md](./findings-and-fixes.md).
 

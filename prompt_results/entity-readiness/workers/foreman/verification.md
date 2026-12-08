@@ -34,3 +34,26 @@
 - source-verified: all findings and stage claims.
 - committed-artifact / runtime-probed: none.
 - historical: prior FOR-02..FOR-05 caveats were used only as pointers, then re-derived from source.
+
+## Enhancement pass
+
+Re-verified from current source (no runtime probe, no lat CLI, no dispatcher probe):
+
+- FOR-01 Confirmed - `engine/worker-performance.ts:61-77` (`delegationQuality` over all lifecycled tasks), `:85-99` (`taskReviewScore`), `engine/delegation.ts:41,285-298` (override gate).
+- FOR-02 Confirmed - `tools/registry/labor.ts:1170-1181` (`managerId` default owner), `:1183-1194` (standing supervisor also injected), `engine/delegation.ts:668-706` (`delegateWorkOrder` default).
+- FOR-03 Confirmed - `engine/worker-performance.ts:191-229` has no `workerAvailable` check; `engine/delegation.ts:319-321` refuses with `MANAGER_EXHAUSTED`.
+- FOR-04 Confirmed - `engine/labour-management.ts:139-145` (`foreman: 'machinery'`).
+- FOR-05 Confirmed - `engine/labor-system.ts:99,212,283,487`; all four helpers remain module-private.
+- NEW-01 New (Medium) - `engine/delegation.ts:442-452` auto-verifies without `canSupervise`/`supervisorAvailable`; resigned foreman seam persists (`engine/labor-system.ts:856-888`).
+- NEW-02 New (Medium) - haul review branch `engine/delegation.ts:235-283` lacks the manager check present at `:312-318`.
+
+Could not re-verify: 365-day delegated-review throughput, second-season durability, and any
+runtime outcome (not re-probed).
+
+Queries used in this pass: `grep` for `FOREMAN_SPAN_OF_CONTROL|FOREMAN_TASK_ALLOWLIST|FOREMAN_BLOCKED_OPERATIONS|FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE|foremanCanAssign|ORG_OWNER_ID`,
+`taskReviewScore|delegationQuality`, and `ROLE_WAGE_BAND` over `src/farmbench`; direct reads of
+`engine/delegation.ts`, `engine/worker-performance.ts`, `engine/labor-system.ts`,
+`engine/labour-management.ts` and `tools/registry/labor.ts`.
+
+Evidence-class summary for the pass: source-verified for every disposition; committed-artifact,
+runtime-probed and historical none. Counts: 5 confirmed / 0 corrected / 0 invalidated / 2 new.

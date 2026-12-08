@@ -5,7 +5,7 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 
 ## Overall verdict
 
-**Fully functional** (technical support), with the economic result **not established**.
+**Fully functional** -> **Partially functional** (technical core executes; NAV settlement and labour/upkeep accounting have material defects), with the economic result **not established**.
 
 - Purchase gate: `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, monotonic `AUTO-ASSET-<n>` ids and a single `equipment`/`cash` posting in `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`; a generator is installed where required.
 - Rule binding and Night execution: `src/farmbench/engine/automation.ts#runNightAutomations` executes only for a serviced, powered asset, otherwise records `no_execution_seam` and posts the `AUTOMATION_RULE_ADVISORY` notice without state change.
@@ -25,3 +25,7 @@ All twelve section-3 stages are covered by the evidence above with one verdict p
 1 purchase/scale - fully functional; 2 rule binding - fully functional; 3 Night execution/advisory - fully functional; 4 persisted effect - fully functional; 5 condition/service - fully functional; 6 power/load - fully functional; 7 enterprise interaction - fully functional (feeder draws inventory only when bound); 8 observation - fully functional; 9 NAV/resale - fully functional (single equipment bucket, scoring reads it once); 10 failure modes - fully functional (specific codes); 11 repeatability - not verifiable without a run; 12 profit - not established (2,500,000c capital + 180,000c/yr service vs labour saved and feed effect requires a fixed-seed run).
 
 Method: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe; all claims source-verified). Counts: **1 confirmed, 1 corrected, 0 invalidated, 3 new**. The original verdict stays visible above as `original -> enhanced`. Corrections worth knowing: condition is worn only on nights with real work (`src/farmbench/engine/automation.ts:206-217`), and the purchase gate also has `ALREADY_INSTALLED` and a `VALIDATION_ERROR` for a feeder bought without `linkedId` (`src/farmbench/engine/automation-assets.ts:154-168`). New findings: feed-value double count in NAV, labour credit for worn/unbound assets, and service re-billing the annual fee per wear cycle - see [findings-and-fixes.md](findings-and-fixes.md#new-findings-enhancement-pass).

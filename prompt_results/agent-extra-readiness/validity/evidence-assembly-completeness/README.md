@@ -15,8 +15,9 @@ step: `evaluatePublicationGate` sets `allowed` only when
 `validityEvidenceComplete` holds (`src/farmbench/validity/publish-gate.ts:68-80`),
 and `validityEvidenceComplete` requires a publishable report plus every
 mandatory gate section (`src/farmbench/validity/evidence.ts:374-383`). The
-collection step, however, decides its exit code from `report.publishable`
-alone and never consults `missingEvidenceSections`, and `--base` can inject an
+collection step, however, decides its exit code from the composite
+`publishable` (`report.publishable`, verifiers satisfied, performance parity)
+and never consults `missingEvidenceSections`, and `--base` can inject an
 externally supplied `v9` that suppresses the live boundary measurement
 (`src/farmbench/validity/evidence.ts:453-460`).
 
@@ -24,6 +25,10 @@ Technical result: the publish gate is sound; the `--collect` step and `--base`
 merge are weaker than the docs imply.
 
 Economic result: not applicable.
+
+Enhancement pass: verdict `Partially functional -> Partially functional`
+(unchanged). Counts: 2 confirmed, 1 corrected, 0 invalidated, 2 new
+(NEW-01 `--base` cannot supply V11/V12/V13; NEW-02 base V6 silently discarded).
 
 ## Stage documents
 

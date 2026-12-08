@@ -20,7 +20,13 @@ source-verified (default), committed-artifact (catalog), historical (none), runt
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (`original verdict -> enhanced verdict`: Partially functional -> Partially functional; the new Critical zoned-harvest finding caps the technical-support result below.)
+
+### Enhancement pass
+
+Re-verified against current source: 6 findings confirmed, 0 corrected, 0 invalidated, 1 new
+(NEW-01, Critical: the default zoned harvest path bypasses soybean settlement, including the
+legume N credit, calibrated shatter and moisture grade). No runtime was re-probed.
 
 ### Technical support
 

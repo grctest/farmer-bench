@@ -11,7 +11,11 @@ Is `coldStressIndex` real, does wind-chill have a danger band, and is it wired?
 
 ## What is broken or missing for an AI agent
 
-- **Cold danger is only checked at Night.** `coldStressIndex` is called in the Night tick; daytime wind-chill is not applied, so an agent cannot pre-empt a daytime cold event.
+- **The penalty is applied on every livestock tick, not only Night (corrected in the
+  enhancement pass).** `thermalReserveForHerd` has no phase gate (`livestock.ts:406` computes a
+  `night` flag; bedding demand is divided by 4 at `:421`), so the wind-chill penalty at
+  `livestock-tick.ts:244-252` runs four times per day. Only the `COLD_STRESS_DANGER` notice is
+  Night-gated (`:303-315`).
 - **The penalty is small and capped.** The added mortality is at most 0.01 and the health penalty is a fraction of the wind-chill gap; a herd in a severe wind-chill event loses little. The danger flag over-promises relative to the consequence.
 - **`tMinC` is used for wind-chill but wind is the day's wind,** so the pairing of minimum temperature with daily mean wind can misstate the coldest wind-chilled moment.
 

@@ -19,3 +19,6 @@ end → `high`. `yearsToBearing` is `5 - age`, so the horizon warning is honest 
 ## Gate verdict
 **Pass.** Overdue care, windows, ids and enabling tools are disclosed; the five-year horizon is
 explicitly warned rather than faked.
+Enhancement pass caveats: `nextOpenYearIndex` is one year late for the wrap prune window (at day
+200 it reports next year, but the window reopens at day 355 of the current year - NEW-05), and
+`nextTool` advertises harvest on a juvenile block (NEW-04).

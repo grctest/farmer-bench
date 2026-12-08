@@ -19,7 +19,13 @@ Rejection is real: an unaccepted load returns no removed head and no payout. But
 penalty) is **never applied**; the payout uses only the transport-welfare multiplier and
 processor standing. The depth tool does consume it, so it is not globally dead.
 
+Enhancement-pass correction: under/over-weight loads are **rejected** (`livestock-processing.ts:976-977`,
+`markets.ts:1649-1662`), so the weight-penalty component is unreachable for accepted loads; and
+the welfare premium is already applied once by `processorTransportSettlement`
+(`livestock-processing.ts:1136-1141`). The dropped field is therefore echo-only, and applying it
+would double-count welfare (see F21-2).
+
 ## Verdict
 
-Partially functional: rejection works, acceptance price dockage is dropped at the main
-processor outlet (F21-2).
+Partially functional: rejection works, acceptance price handling at the main processor outlet
+is misleading but economically Low (F21-2).

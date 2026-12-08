@@ -6,6 +6,8 @@ Fixed setup: seed 42, current ruleset, opening scenario "standard diversified fa
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Enhancement pass: 4 confirmed / 0 corrected / 0 invalidated / 1 new. Every original finding re-derived from current source; the new finding is a pair of exported T10 helpers with no caller.
+
 The stop-rule and breach-pricing loop is real and settled, not advisory-only. A completed spray compares the field's seeded wind/rain against the ticket cutoff, records a `spray_drift` violation, routes a drift complaint, emits a `SPRAY_STOP_BREACH` notice and posts a rebook debit to the ledger. A mid-job pause also exists, but only when the order was created with a strict ticket policy. Two gaps keep the lens short of fully functional: post-spray rain washoff is computed by an uncalled helper, and one exported drift-term wrapper has no live caller.
 
 - Technical result: stop rules, breach pricing, drift deposition and rainfast label gate are wired end to end. Post-spray washoff is not wired.

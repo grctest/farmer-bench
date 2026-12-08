@@ -16,9 +16,11 @@ realism?
 ## Trace
 
 - Tool/schema: none.
-- Registration/availability: `gridTickEnabled` (`grid-tick.ts`).
-- Handler: returns false for `standard`, otherwise requires a field with both a grid ref and
-  zones (`lat.md/spatial-realism.md:5`). `applyGridTickToState` returns the state by
+- Registration/availability: `gridTickEnabled` (`grid-tick.ts:328-332`).
+- Handler: returns true only when some field has both a grid ref and zones. There is **no**
+  `standard` branch in current source (corrected: `lat.md/spatial-realism.md:5` still says
+  "returns false for `standard`", but that is stale - the gate is pure data presence).
+  `applyGridTickToState` returns the state by
   reference when the gate is false (`grid-tick.ts:1067`), so no rasters are allocated.
 - Engine mutation: none when gated off.
 - Scheduler/Night caller: agronomy tail.

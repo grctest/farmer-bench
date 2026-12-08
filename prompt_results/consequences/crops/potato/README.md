@@ -13,9 +13,13 @@ stance `pragmatist`, horizon 365 days (730 for rotation/pathogen and year-bounda
 
 ## Overall verdict
 
-**Partially functional.** Technical: the cure/storability outcome, blight pressure and the
-hundredweight settlement are wired. Economic: the 550 cwt/ac lot at 1,200¢/cwt cannot be asserted
-without a dispatcher probe.
+**Partially functional -> Partially functional (unchanged).** Technical: the cure/storability
+outcome, blight pressure and the hundredweight settlement are wired. Economic: the 550 cwt/ac lot
+at 1,200¢/cwt cannot be asserted without a dispatcher probe.
+
+Enhancement pass: 3 findings re-verified - 2 confirmed, 0 corrected, 1 invalidated (T1: potato lots
+never receive a wet-holding clock), 1 new (NEW-01, Medium: harvest books the 0.8 fallback while the
+sale path hard-gates potato without a contract). No runtime re-probe.
 
 ## Key source-verified anchors
 

@@ -39,7 +39,13 @@ neither a fuel tank nor a calibration seam.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 4 Medium, 2 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 4 Medium, 2 Low, plus 2 new findings from the enhancement pass (1 Medium, 1 Low).
+
+## Enhancement pass
+
+Verdict: Partially functional -> Partially functional (unchanged after re-verification).
+Counts: confirmed 6, corrected 1 (F1 scope), invalidated 0, new 2 (NEW-01 Medium stale cold-start risk state; NEW-02 Low contradicted cold-soak description).
+All claims were re-checked against current source; runtime was not re-probed.
 
 ## Verification
 

@@ -14,6 +14,16 @@ Entity: layer flock → eggs lot → livestock product sale.
 
 No dispatcher probe was run; all claims are source-derived.
 
+## Enhancement pass
+
+- **Verdict:** original verdict Fully functional -> enhanced verdict Fully functional
+  (unchanged; the economic transmission still holds).
+- **Counts:** 2 confirmed / 0 corrected / 1 invalidated / 1 new.
+- F19-1 is invalidated: `RANGE_EGG_PREMIUM_PCT` is read at `grazing.ts:1010`. NEW-01 adds a
+  Medium: `eggShellQualityMultiplier(state)` prices every egg sale from *all* stored egg lots
+  (`registry-livestock-sales.ts:557-558`), not the lots being sold. See
+  [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 ## Stage documents
 
 | Stage | File | Result |

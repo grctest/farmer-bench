@@ -10,7 +10,7 @@ Are deaths, undisposed stock, severity, deadline clocks and enabling tools visib
 | Reachable | Pass | Read-only status actions. |
 | Executed | Pass | `buildObservation` publishes a `disposal` slice with `deadlineHours`, `daysSinceDeath` and `enablingTool` (`src/farmbench/engine/observe-views.ts:1083-1096`). |
 | Effective | Pass | Deadline hours derive from `deadStockDeadlineHours(severity)` (`observe-views.ts:1095`). |
-| Observable/recoverable | Pass | Predation alerts name `manage_predation action=dispose` (`src/farmbench/engine/predation.ts:921-923`). |
+| Observable/recoverable | Partial | Predation alerts name `manage_predation action=dispose` (`src/farmbench/engine/predation.ts:921-923`), but the disposal slice's `disposed` flag is derived from the newest death plus any later dispose task (`observe-views.ts:1083-1086`), so it misstates partial disposal - see NEW-03. |
 | Settled/durable | Pass | Reads only. |
 | Repeatable | Pass | Pure reads. |
 

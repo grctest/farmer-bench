@@ -21,3 +21,14 @@ Technical and economic result: drift risk is derived from geometry, complaints p
 ## Finding counts
 
 Critical 0 - High 0 - Medium 0 - Low 1.
+
+### Enhancement pass
+
+| Disposition | Count |
+|---|---|
+| Confirmed | 1 (NSC-02 Low); NSC-01 resolution re-confirmed |
+| Corrected | 0 |
+| Invalidated | 0 |
+| New | 0 |
+
+Original verdict -> enhanced verdict: Fully functional -> Fully functional. Every stage was re-checked against current source; no material claim changed.

@@ -11,6 +11,10 @@ Evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 - **Technical support:** identity, catalog persistence, drift exposure, complaint targeting, standing persistence and NAV scoring are wired end to end. The water-setback model has no single authority, and the only positive interaction available to a water body is generic equipment sharing.
 - **Economic result:** creek standing is bounded to a 0.95–1.05 price band and ±400 cents/point in NAV (`src/farmbench/engine/scoring.ts:258-260`), but creek is ineligible for donation and trade, and the spray-price multiplier is behind an opt-in run-config flag. Entity profitability is not established.
 
+## Enhancement pass
+
+Verdict unchanged: **Partially functional** (technical support unchanged; economic result not established). Counts across the 5 original findings: confirmed 3, corrected 2, invalidated 0, new 0. Details in [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
+
 ## Stage documents
 
 - [stage-1-identity-catalog.md](stage-1-identity-catalog.md)

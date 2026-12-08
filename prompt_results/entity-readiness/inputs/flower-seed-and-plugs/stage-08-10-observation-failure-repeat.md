@@ -30,9 +30,9 @@ An agent can see on-order/in-transit seed and a specific `SEED_INVENTORY_SHORTAG
 | Wrong-crop lot | no matching `productId` → `INSUFFICIENT_INVENTORY` | `input-market.ts:1376-1390, 1455-1468` | source-verified |
 | No seed at plant | `INSUFFICIENT_INVENTORY`, `enablingTool: order_input` | `input-market.ts:1455-1468` | source-verified |
 | Double consume | `ALREADY_CONSUMED` | `input-market.ts:1494-1503` | source-verified |
-| Plug unit mismatch | not guarded when `seedLotId` supplied | `input-market.ts:1383` | source-verified |
+| Plug unit mismatch | guarded on whole-field plant (`registry-work-order-planting.ts:1098-1111`); **not** guarded on zoned plant with `seedLotId` (`:2064-2102`; `input-market.ts:1383`) | `input-market.ts:1383` | source-verified |
 
-All seed rejections are specific and non-destructive; no path mints inventory or double-posts expense. The exception is the plug unit integrity gap noted in stage 5: an explicit plug lot id bypasses the unit/product checks.
+All seed rejections are specific and non-destructive; no path mints inventory or double-posts expense. The exception is the plug unit integrity gap noted in stage 5: on the zoned planting path an explicit plug lot id bypasses the unit/product checks.
 
 **Stage 9 verdict: Partially functional** (plug lot path).
 

@@ -46,3 +46,20 @@
 ## Results
 
 Verdict: **Partially functional** (technical), economic viability **not established**. Findings: 0 Critical, 0 High, 3 Medium, 2 Low.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified, no runtime probe):
+
+- FZ-01: `zoneStandPlanterParity` occurs only at `crop-zones.ts:575` (definition); no caller. Confirmed.
+- FZ-02: `crop-zones.ts:544` still defaults `yieldUnit` to `'bu'`; live caller derives it from the catalog at `crop-zone-commit.ts:321-327`, `370-376`. Confirmed.
+- FZ-03: `zone-observability.ts:639` still reports `cutCount: lots.length`; persisted counter is `flowerCutting.cutsThisYear` (`crop-zones.ts:1199-1202`). Confirmed.
+- FZ-04: `RulesetId = 'realism_v1'` (`advanced-systems-state.ts:15`); `run-config.ts:241` writes it; `README.md:15` is the Requirements heading. Confirmed with a line correction.
+- FZ-05: zero return at `value-added-processing.ts:272-281`; `postharvest.ts:241-244` returns `undefined`. Confirmed; fix improved to avoid turning typed `INVALID_QUANTITY` results into exceptions.
+- New: `lotZoneIdFromId` cannot resolve a `-cutN` lot (NEW-01); a flower zone planted without a cutting plan is permanently unharvestable (NEW-02).
+
+Could not re-verify: any runtime behaviour, profitability or 365-day outcome (no dispatcher probe authorized; runtime not re-probed).
+
+Queries used: `grep zoneStandPlanterParity`, `grep "yieldUnit: input.yieldUnit"`, `grep cutCount`, `grep rawLotQuantityKg(`, `grep lotQuantityKg(`, `grep isFlowerCropId`, `grep assertFlowerCutRolloverReplay`, `grep "export function (harvestZone|withStandTelemetry|fieldRollupCropId|...)` and direct reads of the cited ranges in `crop-zones.ts`, `zone-observability.ts`, `crop-zone-commit.ts`, `value-added-processing.ts`, `postharvest.ts`, `run-config.ts`, `advanced-systems-state.ts`, `invariants.ts`, `invariants-advanced-systems.ts`, `phenology.ts`, `flower-contract.ts`.
+
+Evidence-class summary: all enhancement-pass claims are **source-verified**; no committed-artifact or runtime-probed claim was added. Dispositions: 5 confirmed, 0 invalidated, 2 new.

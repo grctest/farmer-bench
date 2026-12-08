@@ -5,6 +5,10 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
+Original verdict -> enhanced verdict: **Fully functional -> Fully functional** (technical support; enhancement pass).
+
+Enhancement pass: re-verified against current source. 2 findings confirmed, 1 corrected (REG-03, Medium -> Low), 0 invalidated, 0 new. Runtime not re-probed.
+
 - **Technical support: Fully functional.** The regulator is a real, persisted reputation counterparty (`src/farmbench/engine/reputation.ts:37`), seeded at scenario build (`src/farmbench/engine/scenario.ts:806`), written by compliance breaches (`src/farmbench/engine/compliance.ts:444`, `src/farmbench/engine/finance/compliance-night.ts:119`), priced into buyer terms (`src/farmbench/engine/buyer-standing.ts:82`), observed (`src/farmbench/engine/observe-views.ts:4121`) and invariant-checked (`src/farmbench/engine/state/invariants-community.ts:196`).
 - **Economic result: Not verifiable from source alone.** Standing is deliberately non-NAV (`src/farmbench/engine/reputation.ts:7`); the only economic channel is `regulatorComplianceFactor` on sale price/terms. No seed-level profitability claim is made.
 
@@ -20,4 +24,4 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Finding summary
 
-Critical 0 / High 0 / Medium 1 / Low 2.
+Critical 0 / High 0 / Medium 0 / Low 3 (REG-03 downgraded Medium -> Low on the enhancement pass).

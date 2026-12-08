@@ -37,3 +37,15 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+- Re-verified against current source (2026-12-08), no probe:
+  - `deferredPayStorageFeeCents` still has no caller: grep over `src/farmbench` returns only the definition at `calibrated-finance.ts:107`.
+  - Deferred booking/collection: `marketing-contracts.ts:1233`, `:1256`, `:1432`, `:821-832`, `:835-870`; caller `market-system.ts:435`.
+  - Buyer-default path: marker key `marketing-contracts.ts:151-153`, read `:836-841`, clear `:301-313`; appeal tool `market-channels.ts:314-322`; no writer.
+  - Collection-delay branch: `:163`, `:902-929`; the only `collection` scheduled items come from that branch.
+  - New: moisture-excused bushels vs the contract invariant (`marketing-contracts.ts:1260-1271`, `invariants.ts:1720-1733`, `dispatcher.ts:1518-1535`).
+- Grep queries used: `deferredPayStorageFeeCents`; `BUYER_DEFAULT_HAIRCUT_PCT|BUYER_DEFAULT_COLLECTION_RECOVERY_PCT|buyer_default|buyerDefaultKey`; `settleDueCollections|settleDueForwardContracts`; `storageFee|storageMonths|storage_months`; `kind: 'collection'`; `appeal_contract_default|clearBuyerDefaultMarkers`; `moistureRejectedQuantity`; `assertStateInvariants`.
+- Could not re-verify: any 365-day run outcome (no dispatcher probe authorised).
+- Evidence-class summary: source-verified for every re-checked claim; runtime-probed 0.

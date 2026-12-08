@@ -5,7 +5,7 @@ no special features) in FarmBench.
 
 ## Verdict
 
-**Overall: Partially functional.**
+Original verdict: **Partially functional** -> Enhanced verdict: **Partially functional**.
 
 - **Technical support:** the parcel loads, is purchasable and auctionable,
   carries real soil/history/zone/drainage state, is valued in NAV, and the
@@ -14,8 +14,10 @@ no special features) in FarmBench.
   is false, so this parcel cannot obtain a default water right (by design).
 - **Economic result:** not sound. The financed-purchase mortgage is never
   amortized and is erased on sale while full net proceeds are credited
-  (DAD-F01). At 189,600,000¢ list, the 20% LTV floor is 37,920,000¢ down, so
-  reachability is cash-constrained. Entity profitability is **not** established.
+  (DAD-F01). At 189,600,000¢ list plus 2% closing (193,392,000¢ total), the 20%
+  LTV floor is 38,678,400¢ down (the earlier 37,920,000¢ figure omitted closing
+  costs), so reachability is cash-constrained. Entity profitability is **not**
+  established.
 
 Runtime behaviour was **not re-probed**.
 
@@ -37,3 +39,7 @@ Runtime behaviour was **not re-probed**.
 
 - [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 1 High / 1 Medium / 3 Low
 - [verification.md](verification.md)
+
+## Enhancement pass
+
+Re-verified all 5 findings against current source: **4 confirmed / 1 corrected / 0 invalidated / 0 new**. DAD-F01 stays High: the dispatcher rejects the financed buy with `INVARIANT_VIOLATION`, so the sale mint is not reachable from a clean run. Runtime not re-probed.

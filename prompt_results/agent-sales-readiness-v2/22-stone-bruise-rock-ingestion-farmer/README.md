@@ -4,7 +4,8 @@ Lens: stone load docks root-crop value, and rock without a trap bills repair and
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional ->
+Partially functional, confirmed.)
 
 - **Technical result:** the suspected advisory seam is actually wired. `stoneBruiseDockagePct`
   is called on the harvest path and subtracts from harvested quantity
@@ -14,8 +15,14 @@ Lens: stone load docks root-crop value, and rock without a trap bills repair and
   blocks work-order activation (`scheduler.ts:738`, `registry-work-order-zones.ts:290`).
 - **Economic result:** stone load reduces saleable output and uncaught rock debits cash for
   repairs, so the mechanic is real. But one rock ingestion can post **two** repair charges
-  (F22-1). No `--seed 1` dispatcher probe was run, so the stony-vs-clean cash gap is
-  **not re-probed**.
+  (F22-1). No dispatcher probe was run, so the stony-vs-clean cash gap is **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source: 3 confirmed (F22-1, F22-2, F22-3), 0 corrected,
+0 invalidated, 0 new. Every cited symbol and line range still resolves; the only material defect
+is the double repair posting in F22-1. Details in
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Files
 

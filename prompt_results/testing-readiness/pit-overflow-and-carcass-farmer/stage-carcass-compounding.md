@@ -31,8 +31,10 @@ Design authority: `lat.md/environmental-systems.md#Waste handling`,
   to `settled` and persisted (`:1766-1775`). On the next night the same keys are
   found (`:1687-1702`) and the herd is skipped, so the charge never grows with
   lateness across nights.
-- Observation: notices are keyed per herd/year/day, so they do re-post each day,
-  which makes the missing nightly charge harder to notice.
+- Observation: notices are keyed per herd/year/day, but the settlement guard
+  returns before the notice block (`livestock-husbandry.ts:1702` vs `:1776`), so
+  only the first late night posts a notice; the missing nightly charge is
+  therefore silent rather than re-announced.
 - Source symbol: `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`,
   `#disposalCompoundCharge`, `#DISPOSAL_COMPOUND_PATHOGEN`.
 - Evidence class: source-verified.

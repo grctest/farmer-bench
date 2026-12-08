@@ -8,8 +8,14 @@ Evidence mode: **source-only**. No dispatcher probe was authorized, so runtime b
 
 **Partially functional.**
 
+`Partially functional -> Partially functional` (unchanged after the enhancement pass).
+
 - **Technical support: supported.** The product is catalog-backed, purchasable into inventory, applied through a real work order, converted to a soil N pool, consumed by the crop uptake curve, priced through the ledger, observed, and carried across ticks. One advertised loss path is unreachable and one duplicate-application guard is missing.
 - **Economic result: not evidenced.** There is no committed calibration that ties the cost of N to a realized yield/quality gain for a fixed seed. The uptake factors are explicitly provisional, so entity profitability cannot be established from source.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **6 confirmed, 2 corrected, 0 invalidated, 0 new** findings. No severity changed; corrections are line-range/scope precision (N-2, N-6). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 ## Stage index
 

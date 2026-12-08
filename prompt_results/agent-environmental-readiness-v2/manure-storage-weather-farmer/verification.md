@@ -45,3 +45,22 @@ Scoped to `src/farmbench` with include filters; long `lat.md` lines were read in
 | 5 Export | Executed; single credit confirmed | source-verified |
 
 Verdict: **Partially functional**.
+
+## Enhancement pass
+
+Re-verified all eight findings against current source (no runtime, no test chain, no lat CLI):
+
+- F-59-01: amendment applied first, gates after (`manure-storage.ts:991,998-1055`). Confirmed.
+- F-59-02: turn labour accumulates, cure charges it once (`:927-972,652-667`). Confirmed.
+- F-59-03: status returns alert ids only and hides condition/overflow marks/mass ledger (`registry/manure-storage.ts:124-172`). Confirmed.
+- F-59-04: regional `dailyWeather` in the compost gate (`manure-storage.ts:1037`) despite `weatherForField` (`weather.ts:939`). Confirmed.
+- F-59-05: equal-split projection versus headroom-proportional fill (`manure-storage.ts:579-588,703-717`); wording corrected, severity Low kept.
+- F-59-06: unknown species still map to beef (`:306-314`). Confirmed.
+- F-59-07: overflow fine bypasses cash checks and is once per episode (`:251-297,589-622,1119`). Confirmed.
+- F-59-08: haul requires both pool and facility mass; price basis only in the haul result (`:762-767`; `registry/manure-storage.ts:179-195`). Confirmed.
+
+Could not be verified: exact fill/overflow/compost timing for seed 42 (runtime not re-probed).
+
+Grep queries used: `applyFinishedCompost|turnCompost|haulManure|advanceManureStorageNight|daysToFull|calibratedSpecies|MANURE_PROVISIONAL_FREEBOARD_PCT|COMPOST_*`, `waterHeated|winterRationForHousing` (for the neighbouring cold report), `manureVarianceActive|MANURE_PROFILES`, `fieldWeatherProfileForField|weatherForField` (scoped to `src/farmbench`).
+
+Evidence class summary: 8 findings source-verified (7 confirmed, 1 corrected), 0 invalidated, 0 new; runtime-probed none.

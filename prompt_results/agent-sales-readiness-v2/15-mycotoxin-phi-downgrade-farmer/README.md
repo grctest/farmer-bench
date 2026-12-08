@@ -5,7 +5,15 @@ risk and residue failures change grade, acceptance and cash?
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
+
+> **Enhancement pass:** re-verified against current source. Counts:
+> confirmed 2, corrected 1, invalidated 1, new 1 (NEW-01 Medium: residue fine
+> skipped when cash is short, no payable). Correction to the technical result
+> above: a PHI breach **does** persist a `spray_label` violation
+> (`crop-completion-harvest.ts:1632-1636`), so F15-1 is invalidated; zoned
+> harvest is PHI-blocked rather than unpunished (F15-2 downgraded to Low).
+> Runtime magnitudes remain not re-probed.
 
 - **Technical result:** three real mechanisms exist and are wired to price.
   (1) A harvest inside a spray's pre-harvest interval forces the lot to

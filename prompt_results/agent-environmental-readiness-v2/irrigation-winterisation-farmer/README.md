@@ -6,6 +6,10 @@ Runtime: **not re-probed** (no dispatcher probe authorized). Evidence is source-
 
 ## Overall verdict: Partially functional
 
+Verdict after enhancement pass: Partially functional -> Partially functional (unchanged).
+Enhancement pass counts: 2 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Medium).
+Runtime not re-probed.
+
 The deadline, status, deterministic Night burst, automatic repair billing and the repair/clear path are
 all real and wired. The one named close-out action in the lens, `servicePivot`, does **not** winterise
 anything: it only raises pivot uniformity. An agent that follows the "service the pivot before the
@@ -39,5 +43,5 @@ separate `winterise_irrigation` / `manage_water_ops` work-order action.
 |---|---|
 | Critical | 0 |
 | High | 0 |
-| Medium | 1 |
+| Medium | 2 |
 | Low | 1 |

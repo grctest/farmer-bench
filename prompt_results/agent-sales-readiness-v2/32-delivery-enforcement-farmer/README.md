@@ -12,6 +12,10 @@
 
 Note: the prompt's premise "`deliveryEnforcementEnabled` may default off" is **wrong** - it defaults ON for `configId === 'standard'` (market-system.ts:262). The seam is real but caused by a divergent duplicate gate, not a default-off flag.
 
+### Enhancement pass
+
+Re-verified by source reading only (no harness run; runtime not re-probed). Verdict unchanged: **Partially functional -> Partially functional**. Counts: **4 confirmed / 0 corrected / 0 invalidated / 1 new**. All four original findings still reproduce. NEW-01 (Medium) was added: a named-but-unknown `lotId` is never rejected, so `preflightLot`/`lot` stay undefined and the delivery gate is skipped before `sellSpot` settles the first matching lot.
+
 ## Files
 
 - [stage-1-2-orientation-flag-source.md](./stage-1-2-orientation-flag-source.md)

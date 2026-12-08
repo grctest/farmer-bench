@@ -14,7 +14,7 @@ A flood-resilient operation should out-earn a passive one on the same seed throu
 
 ## What is broken or missing for an AI agent
 
-- The calibrated major-flood band is not wired to settlement. `majorFloodTrafficabilityDays` (`src/farmbench/engine/calibrated-weather.ts:473`) is consumed only by `majorFloodDurationTicks` (`calibrated-weather.ts:477`), which sets event duration in `armCatalogEvent`. The zero-trafficability days never block field work and never enter yield or profit.
+- The calibrated major-flood band is not wired to settlement. `majorFloodTrafficabilityDays` (`src/farmbench/engine/calibrated-weather.ts:473`) is consumed only by `majorFloodDurationTicks` (`calibrated-weather.ts:477`), which sets event duration in `armCatalogEvent`. The zero-trafficability days never block field work and never enter yield or profit. [Enhancement pass: INVALIDATED - the duration sets the flood event window, `floodActive` forces `trafficable = false` and feeds the drown kill in `src/farmbench/engine/agronomy.ts:1391-1416,1858-1860`, and the scheduler refuses untrafficable fields (`src/farmbench/engine/scheduler/index.ts:893-901`).]
 - Because the replant settlement path is dead (stage 5), a drowned stand's recovery economics are only partly realized.
 - No counterfactual artifact compares "install tile + respond fast" against "do nothing" on the same seed, so the profit claim is unproven in-run.
 

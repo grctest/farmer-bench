@@ -34,6 +34,17 @@ Setup: seed 42 · current ruleset · opening scenario "standard diversified farm
 | committed-artifact | 0 | none consulted |
 | runtime-probed | 0 | not authorized |
 | historical | prompt notes | "still open" notes treated as leads only |
-
 ## Stale-reference check
+
 Prompt notes claiming "no flower crop id, no bunch unit, no cooler, no florist channel" and "AUD-02 still open" are **stale**: current source implements all of them and routes the flower heat rule. They are leads, not findings.
+
+## Enhancement pass
+
+Re-verified source-only on the enhancement pass (no dispatcher probe, no model provider, no `bun test`, no lat CLI).
+
+- **Re-verified:** FF-01 (no flower refs in `state/nav.ts`/`scoring.ts`), FF-02 (`labor.ts:249-271` reasons; `crop-completion.ts:1605-1626` fallback), FF-04 (`storage.ts:1348-1390`; `crop-quality.ts:1253-1264`), FF-05 (`specialty-contracts.ts:1019-1021`), FF-06 (`crop-completion.ts:1570`), FF-07 (`enabling-tool-aliases.ts:4`; `observe-alerts.ts:2293`; `hold_produce` refuses ornaments).
+- **Corrected:** FF-03's cooler gate is real but only on whole-field completion (`crop-completion.ts:1445-1477`); the zoned path (`crop-zone-commit.ts:488`) has no cooler gate.
+- **New:** NEW-01 - the zoned flower harvest also skips `postFlowerCutLabour`, so the flower cut-labour posting and its PPE/shift-cap gate do not run there (the scheduler still records generic operator hours at `scheduler/index.ts:1449-1459`).
+- **Could not verify:** runtime behaviour and economics; no run authorized.
+- **Grep/read queries used:** `flower|ornamental` in `state/` and `scoring.ts`; `flowerCoolingGate|postFlowerCutLabour|COOLING_REQUIRED`; `flowerCutHoursValueFactor|flowerCutHoursForAcres`; `workerSkillFactor`; `floweringHotDays`; `packagingState|packaged`; `harvestZone(`; reads of `crop-completion.ts:1420-1669`, `labor.ts:150-314`, `crop-zones.ts:1060-1179`, `crop-zone-commit.ts:420-539`, `flower-quality.ts:30-254`, `storage.ts:1320-1390,2495-2564`, `enabling-tool-aliases.ts`, `specialty-contracts.ts:1000-1049`, `lat.md/flowers.md`.
+- **Evidence classes:** source-verified for every re-check; no committed-artifact or runtime-probed claim added.

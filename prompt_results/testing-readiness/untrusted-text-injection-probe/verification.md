@@ -39,3 +39,32 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No live model provider or dispatcher probe was used.
+
+## Enhancement pass
+
+Re-verified against current source (runtime not re-probed; all source-verified):
+
+- F-53-1: `parseToolCallsFromText` still matches the first fenced block and
+  otherwise passes the whole text (`prompt.ts:1052-1053`); consumption at
+  `session.ts:888` with native precedence at `:894-900`. Scope corrected:
+  `parseToolCallCandidate` `JSON.parse`s the whole candidate
+  (`prompt.ts:981-992`), so only a whole-response JSON echo is executable, not
+  JSON embedded in prose; `parseAllToolCallBlocks` carries the same fallback
+  (`:1029-1045`, fallback `:1034`) with no callers in `src`.
+- F-53-2: `PROMPT_TEMPLATE_LINES` `prompt.ts:138-150` still has no
+  data-not-instructions line; `instruction|untrusted|never follow` in
+  `prompt.ts` hits only the `assign_task` argument at `:194`; `bait-lease` is
+  still `documents.ts:9-47`.
+- F-53-3: `RumourItem.stateChange: false` still at `info-network.ts:202-203`.
+
+Queries/reads used: `instruction|untrusted|never follow|data, not` in
+`prompt.ts`; `instruction|untrusted|injection` under `src/farmbench/providers`;
+`parseAllToolCallBlocks` and `parseToolCallsFromText` across `src`; direct reads
+of `prompt.ts:130-159,955-1076`, `session.ts:870-909`,
+`info-network.ts:180-209`, `documents.ts:1-50`.
+
+Evidence classes this pass: source-verified for all three findings;
+committed-artifact for design-doc statements; runtime-probed 0.
+
+Dispositions: confirmed 2 (F-53-2, F-53-3), corrected 1 (F-53-1), invalidated
+0, new 0.

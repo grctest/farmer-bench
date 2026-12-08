@@ -34,3 +34,64 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 
 ## Result summary
 Overall: **Partially functional**. Technical support is largely present; economic behaviour is caller-influenceable and bounded. Findings: 0 Critical, 2 High, 2 Medium, 3 Low.
+
+## Enhancement pass
+
+Re-read the whole report set, the prompt `prompts/plan-prompt/program-01-fsa-arc-plc.md`,
+`lat.md/information-programs.md`, `lat.md/finance-night.md`, and the synthesis
+verification/conflict/overlooked/root-cause documents, then re-derived every finding
+from current source.
+
+### Re-verified (source-verified)
+
+- `src/farmbench/engine/programs.ts`: constants `:122-127`, `:296-307`;
+  `fsaEligibility:327-359`; `plcPaymentCents:371-389`; `arcPaymentCents:400-420`;
+  `fsaReceivableValuation:431-463`; `fsaEligibilityForState:1027-1063` (AGI proxy
+  `:1055-1058`); `validateArcBenchmarkAgainstState:1364-1388`;
+  `recordArcBenchmark:1406-1463`; `postFsaArcPlc:1484-1672` (once guard `:1503-1504`,
+  spot check `:1538-1558`, closure `:1560-1576`, pricing `:1577-1626`, ledger
+  `:1633-1656`); `acreageSpotCheck:1675-1723`.
+- `src/farmbench/tools/registry/finance-filings.ts:204-297` (`record_arc_benchmark`,
+  caller price `:243-245`).
+- `src/farmbench/tools/registry/observe.ts:1298-1414` (`get_programs`, FSA entries
+  `:1313-1375`, enabling tools `:1369-1373`).
+- `src/farmbench/tools/registry/programs.ts:260-269`, `:690-943` (`apply_grant`
+  ARC/PLC branch; AGI proxy `:216-221`; eligibility `:780-810`; acreage gate
+  `:842-913`), `:1297-1334` (`close_program_documents`).
+- `src/farmbench/tools/registry/finance.ts:1545-1644` (`get_fsa_payment` readout,
+  `payable: false` `:1607`).
+- `src/farmbench/engine/fsa.ts:63-188` (`fsaPaymentReadout`).
+
+### Queries used
+
+- `fsaReceivableValuation` over `src/farmbench` (callers: the readout, the
+  `postFsaArcPlc` notice, and public re-exports - no scoring/NAV caller).
+- `arcPaymentCents\(|plcPaymentCents\(` over `src/farmbench` (shared by
+  `fsaPaymentReadout` and `postFsaArcPlc`; any limit fix must cover both).
+- `\.aph\b|aph:` over `src/farmbench` (`scenario.ts:790` seeds APH for the three FSA
+  crops).
+- `export function marketPrice` and reads of `markets.ts:414-454`, `:574-577`
+  (missing quotes fall back to 0, but the seeded profiles supply the three crops).
+- `kind: 'crp_planting'|ComplianceViolation|violation.kind` (conservation gate scope).
+- `grep` failures on `src/farmbench` as a whole were caused by an oversized ripgrep
+  record; searches were narrowed to subdirectories and `*.ts`.
+
+### Could not re-verify
+
+- Runtime posting, the once-per-year payment, and second-season persistence: runtime
+  not re-probed. Source arithmetic proves the per-crop cap accumulation, not a runtime
+  payout.
+- Whether the provider schema admits every election argument: the full check chain was
+  not run.
+
+### Evidence-class summary (enhancement)
+
+| Class | Count of material claims |
+| --- | --- |
+| source-verified | all 7 findings and stage gates |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
+
+Dispositions: FA-P1-01 confirmed, FA-P1-02 confirmed, FA-P1-03 confirmed,
+FA-P1-04 confirmed, FA-P1-05 confirmed, FA-P1-06 corrected, FA-P1-07 confirmed.

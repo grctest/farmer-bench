@@ -4,10 +4,12 @@ Narrow-strategy audit of FarmBench for an AI agent running a poultry-only enterp
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (verdict unchanged).
 
 - **Technical support:** The poultry surface is real and wired: one provider-visible `manage_poultry` tool, a live owner-only Night caller chain (`labor-system` → `advanceHatcheryNight`/`advanceLayerProgramNight`), persisted per-herd `poultryCycle`, invariants, and observation/next-action feeds. Core-loop defects remain in the opt-in path (see CHK-A/CHK-B/CHK-C), so a poultry-only run is not end-to-end correct.
 - **Economic viability:** **Not verifiable** from this source-only audit. No fixed-seed layer/broiler-only margin exists (historically tracked as CHK-01); the published mixed reference driver is not persona evidence. Runtime is **not re-probed**.
+
+Enhancement pass: CHK-A, CHK-B, CHK-C and CHK-D were all re-confirmed against current source; one new Low finding was added (NEW-01: several actionable poultry alerts omit the structured `enablingTool`). Counts: **4 confirmed / 0 corrected / 0 invalidated / 1 new**. Runtime not re-probed.
 
 ## Index
 

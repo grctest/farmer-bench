@@ -37,3 +37,14 @@ Content searches for `applyLime`, `createLimeWorkOrder`, `LIME_HOPPER_CAPACITY_K
 | historical | prior F-L0 and F-I notes, re-checked against source |
 
 `lat check` was not run; the lat CLI is unavailable and the brief forbids editing `lat.md/`.
+
+## Enhancement pass
+
+Re-verified the report against the current tree; runtime not re-probed (seed 42 · current ruleset · standard diversified farm · 365 days).
+
+- Re-verified in source: `catalog/data/products/soil_amendment.json:1-62`; `tools/registry-work-order-lime.ts:21-226,245-413`; `engine/crop-operations.ts:639-749,1838-1876`; `engine/soil.ts:715-744`; `engine/soil-amendments.ts:28-79`; `tools/registry-work-orders.ts:1603-1629`; `engine/input-market.ts:616-622`; `engine/spatial-nutrients-spray-health.ts:1142`.
+- All seven original findings re-derived as still true; no finding invalidated.
+- New: NEW-01 (Medium) - `applyLime` moves pH toward 6.8, so liming a field at 6.8 < pH < 7 lowers pH while the ceiling gate (pH ≥ 7) allows the order.
+- Could not be verified: whether the completion `TypeError` is caught at runtime; dispatcher success; economic payback; terminal-state reachability. No tray/ton conversion probe exists.
+- Grep/read queries used: `applyLime`, `applyLimeWorkOrder`, `createLimeWorkOrder`, `LIME_PH_CEILING`, `LIME_VRA_TARGET_PH`, `applied_pending_incorporation`, `incorporationPlanned`, `reservedQuantityLb`, `AMENDMENT_PROFILES`, `isAmendmentId`, `phQualityFactor`.
+- Evidence-class summary: source-verified for every re-checked claim; no committed-artifact, runtime-probed or historical evidence used.

@@ -72,9 +72,10 @@ publish the C soil class (`observability.ts:502-575`,
 (`observe-views.ts:26-29,3472,3533-3537`); lease notice status and zone alerts
 are included (`leases.ts:1787`, `observe-views.ts:3390`). Erosion exposure is
 not published as its own alert field, but the slope-driven runoff/erosion
-figures are observable through soil and field status. Because a missed notice
-has no consequence (stage 3), the notice alert is accurate but not a real
-deadline.
+figures are observable through soil and field status. A missed notice has a
+narrow consequence (forced renewal, `LEASE_RENEWAL` notice, recurrence day;
+HQ-03 re-graded Low), so the notice alert is accurate but the deadline only
+costs the exit option, not rent.
 
 | Gate | Evidence |
 | --- | --- |

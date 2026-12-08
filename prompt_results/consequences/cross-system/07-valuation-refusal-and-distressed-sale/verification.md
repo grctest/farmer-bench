@@ -38,3 +38,26 @@ the prompt's embedded evidence contract was used.
 - No sale, auction, processing, elevator or custom-work call was executed.
 - No 730-day or seeds 2/3 run.
 - No snapshot/replay executed.
+
+## Enhancement pass
+
+Re-verified against current source with grep/read only; no runtime was executed.
+
+- F-01 re-derived: `DEFAULT_GRADE_DISCOUNT = 0.05` (`grade-discounts.ts:73`) versus
+  `sample: 0.15`, `processing: 0.6`, `cull: 0.65`, `feed: 0.12` (`grade-discounts.ts:21-65`);
+  `gradeDiscountRate` (`market-sale-paths.ts:380-382`) and `qualityAdjustedPriceCents`
+  (`:398-406`). Disposition: Confirmed.
+- NEW-01 found while checking the delivery-miss rate: the constant is defined privately in
+  `buyer-standing.ts:70` and exported again in `market-system.ts:867`.
+- Other anchors re-checked: `UNSOUND_LOT_GRADES` (`food-safety.ts:480-489`),
+  `lotGradeHoldQuarantineBlock` (`:547-580`), `sharedOutletLotBlock` (`:904`; callers
+  `community.ts:294,423`, `tools/registry/insurance.ts:99`, `water-rights.ts:409`),
+  `fishLienSaleGuard` (`lender.ts:834`, used `crop-animal-expansion.ts:674`),
+  `elevatorSettlementTicketId` (`elevator.ts:1252`), `DELIVERY_MISS_PENALTY_CENTS_PER_BU`
+  (`buyer-standing.ts:70`, `market-system.ts:867`), `REGULATOR_COMPLIANCE_WEIGHT = 0.25`
+  (`buyer-standing.ts:79`).
+- Queries used: `DEFAULT_GRADE_DISCOUNT|GRADE_DISCOUNTS`; `settledLotPriceCents|gradeDiscountRate|qualityAdjustedPriceCents|gradeDiscountFromPriceCents`;
+  `UNSOUND_LOT_GRADES`; `sharedOutletLotBlock`; `fishLienSaleGuard`;
+  `DELIVERY_MISS_PENALTY_CENTS_PER_BU|REGULATOR_COMPLIANCE_WEIGHT|clampStanding`.
+- Evidence classes: source-verified only. Runtime-probed: none. 730-day and snapshot/replay
+  remain not re-probed.

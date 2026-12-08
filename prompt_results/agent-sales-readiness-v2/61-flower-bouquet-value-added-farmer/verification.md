@@ -40,3 +40,22 @@ No shell was available (read/grep/glob/write only). Source was traced with direc
 ## AGENTS.md checklist
 
 The audit brief forbids modifying `lat.md`, source, tests or configuration, so no lat.md update was made, and the lat CLI is not installed, so `lat check` could not be run. The only files written are inside this prompt's output directory.
+
+## Enhancement pass
+
+Re-verified against the current tree (no shell; read/grep/glob only; no dispatcher probe, no model provider, no lat CLI):
+
+- `F61-1` grade inheritance and flat pricing: `value-added-processing.ts:845-850`; `market-channels.ts:1103-1105`; `markets.ts:215-231`.
+- `F61-2` unit mismatch: `market-channels.ts:543-557`, `:576-592`; `markets.json:101-108`.
+- `F61-3` wrong enabling tool: `market-channels.ts:819-822`; disposal owner `value-added-processing.ts:1003`.
+- `F61-4` double standing: `market-channels.ts:1095`, `:1111-1113`; `reputation.ts:109`; `buyer-standing.ts:115-118` (corrected: second application is conditional and uses the same blended score).
+- `F61-5` flower lines exist: `value-added-processing.ts:157`, `:170`, `:183`.
+- `F61-6` private helper: `markets.ts:145`, caller `:859`.
+- New: `NEW-01` unpriced finished-good sale at `sellSpotLot` (`market-channels.ts:1148-1161`; `markets.ts:782-787`, `:924-941`, `:597-613`).
+- New: `NEW-02` outlet price divergence (`market-channels.ts:1100-1115`; `market-sale-paths.ts:674-700`; `markets.ts:215-231`).
+
+What could not be re-verified: any 365-day ledger delta, standing change or runtime refusal text - a dispatcher probe is not authorized. The `sell_direct` finished-good failures are derived from source control flow (unit filter, then `sellSpotLot` quote), not executed.
+
+Queries used: `grep` in `src/farmbench` for `sellFinishedGoodLot|IGNORED_SALE_PRICE_ARGS|finishedGoodSaleGate|advanceProcessingNight|advanceStoredCropQuality`, plus direct `read` of the files and line ranges above.
+
+Evidence-class summary: source-verified 6 findings + 2 new; committed-artifact 0; runtime-probed 0; historical 0.

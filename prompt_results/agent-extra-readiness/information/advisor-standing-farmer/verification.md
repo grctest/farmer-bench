@@ -27,3 +27,24 @@
 ## Fixed setup
 
 Runtime not re-probed. Fixed evidence setup per brief: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. (The prompt suggests `--seed 1`; no dispatcher probe is authorized, so the seed is recorded as setup only.)
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no bun test, no lat CLI; runtime not re-probed):
+
+- **Re-verified:** AS-1 (`advisories.ts:60-104`, `info-advice.ts:383-398,732-733`), AS-2
+  (`info-economy.ts:144-182`, `observe.ts:1521-1536`), AS-3 (`advisories.ts:38-51`,
+  `reputation.ts:108-117`, `market-sale-paths.ts:621`), AS-4 (`observe.ts:1422-1439`).
+- **Fix corrected:** AS-1's "multiply fidelity by standingWeight" would invert the intent -
+  `STANDING_WEIGHT` is higher for worse standing (`advisories.ts:53-57`). Use division or rename
+  to a risk weight.
+- **New:** NEW-01, `advisorAdvice` honours a caller-supplied `standing` (`advisories.ts:69-75`).
+- **Could not be verified:** a fixed-seed band-change effect on a `plant_field`/`spray_field`
+  decision (no path exists in source; runtime not re-probed).
+
+Queries used: `rg 'advisorAdvice|standingRating|standingWeight' src/farmbench`;
+`rg 'reputationPriceMultiplier' src/farmbench`; reads of `advisories.ts`, `info-advice.ts:360-410,720-804`,
+`observe.ts:1400-1540`, `info-economy.ts:130-190`, `reputation.ts:1-140`.
+
+Evidence classes: 5 source-verified findings (4 original + 1 new); 0 runtime-probed. Summary:
+confirmed 4, corrected 0, invalidated 0, new 1.

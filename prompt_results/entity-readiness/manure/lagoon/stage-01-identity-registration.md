@@ -29,7 +29,8 @@ a live registration handler, a record cap and status exposure.
   and insufficient cash, debits the `storage` account, and persists the
   facility with `levelKg:0, conditionPct:100`.
 - A lagoon's design capacity converts to animal units at
-  `1 / 20` AU/kg (beef baseline), feeding `manureManagementStatus` and the
+  `1 / 25 = 0.04` AU per kg (`beef_cow_calf.manureKgPerHeadPerDay = 25`,
+  `calibrated-livestock.ts:58-63`), feeding `manureManagementStatus` and the
   1,000-AU construction-review threshold.
 
 ## Caveat (see LAG-10)

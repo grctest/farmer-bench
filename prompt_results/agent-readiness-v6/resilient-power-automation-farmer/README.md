@@ -14,7 +14,8 @@ Source-first audit of the uptime-engineer tech tree. Prompt:
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (re-verified against current source; no
+change warranted).
 
 - Technical support: the power seam, generator install/auto-transfer, nightly fuel burn,
   availability bucket, automation asset purchase/service/sale, carry-over resume gates and
@@ -35,7 +36,7 @@ Source-first audit of the uptime-engineer tech tree. Prompt:
 | 6 Failure drills | [stage-6-failure-drills.md](stage-6-failure-drills.md) | Functional (source) |
 | 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economics) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 Medium, 1 Low; plus a note that
+Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 Medium, 2 Low; plus a note that
 the carried M-39-1 lead does not reproduce in current source.
 Verification: [verification.md](verification.md).
 
@@ -44,5 +45,12 @@ Verification: [verification.md](verification.md).
 - Critical: 0
 - High: 0
 - Medium: 1 (M-39-A)
-- Low: 1 (L-39-B)
+- Low: 2 (L-39-B, NEW-01)
 - Stale lead: M-39-1 (not reproducible; see findings)
+
+## Enhancement pass
+
+Verdict: `Partially functional -> Partially functional`. Counts: confirmed 1 (M-39-A),
+corrected 1 (L-39-B: NAV mechanism wrong, core ledger defect confirmed), invalidated 0,
+new 1 (NEW-01, Low). Runtime not re-probed. See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -50,3 +50,29 @@ on the persisted settlement key, not dispatcher outcomes.
 `lat.md/` was not modified: this task writes audit output only and the brief
 forbids changing docs/source. `lat check` is not runnable in this environment
 (lat CLI not installed).
+
+## Enhancement pass
+
+- Re-verified F1: `advanceDisposalCompounding` (`livestock-husbandry.ts:1675-1795`)
+  still skips at `:1702` once every death key is in the persisted set, and keys
+  are added at `:1766`; `disposalCompoundCharge` (`:1645-1662`) still prices
+  geometric growth (1,500c x 1.5^late, cap 30,000c).
+- Re-verified F2: `advanceManureStorageNight` is now `manure-storage.ts:558-700`;
+  marks post at `:590-616` and clear at `:617-622`. The code behaviour is
+  unchanged, but prompt 25 §3.2 asks for an overflow charge "exactly once per
+  trigger, not indefinitely", so the finding is Medium -> Low rather than a
+  confirmed Medium defect.
+- Re-verified F3: `assertManureStorageState` (`invariants-extra.ts:1139-1238`)
+  still does not validate `manureOverflowMarks` (`manure-storage.ts:56`).
+- Corrected a stage claim: `stage-carcass-compounding.md` said notices re-post
+  each day; the `:1702` guard returns before the `:1776` notice block, so they
+  do not.
+- Not verified: no runtime execution of a 365-day run, no dispatcher probe, no
+  bun test, model provider or lat CLI; F1/F2/F3 behavioural tests were not run.
+- Queries used: `advanceDisposalCompounding|disposalCompoundedMovementIds|disposalCompoundCharge`,
+  `advanceManureStorageNight|manureOverflowMarks|overflowFineCents`,
+  `assertManureStorageState|assertManureStorageMassConservation`,
+  `DISPOSAL_COMPOUND_*`.
+- Evidence classes: all enhancement claims `source-verified`; no runtime or
+  committed-artifact claims.
+- Counts: 2 confirmed / 1 corrected / 0 invalidated / 0 new.

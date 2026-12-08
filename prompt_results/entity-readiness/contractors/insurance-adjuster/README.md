@@ -2,6 +2,9 @@
 
 **Overall verdict: Partially functional.**
 
+Verdict history: **Partially functional -> Partially functional** (unchanged by
+the enhancement pass).
+
 The adjuster relationship is a real, code-driven counterparty: crop and
 non-crop policy tools are registered, the 72-hour notice, 7-day adjuster hold
 and 60-day appeal review all exist, four appeal outcomes are implemented,
@@ -18,6 +21,18 @@ denials.
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
 diversified farm", horizon 365 days. Runtime **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source on this pass. Counts: **confirmed 4 ·
+corrected 2 · invalidated 0 · new 2** (see
+[findings-and-fixes.md](findings-and-fixes.md)). The appeal finding (INS-2) is
+now stronger: the denial is written at day-365 Night and is not discoverable in
+the next year, so an appeal of a settlement denial cannot even reach the `late`
+branch. Two new findings were added: prevented-planting pays once per event with
+no cumulative acre cap (NEW-01, High), and the lender `insurance_maintained`
+covenant fails after the premium due day even when the premium is paid (NEW-02,
+Medium). Current finding counts: Critical 0 · High 3 · Medium 3 · Low 2.
 
 ## Index
 
@@ -41,7 +56,7 @@ diversified farm", horizon 365 days. Runtime **not re-probed**.
 
 ## Finding counts
 
-Critical 0 · High 2 · Medium 2 · Low 2. See
+Critical 0 · High 3 · Medium 3 · Low 2. See
 [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Design context read

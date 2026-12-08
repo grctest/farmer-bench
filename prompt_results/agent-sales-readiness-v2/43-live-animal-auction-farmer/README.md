@@ -8,6 +8,8 @@ Entity: an auction-linked livestock farm that sells live animals through `manage
 
 Fixed setup for anything stated: seed 42 (brief default; persona suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days.
 
+**Enhancement pass:** 4 confirmed (F43-1, F43-2, F43-4, F43-5), 0 corrected, 1 invalidated (F43-3: `auctionBidsFromPrice` does have a live caller), 0 new. All claims re-derived from current source; runtime still not re-probed.
+
 ## Files
 
 - [stage-1-2-orientation-and-tool.md](stage-1-2-orientation-and-tool.md)

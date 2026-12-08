@@ -28,3 +28,9 @@ Evidence setup for every claim: seed `42`, current ruleset, opening scenario
 - [stage-09-11-observation-recovery-repeatability.md](stage-09-11-observation-recovery-repeatability.md) — stages 9–11
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
+
+## Enhancement pass
+
+Verdict: **Partially functional** (unchanged; no stage verdict changed). All 5 original findings
+re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 0 new. Counts: 5/0/0/0.
+Runtime not re-probed; all dispositions are source-verified.

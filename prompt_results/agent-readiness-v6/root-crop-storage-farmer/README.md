@@ -4,7 +4,7 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.** The root-lot lifecycle is technically wired end to end: root lots harvest into `cwt`/`t`/`short_ton`, store through `store_root_crop` into a funded root structure, decay at Night through the single writer `advanceStoredCropQuality`, and sell through weight-unit-aware spot/direct paths. But the storage entry point trusts caller-supplied clamp regime and cellar temperature/humidity, and its default clamp hold can be refused for early harvests, so the "protected/warm/wet/frozen" quality model and the paid clamp-protection path are not enforced.
+**Partially functional -> Partially functional** (re-verified against current source; no change warranted). The root-lot lifecycle is technically wired end to end: root lots harvest into `cwt`/`t`/`short_ton`, store through `store_root_crop` into a funded root structure, decay at Night through the single writer `advanceStoredCropQuality`, and sell through weight-unit-aware spot/direct paths. But the storage entry point trusts caller-supplied clamp regime and cellar temperature/humidity, and its default clamp hold can be refused for early harvests, so the "protected/warm/wet/frozen" quality model and the paid clamp-protection path are not enforced.
 
 - Technical result: **Partially functional** (core loop present; caller-trusted storage economics and a default-hold refusal defect).
 - Economic result: **Not established** (no fixed-seed 365-day run was executed; source cannot prove persona profitability).
@@ -36,3 +36,9 @@ See [findings-and-fixes.md](findings-and-fixes.md).
 - Design docs under `lat.md/` (non-test) plus `README.md`/`CHANGELOG.md`.
 - No tests, check chain, model provider, or lat CLI were run. Committed artifacts are dated evidence, not runtime proof.
 - Documented map entries `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are **absent** from the tree; this is recorded as a documentation-drift note (Low) in findings, not as a source defect.
+
+## Enhancement pass
+
+Verdict: `Partially functional -> Partially functional`. Counts: confirmed 5, corrected 1
+(F24-02 scope also covers caller-trusted `ventilationOn`), invalidated 0, new 0. Runtime not
+re-probed. See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).

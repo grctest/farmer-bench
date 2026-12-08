@@ -27,4 +27,8 @@ Evidence base: **source-only** audit of the current tree; no runtime probe (not 
 | 11 | Death, disposal and disease failure | Partially functional | [stage-11-death-disposal.md](stage-11-death-disposal.md) |
 | 12 | Profit, invariants and repeatability | Partially functional | [stage-12-profit-invariants.md](stage-12-profit-invariants.md) |
 
-Open findings: 7 (0 Critical, 1 High, 3 Medium, 3 Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (no material change; NEW-01 adds one Medium batch-age defect but not a new verdict class).
+
+Counts: confirmed 6, corrected 1, invalidated 0, new 1 (BR-F03 remains needs-runtime). Open findings: 8 (0 Critical, 0 High, 4 Medium, 4 Low) - the original index line said "1 High, 3 Medium, 3 Low", which did not match its own findings table (3 Medium, 4 Low); corrected here. [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

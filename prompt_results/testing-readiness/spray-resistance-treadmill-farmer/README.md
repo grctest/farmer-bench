@@ -8,7 +8,9 @@ Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
 farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher probe
 authorized; no model provider invoked).
 
-## Verdict: Partially functional
+## Verdict: Partially functional -> Partially functional (unchanged by the enhancement pass)
+
+> Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, rinsate record cap permanently disables disposal). Re-verified against current source on 2026-12-08; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 The owned-machine spray path (`spray_field` -> `createSprayWorkOrder`) is
 heavily gated: label/rate/stage/buffer/REI checks, duplicate-spray window,

@@ -48,3 +48,25 @@ Seed 1 and seed 2, current ruleset, opening scenario "standard diversified farm"
 | Pure archive comparison | source-verified | bundles.ts:29 |
 
 No committed-artifact or runtime-probed evidence was available for this prompt.
+
+## Enhancement pass
+
+- Re-verified: per-session `GridWorld` (`dispatcher.ts:399,1446-1447`), unique scope and
+  key shape (`rollup-cache.ts:54-67,117-125`), global singleton (`rollup-cache.ts:188`),
+  process-wide `notifyZoneCommits` (`rollup-cache.ts:196-200`; caller
+  `scheduler/index.ts:1096`), unpruned WeakRef registry (`rollup-cache.ts:49,65,70-77`),
+  every-tick invalidation (`grid-tick.ts:1269-1272`), batch restore cache clear
+  (`session-snapshot.ts:145-150`).
+- Newly verified: `lastGridTickStats` is module-global (`grid-tick.ts:274,1273`) and is
+  read into `get_grid_status` output (`grid.ts:95,104-120`) - NEW-01.
+- Corrected: `cachedFieldRollup` is exercised by
+  `tests/unit/parallel-rollup-cache.test.ts:16,97,108`, not "only in its own module";
+  it still has no production caller.
+- Improved fix: CS-2 requires threading `rollupCache` through
+  `SchedulerSystemOptions` (`scheduler/index.ts:2069-2076`) from
+  `createStandardSystems` (`systems.ts:172-184`), because the scheduler has no session
+  reference (`scheduler/index.ts:190-195`).
+- Not re-verified: an actual interleaved two-session run, hash equality/divergence, or
+  worker-thread behavior. Runtime not re-probed.
+- Evidence classes: source-verified only. Counts: confirmed 4, corrected 1,
+  invalidated 0, new 1.

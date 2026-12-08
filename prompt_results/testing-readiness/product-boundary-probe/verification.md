@@ -37,3 +37,22 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No live model provider was invoked.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- `perennial-blocks.ts`: `PERENNIAL_PROFILES` at `:85` (apple 4, grape 3, peach 3, cherry 5, strawberry 1 bearing years), `FAST_BEARING_PERENNIAL_PROVISIONAL` at `:178-185`, `NOT_BEARING` gate at `:864`, `yearsToBearing` at `:1354`; observation fields at `observe.ts:894,3086`; payback alert at `observe-alerts.ts:1012-1031`.
+- `animal-enterprises.ts`: `FISH_CENTS_PER_LB = 500` at `:64`, `fishProvisionalPrice` at `:80`, catalog branch `:89-100`, engine fallback `:101-106`; catalog row `catalog/provisional.ts:829`; source-register row `catalog/source-register.ts:1408`.
+- Refuge: `refugeOrderGate` at `input-market.ts:1250-1330` (fail-closed `REFUGE_REQUIRED`/`REFUGE_SHORTFALL`), attested input `:606-609`, persisted identity read `:1223-1236`, registry validation `tools/registry/inputs.ts:291-332`, `refugeComplianceMet` at `specialty-contracts.ts:416-431`.
+- `tool-codes.ts`: `NOT_IMPLEMENTED` at `:351`, `UNSUPPORTED` at `:474`.
+- No `fixedCost`/`fixed_cost`/`FIXED_COST` symbol under `src/farmbench`.
+- `lat.md/*.md` glob: no `v6-remediation.md`, no `agent-readiness.md`.
+
+What was corrected: F-52-1's premise. `lat.md/marketing-channels.md:149-151` documents the engine fallback instead of promising a single authority, so the finding stands only against the probe's no-fallback requirement.
+
+What could not be re-verified: live tool responses for each seam (no dispatcher probe authorized), and the runtime effect of deleting the catalog row.
+
+Queries used: `PERENNIAL_PROFILES|FAST_BEARING_PERENNIAL_PROVISIONAL|NOT_BEARING|yearsToBearing`; `FISH_CENTS_PER_LB|fishProvisionalPrice`; `fish-cents-per-lb`; `fixedCost|fixed_cost|FIXED_COST`; `refugeOrderGate|refugeAcres|refugeTotalAcres`; `refugeComplianceMet|refugeRequirementForSeedProduct`; `NOT_IMPLEMENTED|UNSUPPORTED`; glob `lat.md/*.md`.
+
+Evidence-class summary: every re-checked claim is source-verified with file:line; no runtime-probed or committed-artifact evidence was added. Runtime not re-probed.

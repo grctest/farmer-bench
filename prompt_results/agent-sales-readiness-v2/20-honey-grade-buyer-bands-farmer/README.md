@@ -15,6 +15,13 @@ Entity: apiary colonies → honey lot → livestock product sale.
 
 No dispatcher probe was run; all claims are source-derived.
 
+## Enhancement pass
+
+- **Verdict:** original verdict Fully functional -> enhanced verdict Fully functional
+  (unchanged; all three Low findings reproduce).
+- **Counts:** 3 confirmed / 0 corrected / 0 invalidated / 0 new.
+- See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 ## Stage documents
 
 | Stage | File | Result |

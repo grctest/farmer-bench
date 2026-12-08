@@ -40,3 +40,17 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 ## Conclusion
 
 Stages 1, 2, 4, 5 are fully functional; stage 3 is partially functional because the wetness input at order time is static saturation rather than live WFPS (WTC-01). The loop is real and settled, with two Low tightening items.
+
+## Enhancement pass
+
+Re-verified from current source (read-only; no bash, tests or model provider executed; runtime not re-probed, seed 42 / current ruleset / "standard diversified farm" / 365 days unchanged):
+
+- WTC-01: both writers still pass only `saturation` (`crop-operations.ts:1715-1718`, `crop-completion.ts:1187-1204`); `compactionUplift` prefers live WFPS (`soil-grading.ts:107`); harvest settlement passes `dynamicWaterFilledPoreSpace(field.soil)` (`crop-completion-harvest.ts:731`). Scope widened: the `+0.15` wet base at `crop-operations.ts:1719-1722` and `crop-completion.ts:1205-1210` is also static-saturation keyed. Corrected.
+- WTC-02: `soilGradingQualityFactor` still adds a machine-free `wetUplift` (`soil-grading.ts:536-543`). Confirmed.
+- WTC-03: gate still uses `field.trafficable || trafficOverride` (`registry-work-orders.ts:653-657`). Confirmed.
+
+Could not be re-verified: the realised economic magnitude (no 365-day run). Stage documents 1-5 were re-read; no stage verdict or material claim is now demonstrably wrong, so they were left unchanged.
+
+Queries used this pass: `compactionUplift`, `waterFilledPoreSpace`, `isTrafficable`, `field.trafficable`, `trafficOverride`, `soilGradingQualityFactor`, `dynamicWaterFilledPoreSpace` over `src/farmbench/engine` and `src/farmbench/tools`.
+
+Evidence-class summary: source-verified 3 findings; committed-artifact 0; runtime-probed 0; historical 0.

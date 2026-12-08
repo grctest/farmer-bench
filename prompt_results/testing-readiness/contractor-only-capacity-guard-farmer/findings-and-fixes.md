@@ -30,6 +30,19 @@ performed.
   claims scheduler consumption).
 - **Negative regression:** an owned-fleet farm's capacity numbers are
   unchanged when no contractor booking exists.
+- **Corrected (enhancement pass):** the core claim stands - `capacityResourcesForState`
+  derives crew from `1 + employed` and machines from the owned fleet only
+  (`capacity.ts:326-389`, crew `:372`, machines `:374-377`), with no contractor
+  term in `phaseCapacity` (`:432-478`), and `lat.md/machinery-labor.md:81`
+  still says "See [[scheduler#Capacity]] for how the resulting crew days are
+  consumed". But the claim that `get_action_capacity` reports *zero*
+  machine/crew slots on a zero-machine farm is wrong: when
+  `state.machinery.machines.length === 0` the function falls back to
+  `base.machines` (`DEFAULT_CAPACITY_RESOURCES.machines = 1`, `:78-82`,
+  `:374-377`), and crew is at least the owner (`1 + 0`). `lat.md/scheduler.md:49`
+  calls that default "never a phantom slot", which conflicts with this
+  fallback; the capacity readout therefore over-reports machines rather than
+  under-reporting them. (source-verified)
 
 ---
 
@@ -54,6 +67,8 @@ performed.
   one week see the second quote priced against the reduced pool.
 - **Negative regression:** a single immediate hire's price equals the
   pre-change quote; no booking appears in `get_pending_inputs`.
+- **Re-verified:** still true. The immediate path calls `bookContractor` (`hire-contractor.ts:701-710`) and writes only a completed work order with a ledger posting (`:1085-1150`); it never appends a `contractor_booking`. `bookedCrewDaysForWeek` reads `state.scheduled` only (`:105-132`) and `contractorContext` uses it (`:135-144`). (source-verified)
+- **Improved fix:** a `contractor_booking` with `effectKind: 'consumed'` is a poor carrier - `bookedCrewDaysForWeek` would count it, but `settleDueContractorBookings` also scans `contractor_booking` items and `bookedCrewDaysForWeek` splits quantity across the item's week span (`hire-contractor.ts:117-131`), so the consumed marker could be settled, forfeited or re-split. Prefer a dedicated, once-keyed drawdown seam (for example `extendedSystems.contractorDrawdown: Record<workOrderId, {service, weekIndex, crewDays}>`) that `contractorContext` adds to `bookedCrewDays` and settlement never reads. The same seam should be wired into `src/farmbench/engine/custom-job-market.ts:158-165`, which also calls `bookContractor` with no drawdown context (same root cause, different consumer). This does not collide with F-09-01's option (a): that fix would fold booked crew-days into scheduler capacity, while this one only makes the pool drawdown persist.
 
 ---
 
@@ -75,6 +90,7 @@ performed.
 - **Positive regression:** a zero-machine farm can fertilize a field via the
   documented contractor path (or the doc states it cannot).
 - **Negative regression:** existing contractor services are unchanged.
+- **Re-verified:** still true. `CONTRACTOR_SERVICE_IDS` (`contractor-capacity.ts:32-42`) and the handler's `validServices` (`hire-contractor.ts:222-239`) hold exactly the nine services; no fertilize, irrigate, weed, mulch, roll or stone-pick service exists. (source-verified)
 
 ---
 
@@ -96,6 +112,7 @@ performed.
   and posts no cash.
 - **Negative regression:** a harvest hire with a catalog behaves exactly as
   today (charge plus harvest).
+- **Re-verified:** still true. The harvest effect runs only under `context?.catalog?.crops !== undefined` (`hire-contractor.ts:851-980`); the ledger posting (`:1085-1097`) and the completed order (`:1106-1145`) run regardless, leaving `effect: 'recorded'` when the catalog is absent. (source-verified)
 
 ---
 
@@ -112,6 +129,7 @@ performed.
   call site, or use it in the returned booking for clarity.
 - **Positive regression:** type-checks with the parameter removed.
 - **Negative regression:** quotes and bookings are unchanged.
+- **Re-verified:** still true. `acres?: number` is declared at `contractor-capacity.ts:363`, passed at `hire-contractor.ts:541`, and never read inside `bookContractor` (`:354-431`). (source-verified)
 
 ---
 
@@ -128,8 +146,44 @@ performed.
   stating it is pure), keeping the old name as a deprecated alias.
 - **Positive regression:** callers compile with the clarified name.
 - **Negative regression:** adjusted percentage values are identical.
+- **Re-verified:** still true. `applyContractorBookings` (`contractor-capacity.ts:479-491`) only returns a remaining percentage; `lat.md/machinery-labor.md:77` still says it "posts the bookings". (source-verified)
+- **Improved fix:** also correct `lat.md/machinery-labor.md:77`, which currently says `applyContractorBookings` "posts the bookings" - the same naming defect propagated into the design doc. Keep the old export as a deprecated alias so the public barrels do not break.
 
 ---
 
 Nothing above is Critical or High: the core contractor loop (quote, book,
 cancel, settle, reputation) is implemented and wired.
+
+## New findings (enhancement pass)
+
+## NEW-01 - Low - Night-expiry forfeiture is silently forgiven when cash is short
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/coop-system.ts#settleBookingForfeiture`
+  (`:578-636`), expiry path `:987-1011`.
+- **Why:** `settleBookingForfeiture` posts the 25% penalty only when
+  `state.finance.cashCents >= penaltyCents` (`:587-602`); otherwise it removes
+  the booking and docks standing with no ledger entry and no payable. The
+  explicit `cancel_contractor_booking` tool is guarded (`machinery.ts:1976-1982`
+  returns `INSUFFICIENT_FUNDS`), but a booking that expires at Night while the
+  farm is cash-poor loses its penalty entirely. That is the cash-capped-fine
+  pattern: the penalty is truncated instead of accrued.
+- **Exact fix:** when unaffordable, post the unpaid remainder to
+  `accounts_payable` (or a contractor payable) in the same transaction, or
+  refuse to expire the booking until it can be settled; keep the standing hit.
+- **Positive regression:** zero cash + expiring booking leaves cash at zero and
+  a payable equal to the 25% penalty; with cash, the payable is zero.
+- **Negative regression:** an affordable expiry posts exactly the same penalty
+  as today and removes the booking once.
+
+## Enhancement pass summary
+
+- Confirmed: F-09-02, F-09-03, F-09-04, F-09-05, F-09-06.
+- Corrected: F-09-01 (the "zero slots" claim; the core capacity finding
+  stands).
+- Invalidated: none.
+- New: NEW-01 (Low).
+- Evidence classes: all source-verified; runtime not re-probed (seed 42,
+  current ruleset, "standard diversified farm", 365 days).
+- Cross-report interaction: F-09-02's improved fix must also cover
+  `custom-job-market.ts`; F-09-06's fix touches `lat.md/machinery-labor.md:77`.

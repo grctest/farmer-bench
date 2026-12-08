@@ -13,18 +13,20 @@ Severity-ranked. Source-verified against the current tree; no runtime probe. The
 - **Exact fix:** Either (a) persist `settledValueFactor` on the lot at harvest (`harvestToInventory` input + lot field, set from `settledValueFactor` at `crop-completion-harvest.ts:1358`) and include it in `lotQualityPricingInputs`; or (b) in `settledLotPriceCents`, when `stateDerivedValueFactor === true`, derive the factor from `settledValueCentsPerUnit / basePrice` instead of the missing `settledValueFactor`. Keep `Math.min(..., 1.2)` so it cannot mint beyond the published band.
 - **Positive regression:** a sugar-beet lot with sugar 20%, tare 5% (factor ~1.1) sold through the `coop_contract` channel posts about 10% more cash than a 16.5%/6% lot at the same quote.
 - **Negative regression:** a lot with factor 0.75 still posts less than the quote, and a caller-supplied `settledValueFactor: 5` is ignored/capped to 1.2.
+- Re-verified: `market-sale-paths.ts:682-690` (`stateFactor` branch), `crop-completion-harvest.ts:1254,1358` (factor computed but only `valueCentsPerUnit` is stored), `market-sale-paths.ts:182-229` (`lotQualityPricingInputs` never returns `settledValueFactor`) (source-verified).
 
 ---
 
 ## SBT-02 - `deliver_to_coop` refuses tonne root lots (shared with potato)
 
 - **Severity:** Medium
-- **Location:** `src/farmbench/tools/registry/community.ts:508-516` (`if (lot.unit !== 'bu') return VALIDATION_ERROR`).
+- **Location:** `src/farmbench/tools/registry/community.ts:513-518` (`if (lot.unit !== 'bu') return VALIDATION_ERROR`) (was cited as 508-516; line drift corrected in the enhancement pass).
 - **Claim vs current source:** The prompt casts sugar beet as delivered to the cooperative. The dedicated `deliver_to_coop` tool accepts only bushel grain; a sugar-beet lot is `t` (and potato `cwt`), so it is rejected. The `coop_contract` market channel does include sugar beet and is sold through `sell_direct`, so a marketing path exists, but the named co-op delivery tool is unusable for the entity.
 - **Why it matters:** Inconsistent agent surface: the obvious "deliver to co-op" action fails with a generic `VALIDATION_ERROR`, pushing the agent to discover `sell_direct`.
 - **Exact fix:** Accept `isRootWeightUnit(lot.unit)` in `deliver_to_coop` and settle root quantities through `settledLotPriceCents` with the same capacity/standing gates; or return a specific `ROOT_LOT_USE_SELL_DIRECT` code with `enablingTool: 'sell_direct'`.
 - **Positive regression:** a `t` sugar-beet lot delivers to the co-op and posts cash once.
 - **Negative regression:** a bushel grain lot still settles exactly as before.
+- Re-verified: `community.ts:513-518` rejects `lot.unit !== 'bu'`; no root-weight branch exists in `deliver_to_coop` (source-verified).
 
 ---
 
@@ -37,6 +39,7 @@ Severity-ranked. Source-verified against the current tree; no runtime probe. The
 - **Exact fix:** Add `sugar_beet: 't'` (and `potato: 'cwt'`) to `MARKET_PRICE_UNITS`, and set the sugar-beet default profile to the catalog 4,800 (or derive all profiles from catalog base prices).
 - **Positive regression:** `marketPriceUnit('sugar_beet') === 't'` and `marketPriceForLot` returns 4,800 for a tonne lot.
 - **Negative regression:** grain units stay `bu` and flower units stay `bunch`.
+- Re-verified: `markets.ts:246` (`DEFAULT_MARKET_PRICE_UNIT = 'bu'`), `:254-257` (`MARKET_PRICE_UNITS` has only the two flower ids), `:266-278` (`marketPriceUnit` fallback chain), `:343-347` (`sugar_beet` profile `basePriceCents: 600`, no `unit`) (source-verified).
 
 ---
 
@@ -49,6 +52,7 @@ Severity-ranked. Source-verified against the current tree; no runtime probe. The
 - **Exact fix:** Scale the decay rate by storability, e.g. `rate = 0.015 * clampMultiplier * (1 + (1 - storability))`, keeping the published band clamp on sugar/tare.
 - **Positive regression:** two lots with the same clamp condition but storability 0.6 vs 0.9 show a visibly faster sugar decline for the 0.6 lot.
 - **Negative regression:** a sound lot in a protected clamp keeps the current rate.
+- Re-verified: `crop-quality.ts:544-568` (`sugarBeetStorability`), `:1414-1418` (`idealMonthlyLoss` reads `quality.storability`), `:1548-1557` (sucrose/tare decay reads only `days*rate*clampMultiplier`) (source-verified).
 
 ---
 
@@ -61,6 +65,7 @@ Severity-ranked. Source-verified against the current tree; no runtime probe. The
 - **Exact fix:** Add a `sugar_beet` (or `sugar_coop`) terms record with documents (grade certificate, tare/sugar test, delivery booking) and premium/traps text, or document in `lat.md` that sugar beet intentionally uses the generic coop channel.
 - **Positive regression:** `get_specialty_terms` returns sugar-beet obligations.
 - **Negative regression:** other programmes are unchanged.
+- Re-verified: `specialty-contracts.ts:684` (`SPECIALTY_PROGRAMME_TERMS`); no `sugar_beet` row (grep over the file finds none; `ware_potato` is at `:951`) (source-verified).
 
 ---
 
@@ -69,3 +74,19 @@ Severity-ranked. Source-verified against the current tree; no runtime probe. The
 - SB-02: `rootHoldingWindowStatus`/`harvestQualityOverlay` are public and live; `postharvestProduceGrade` is an exported grading authority.
 - Caller-controlled sale pricing is blocked by `settledLotPriceCents`.
 - Crop-scoped `beet_defoliator_lifter` and the mandatory plow are enforced through `headerCoversCrop` and the plow markers.
+
+---
+
+## Enhancement pass summary
+
+Re-derived against the current tree with read/grep only (no runtime probe; see `verification.md`).
+
+| ID | Severity | Disposition | Basis |
+|---|---|---|---|
+| SB-01 | High | Confirmed | `market-sale-paths.ts:682-690`; `crop-completion-harvest.ts:1254,1358`; `lotQualityPricingInputs` omits the factor |
+| SBT-02 | Medium | Confirmed (location corrected) | `community.ts:513-518` (was 508-516) |
+| SBT-03 | Medium | Confirmed | `markets.ts:246,254-257,266-278,343-347` |
+| SBT-05 | Low | Confirmed | `crop-quality.ts:544-568,1414-1418,1548-1557` |
+| SBT-04 | Low | Confirmed | `specialty-contracts.ts:684`; no `sugar_beet` row |
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 0 new. Proposed fixes were re-read and none regresses another consumer: SB-01's fix touches the shared `settledLotPriceCents` (also used by potato, flowers, animals, leases) but keeps the published 1.2 cap and only reads state-derived data; SBT-03's fix is confined to the `sugar_beet`/`potato` map rows and their profiles.

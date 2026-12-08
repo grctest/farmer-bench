@@ -2,6 +2,8 @@
 
 Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
 
+Enhanced counts (original -> enhanced): Medium 2 -> 3 (NEW-01 added), Low 3 -> 3; no finding invalidated. See the enhancement pass summary at the end.
+
 ---
 
 ## F40-1 - Smoke work-window does not gate apiary direct actions
@@ -24,6 +26,8 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
 - **Positive regression:** on a day with `smokeIndex >= 55`, `manage_bees action=harvest` is
   refused with `SMOKE_RESTRICTED`; on a clean day it succeeds.
 - **Negative regression:** `inspect`, `offers` and other read actions still work in smoke.
+- **Re-verified:** grep for `workWindowGate` in `src/farmbench/tools/livestock/registry-livestock-bees*.ts` and `registry-apiary-harvest.ts` still finds none; the only smoke read there is `state.extendedSystems?.workWindow?.today.smokeIndex` at `registry-livestock-bees-actions.ts:1586-1590` for the forage readout. The field-work gate still calls `assessWorkWindow(...)` at `src/farmbench/tools/registry/field-work.ts:184`. (source-verified)
+- **Fix improvement:** pass the event options too - `workWindowGateForOrder(state, 'outdoor', true, { activeEvents: state.events, completedTick: state.clock.ticks })` - otherwise an active `wildfire_smoke` event that started after the Night cache is still missed, exactly as in the sibling work-window report's F18-2. Also decide explicitly whether `harvest` (honey extraction) should use the outdoor verdict or the harvest verdict; the proposal gates it as outdoor.
 
 ---
 
@@ -42,6 +46,8 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
   `foundation.ts:781`; include `smokeIndex` in the payload.
 - **Positive regression:** on a smoky day the quality tool's forage index equals the observation's.
 - **Negative regression:** on a clean day both are unchanged.
+- **Re-verified:** `src/farmbench/tools/registry/foundation.ts:781-788` still calls `forageIndex` without `smokeIndex` even though the function accepts it (`src/farmbench/engine/apiary-quality.ts:398-407`); the observation passes `weatherView.smokeIndex` (`src/farmbench/engine/observe-views.ts:2803-2813`), the tick passes `smokeIndex` (`src/farmbench/engine/bees.ts:1200-1208`), and the standalone forage readout resolves it (`registry-livestock-bees-actions.ts:1586-1595`). (source-verified)
+- **Fix improvement:** use the same resolution order as the tick (cached work-window index, then active `wildfire_smoke` event fallback) rather than the cached seam alone, and publish the resolved `smokeIndex` in the payload so the agent can see which smoke value drove the index.
 
 ---
 
@@ -55,6 +61,7 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
 - **Exact fix:** Update the notes and matching audit doc; no code change.
 - **Positive regression:** the tool payload contains `smokeTaintPct`.
 - **Negative regression:** no behavior changes.
+- **Re-verified:** `src/farmbench/tools/registry/foundation.ts:836` still returns `smokeTaintPct: entry.smokeTaintPct ?? null`. (source-verified) The stale caveat lives in the prompt file, which this pass may not edit; the finding stands as report/prompt drift only.
 
 ---
 
@@ -73,6 +80,7 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
   generic `contaminated`).
 - **Positive regression:** a harvested lot records its source taint and the audit row shows it.
 - **Negative regression:** grain dust losses still grade `smoke_damaged` at 0.35.
+- **Re-verified:** `src/farmbench/engine/bin-entry.ts:374` still writes `grade: 'smoke_damaged'` for the bin dust hazard, `src/farmbench/engine/infrastructure-assets.ts:2251` still reuses the label for storage explosions, and `src/farmbench/engine/grade-discounts.ts:43` still prices it at 0.35. Harvest reads colony taint into the grade (`registry-apiary-harvest.ts:257-264`) but ignores caller `smokeTaintPct` (`:237-247`) and stores no taint field on the lot. (source-verified)
 
 ---
 
@@ -90,3 +98,23 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 2, Low 3.**
   paths.
 - **Positive regression:** with no seam and an active smoke event, all three paths report 80.
 - **Negative regression:** with a cached seam the cached value wins everywhere.
+- **Re-verified:** the tick fallback is `state.extendedSystems?.workWindow?.today.smokeIndex ?? (isEventActive(...'wildfire_smoke') ? 80 : 0)` (`src/farmbench/engine/bees.ts:1041-1045`); the observation reads `state.extendedSystems.workWindow.today.smokeIndex` only (`src/farmbench/engine/observe-views.ts:1749-1756`, `:2809-2811`); the quality tool passes no smoke index at all (`foundation.ts:781-788`). (source-verified)
+
+## New findings (enhancement pass)
+
+### NEW-01 [Medium] - Smoke taint and its health debit accrue per tick (4x/day), not per day
+
+- **Evidence class:** source-verified.
+- **File / symbol:** `src/farmbench/engine/bees-winter-storage.ts:90-106` called from `src/farmbench/engine/bees.ts:1392` inside the apiary TickSystem (`bees.ts:971-981`), which runs once per phase tick.
+- **Why:** `smokeHoneyTaintRisk(smokeIndex, 1)` is documented as a per-day accumulation ("over consecutive smoky days", `src/farmbench/engine/apiary-quality.ts:77-90`), but the apiary system runs in all four phases (`src/farmbench/engine/clock.ts:4`), so a smoky day applies the daily risk four times (and the health debit `(smokeIndex - onset) * 0.01` four times). At index 80 this is ~8.9 taint points per day instead of ~2.2, so honey drops from A to C after one smoky day rather than several, and the calibrated taint thresholds are effectively 4x tighter than designed.
+- **Fix:** Pass the number of days actually elapsed: apply the taint risk once per day (e.g. only in the `night` phase, or pass `1 / PHASES_PER_DAY`), and scale the health debit the same way. Regression: positive - a single smoky day at index 80 raises taint by ~2.2 and health by ~0.25; negative - four ticks of the same day total the same as one daily application, and a clean day changes nothing.
+
+## Enhancement pass summary
+
+- F40-1 - **Confirmed** (Medium).
+- F40-2 - **Confirmed** (Medium); fix improved with the event fallback and smoke-index publication.
+- F40-3 - **Confirmed** (Low); prompt drift cannot be edited in this pass.
+- F40-4 - **Confirmed** (Low).
+- F40-5 - **Confirmed** (Low).
+- NEW-01 - **New** (Medium).
+- Invalidated/superseded: none. Needs-runtime: realised smoke-day P&L for seed 42 (runtime not re-probed).

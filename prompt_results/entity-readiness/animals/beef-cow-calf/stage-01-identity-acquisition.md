@@ -12,3 +12,5 @@
 ## Findings
 
 - BC-F05 (Low): the prompt's `src/farmbench/engine/livestock.ts#createLivestockSystem` premise is stale - no such symbol exists in the current tree; herd creation is in `buyLivestock` (tick system only advances herds).
+
+  **Enhancement pass - invalidated.** `createLivestockSystem` exists at `src/farmbench/engine/livestock.ts:368` and is wired as the tick system from `src/farmbench/engine/systems.ts:194`. The prompt's use of it ("`createLivestockSystem` is only the tick system") is accurate; no prompt change is needed.

@@ -22,8 +22,16 @@ Static audit of `src/` and `lat.md/` (no live model provider, no shell execution
 
 ## Verdict
 
-Partial. Ambient heat reaches the tank (`runWx.tMaxC`), passive conduction and the
+Partial -> Partial (unchanged). Ambient heat reaches the tank (`runWx.tMaxC`), passive conduction and the
 graded dump share are real, and cooler service and emergency cool-down mutate tank
 state. But the cooler-failure event cannot be ended by any agent action, partial
 dumps do not remove held milk, and the tank-temperature authority is split across
 the tick, the notice path and the status readout.
+
+## Enhancement pass
+
+Re-verified against current source: 5 confirmed, 2 corrected (F-M1 and F-M3 are
+partially fixed), 1 invalidated (F-L1: `milkSpoilageShare` now has a live sale
+caller), 1 new (NEW-01: per-herd dump settlement disagrees with the head-weighted
+sale gate). The verdict is unchanged because the two High findings still
+reproduce.

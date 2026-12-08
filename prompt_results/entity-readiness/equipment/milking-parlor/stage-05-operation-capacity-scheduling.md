@@ -9,7 +9,7 @@ Is throughput bounded by 6 stalls, hours per 40 cows and 2-3 milkings/day; does 
 | Gate | Verdict | Evidence class |
 |------|---------|----------------|
 | Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
+| Reachable | Partial (NEW-01 session cap) | source-verified |
 | Executed | Pass | source-verified |
 | Effective | Pass | source-verified |
 | Observable & recoverable | Pass | source-verified |
@@ -42,5 +42,5 @@ Is throughput bounded by 6 stalls, hours per 40 cows and 2-3 milkings/day; does 
 
 ## Source-verified specifics and gaps
 
-- A 40+ cow herd consumes the published hours and a full tank blocks the collect with `TANK_FULL` and `enablingTool: 'sell_product product=milk'`.
+- A 40+ cow herd does **not** simply consume the published hours: without `animalIds` it is refused `PARLOR_OVER_CAPACITY` (`registry-livestock.ts:1290-1305`), and after 6 cows the day's session is full because `parlorSessionCows` is never released (`:1306-1322,1457-1465`) - NEW-01. A full tank blocks the collect with `TANK_FULL` and `enablingTool: 'sell_product product=milk'`.
 - A milking that only changed a counter would be a finding, but the handler writes per-cow `milkLbDay`, `scc`, fat/protein and the tank fields.

@@ -35,6 +35,16 @@ authorized. All claims are source-derived.
 
 **Partially functional.**
 
+Verdict: `Partially functional -> Partially functional (unchanged)`.
+
+### Enhancement pass
+
+Re-derived against current source (no runtime re-probe). Counts:
+**3 confirmed / 2 corrected / 0 invalidated / 0 new** (O1, O3, O4 confirmed;
+O2 and O5 corrected). The verdict is unchanged: notice ids are still uniquified
+rather than deduped, and agent-input `TypeError`/`RangeError` can still be scored
+as a harness fault (now with a concrete handler: `field-work.ts:136-168`).
+
 - **Technical support: partially functional.** Ranking, truncation floors,
   critical-alert preservation, result bounding, enabling-tool validation and
   domain-vs-harness code taxonomy exist and are wired. Notice de-duplication is

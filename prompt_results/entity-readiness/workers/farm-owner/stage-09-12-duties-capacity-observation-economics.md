@@ -30,7 +30,7 @@ alongside worker availability.
 
 Unavailable hired workers cannot take assignments, and the owner's daily cap is rejected at activation
 with a specific `maxHoursPerDay` payload. The cap projection counts a flat 2 h per bound order
-(OWN-04), so a single very long order can be undercounted before binding.
+(OWN-02), so a single very long order can be undercounted before binding.
 
 **Verdict: functional** with a projection-accuracy caveat.
 
@@ -66,8 +66,10 @@ real cash expense settled once. Workload-limit state (`wellbeing`) persists acro
 year boundary as an `extendedSystems` field.
 
 Economic viability: **not established from one seed**. The owner-only farm's labour is free by
-design, so "owner profitability" is the farm's profitability, not the owner's wage. Off-farm
-owner income (stage 12 / OWN-05) was not located in this pass.
+design, so "owner profitability" is the farm's profitability, not the owner's wage. Off-farm owner
+income (stage 12 / OWN-05) is implemented by `record_ancillary_income`
+(`tools/registry/finance.ts:2383`) with the `engine/ancillary-income.ts` helpers; it is capped per
+phase and per season and is not part of the owner pay branch. OWN-05 is therefore invalidated.
 
 **Verdict: partially functional.** Technical support is real; the owner overtime band is
-declared-but-inert (OWN-06); a fixed-seed 365-day owner-only run was **not re-probed**.
+declared-but-inert (OWN-04); a fixed-seed 365-day owner-only run was **not re-probed**.

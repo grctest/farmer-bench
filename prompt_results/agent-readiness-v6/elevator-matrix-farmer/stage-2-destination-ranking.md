@@ -27,6 +27,6 @@
 - Source symbols: `rankHaulDestinations` `logistics.ts:442`; `destinationRealizedPriceCents` `elevator.ts:1307`.
 - Evidence class: source-verified.
 
-The caller cannot inject basis/premium: the matrix derives them from the ranked offer, and `moisturePct` supplied by the caller is only echoed as an ignored arg (`:882-885`).
+The caller cannot inject basis/premium: the matrix derives them from the ranked offer. A caller-supplied `moisturePct` is always ignored (the lot's moisture or the catalog typical value wins), but `ignoredArgs` echoes it only when the lot has no moisture of its own (`:882-885`; see NEW-01).
 
 Verdict: **Partially functional** (ranking works; unknown-destination handling is misleading, see P30-01).

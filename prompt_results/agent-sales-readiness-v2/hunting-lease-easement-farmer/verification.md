@@ -31,3 +31,14 @@ The environment's directory-wide grep returned incomplete results for some patte
 
 - source-verified: all material claims.
 - runtime-probed: none.
+
+## Enhancement pass
+
+- Re-verified against current source (2026-12-08), no probe:
+  - Enrollment/payment/term: `land-enterprises.ts:205-246`, `:219`, `:302-338`.
+  - Partial-commitment gate: `:247-263`; whole-field plant gate `registry-work-order-planting.ts:594-604`; zoned gate `zone-fanout.ts:40-61`, callers `:209`, `:288`.
+  - Duty breach clawback: `:492-530`; Night caller `events.ts:1228`.
+  - NAV: `scoring.ts:616`, `:698`, `:748`, total `:700-722`, comment `:755-758`, `:816`; `navAssetTotalCents` `:1116-1139` excludes the bucket.
+- Grep queries used: `croppingAcresForLandEnterprise`; `rejectOversizedCroppingOrder`; `landEnterprise`; `advanceLandEnterpriseNight`; `enrolledAcres`; `paymentAuthority`.
+- Could not re-verify: exact cash/NAV delta over a 365-day run and the harvest order shape (no probe authorised).
+- Evidence-class summary: source-verified for every re-checked claim; runtime-probed 0.

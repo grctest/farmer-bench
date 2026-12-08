@@ -37,3 +37,23 @@
 ## Verdict
 
 Partially functional (technical support), driven by INS-01. Economic result: not verifiable from source alone.
+
+## Enhancement pass
+
+Re-verified from current source (no runtime probe, no lat CLI, no dispatcher probe):
+
+- INS-01 **Corrected** (Medium -> Low) - the score/band is already in the observation tail: `src/farmbench/engine/observe-views.ts:3699-3708` builds the counterparty list and `src/farmbench/engine/observe.ts:3426` spreads it in; only a supplier-specific view with consequence and next tool is missing (`regulatorStandingView` call at `observe-views.ts:4121`).
+- INS-02 **Confirmed** (Low) - `src/farmbench/engine/reputation.ts:371-401` writes both `input_supplier:<id>` and `input_supplier`.
+- INS-03 **Confirmed** (Low) - `src/farmbench/engine/input-market.ts:176-183` takes a 0..1 fraction; callers at `:685-693` pass `supplierScore / 100`.
+- NEW-01 **New** (High) - standing is credited at placement (`input-market.ts:976-994`; `input-supplier-standing.ts:33-39`) but cancellation refunds non-seed orders in full and docks only -1 (`input-market.ts:419-422,453-474`), a repeatable cash-neutral standing mint.
+
+Could not re-verify: dispatcher success, season-level economic effect, second-cycle behaviour (not
+re-probed).
+
+Queries used in this pass: `grep` for `inputSupplier|input_supplier` across `src/farmbench`;
+direct reads of `input-market.ts` (`:150-199`, `:380-509`, `:590-729`, `:940-1019`,
+`:1538-1617`), `input-supplier-standing.ts`, `reputation.ts` (`:20-199`, `:330-509`),
+`observe-views.ts` (`:3690-3719`, `:4120-4121`) and `observe.ts` (`:3390-3449`).
+
+Evidence-class summary for the pass: source-verified for every disposition; committed-artifact,
+runtime-probed and historical none. Counts: 2 confirmed / 1 corrected / 0 invalidated / 1 new.

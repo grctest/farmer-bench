@@ -41,3 +41,34 @@ High 0, Medium 1, Low 1.
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-read `src/farmbench/tools/registry/{market-channels,markets-tool-sell-spot,markets-specialty}.ts`,
+`src/farmbench/engine/{market-sale-paths,elevator}.ts` and
+`src/farmbench/engine/lease-engine.ts`.
+
+- Re-verified: F-35-1 drying/shrink omission (`market-channels.ts:1148-1161`
+  vs `markets-tool-sell-spot.ts:520-564`), F-35-2 dock rows
+  (`market-sale-paths.ts:658-671`).
+- Corrected: F-35-1 - the severe-moisture reject is shared by
+  `assertLotSaleable` (`elevator.ts:456-514`) on the direct
+  (`market-channels.ts:759-780`) and specialty (`markets-specialty.ts:932`)
+  paths; only the drying fee and scale shrink are elevator-only.
+- Scope extension: specialty settlement prices full delivered quantity with no
+  shrink (`markets-specialty.ts:1272-1378`); co-op delivery already applies
+  shrink and drying (`community.ts:594-698`), showing the intended convention.
+- Fix assessment: Needs improvement - cover crop-share
+  (`lease-engine.ts:1314-1325`) and specialty settlement, and avoid
+  double-docking barley/dry bean.
+- Cross-report collision: F-M2 in `notice-dodging-tenant-farmer` values the
+  pending crop-share payable, which depends on this same settlement gross.
+- Not re-verified: florist/processing outlet parity end-to-end; no live sale
+  was executed (runtime not re-probed).
+
+Queries used this pass: `settledLotPriceCents`, `assertLotSaleable`,
+`dockCentsPerUnit`, `elevatorDryingFeeCents`, `elevatorScaleShrink`,
+`sellSpotLot`.
+
+Evidence classes: source-verified for all findings; runtime-probed 0;
+committed-artifact only the lat.md design docs; historical 0.

@@ -20,6 +20,12 @@ Partially supported: stages 1-3 and 5-12 pass their source-verifiable gates; sta
 
 **Not established.** No fixed-seed 365-day corn run was executed, so neither profitability nor loss is claimed. Catalog-only arithmetic (source-verified constants) shows why the question is open: at the 220 bu/ac ceiling and 460 c/bu spot reference a corn acre grosses at most 1,012.00 USD, against seed at 335.00 USD/ac (33,500 seeds x 1 c), N at 148 lb x 55 c = 81.40 USD/ac, and drying at roughly 6 c/bu/point from 20-28% to 15% (66.00-171.60 USD/ac at the ceiling for 5-13 points). The catalog margins are provisional (`provenance.economics: estimate/low` in `corn.json`), and the published reference-year baseline is a scripted, multi-enterprise artifact, not a corn-only result.
 
+## Enhancement pass
+
+- **Verdict:** Partially functional -> Partially functional (unchanged).
+- **Counts:** 5 findings - 5 confirmed, 0 corrected, 0 invalidated, 0 new.
+- Every finding was re-derived against current source; no runtime probe was authorised or performed.
+
 ## Stage matrix
 
 | # | Stage | Verdict | Gates that fail or are unproven | Evidence class |

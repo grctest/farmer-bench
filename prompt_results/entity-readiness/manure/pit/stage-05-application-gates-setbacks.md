@@ -34,7 +34,7 @@ all of the same guards (PIT-05).
 - The compost path calls `manureSetbackCheck` but only penalises an actual
   breach, not unknown distances (`manure-storage.ts:998-1034`), and computes
   winter applicability from `manureStorageAnimalUnits` (`:1044`) instead of the
-  effective MMP capacity used by `apply_manure`.
+  capacity authority (`animalUnitCapacity`, design + storage) used by `apply_manure`.
 
 ## Defects evidenced here
 

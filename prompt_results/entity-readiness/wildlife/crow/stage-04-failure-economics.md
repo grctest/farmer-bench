@@ -26,6 +26,7 @@ Covers section-3 stages 7 and 8. Evidence setup: seed `42`, current ruleset, "st
 - Max single-species crow damage at pressure 1 = `0.025` -> 2,500 c/acre.
 - `bird_netting` (3,400 c/acre, 0.7): max preventable 1,750 c/acre (from the daily quality path), below its own cost even at pressure 1. The sunflower harvest bird path adds up to 30% loss on delayed harvest, which netting also reduces, so whole-farm netting value can exceed this - but that depends on crop and delay.
 - The guard computes with `min(0.18, 0.025 x 120) = 0.18` (`wildlife.ts:332-335`), pricing netting at 12,600 c/acre preventable and approving it. Effective damage days (band 100-300 intersect window 40-260) are 160, while `wildlifeExposureDaysForSpecies` uses `min(120,220) = 120` - the exposure convention is not derived from the actual overlap (WLD-crow-M1).
+- Enhancement-pass qualifier: the 2,500 / 1,750 c/acre figures above are **one-day** values at peak pressure; `seasonQualityIndex` averages daily quality (`phenology.ts:943-976`), so they are not season totals. The guard's 0.18 cap is reached at crow pressure 0.06, making `treat` effectively a 0.270 threshold test (WLD-crow-M1 correction).
 
 ## Verdict
 

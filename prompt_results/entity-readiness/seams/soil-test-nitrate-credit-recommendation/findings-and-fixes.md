@@ -1,7 +1,8 @@
 # Findings and fixes
 
 Seed 42, current ruleset, "standard diversified farm", 365-day horizon.
-Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 2.
+Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3
+(original 2 Low + NEW-01).
 
 ---
 
@@ -31,6 +32,12 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 2.
 - Negative regression: a test with invalidated nitrate cannot settle a credit
   (`:489-505`).
 
+Re-verified (source-verified): `measureComposite` reads
+`soil.nitrateNitrogenKgHa` at `soil-test.ts:783-786`; settlement applies
+`creditedKgHa` back with `applyNutrientFlux` at `:551-555`, and that flux adds
+the applied nitrogen to `nitrateNitrogenKgHa` at `soil.ts:777-785`. Still a
+double count.
+
 ---
 
 ## F2 (Medium) — Freshness of the same test is computed differently by advice, order and settlement
@@ -57,6 +64,12 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 2.
 - Negative regression: half-life is still 30 days and a stale test on a growing
   crop is decayed by both paths.
 
+Re-verified (source-verified): advice uses stand-gated freshness at
+`observe.ts:764-773`; the order path calls `soilTestNitrateCredit(..., false)`
+then `nitrateCreditDecay` at `registry-work-orders.ts:1449-1464`; settlement
+uses stand-gated freshness at `soil-test.ts:545-549`. Three consumers, two
+freshness treatments.
+
 ---
 
 ## F3 (Medium) — Soil-test sampling labour and work order are optional
@@ -76,6 +89,9 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 2.
 - Negative regression: a bound, rested worker is charged the computed hours and
   `OPERATOR_EXHAUSTED` still blocks an over-cap worker (`:1170-1189`).
 
+Re-verified (source-verified): `field-work.ts:1143-1207` - `workerId` is optional,
+and with no worker bound no hours are recorded; no work order is created.
+
 ---
 
 ## F4 (Low) — Soil-test cash update bypasses the ledger balance
@@ -94,6 +110,10 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 2.
 - Negative regression: an insufficient-funds request still leaves cash and
   ledger untouched (`:1208-1217`).
 
+Re-verified (source-verified): ledger posting at `field-work.ts:1218-1234`, then
+`cashCents: state.finance.cashCents - test.costCents` at `:1258-1261` (not the
+ledger balance).
+
 ---
 
 ## F5 (Low) — Prompt's yield reference is stale: `yieldPotential` is not the nutrient-quality consumer
@@ -110,3 +130,43 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 2.
 - Positive regression: a doc/link check resolves the quality claim to
   `biologicalYield`.
 - Negative regression: `yieldPotential`'s signature remains quality-free.
+
+Re-verified (source-verified): `yield.ts:17-25` (`yieldPotential`, no quality
+input) vs `:28-33` (`biologicalYield` applies the daily quality product).
+
+## New findings (enhancement pass)
+
+## NEW-01 (Low) — `soil_test` handler applies the nitrate credit without the one-shot marker
+
+- Evidence: **source-verified** (latent; the branch is currently unreachable).
+- Location: `src/farmbench/tools/registry/field-work.ts:1242-1287`, mutation at `:1281-1287`.
+- Why it matters: the handler computes `creditedKgHa` and, when the result is
+  already available, applies it to the field soil with `applyNutrientFlux`
+  (`:1281-1287`) while persisting the raw `test` record without
+  `nitrateCreditSettlement` (`:1288`). `settleSoilTestNitrateCredits` would then
+  apply the same credit a second time at Night, because its only skip condition
+  is that marker (`soil-test.ts:538-543`). The branch is currently dead
+  (`soilTestResultAvailable` is false on the filing tick: `availableAt` is at
+  least one calendar day after `sampledAt`, `soil-test.ts:398-402`), but it is a
+  second mutation site that F1's fix must also close.
+- Exact fix: delete the immediate application at `:1281-1287` and let the Night
+  settlement own the single credit application (or stamp
+  `nitrateCreditSettlement` here if immediate application is intended).
+- Positive regression: after `soil_test`, `field.soil.nitrateNitrogenKgHa` is
+  unchanged until the Night settlement runs, and then changes exactly once.
+- Negative regression: a later replay of the same test id still settles nothing
+  extra (marker present).
+
+## Enhancement pass summary
+
+| id | disposition |
+| --- | --- |
+| F1 | Confirmed (High) - re-verified at `soil-test.ts:783-786`, `:551-555`, `soil.ts:777-785` |
+| F2 | Confirmed (Medium) - re-verified at `observe.ts:764-773`, `registry-work-orders.ts:1449-1464`, `soil-test.ts:545-549` |
+| F3 | Confirmed (Medium) - re-verified at `field-work.ts:1143-1207` |
+| F4 | Confirmed (Low) - re-verified at `field-work.ts:1218-1234`, `:1258-1261` |
+| F5 | Confirmed (Low) - re-verified at `yield.ts:17-33` |
+| NEW-01 | New (Low) - latent second credit application in the `soil_test` handler |
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 0 superseded / 1 new.
+Runtime was not re-probed; all claims above are source-verified.

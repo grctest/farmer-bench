@@ -6,7 +6,20 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.** Purchase identity, liveweight gain, ration completeness, sale gates and the no-calving guard are all present and wired. The main gap is that `feedConversionAtWeight` is a readout only and does not drive gain, so the advertised FCR mechanic does not change liveweight.
+**Partially functional** -> **Partially functional** (unchanged by the enhancement pass). Purchase identity, liveweight gain, ration completeness, sale gates and the no-calving guard are all present and wired; the main gap remains that `feedConversionAtWeight` is a readout only and does not drive gain.
+
+### Enhancement pass
+
+Re-verified against current source: F103-N1 confirmed in substance with one
+citation corrected (`feedConversionAtWeight`'s third readout is
+`registry-livestock-depth.ts:621`, not `engine/livestock-depth.ts`); F103-N2
+confirmed (`weanedHeadPremiumCents` pays feedlot, `livestock-growth.ts:326-333`);
+F103-N3 confirmed (`livestock-cohorts.ts:681-686`). The prior High F103-01 is
+invalidated: `breedable('feedlot')` and `breedingSpeciesForHerd('feedlot')`
+both return null (`advanced-reproduction.ts:128-134`,
+`registry-livestock-sales.ts:1530-1540`). No new findings.
+
+Counts: 2 confirmed / 1 corrected / 1 invalidated / 0 new.
 
 ## Technical vs economic result
 

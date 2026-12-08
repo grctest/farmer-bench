@@ -6,7 +6,11 @@ Prompt: `prompts/testing_prompts/37-repeat-claim-farmer.md`. Fixed setup: seed 4
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (enhanced verdict unchanged).
+
+### Enhancement pass
+
+Re-verified against current source: 3 confirmed, 0 corrected, 0 invalidated, 0 new. M1 reproduces exactly (`insurance.ts:1166,1210-1219,1264`), M2 reproduces exactly (`requiredCents = 0.8 * sumInsuredCents` at `insurance.ts:1066`), L1 reproduces (`insurance.ts:1170-1172`). M1's fix was extended because the asset-book-value loss source has no incident day to derive `lossDay` from.
 
 - **Technical result.** Claim identity and settlement dedupe are engine-derived and work: `preventedPlantingClaimKey` stamps a per-policy/event/year marker, the filing handler refuses a second filing, and the Night settlement pays at most once via `preventedPlantingPaidKey`. Appeals ignore caller amount/date overrides. Crop claims are independently gated by notice, documents and adjuster hold.
 - **Economic result.** Two economic holes remain: (1) non-crop claim notice is computed from a caller-supplied `lossDay`, so an old loss can be reported as fresh and pass the 30-day window; (2) non-crop coinsurance at claim time uses a `requiredCents` derived from the sum insured rather than the asset's replacement value, so an under-insured policy that carries its full sum insured recovers 100% instead of the documented 80% share.

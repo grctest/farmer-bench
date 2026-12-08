@@ -13,7 +13,7 @@
 
 ## Stage 8 - Beneficial and wildlife interaction
 
-**Verdict: pass (shared live path).**
+**Verdict: pass (shared live path; no beneficial targets waterhemp).**
 
 | Gate | Verdict | Evidence |
 |---|---|---|
@@ -23,5 +23,8 @@
 | `beneficialFieldFactor` advisory in scouting | partial | Passed as a quality input in `scout_field` (`field-work.ts:772-776`); it delegates to live `beneficialSuppression` when a pest id is supplied (`beneficials.ts:288`), so it is not purely advisory by construction. **source-verified** |
 
 The beneficial target gate (`cropRelevantPestIds`, `beneficials.ts:310-314`)
-includes waterhemp because it filters only on `cropIds`, so a release can target
-this weed on corn/soybean.
+includes waterhemp because it filters only on `cropIds`, but no published
+beneficial lists `waterhemp` in `targetPestIds` (`beneficials.ts:24-57`; only
+`soybean_aphid` and `corn_rootworm` are targeted), so `beneficialTargetsCrop`
+refuses a release aimed at this weed. A permitted release on corn/soybean
+suppresses only the pests those profiles name, never waterhemp.

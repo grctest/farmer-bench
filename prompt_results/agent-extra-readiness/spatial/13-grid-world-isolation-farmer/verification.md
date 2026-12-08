@@ -36,3 +36,28 @@
 ## Fixed setup
 
 seed 42, current ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified in place against current `src/farmbench` (no bash, no bun, no dispatcher).
+
+- **Re-verified (source-verified):** per-session world creation (`runner/dispatcher.ts:399-402`,
+  `grid-tick.ts:296-300`); world threading (`dispatcher.ts:423-428`, `agronomy.ts:2208-2212`);
+  key namespacing (`grid-tick.ts:322-324`, `:306-310`); owning-world tick invalidation
+  (`grid-tick.ts:1269-1273`); zone-commit broadcast (`rollup-cache.ts:196-200`,
+  `scheduler/index.ts:1096`); WeakRef registry (`rollup-cache.ts:47-77`); cache scope in keys
+  (`rollup-cache.ts:117-125`); telemetry (`tools/registry/grid.ts:95-130`,
+  `runner/session-commit.ts:49-58`, `runner/dispatcher.ts:608-621`); stale citation owners
+  (`tools/registry/grid.ts:134-138`); module-global stats leak (`grid-tick.ts:273-279`,
+  `:1273`, `tools/registry/grid.ts:95, 115-120`).
+- **Could not be re-verified:** the live two-session probe, `bun run farmbench smoke --seed 1`,
+  `bun test`, the parallel bench, and the 365-day isolation outflow (runtime not re-probed).
+  Committed tests were treated as committed-artifact only.
+- **Read/grep queries used:** `grep cachedZoneMean|cachedFieldRollup`, `grep zoneMean(|cachedZoneMean`,
+  `grep resetGridTickStore`, `grep lastNightClosed`, `grep gridWorld|rollupCache|createGridWorld`,
+  `grep lastGridTickStats`, plus direct reads of `spatial/grid-tick.ts:240-483, 1049-1277, 1330-1436`,
+  `spatial/parallel/rollup-cache.ts`, `spatial/grid.ts:280-369`, `tools/registry/grid.ts:60-131`,
+  `runner/dispatcher.ts:392-431, 600-629`, `runner/session-commit.ts:40-69`,
+  `scheduler/index.ts:1020-1129`, `lat.md/spatial-realism.md`, `lat.md/spatial-internals.md`.
+- **Evidence classes:** source-verified for every claim in this pass; committed-artifact: the
+  original report's test citations (not re-run); runtime-probed and historical: none.

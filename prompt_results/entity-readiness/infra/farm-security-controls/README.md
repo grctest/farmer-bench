@@ -35,3 +35,10 @@ Grep-tool / `grep -rn` patterns are recorded in `verification.md`.
 ## Finding counts
 
 Critical 0, High 1, Medium 4, Low 3.
+
+## Enhancement pass
+
+- Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+- 8 original findings: 6 confirmed, 2 corrected (FS-03 alarm outcome scope, FS-07 generated schema),
+  0 invalidated; 0 new.
+- Counts unchanged: **Critical 0, High 1, Medium 4, Low 3**.

@@ -30,7 +30,10 @@ confirmed by a run.
 
 ## Severity tally
 
-Critical 1 (inherited, needs run) · High 1 · Medium 4 · Low 2 (8 findings).
+Critical 1 (inherited, needs run) · High 1 · Medium 5 · Low 2 (9 findings).
+
+Enhancement pass: 7 confirmed · 0 corrected · 0 invalidated · 1 new (S-01 retained as
+needs-runtime). The verdict is unchanged: **AT RISK**.
 
 ## Design docs read
 

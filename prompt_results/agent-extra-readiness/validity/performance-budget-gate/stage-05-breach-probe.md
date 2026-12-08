@@ -8,7 +8,8 @@ If one p95 is inflated past tolerance, does the comparison report failure?
 | --- | --- | --- |
 | Inflated p95 above limit | `failures.push(...)`, `pass` false | `src/farmbench/validity/performance.ts:644-648` |
 | Parody mismatch | Also fails | `src/farmbench/validity/performance.ts:632-637` |
-| Strict profile flags missing labels | Yes (`comparePerformanceProfileStrict`) | `src/farmbench/validity/performance.ts:651-677` |
+| Strict profile flags profile labels missing from the baseline | Yes (`comparePerformanceProfileStrict`) | `src/farmbench/validity/performance.ts:651-677` |
+| Strict profile flags a baseline label missing from the profile | **No** - it iterates `profile.samples`, so an absent sample is never visited | `src/farmbench/validity/performance.ts:656-670` |
 | Default profile silently skips missing labels | Yes (`continue`) | `src/farmbench/validity/performance.ts:641-642` |
 
 ## Trace

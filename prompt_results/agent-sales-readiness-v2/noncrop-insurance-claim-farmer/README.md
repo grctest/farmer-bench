@@ -8,6 +8,8 @@ Narrow sales lens: policy encode/decode, the 80% coinsurance requirement and the
 
 Evidence setup (not re-probed): seed 42 (shared brief; prompt example `--seed 1`), current ruleset, opening scenario "standard diversified farm", horizon 365 days.
 
+Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 4 confirmed, 0 corrected, 0 invalidated, 1 new finding (see [findings-and-fixes.md](findings-and-fixes.md)).
+
 ## Links
 
 - [Stage 1 — Policy integrity](./stage-1-policy-integrity.md)
@@ -18,4 +20,4 @@ Evidence setup (not re-probed): seed 42 (shared brief; prompt example `--seed 1`
 - [Findings and fixes](./findings-and-fixes.md)
 - [Verification](./verification.md)
 
-Finding counts: Critical 0 · High 1 · Medium 2 · Low 1.
+Finding counts (enhanced): Critical 0 · High 1 · Medium 3 · Low 1.

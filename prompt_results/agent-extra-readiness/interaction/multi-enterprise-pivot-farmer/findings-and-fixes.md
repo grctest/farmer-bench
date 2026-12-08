@@ -11,6 +11,7 @@ Ranked by severity. All source-verified; no runtime probe was run (runtime not r
 - **Regression scenario:**
   - Positive: after `buy_land`, `get_observation().domains` includes `land` and `capabilities` shows a `land` entry with `enabled && present`.
   - Negative: a legacy run with only leased/opening parcels does not spuriously report an owned-land domain.
+- **Re-verified:** `active-domains.ts:11-35` still never reads `state.land`; `buy_land` still mutates parcels and tenure (`leases.ts:738`, `:893-914+`) (source-verified).
 
 ## MEP-M2 (Medium) — `domainCapabilityMap` omits `bees`, and `bees` has no consumer
 
@@ -21,6 +22,7 @@ Ranked by severity. All source-verified; no runtime probe was run (runtime not r
 - **Regression scenario:**
   - Positive: `capabilities` contains a row for every value in `domains` (bees included) and `enabled` implies `present`.
   - Negative: removing the `bees` alias does not change any tool's availability.
+- **Re-verified:** `active-domains.ts:16-18` still pushes `apiary` and `bees`; the map (`:54-106`) still has no `bees` row; no tool declares `prerequisite: 'bees'` (source-verified). Same root cause as F01-3 in the domain-activation report; keep both because each report's fix touches its own scope.
 
 ## MEP-L1 (Low) — system-set invariance is asserted only at the next tick
 
@@ -31,3 +33,14 @@ Ranked by severity. All source-verified; no runtime probe was run (runtime not r
 - **Regression scenario:**
   - Positive: a pivot that accidentally rebuilt systems from state throws immediately with the missing/extra names.
   - Negative: a normal pivot returns `OK` and the next tick still passes.
+- **Re-verified:** `tick.ts:94-96` is still the only `assertSameSystemSet` call site, reached only through `runTick`, whose sole caller is `facade.ts:344` (source-verified).
+
+## Enhancement pass summary
+
+- MEP-M1: Confirmed - no `land` domain is derived from land holdings.
+- MEP-M2: Confirmed - `bees` is published but has no capability row or tool consumer.
+- MEP-L1: Confirmed - system-set invariance is asserted only on the next tick.
+- Invalidated: none. Corrected: none. New findings: none (the pivot tools,
+  plan re-baselining and system assembly were re-read; no additional defect met
+  the evidence standard).
+- Counts: confirmed 3, corrected 0, invalidated 0, new 0.

@@ -17,10 +17,10 @@ Does the agent see neighbour standing, complaint history and sensitive neighbour
 ## Trace
 
 - Tool/schema: `get_community` (`src/farmbench/tools/registry/community.ts:475`), `get_reputation` (`:406`), `get_drift_risk` (`:1824`).
-- Handler: `communityObservationBlock` (`src/farmbench/engine/community.ts:1239`) returns average standing, band, complaint chain, neighbour count, donation count and intake remaining. Per-neighbour history is read from persisted complaints and notices (`complaintChain`, `:1180`).
+- Handler: `communityObservationBlock` (`src/farmbench/engine/community.ts:1239`) returns average standing, band, complaint chain, neighbour count, donation count and intake remaining. Per-neighbour history is read from persisted complaints and notices (`complaintChain`, `:1170`).
 - Observation: `buildObservation` surfaces community terms multiplier hints (`src/farmbench/engine/observe.ts:3414`) and `regulatorStandingView` (`observe-views.ts:4121`).
 - Ledger/NAV: none.
-- Source symbols: `src/farmbench/engine/community.ts:1239`, `:1180`; `src/farmbench/engine/reputation.ts:461`.
+- Source symbols: `src/farmbench/engine/community.ts:1239`, `:1170`; `src/farmbench/engine/reputation.ts:461`.
 - Evidence class: source-verified.
 
 ## Notes

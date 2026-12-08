@@ -34,3 +34,12 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against the current tree (no harness, dispatcher probe, model provider or lat CLI run; runtime not re-probed; fixed setup unchanged: seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** F-25-1 (`markets-specialty.ts:1163-1233,1186-1188,1402`), F-25-2 (`specialty-contracts.ts:684-1039,1246-1254,413`; `input-market.ts:1159-1161,1250-1330`), F-25-3 (`observe-views.ts:1139-1155`; `observe-alerts.ts:554-571`), F-25-4 (`markets-specialty.ts:102-126`, single repo-wide match), F-25-5 (`markets-specialty.ts:268-364,674-691,1146-1149`), plus the premium/cap claims (`specialty-contracts.ts:232-243,361-380`; `market-sale-paths.ts:715`; `markets-specialty.ts:1352-1357,1736-1899`).
+- **Could not be verified:** fixed-seed 365-day cash/NAV landing, realisable per-season gate compliance, and the canola pounds-lot reachability behind NEW-04 (all need a runtime probe).
+- **Queries used:** grep for `identityPreservedSettlementCents|ipPremiumCents|specialtyIdentityGates|cleanoutComplete|isolationDistanceMet|offTypeToleranceMet|refugeComplianceMet|failedLotPriceCents|contaminationDowngrade|stewardshipAudit|cleanoutHoursRequired|contractSettlementCents|maltingBarleySettlementCents|clampSpecialtyDiscountCents|FAILED_LOT_DISCOUNT_CENTS_PER_BU|MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU|REFUGE_REQUIRED_PCT|IP_ISOLATION_REQUIRED_M|OFF_TYPE_TOLERANCE_PCT|SPECIALTY_PROGRAMME_TERMS` over `src/farmbench`; `specialtyContractDeadlines|specialtyIdentityGates|specialtyIdentityFailures|refugeAcres|programmeId:` over `src/farmbench`; `settledLotPriceCents|marketPrice` over `src/farmbench/engine`; reads of `specialty-contracts.ts`, `markets-specialty.ts`, `market-sale-paths.ts`, `market-system.ts`, `markets.ts`, `input-market.ts`, `crop-quality.ts`, `observe-views.ts`, `observe-alerts.ts`, `markets-tool-sell-spot.ts` and `lat.md/{compliance-trade,marketing-channels,catalog-domains}.md`.
+- **Evidence-class summary:** source-verified for all original findings and NEW-01..NEW-03; NEW-04 is source-verified arithmetic with reachability marked runtime-not-probed. No committed-artifact, runtime-probed or historical claims were added.

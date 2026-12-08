@@ -30,22 +30,28 @@ Ranked by severity. Fixed setup: seed 42, current ruleset, opening scenario
   three consecutive Nights. Expected charges 1,500c, 2,250c, 3,375c (each
   clamped to cash) and increasing outbreak probability. Negative regression:
   re-running the same Night twice must not double-post for that day.
+- Re-verified: `advanceDisposalCompounding` (`livestock-husbandry.ts:1675-1795`)
+  still skips at `:1702` once `keys.every((key) => settled.has(key))`, and the
+  keys are added at `:1766`; `disposalCompoundCharge` (`:1645-1662`) is
+  unchanged (source-verified).
 
 ---
 
-## F2 (Medium) Manure overflow fine is once per episode, not per overflow night
+## F2 (Medium -> Low) Manure overflow fine is once per episode, not per overflow night
 
 - Id: F2
-- Severity: Medium
+- Severity: Low
 - Evidence class: source-verified
 - File/symbol: `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight`
-  (571-624), marks cleared at 617-622.
-- Why: The prompt expects continued overstocking to keep costing. Once a
-  facility reaches capacity, the first night with clamp loss posts
-  `overflowFineCents` and records the facility in `manureOverflowMarks`. Later
-  nights keep clamping and discarding mass from the herd pool, but no further
-  fine is posted until the level falls below 90% of capacity. An agent that
-  never hauls pays one flat fine per facility, not ongoing disposal cost.
+  (558-700), marks posted at 590-616 and cleared at 617-622.
+- Why: The prompt asks for an overflow charge "exactly once per trigger, not
+  indefinitely" (prompt 25 §3.2), so the one-shot episode is not by itself a
+  defect and the 90%-freeboard re-arm is deliberate hysteresis. The residual gap
+  is that a facility held permanently full pays one flat fine while clamp loss
+  keeps discarding mass from the herd pool every night. Once a facility reaches
+  capacity, the first night with clamp loss posts `overflowFineCents` and
+  records the facility in `manureOverflowMarks`; later nights keep clamping but
+  post no further fine.
 - Exact fix: key the overflow charge per facility and day (e.g. include
   `clock.yearIndex`/`clock.day` in the mark, or post the fine whenever
   `clampLossKg > 0` while deduping only the notice by `facility.id + day`).
@@ -74,9 +80,22 @@ Ranked by severity. Fixed setup: seed 42, current ruleset, opening scenario
   mark, throwing on a stale mark. Clear marks when a facility is removed.
 - Positive regression: state with a mark for a non-existent facility fails
   closed. Negative regression: a mark for a live, full facility validates.
+- Re-verified: `assertManureStorageState` (`invariants-extra.ts:1139-1238`)
+  still never reads `manureOverflowMarks` (`manure-storage.ts:56`), and there is
+  no facility-removal path that would need to clear marks (source-verified).
 
 ---
 
 ## Summary
 
-Critical 0 · High 1 · Medium 1 · Low 1.
+Critical 0 · High 1 · Medium 0 · Low 2.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+| --- | --- |
+| F1 | Confirmed (High) |
+| F2 | Corrected (Medium -> Low; prompt asks once per trigger) |
+| F3 | Confirmed (Low) |
+
+Counts: 2 confirmed / 1 corrected / 0 invalidated / 0 new.

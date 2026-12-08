@@ -36,5 +36,5 @@ Trace `propertyTaxNight`, land buys/sells, `landSaleGainCents` and `postLandSale
 ## Findings
 
 - **TX-51-B (Medium)** - installment posts against cash regardless of shortfall.
-- **TX-51-C (Medium)** - capital gains recorded but never taxed.
-- **TX-51-F (Low)** - asset-sale gains are skipped when no basis was recorded.
+- **TX-51-C (Medium -> High)** - capital gains recorded but never taxed. Re-graded in the enhancement pass: the gain is reclassified out of taxable `other_income` into the untaxed `capital_gains` bucket, so the defect is an economically exploitable tax shield, not just an inert record.
+- **TX-51-F (Low)** - asset-sale gains are skipped when no basis was recorded. Enhancement note: because a skipped reclassification leaves the gain in taxable ordinary income, the tax consequence is the inverse of the original wording; the residual defect is the silent skip without a notice.

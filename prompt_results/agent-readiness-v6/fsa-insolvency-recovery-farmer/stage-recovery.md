@@ -11,7 +11,7 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime 
 | Public tool/action | `get_insolvency_status` (observe only). Terminal payout is harness-side. |
 | Schema | no args; output `payoutCents`, `recoveredCents`, `dischargedCents`, `remainingDebtCents`. |
 | Registration/availability | `finance.ts:1502`. |
-| Handler | `terminalSettlementPayout` (`src/farmbench/engine/scoring.ts:1430`) calls `insolvencyRecovery` (`fsa.ts:1447`). |
+| Handler | `terminalSettlementPayout` (`src/farmbench/engine/scoring.ts:1430`) calls `insolvencyRecovery` (defined `src/farmbench/engine/fsa.ts:259`; call site `scoring.ts:1447`). |
 | Engine mutation | **None applied to state.** `terminalSettlementPosting` builds ledger entries in the attempt manifest only (`src/farmbench/season/attempt.ts:155-187`). |
 | Scheduler/Night caller | Not a Night step; season attempt at `attempt.ts:554`. |
 | Persisted state/invariants | `terminalSettlement` persisted in the attempt manifest (`attempt.ts:148,572`); no farm-state field. |

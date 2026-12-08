@@ -19,6 +19,10 @@ Identity, soil, nutrition, harvest execution/grading, sale settlement and refusa
 ### Economic viability: **Not verifiable**
 No fixed-seed 365-day dry-bean run was executed. The `2,000 lb/ac × 35¢/lb` reference is a stale illustration. Source shows moisture dock, grade, shatter and storage spoilage all move the realised figure, but profitability is not established.
 
+## Enhancement pass
+
+Re-verified against the current tree (no runtime re-probe). Verdict unchanged: **Partially functional -> Partially functional**. Counts: **6 confirmed, 1 corrected, 0 invalidated, 0 new** findings. Correction: DB-06 regraded Medium -> Low and its scope corrected - a dedicated `get_field_harvest_outlook` tool already publishes a weather-driven harvest-moisture projection per field (`tools/registry/quotes.ts:1076-1135`); the remaining gap is only that `get_field_status` itself does not include it. All other findings (DB-01..DB-05, DB-07) re-derived true at their cited symbols.
+
 ## Stage matrix
 
 | # | Stage | Verdict | Key basis |

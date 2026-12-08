@@ -10,6 +10,8 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair wi
 - Exact fix: do not persist `minTempC` on the read; replace `:621-623` with a coarse, published-parameter-derived band, or drop the field entirely. If a frost gate needs a temperature, pass the already-public forecast through the same `sanitizedAdviceTopicData` allow-list instead of the exact point value.
 - Positive regression scenario: buy a frost read on a seeded day; assert the returned object has no field equal to the truth used to build `observation.value`, and that `value - any published number` is not the exact error.
 - Negative regression scenario: a price read still returns `value` and coarse `errorBand`, and a valid frost gate still reports `frostGate`/`frostRequiresOverride`/`frostQualityRisk`.
+- Re-verified: `minTempC` is still persisted from `weather.forecast.point.tMinC` (`src/farmbench/tools/registry/info-advice.ts:621-623`) while the advice truth for `weather`/`cold`/`frost` is that same `minTempC` (`:128-152`, consumed at `:522-524`); `value = truth * (1 + bias) + noise * (1 - accuracy) * |truth|` (`src/farmbench/engine/info-network.ts:444-447`), so with published `accuracy`/`bias` the exact error `|value - truth|` is recoverable (source-verified).
+- Improved fix: dropping `minTempC` alone does not close the path. The same response also returns `forecast: published` (`info-advice.ts:797`), and `publishedForecast` only tightens `confidence` while leaving `point` (including `point.tMinC`) exact (`:187-211`); `adviceReads` in the free read returns the full `AdviceRead` objects including `minTempC` (`:405`). Remove/coarsen `minTempC` from every published projection, sanitize the published `point` (or omit tMinC), and keep an internal, non-serialized value for the frost gate at `tools/registry-work-orders.ts:681-684` (or derive a `frostGate` field instead). Also note the truth is already reachable through the free weather forecast, which bounds the real-world impact to a contract violation rather than new hidden-state disclosure. Positive: a frost read returns no field from which `value - truth` is exact, in the immediate response and in `adviceReads`; negative: the frost gate still works and price reads are unchanged.
 
 ## F2 — Low — `errorBand` cannot be used as a confidence interval
 
@@ -19,8 +21,30 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair wi
 - Exact fix: add an explicit `errorBandIsBound: false` field (or rename to `errorScale`) so the semantics are machine-readable, and document the recommended alternative (use `accuracy`/`bias` to discount rather than to bound).
 - Positive regression scenario: assert the published object declares the band is not a bound.
 - Negative regression scenario: no extra precision is added and the band is still not derived from the noise draw.
+- Re-verified: `errorBand` is still `ceil(((|bias| + spread) * max(1, |value|) * 1.5 * fidelity) * 4) / 4` from published parameters (`src/farmbench/engine/info-network.ts:451-460`), and the interface still documents it as "not an error bound" (`:403`, `:410-411`, `:427`) (source-verified). Fix valid as written; it is additive and changes no precision.
 
 ## Notes (no finding)
 
 - `adviceQualityMultiplier` and `adjustedRiskRate` have live callers (`info-advice.ts:564-565`, `quote.ts:72`) and only adjust fidelity.
 - `adviceSaleMemo` writes only `value±errorBand` into the ledger (`market-advice.ts:501-503`).
+
+## New findings (enhancement pass)
+
+## NEW-01 — Low — Owned sensors are not surfaced in the observation infoView
+
+- Evidence class: source-verified.
+- File/symbol: `src/farmbench/engine/observe.ts#buildObservation` infoView (`:3025-3074`); sensor read `src/farmbench/tools/registry/info-value.ts:124`.
+- Why: the infoView publishes active subscriptions, their noise multiplier, covered sources, the subscription catalog, active advice reads and pending advice, but never the agent's installed sensors. Sensors directly tighten advice precision (`sensorNoiseMultiplier`, `info-advice.ts:543-548`), so an agent planning a paid read cannot see from observation which sensor coverage it already owns. This is the claim stage 1 already recorded as "F3" but was missing from this file. Mitigation: `get_sensors` (`info-economy.ts:410-429`) and `get_value_of_information` (`info-value.ts:124`) expose the same list, so this is agent friction, not a dead capability.
+- Exact fix: add `sensors: activeSensors(readInfo(state).sensors, current)` (id, fieldId, kind, installed/expires dates) to the infoView, mirroring `info-value.ts:124`; import `activeSensors` from `engine/info-sensors.ts` and `readInfo` from `info-common.ts`.
+- Positive regression scenario: after `buy_sensor`, the observation's infoView lists the active sensor with its field and expiry.
+- Negative regression scenario: with no sensors the infoView gains an empty list and no other observation field changes.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Evidence |
+|---|---|---|---|
+| F1 | Medium | Confirmed | `info-advice.ts:621-623`; `info-network.ts:444-447` source-verified |
+| F2 | Low | Confirmed | `info-network.ts:403,427,451-460` source-verified |
+| NEW-01 | Low | New | `observe.ts:3025-3074`; `info-value.ts:124` source-verified |
+
+Counts: confirmed 2, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 1. Fixes: F1 needs improvement (published `forecast.point` and `adviceReads` also carry the truth input), F2 valid as written. No fix collides with another report's fix in this batch. Runtime not re-probed; no advice was bought or delivered.

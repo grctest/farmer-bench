@@ -17,6 +17,17 @@ stance `pragmatist`, horizon 365 days (730 for rotation/pathogen and year-bounda
 drying profile are wired. Economic: the 2,000 lb/ac lot at 35¢/lb cannot be asserted without a
 dispatcher probe, and the pod-shatter magnitude is defective (finding D1).
 
+### Enhancement pass
+
+- Overall verdict: **Partially functional -> Partially functional** (unchanged; the technical
+  result is weaker than stated because the zoned harvest path bypasses the settlement surface).
+- Finding counts: **2 confirmed / 0 corrected / 0 invalidated / 3 new** (see
+  `findings-and-fixes.md#Enhancement pass summary`).
+- Material deltas: standard-mode fields are zoned, and the zoned harvest path never calls
+  `dryBeanPodShatterLb`, `sclerotiniaTimingGrade`, moisture/delay settlement, the continuous-corn
+  ceiling, or the Sep 20-Oct 20 window (NEW-01); the `unharvested_dry_bean` marker can never be
+  written (NEW-02); zone lot ids are not year-unique (NEW-03). No runtime probe was run.
+
 ## Key source-verified anchors
 
 - Catalog `src/farmbench/catalog/data/crops/dry_bean.json`: GDD 10/30/1100, plant May 15–Jun 20

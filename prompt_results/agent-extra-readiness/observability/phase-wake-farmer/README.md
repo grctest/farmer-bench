@@ -10,6 +10,8 @@ Audit of the narrow slice: **multi-day sleep wakes only for configured critical 
 
 **Partially functional.** The wake helpers are live and correctly consulted by the multi-day sleep path: `interrupt:'critical'` wakes for critical zone/pen alerts or an active withdrawal, `interrupt:'none'` never wakes, and single-phase sleeps never consult the list. The gaps are breadth: the `critical` interrupt covers only zone/pen/withdrawal alerts, and `quietDayHint` only inspects zone alerts, so a high-severity non-zone alert can coexist with a "Quiet day" hint.
 
+**Enhancement pass:** original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new. The corrected finding is F07-3 (the canonical terminal-status constant moved to `observe-views.ts:31` and now has a third copy in `phase-advance.ts:32`); the new finding is NEW-01 (`wake_in_days: 1` is advertised as a one-day sleep but is a single phase advance). Runtime not re-probed.
+
 ## Technical vs economic result
 
 - **Technical:** wake wiring is real, not cosmetic; the filter is narrower than an agent would infer from "critical".

@@ -14,6 +14,12 @@ Scope: eligibility, enrolment, acreage/deadlines, payment computation, Night pos
 - **Technical support:** The core loop is wired end to end: election via `apply_grant`, acreage via `file_acreage_report`, document closure via `close_program_documents`, and once-per-year settlement via `postFsaArcPlc` at Night. Several gates are real (AGI ceiling, spot-check, document closure, conservation). Gaps: the ARC benchmark **price is caller-supplied**, the payment limit is applied per-crop rather than per-person, and observation does not expose pre-election eligibility or the benchmark enabling tool.
 - **Economic result:** Payment is bounded by `FSA_PAYMENT_LIMIT_CENTS` per crop, but an agent can inflate an ARC payment toward that cap with a high caller price, and can collect the cap on corn, soybean and winter wheat independently. Actual profitability is **not re-probed** and not established by this source audit.
 
+## Enhancement pass
+Re-verified against current source (no runtime probe): verdict unchanged
+(Partially functional -> Partially functional). Counts: **6 confirmed, 1 corrected,
+0 invalidated, 0 new**. Severity counts remain 0 Critical, 2 High, 2 Medium, 3 Low.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 ## Files
 - `stage-01-identity-eligibility.md` - stages 1-2 (identity/terms, eligibility and enrolment)
 - `stage-02-deadlines-records.md` - stage 3 (acreage, deadlines, records)

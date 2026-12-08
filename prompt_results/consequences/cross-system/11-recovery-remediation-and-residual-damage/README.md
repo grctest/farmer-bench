@@ -34,6 +34,16 @@ authorized. All claims are source-derived.
 
 **Partially functional.**
 
+Verdict: `Partially functional -> Partially functional (unchanged)`.
+
+### Enhancement pass
+
+Re-derived against current source (no runtime re-probe). Counts:
+**5 confirmed / 0 corrected / 0 invalidated / 1 new** (R1-R5 confirmed;
+NEW-01 added). The verdict is unchanged: the shop repair completion seam still
+returns a machine to service before its paid gain lands, and the residual
+apportionment/compaction economics remain only partly honest.
+
 - **Technical support: partially functional.** Treatment/withdrawal, sprayer
   cleanup isolation, drying/regrade, replant carry-over, cull apportionment,
   disposal compliance, residue NAV caps and exactly-once keys are implemented

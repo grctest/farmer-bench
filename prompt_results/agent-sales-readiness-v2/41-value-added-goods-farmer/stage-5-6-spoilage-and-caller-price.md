@@ -17,7 +17,9 @@ Design intent: [[lat.md/compliance-trade]] and [[lat.md/crop-operations]] say an
 | Source symbol | `finishedGoodSaleGate` engine/value-added-processing.ts:434; `advanceProcessingNight` :925 |
 | Evidence class | source-verified |
 
-Enforcement parity: both `sell_product` (tools/registry/markets.ts:203-214) and `sell_direct` (tools/registry/market-channels.ts:809-827) call the same gate and map `EXPIRED_PRODUCT` to an explicit rejection before any cash is posted. This satisfies "all sale outlets enforce the same gates".
+Enforcement parity: both `sell_product` (tools/registry/markets.ts:203-214) and `sell_direct` (tools/registry/market-channels.ts:809-827) call the same gate and map `EXPIRED_PRODUCT` to an explicit rejection before any cash is posted. The gate is also called by markets-specialty.ts:967, community.ts:451 and market-system.ts:1476.
+
+Enhancement pass correction: gate parity does **not** mean the two outlets both complete a sale. `sell_direct` reaches `sellSpotLot` without an authoritative finished-good price and fails with `INVALID_SALE` because the market carries no `processed_*` quote (see F41-3). Only `sell_product` settles a finished good in a normal run.
 
 ## Stage 6 — Caller price
 

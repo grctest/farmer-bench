@@ -26,3 +26,6 @@ Fixed setup: seed 42 fallback (prompt suggests `--seed 1`; both are handled
 identically by the RNG), current ruleset, opening scenario "standard diversified
 farm", horizon 365 days. No harness was run: all runtime behaviour is marked
 **not re-probed**.
+
+## Enhancement pass
+Verdict unchanged: **Partially functional** -> **Partially functional**. Re-verified against current source: 5 confirmed (MA-1, MA-3, MA-4, MA-5, MA-6), 1 corrected (MA-2), 0 invalidated, 3 new (NEW-01 auctions observation hides non-open listings; NEW-02 stale listings and no withdraw path; NEW-03 relist fee on a ghost listing). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -31,4 +31,4 @@ Live readers:
 | Verification/audit readiness | `verification.ts:860` | feeds `auditReady`/rework, not price |
 | Conduct profile | `conduct.ts:351` | reports coverage, not price |
 
-No crop, grain or specialty sale path reads `chainAuditReport` for acceptance or price. Because `traceable` requires *every* duty complete and the only writer is the internal processing call, the honey gate is effectively unreachable for an agent that cannot record audits.
+No crop, grain or specialty sale path reads `chainAuditReport` for acceptance or price. Because `traceable` requires *every* duty complete and waived rows never count, the honey gate still demands a full five-chain completion even though the agent can now record audits through `record_chain_audit` (see NEW-01/NEW-02 in [findings-and-fixes.md](./findings-and-fixes.md)).

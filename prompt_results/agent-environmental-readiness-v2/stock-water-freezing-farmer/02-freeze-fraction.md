@@ -4,7 +4,7 @@
 
 ## What works
 
-- `waterFreezeFraction` ([[src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction]]) is a single shared model: heated water never freezes; above 0 C nothing freezes; 0 to -5 C ramps from 0.25 to 0.5; below -5 C freezes 0.75; below -15 C freezes fully. Both the tick and the tools import it, so there is one formula.
+- `waterFreezeFraction` ([[src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction]]) is a single shared model: heated water never freezes; above 0 C nothing freezes; 0 to -5 C ramps from 0.25 to 0.75; at or below -5 C freezes 0.75; at or below -15 C freezes fully. Both the tick and the tools import it, so there is one formula.
 - The nightly tick applies the share to intake through `waterAvailabilityForHerd` ([[src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd]]), multiplying by quality and trough sizing, and `updateLivestock` preserves the frozen water in the physical reserve while only the usable share is consumed ([[nutrient-herd-detail#Reserves and mortality]]).
 - Below-ice behaviour is documented and conservative: full freeze below -15 C unless heated.
 

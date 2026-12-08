@@ -12,7 +12,7 @@ tool surface, source-first, with no runtime probe.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged).
 
 - **Technical support**: the catalog row loads and is validated, eligibility is
   practice+crop bound, enrollment persists a state record and charges the 400 c/acre
@@ -28,20 +28,30 @@ tool surface, source-first, with no runtime probe.
   term is not actually enforceable through the season path, so the advertised
   permanence/stacking economics are not delivered.
 
+## Enhancement pass
+
+Re-verified against current source (no runtime probe): 5 confirmed, 4 corrected,
+0 invalidated, 4 new. The verdict is unchanged: no new Critical, but EB-05 was
+re-graded Medium -> High (matching the sibling eco reports), EB-07 Low -> Medium, and
+four new findings were added (caller-label crop eligibility, NAV without the pending
+clawback, a cancel tool that reports success without cancelling, and unchecked
+duplicate record ids). See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
+
 ## Stage documents
 
 | Stage | Document | Verdict |
 | --- | --- | --- |
 | 1 Catalog identity | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) | Fully functional |
-| 2 Eligibility | [stage-2-eligibility.md](stage-2-eligibility.md) | Fully functional |
+| 2 Eligibility | [stage-2-eligibility.md](stage-2-eligibility.md) | Partially functional |
 | 3 Enrollment | [stage-3-enrollment.md](stage-3-enrollment.md) | Partially functional |
 | 4 Evidence authority | [stage-4-evidence-authority.md](stage-4-evidence-authority.md) | Partially functional |
 | 5 Payment, permanence, stacking | [stage-5-payment-permanence-stacking.md](stage-5-payment-permanence-stacking.md) | Partially functional |
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
-4 Medium, 3 Low**.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 3 High,
+8 Medium, 2 Low** (13 findings after the enhancement pass).
 
 ## Verification
 

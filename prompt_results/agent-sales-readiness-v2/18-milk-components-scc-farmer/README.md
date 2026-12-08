@@ -16,6 +16,15 @@ Entity: dairy herd → bulk tank → milk product sale.
 
 No dispatcher probe was run; all claims are source-derived and marked not re-probed.
 
+## Enhancement pass
+
+- **Verdict:** original verdict Fully functional -> enhanced verdict Fully functional
+  (unchanged; the Medium F18-5 was invalidated, which strengthens rather than weakens it).
+- **Counts:** 4 confirmed / 0 corrected / 1 invalidated / 0 new.
+- F18-1's scope now covers both hard-coded SCC limits (`registry-livestock-sales.ts:900` and
+  `registry-livestock.ts:1663`). See [findings-and-fixes.md](findings-and-fixes.md) and
+  [verification.md](verification.md).
+
 ## Stage documents
 
 | Stage | File | Result |

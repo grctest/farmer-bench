@@ -11,7 +11,7 @@ Does selling the second truck post cash and NAV once without disturbing the firs
 | Exposed | Pass | source-verified | Four tools registered. |
 | Reachable | Pass | source-verified | Owned, unbound, unencumbered. |
 | Executed | Pass | source-verified | Handler resolves by `machineId`. |
-| Effective | Pass | source-verified | Hammer and net settlement. |
+| Effective | Partial | source-verified | Hammer and net settlement are caller-proof; NAV at mint exceeds the sale quote (NEW-01). |
 | Observable & recoverable | Pass | source-verified | Specific codes. |
 | Settled & durable | Pass | source-verified | Listing status persists. |
 | Repeatable & economical | Pass (technical) | source-verified | Reserve path fails safely. |
@@ -25,6 +25,7 @@ Does selling the second truck post cash and NAV once without disturbing the firs
 | Relist fee | `machinery.ts:1697`; `machinery-auction.ts:445-476` | source-verified | Wired |
 | Lien gate | `machinery-auction.ts:177-192,412-427` | source-verified | Wired |
 | Per-asset NAV | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Wired |
+| NAV at mint | `src/farmbench/tools/registry/machinery.ts:1163-1181`; `machinery.ts:565-580,1765,1773-1778` | source-verified | New = cost, quote = 75% (NEW-01) |
 
 ## Full trace
 
@@ -38,4 +39,4 @@ Does selling the second truck post cash and NAV once without disturbing the firs
 
 ## Gaps
 
-- None material.
+- **NEW-01 (Medium, enhancement pass)**: a new `grain_truck_second` at 4,500,000¢ is scored at 4,500,000¢ NAV (`resaleValueCents = costCents` for new units) while `machineSaleQuoteCents` returns ~3,375,000¢ (0.75 haircut plus hours/age). The ~1,125,000¢ gap persists until the first condition write, against the `machinery.ts:556-564` statement that NAV and quote share one basis. Fix: stamp new units through `realisticResaleValueCents`.

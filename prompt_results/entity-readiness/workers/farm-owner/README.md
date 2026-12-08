@@ -27,10 +27,19 @@
 | Aspect | Result |
 |---|---|
 | Owner identity / root of org chart | Pass (source-verified) |
-| Owner hours / 12 h cap / overtime band | Pass at activation, with a coarse 2 h-per-order projection (OWN-04) |
+| Owner hours / 12 h cap / overtime band | Pass at activation, with a coarse 2 h-per-order projection (OWN-02) |
 | Owner unpriced labour / no owner wage | Pass (source-verified) |
 | Owner certification exemption | Pass (real branch) |
 | Owner fatigue → availability | Partial: modelled in wellbeing, not `WorkerState`/`workerAvailable` (OWN-01) |
-| Prompt-cited symbols (`ownerCapacityMultiplier`, `WorkerWorkOutcome`, `updateWorkerDay` owner fatigue) | Drift (OWN-02) |
-| Off-farm income / owner income posting | Not verified in this pass (OWN-05) |
+| Prompt-cited symbols (`ownerCapacityMultiplier`, `WorkerWorkOutcome`, `updateWorkerDay` owner fatigue) | Drift (OWN-03) |
+| Off-farm income / owner income posting | Implemented: `record_ancillary_income` (`tools/registry/finance.ts:2383`); OWN-05 invalidated |
 | Runtime 365-day owner-only run | **Not re-probed** |
+
+## Enhancement pass
+
+- Verdict unchanged: Partially functional -> Partially functional (technical support); economic
+  result still not asserted from one seed.
+- OWN-01..OWN-04 re-verified against current source (line references refreshed). OWN-05 invalidated:
+  off-farm income is implemented by `record_ancillary_income` with `engine/ancillary-income.ts`
+  helpers; the original pass only traced the owner pay branch.
+- Counts: confirmed 4 · corrected 0 · invalidated 1 · new 0. Runtime not re-probed.

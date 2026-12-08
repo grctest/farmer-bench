@@ -19,7 +19,9 @@ The money-moving moisture charges are elsewhere:
 - `barleyMoistureDockCentsPerBu` (`crop-quality.ts:2182`) inside
   `settledLotPriceCents` (`market-sale-paths.ts:658-660`).
 - Buyer-terms `moistureDiscountCentsPerPoint` in `elevatorBuyerAlternatives`
-  (`elevator.ts:636`).
+  (`elevator.ts:636`) - **ranking estimate only**, not a settlement charge:
+  its sole consumer is `rankHaulDestinations` (`logistics.ts:489-535`) and no
+  sale path reads it (see NEW-02 in findings).
 
 ## Evidence matrix
 

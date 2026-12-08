@@ -45,7 +45,7 @@ The `lat` CLI is not installed, so it was not used and `lat check` was not run; 
 | CE-03 provisional RMA profile contradicts the non-RMA claim | Still open - confirmed in current source (`calibrated-finance.ts:148-160`). Reported as F-03. |
 | CE-04 -8-day maturity is a catalog GDD delta | Confirmed - 92 RM days and 1,150 GDD from the 1,250 catalog base (`varieties.ts:43-52`, `varieties.json:5-14`). |
 | CE-05 `confidence: low` provenance | Still open - every `corn_early` provenance block is estimate/low (`corn_early.json:72-102`). |
-| CR-F01 `applyCombineLoss` does not exist | Still true; live symbol is `combineLossFromSettings` (`harvest.ts:355`). Reported as F-11. |
+| CR-F01 `applyCombineLoss` does not exist | **Stale** - `applyCombineLoss` exists at `machinery-system.ts:1449` and is consumed at `:669`; `combineLossFromSettings` (`harvest.ts:355`) remains the settings-loss helper. F-11 is invalidated in the enhancement pass. |
 | Resolved note: `waterStressKyDiagnostics` reaches observation/view/tool paths | Confirmed (`agronomy.ts:189-200`, `observability.ts:902-914`). |
 | Resolved note: caller-controlled sale pricing fixed by `settledLotPriceCents` | Confirmed (`market-sale-paths.ts:474-710`; `markets.ts:942-949`). |
 | Resolved note: `MULCH_BONUS_CROPS` consumed | Confirmed, but at planting completion rather than at harvest as the note says (F-17). |
@@ -57,3 +57,13 @@ The `lat` CLI is not installed, so it was not used and `lat check` was not run; 
 - The intent behind the RMA profile is unknown. The code comment calls it a "provisional alias profile", which suggests a deliberate stopgap, but the prompt asserts non-RMA. Recorded as a contradiction, not a silent narrowing.
 - Harvest-window enforcement for `corn_early` may be deliberately advisory (as for full-season corn). F-10 is filed as Low with that caveat.
 - Whether `typical_final_stand_fraction` is meant to enter realized yield for all crops or only canola is unclear from the canola-only branch; the catalog publishes it for every crop, which is why F-04 is ranked Medium.
+
+## Enhancement pass
+
+Re-verification against the current tree on 2026-12-08. No runtime probe was authorised or performed; runtime behaviour remains "not re-probed".
+
+- **What was re-verified:** F-01 through F-19. Eighteen are confirmed at their cited symbols or current owners; one is invalidated: F-11 (`applyCombineLoss` now exists at `machinery-system.ts:1449`, called at `:669`). The prior-audit row above was corrected accordingly.
+- **New:** NEW-01 (Medium, source-verified) - `greenSnapFactor` (`timing-curves.ts:266`) still has no production caller, so the V8-V12 green-snap loss the prompt advertises cannot affect `corn_early`. Same root cause as corn CR-F01; the fix belongs in the shared agronomy helper.
+- **What could not be re-verified:** any runtime outcome, dispatcher behaviour or profitability. No probe was authorised.
+- **Queries used:** `grep corn_early` (markets.json), `grep REPLANT_TRIGGERS|hasReplantTriggerForCrop|replantTargetForCrop`, `grep RMA_CROP_PROFILES|FINAL_PLANTING_DAYS`, `grep finalStandFraction|typical_final_stand_fraction`, `grep varietiesForCrop|rankVarietiesCanonical`, `grep sell_grain`, `grep applyPremiumMultiplier`, `grep advanceStandDayWithClimate`, `grep MULCH_BONUS_CROPS`, `grep ROTATION_PATHOGEN_HOST_GROUPS`, `grep FROST_TENDER_CROPS|FROST_CROP_HARDINESS_C`, `grep fs25_reference_seed_rate`, `grep applyCombineLoss`, `grep greenSnapFactor`, plus direct reads around each hit (`timing-curves.ts:515-614`, `crop-zones.ts:1575-1619`, `crop-completion-harvest.ts:480-520`, `observability.ts:1700-1779`, `inputs.ts:235-269`, `agronomy.ts:1120-1179`, `:1300-1359`, `crop-quality.ts:1605-1644`, `:2578-2603`, `water-rights.ts:1163-1215`, `nutrient-demand.ts:150-170`, `crop-completion.ts:995-1056`, `registry-work-order-harvest.ts:315-374`).
+- **Evidence classes:** source-verified for every disposition; committed-artifact where catalog JSON was read; none runtime-probed.

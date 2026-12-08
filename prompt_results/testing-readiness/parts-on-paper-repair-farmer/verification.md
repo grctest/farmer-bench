@@ -39,3 +39,31 @@
 | NAV gain linear in condition times haircut | source-verified | `src/farmbench/engine/machinery.ts:565-580`, `:1066-1079` |
 | Uplift booked at open | source-verified | `src/farmbench/tools/registry/machinery-repair.ts:303-319` |
 | No haircut caller | source-verified | `src/farmbench/engine/upkeep.ts:265-269` |
+
+## Enhancement pass
+
+- Re-verified F-H1: `dealerRepairQuoteCents` (`machinery.ts:1045-1055`) still
+  prices on `resaleValueAtCondition`, `repairValueGainCents` (`:1066-1079`) on
+  `realisticResaleValueCents`, and the yard vendor still halves the charge
+  (`machinery-repair.ts:309-312`). The handler's quote/charge block moved to
+  `machinery-repair.ts:293-312` (was `:267-282`).
+- Re-verified F-M1: the immediate condition write is now at
+  `machinery-repair.ts:333-349` (was `:303-319`); `repairMachine`
+  (`machinery.ts:448-457`) still writes condition at open.
+- Re-verified F-M2/F-L1: `assetDebtHaircutPct` and `dueWindowOpen` still have no
+  caller outside the public barrels; `defer_upkeep` still accepts caller due
+  days (`finance.ts:748-751`).
+- Re-verified F-L2: `openRepairJob` (`shop.ts:289-404`) still allows a second
+  open job on one machine.
+- New: NEW-01, a zero-gain repair at condition 100 still consumes a part and a
+  bay slot (`shop.ts:315-334`).
+- Not verified: no dispatcher run or invariant sweep; the NAV pump remains an
+  arithmetic proof from source, not a seeded execution.
+- Queries used:
+  `dealerRepairQuoteCents|repairValueGainCents|repairMachine|openRepairJob|completeRepairJob`,
+  `assetDebtHaircutPct|dueWindowOpen|deferUpkeepItem`, and targeted reads of
+  `machinery.ts`, `machinery-repair.ts`, `shop.ts`, `upkeep.ts`, `finance.ts`,
+  `labor.ts`.
+- Evidence classes: all enhancement claims `source-verified`; no runtime or
+  committed-artifact claims.
+- Counts: 3 confirmed / 2 corrected / 0 invalidated / 1 new.

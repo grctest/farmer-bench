@@ -3,7 +3,7 @@
 Does the status view surface purchasable info tools, their costs and enabling actions before any spend?
 
 - Stage gate: Exposed + Reachable
-- Verdict: Functional
+- Verdict: Functional on the normal path; the readout can hard-fail after a land sale (see NEW-01)
 
 ## Evidence matrix
 
@@ -36,4 +36,4 @@ Before spending, the agent sees every purchasable information product, its price
 
 ## What is broken or missing for an AI agent
 
-Scouting cost is only listed for fields that already have a scouting history, so the first visit to a field has no quoted price. Tracked as [F09-03](findings-and-fixes.md#f09-03).
+Scouting cost is only listed for fields that already have a scouting history, so the first visit to a field has no quoted price. Tracked as [F09-03](findings-and-fixes.md#f09-03). In addition, the pricing loop resolves a missing field to `acres: 0` and passes it to `scoutingCostCents`, which throws; after a scouted parcel is sold this makes the whole tool fail. Tracked as NEW-01.

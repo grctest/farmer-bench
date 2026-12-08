@@ -33,6 +33,12 @@
 - runtime-probed: none.
 - historical: none relied on for current status.
 
-## AGENTS.md checklist
+## Enhancement pass
 
-No source or `lat.md/` files were modified, so no lat.md update was required. The `lat` CLI was not run (not installed; forbidden by the brief).
+Re-verified without a runtime probe. Re-checked against current source: (a) the `freezing` profile and register (`value-added-processing.ts:105-127,206-214`); (b) build/cap/idempotence ordering (`:542-616`); (c) batch costing and minting (`:619-915`), including the flower-only grade propagation at `:845-853`; (d) Night spoilage and the cash-neutral write-down (`:925-1000`); (e) disposal once-key (`:1003-1077`); (f) the finished-good gate (`:434-469`) at `sell_direct` (`market-channels.ts:809-827`), `sell_product` (`markets.ts:203-231`), specialty (`markets-specialty.ts:966-984`), market system (`market-system.ts:1475-1487`) and community (`community.ts:437-451`); (g) the direct book cap (`market-sale-paths.ts:674-701`); (h) the redirect (`tools/registry/value-added-processing.ts:129-132`); (i) the `packaged` schema/handler/engine path (`input-schema-fallbacks.ts:248,1038`; `tools/registry/value-added-processing.ts:115`; `value-added-processing.ts:750-752,799-805`); (j) the pending-expiry alert (`observe-alerts.ts:1961-2026`).
+
+Could not re-verify: runtime dispatch, realised margins and payback (no probe). Fixed setup if a probe is later authorized: seed 42, current ruleset, opening scenario `standard`, horizon 365 days.
+
+Grep/read queries used this pass: `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`, `POSTHARVEST_LABOUR_CENTS_PER_MINUTE`, `finishedGoodPriceCentsPerKg`, `settledLotPriceCents`, `finishedGoodSaleGate`, `gradedLotSaleGate`, `PACKAGED_SHELF_LIFE_BONUS_DAYS`, `'packaged'`, `COMMON_TOOL_ARG_KEYS`, `VALUE_ADDED_PENDING_EXPIRY_DAYS`; direct reads of `value-added-processing.ts`, `postharvest.ts`, `market-sale-paths.ts`, `markets.ts`, `market-channels.ts`, `input-schema-fallbacks.ts`, `tools/registry/value-added-processing.ts`, `observe-alerts.ts`, `invariants-extra.ts`.
+
+Evidence-class summary for this pass: source-verified for every disposition; committed-artifact, runtime-probed and historical: none.

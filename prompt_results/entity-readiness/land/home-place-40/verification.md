@@ -78,3 +78,38 @@ Direct reads: `lat.md/land-water.md`, `parcels.json`, `land-state.ts`,
   establish current status.
 - No source, test, catalog, config or `lat.md` file was modified. Only files
   under `prompt_results/entity-readiness/land/home-place-40/` were written.
+
+## Enhancement pass
+
+Re-verified against current source under the same fixed setup (seed 42,
+current ruleset, "standard diversified farm", 365 days); runtime not
+re-probed.
+
+- **Re-verified (source-verified):** HP-01 at `leases.ts:875-883,904,
+  1122-1167` + `invariants.ts:1158-1164`; HP-03 at `scenario.ts:95,561-577` +
+  `lease-engine.ts:256-262`; HP-05 at `leases.ts:175-186,792-810` +
+  `land-auctions.ts:307-309,346,522-530,552-563`; HP-06 at `scoring.ts:252,
+  419-421,865`; HP-07 at `leases.ts:888-892,1103-1121` +
+  `parcel-transfers.ts:94-105` (recorded basis written but never read).
+- **Corrected:** HP-02 (the opening scenario already mounts `machine_shed` and
+  `grain_bin_hopper` structures at `scenario.ts:119-168,780-782`; re-graded
+  High -> Medium); HP-04 (`lease-engine.ts:1462-1468` terminates on a timely
+  notice; only a miss auto-renews, without penalty terms); HP-05 (sale-lot
+  component re-graded to Critical, matching RB-04 in river-bottom-80).
+- **New:** NEW-01 - rent-lot reserve fallback `openingBid / acres` =
+  650¢/ac for `home_place_40` (`land-auctions.ts:93-115,298-309`) vs catalog
+  `rent_cents_per_acre` 28,000 (`auctions.json`) and starting rent 22,500
+  (`parcels.json:14`).
+- **Not re-verified:** any runtime behaviour; exact neighbour bid draws; a
+  365-day profit/loss run.
+
+Queries used in this pass: `grep mortgageBalanceCents`, `grep term_loan`,
+`grep landBasisKey`, `grep recordPurchaseBasis`, `grep parcelFeatures`,
+`grep flood_risk|floodRisk`, `grep SOIL_QUALITY_CENTS_PER_ACRE`, plus direct
+reads of `leases.ts`, `land-auctions.ts`, `parcel-transfers.ts`, `scoring.ts`,
+`scenario.ts`, `invariants.ts`, `lease-engine.ts`, `observability.ts`,
+`field-state.ts`, `water-rights.ts`, `parcels.json` and `auctions.json`.
+
+Evidence-class summary: source-verified for all dispositions above;
+committed-artifact for catalog rows and auction bands; runtime-probed none;
+historical only the prior report text retained in place.

@@ -19,4 +19,4 @@ Gate verdict: **Partial**
 
 ## Assessment
 
-The central persistence claim holds: stand stage and chill hours are not silently reset at Day 365. However the persisted stand is not given a horizon marker or carryover penalty, and once the single year-1 harvest window is missed it can only be terminated (free) or left as a permanent occupant.
+The central persistence claim holds: stand stage and chill hours are not silently reset at Day 365. However the persisted stand is not given a horizon marker or carryover penalty, and once the single year-1 harvest window is missed it can only be terminated (free) or left as a permanent occupant. [Enhanced: that permanent lock is the whole-field path; on the default zoned path the window is not checked, so the stand stays harvestable but the year-offset bound is unenforced.]

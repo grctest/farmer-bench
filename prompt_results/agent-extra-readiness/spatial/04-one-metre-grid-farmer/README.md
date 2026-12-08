@@ -4,7 +4,11 @@ Lens: a 1 m grid allocates rasters, ticks 1460 times and degrades visibly past t
 
 ## Overall verdict
 
-**Partially functional.** The 1 m grid is genuinely allocated and advanced: the opening field carries a 1 m `gridRef`, `ensureFieldGrid` allocates 27 layers per cell through `allocFieldGrid`, and `GRID_TICKS_PER_YEAR` is 1,460 with `applyGridTickToState` running every phase. The degradation story is weak: work-order coverage defaults to `cellM: 10`, and when an agent asks for 1 m the 40-acre opening (161,800 cells) exceeds `WORK_ORDER_MASK_CELL_CAP` (100,000) so coverage silently falls back to permille bands with only an effect-stream note.
+**Partially functional -> Partially functional (re-verified).** The 1 m grid is genuinely allocated and advanced: the opening field carries a 1 m `gridRef`, `ensureFieldGrid` allocates 27 layers per cell through `allocFieldGrid`, and `GRID_TICKS_PER_YEAR` is 1,460 with `applyGridTickToState` running every phase. The degradation story is weak: work-order coverage defaults to `cellM: 10`, and when an agent asks for 1 m the 40-acre opening (161,800 cells) exceeds `WORK_ORDER_MASK_CELL_CAP` (100,000) so coverage silently falls back to permille bands with only an effect-stream note.
+
+## Enhancement pass
+
+Re-verified against current source: 7 confirmed, 0 corrected, 1 invalidated, 0 new findings. P4-L1 is invalidated: `field.gridRef` uses the persisted `GridRef` from `state/realism-contracts.ts`, a different interface from `spatial/grid.ts#GridRef`, not a mismatched shape. See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 ## Technical vs economic result
 

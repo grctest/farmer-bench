@@ -32,4 +32,4 @@
 ## Specifics and gaps
 
 - 8 ac/h is a catalog literal for the mulcher; the width-based plan is replaced by the published rate.
-- The mulcher must be the bound attachment for `mulch`; `terminate_cover` is capability-gated the same way.
+- The mulcher must be the bound attachment for `mulch`; `terminate_cover` clears the same capability/hp gate but is then refused by the crop-scope check because the mulcher publishes `crop_scope: []` (NEW-01 in findings-and-fixes.md; `machine-capability.ts:519-556`, source-verified).

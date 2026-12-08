@@ -31,4 +31,5 @@ samples.
 - **Evidence class:** source-verified.
 
 `qDayForCell` uses equal `1/6` weights (`:1176`) rather than `DEFAULT_SENSITIVITIES`; because it
-is never called, it cannot diverge in production, but it is a latent trap if wired later (F11-01).
+is never called, it cannot diverge in production, but it is a latent trap if wired later (F11-03,
+re-verified in the enhancement pass; the original text cited F11-01 by mistake).

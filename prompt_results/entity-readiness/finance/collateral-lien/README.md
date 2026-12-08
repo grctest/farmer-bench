@@ -5,7 +5,11 @@ Evidence setup: seed **42**, current ruleset, opening scenario **standard divers
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+### Enhancement pass
+
+Re-verified all four findings against current source (runtime not re-probed). Counts: **3 confirmed / 1 corrected / 0 invalidated / 1 new**. LIEN-A2 is corrected: the caller-influenced top-level fields are `rating`, `standingBand`, `guarantee` and the `lineLimit`/`rollover` projections, not `rateBps`. A new High finding (NEW-01) records that release/payoff artifacts survive a re-pledge, so a previously released collateral id can be sold without a new lender consent. No verdict change.
 
 - **Technical support: partial.** Pledge is idempotent and state-valued, stored-grain collateral requires a warehouse receipt, release is payoff-gated, `lienSaleGuard` is called at 17 direct sale sites plus the fish wrapper, and covenants/guarantee pricing are live. Remaining defects are observability/schema-level: the lien notice points at `release_lien` though the guard and the payoff gate require `pay_off_lien` first, and the `whatIf` lender readout echoes caller-supplied rate inputs as top-level fields.
 - **Economic result: not established.** No seed-42 365-day run. The guarantee fee and advance rate are provisional catalog values; one seed would not establish profitability.

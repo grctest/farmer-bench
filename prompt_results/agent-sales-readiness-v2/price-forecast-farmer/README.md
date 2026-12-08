@@ -7,7 +7,18 @@ ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (headline unchanged; the five original
+findings were re-verified and two new Low defects added).
+
+## Enhancement pass
+
+Re-verified every finding against current source (no runtime probe; seed 42 setup kept as
+historical context). Counts: **confirmed 4 / corrected 1 / invalidated 0 / new 2**. `PF-2` was
+corrected from Medium to Low: `MARKET_CLOSE_HISTORY_LIMIT` is 3650 days
+(`src/farmbench/engine/markets.ts:36`), so a within-year forecast cannot fall out of the history;
+the residual defect is the silent `pending` bucket when no close exists. New: `NEW-01`
+(duplicate forecast ids once the 500-entry ring is full), `NEW-02` (`submit_forecast` reports
+`pending` as the total submission count). See `findings-and-fixes.md`.
 
 - Technical result: the forecast subsystem is real and now covers price. The
   prompt's named suspect seam ("ForecastVariable is weather-only") is stale -

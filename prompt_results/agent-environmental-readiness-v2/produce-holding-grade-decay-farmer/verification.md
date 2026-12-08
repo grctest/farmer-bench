@@ -48,3 +48,37 @@
 | 3 Decay | source-verified |
 | 4 Clamp | source-verified |
 | 5 Profit | not verifiable; no runtime probe |
+
+## Enhancement pass
+
+Re-verified by reading current source only (no runtime probe; seed 42, current
+ruleset, "standard diversified farm", 365 days):
+
+- `produceHoldingProfileForCrop` still at `crop-quality.ts:714-722`;
+  `produceHoldingLoss` at `:753-802`; produce branch of
+  `advanceStoredCropQuality` at `:1367-1412`; Night caller at
+  `agronomy.ts:2137-2144`.
+- `advanceStoredCropQuality` still has no ledger parameter; grain Night shrink
+  still posts via `postMarketRealizedLoss` (`market-system.ts:121-149`,
+  `:630-643`).
+- `hold_produce` still at `storage.ts:2504-2599` and still derives hours from
+  whole-day ordinals (`:2551-2559`).
+- `grainStorageView` (`observe-views-slices.ts:94-226`) still has no produce
+  row, and produce lots fall into the grain readout branch (`:167-170`).
+  `get_storage_status` (`observability.ts:329-358`) returns root and flower rows
+  only.
+- `computeNav` still sums `lot.valueCents` (`scoring.ts:565-569`); spot pricing
+  still reads `effectiveGradeForLot`/`settledLotPriceCents` (`markets.ts:763-794`).
+
+Not verified: any fixed-seed clamp-vs-warm profit delta, and whether every
+outlet prices the decayed grade identically (unchanged from the original).
+
+Queries used (scoped to `src/farmbench`):
+`produceHoldingProfileForCrop|produceHoldingLoss|advanceStoredCropQuality`,
+`postMarketRealizedLoss`, `storedYearIndex`, `diseaseResistance`, and reads of
+`crop-quality.ts:1210-1540`, `storage.ts:2495-2604`, `observe-views-slices.ts:85-234`,
+`observability.ts:230-360`.
+
+Evidence summary: all enhancement dispositions are source-verified. One new
+Low finding (NEW-01, produce lots shown through the grain risk readout); the
+three original findings are confirmed. Economics remain not re-probed.

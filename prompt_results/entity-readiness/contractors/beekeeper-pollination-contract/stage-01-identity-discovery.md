@@ -6,8 +6,8 @@
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | One registry entry `manage_bees` in `apiaryToolEntries`, `src/farmbench/tools/livestock/apiary.ts:42-54`; registered via `registry.ts:170`. |
-| Reachable | Conditional | `LIVESTOCK_ONLY_TOOLS` gate requires the apiary/livestock domain (`registry.ts:740-770`); true on the "standard diversified farm" opening scenario per design, not runtime-probed. |
+| Exposed | Pass | One registry entry `manage_bees` in `apiaryToolEntries`, `src/farmbench/tools/livestock/apiary.ts:42-54`; registered via `registry.ts:199`. |
+| Reachable | Pass (source) | Phase `M/A/E` (`apiary.ts:49`). `manage_bees` is not in `LIVESTOCK_ONLY_TOOLS` (`registry.ts:734-744`), so no livestock-domain gate applies. Corrected in the enhancement pass: the original "Conditional" claim was wrong. |
 | Executed | Pass (source) | `invokeApiaryTool` dispatches `offers`/`accept_contract`/`cancel_contract`/`inspect_contracts` to `manageApiaryContracts` (`apiary.ts:18-27`). |
 | Effective | Pass | Contract state and seams are consumed by the apiary tick and agronomy. |
 | Observable | Pass | Neighbour surfaced by `observe-views.ts:602,2723`; opportunity text `profit-opportunities.ts:153-155`. |

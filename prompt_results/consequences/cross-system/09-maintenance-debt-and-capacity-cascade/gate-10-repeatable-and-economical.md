@@ -21,13 +21,15 @@ The chain is deterministic from persisted state and seed-keyed RNG, but the main
 
 ## Findings
 
-- **G10-1 (Medium)** Deferred-upkeep accrual is documented as "realism_v1 only"
-  in `finance-upkeep.ts` and the prompt's matrix, but
-  `src/farmbench/engine/finance/obligations-night.ts:605-608` runs it
+- **G10-1 (Medium, corrected in enhancement pass)** Deferred-upkeep accrual is
+  documented as "realism_v1 only" in `finance-upkeep.ts` and the prompt's matrix,
+  but `src/farmbench/engine/finance/obligations-night.ts:608-610` runs it
   unconditionally on every Night, immediately followed by
-  `postUpkeepTimeWeightedAccrual` (line 610). Two accrual postings with separate
-  markers run back to back; without a shared cap proof this can double-count the
-  same debt. The 53-week cap bounds only the first.
+  `postUpkeepTimeWeightedAccrual`. Correction: the two postings do **not**
+  double-count - `upkeep.ts:394-405` posts only `weighted - base`, explicitly
+  subtracting the base accrual. The remaining gap is that the time-weighted leg
+  has no per-tick marker and no annual cap, so a replayed Night can post it
+  twice; the 53-week cap bounds only the first leg.
 - **Economical:** support cost is real (service fee, parts, labour, downtime), but
   the flat-fee full restore (G3-1) makes neglect-then-service cheaper than honest
   upkeep, so the economic result is not trustworthy even though the technical

@@ -20,4 +20,6 @@ Verdict: **Partial** (mechanics reachable; several paths unverified).
 Notes: feed/water neglect is reached through the reserve allocator
 `src/farmbench/engine/livestock-reserves.ts#allocateProportionalShares` (:513) and
 `#conditionDrift` (:138) / `#hungerTierForShare` (:435) / `#thirstTierForShare` (:445);
-the prompt cites `allocateSequentialShares`, which does not exist (see findings).
+the prompt cites `allocateSequentialShares`, which survives only as a deprecated
+alias of the proportional allocator (`livestock-reserves.ts:546-548`, see findings
+F04-03).

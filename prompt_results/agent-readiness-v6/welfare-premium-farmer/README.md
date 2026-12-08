@@ -6,7 +6,7 @@ full 365-day season through the public tool surface.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
 
 - **Technical result:** the welfare tech tree is exposed and effective as a *price signal*.
   `herdWelfare` derives a score from persisted space, housing, health, bedding, SCC, care and
@@ -46,5 +46,12 @@ Ranked detail in [findings-and-fixes.md](findings-and-fixes.md).
 |----------|-------|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
+| Medium | 2 -> 3 |
 | Low | 2 |
+
+## Enhancement pass
+
+All four original findings re-verified against current source: 3 confirmed, 1 corrected
+(WP-50-D: the farm flag is an all-herds minimum, not a head-weighted average), 0 invalidated,
+1 new (NEW-01 Medium: welfare space score ignores assigned housing capacity). Verdict
+unchanged; runtime not re-probed.

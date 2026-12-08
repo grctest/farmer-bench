@@ -38,3 +38,21 @@
 ## Fixed setup
 
 Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified all four original findings against current source and hunted for missed defects in the lease loop (no runtime probe; setup unchanged).
+
+What was re-verified:
+
+- T-01: `scoring.ts:1243-1249`, `:1287-1295`; `obligations-night.ts:52-57`. Confirmed.
+- T-02: `leases.ts:1581`, `:1714`, `:1726`; `lease-engine.ts:1223-1226`, `:1340-1344`. Confirmed; fix improved.
+- T-03: `obligations-night.ts:52-57`; `lease-engine.ts:1097`. Confirmed - F20-01 does not reproduce.
+- T-04: a `lat.md/*.md` listing contains none of the four named design-map docs. Confirmed.
+- NEW-01: `create_lease` (`leases.ts:439-447`) posts nothing and `leaseRentNight` (`obligations-night.ts:343-420`) only fires on days 1/215.
+
+What could not be re-verified: persona profitability, terminal state and dispatcher acceptance for a zero-owned-acre 365-day run (not authorized).
+
+Queries used in this pass: `createLeaseAgreement`, `LEASE_INSTALLMENT_DAYS`, `leaseRentNight`, `contractedLeaseRentCents`, `outstandingObligationsCents`, `PAYABLE_SCHEDULED_KINDS`, `CROP_SHARE_KIND`, `cropShareSettlementCents`, `leaseStructureSettlement`, plus a `lat.md/*.md` glob and direct reads of `leases.ts`, `lease-engine.ts`, `lease-shared.ts`, `obligations-night.ts`, `scoring.ts` and `scenario.ts`.
+
+Evidence-class summary for this pass: 5 findings source-verified (4 confirmed, 1 new); 0 committed-artifact; 0 runtime-probed; 0 historical used as proof.

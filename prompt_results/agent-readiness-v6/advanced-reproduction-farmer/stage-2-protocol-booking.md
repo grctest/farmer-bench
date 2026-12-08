@@ -12,12 +12,12 @@ Does `schedule_sync_protocol` with exact IDs `ovsynch`, `presynch`, `co_synch` h
 | Effective | Pass | Cost is posted to `veterinary`/`cash` and cash is re-derived (`engine/advanced-reproduction.ts:137-155,204-209`). |
 | Observable/recoverable | Pass | Specific codes: `UNKNOWN_PRODUCT`, `UNKNOWN_HERD`, `WRONG_SPECIES`, `BREEDING_NOT_READY`, `RECORD_CAP_EXCEEDED`, `PRECONDITION_FAILED`, `INSUFFICIENT_FUNDS` (`:165-187`). |
 | Settled/durable | Pass | Record persisted with AI year/day rollover (`:188-203`). |
-| Repeatable | Partial | Completed records are never pruned, so after `FOUNDATION_BOUNDS.maxSyncProtocols` (8) lifetime bookings the herd is permanently refused. |
+| Repeatable | Partial | Completed records are never pruned, so after `FOUNDATION_BOUNDS.maxSyncProtocols` (8) lifetime bookings the herd is permanently refused (NEW-01). |
 
 ## Trace
 
 - Public tool/action: `schedule_sync_protocol`.
-- Exact schema: `herdId`/`herd_id`, `protocolId`/`protocol_id` (schema admission is AR-01).
+- Exact schema: `herdId`/`herd_id`, `protocolId`/`protocol_id` (schema admission re-verified: `input-schema-fallbacks.ts:253-266` merges `protocolId`/`protocol_id` for this tool).
 - Registration/availability: `advancedReproductionToolEntries`.
 - Handler: invoke -> `scheduleSyncProtocol`.
 - Engine mutation: `advancedReproduction.protocols`, ledger, cash.

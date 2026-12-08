@@ -21,9 +21,10 @@ Does greenhouse humidity drive a real disease factor for covered crops?
   the status can therefore see a disease factor that is not the one that
   settles, which is exactly the "advisory vs settlement" split the audit is
   looking for.
-- Setpoint control writes `targetHumidityPct` but the disease curve uses the
-  actual `humidityPct`, and there is no explicit humidity setpoint effect on
-  the stored value shown in this path.
+- Setpoint control writes `targetHumidityPct`; the disease curve uses the
+  actual `humidityPct`, which the Night climate update drifts 25% toward the
+  target each night (`src/farmbench/engine/greenhouse-climate.ts:442-452`), so
+  the setpoint does act on the value shown in this path - only with a delay.
 
 ## Fix
 

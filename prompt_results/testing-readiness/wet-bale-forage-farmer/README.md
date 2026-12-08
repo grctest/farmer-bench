@@ -8,7 +8,11 @@ A storage-physics tactic: bale rain-delayed wet hay into an unroofed field stack
 
 ## Overall verdict
 
-**Partially functional.** Per-storage monthly loss, wet-bale combustion and heating-driven quality loss are live Night mechanics, and the field stack is strictly worse than the barn (4%/month vs 0.5%/month, both at zero cash cost), so there is no free outdoor storage. However, the storage-type-driven quality downgrade is effectively inert: the quality roll is compared against a per-day fractional loss (~0.13%/day for a field stack), so a non-heating lot loses a quality point only about once every two years. Ordinary spoilage also bypasses the ledger while combustion posts.
+**Partially functional -> Partially functional (unchanged).**
+
+Per-storage monthly loss, wet-bale combustion and heating-driven quality loss are live Night mechanics, and the field stack is strictly worse than the barn (4%/month vs 0.5%/month, both at zero cash cost), so there is no free outdoor storage. However, the storage-type-driven quality downgrade is effectively inert: the quality roll is compared against a per-day fractional loss (~0.13%/day for a field stack), so a non-heating lot loses a quality point only about once every two years. Ordinary spoilage also bypasses the ledger while combustion posts. The enhancement pass adds two Low findings: the heating/unsaleable branch is unreachable for bales the only mint path can create, and per-night floored mass loss makes small lots immune to spoilage.
+
+Enhancement pass counts: confirmed 3, corrected 0, invalidated 0, new 2.
 
 ## Technical vs economic result
 
@@ -25,4 +29,4 @@ A storage-physics tactic: bale rain-delayed wet hay into an unroofed field stack
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 1, Low 2.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 1, Low 4.

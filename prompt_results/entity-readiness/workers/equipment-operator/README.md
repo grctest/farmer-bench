@@ -2,7 +2,9 @@
 
 - **Entity:** one hired "Equipment operator", role string `operator` (default hireable role).
 - **Evidence setup:** seed 42, current ruleset, opening scenario `standard`, horizon 365 days.
-- **Overall verdict:** **Partially functional**.
+- **Overall verdict:** **Partially functional -> Partially functional (re-confirmed in the enhancement pass).**
+- **Enhancement pass:** 3 confirmed, 1 corrected (OPE-03 gap closed), 0 invalidated, 0 new. No
+  runtime probe was authorized; every disposition is source-verified.
 - **Technical support:** the operator is the default hire, is created as a real `WorkerState`, is
   validated against its catalog band, is gated by `operatorQualifiedForOperation` (specialty,
   skill floors, spray certs, CDL/exemption, spend authority), accrues fatigue, is capped at
@@ -34,5 +36,5 @@
 | `machine_operator` specialty minSkill 0.6 | Pass |
 | `OPERATOR_EXHAUSTED` at fatigue ≥90 | Pass |
 | shiftHours × 1.5 cap / 1.5× overtime | Pass; per-tick 2 h charge is coarse (OPE-02) |
-| Cold start / calibration | Partially traced (OPE-03) |
+| Cold start / calibration | Cold start enforced pre-bind; calibration advisory only (OPE-03) |
 | Runtime 365-day run | **Not re-probed** |

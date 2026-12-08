@@ -9,10 +9,10 @@ Reconcile plug cost, labour and lost-batch risk against the established crop's s
 | Exposed | pass | Costs: `TRANSPLANT_CROPS[*].costPerCellCents` (`transplants.ts:18-67`). Revenue: normal crop sale path after settlement. |
 | Reachable | pass | Raising requires cash >= cells*cost (`transplants.ts:286-289`). |
 | Executed | pass | Cost is posted to the ledger at raise (`transplants.ts:313-321`). |
-| Effective | partial | Establishment bonus is consumed at settlement (`crop-completion.ts:996-1000`; zone path `crop-zone-commit.ts:280-288`). See F102-01: a persisted `establishmentBonusPct = 0` masks `transplantBonusPct` because of the `??` chain. |
+| Effective | partial | Establishment bonus is consumed at settlement (`crop-completion.ts:996-1000`; zone path `crop-zone-commit.ts:280-288`). See F102-N1: a persisted `establishmentBonusPct = 0` masks `transplantBonusPct` because of the `??` chain. |
 | Observable | pass | `costCents` and `establishmentBonusPct` reported to the agent. |
 | Settled | pass | Cash balance is recomputed from the ledger, not decremented ad hoc (`transplants.ts:331`). |
-| Repeatable | partial | Second-cycle bonus loss (F102-01) undercuts repeatability/economics. |
+| Repeatable | partial | Second-cycle bonus loss (F102-N1) undercuts repeatability/economics; the zone path also under-applies the bonus 100x (NEW-01). |
 
 ## Full trace
 

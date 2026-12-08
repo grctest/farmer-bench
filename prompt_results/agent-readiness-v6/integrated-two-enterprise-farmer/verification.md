@@ -40,3 +40,17 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - committed-artifact: none consulted.
 - runtime-probed: none.
 - historical: prior notes treated as leads only.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (no dispatcher probe, no `bun test`, no lat CLI):
+
+- `src/farmbench/engine/forage.ts:1486-1509` (`winterStoredForageDemand`), `1511-1592` (`ForageBudgetClosure` and `forageBudgetClosure`), `1594-1650` (`forageAlerts`, budget message at `1645`).
+- `src/farmbench/engine/bees.ts:783-797` (`effectiveHives`), `805-829` (`rentedHivesForField`).
+- `src/farmbench/engine/agronomy.ts:1242` (hive count) and `2047` (the `pollinationFactor` field it feeds).
+- `src/farmbench/engine/crop-completion-harvest.ts:1193-1213` (harvest hives + rented field hives).
+- `src/farmbench/engine/observe-views.ts:3411` (forage alerts merged into observation); `src/farmbench/tools/registry-work-order-forage.ts:38,347` (`manage_forage`, alert ids only).
+
+Dispositions: F19-A Confirmed (fix improved), F19-02 Confirmed resolved, F19-01 Corrected (2047 is the consumer field, not an `effectiveHives` read). Counts: confirmed 2, corrected 1, invalidated 0, new 0.
+
+Could not re-verify: any runtime seam outcome or economic result for seed 42, and whether the cover alert's consumers would accept an extended alert shape. All claims above are source-verified; none are runtime-probed.

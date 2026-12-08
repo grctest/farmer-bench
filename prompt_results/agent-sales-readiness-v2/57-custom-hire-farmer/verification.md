@@ -56,3 +56,50 @@ the custom-work branch for a real agent. That branch is marked "not re-probed".
 - `resolvePublishedCustomWorkRates|postCustomWorkLateLiability|customWorkCompletionKey|isCustomWorkSettled|recordCustomWorkSale|applyCustomWorkStandingHit`
 - `publishedCustomWorkOffers|customWorkBuyerStanding`
 - `function completedHarvestWorkEvidence|function adjustReputation`
+
+## Enhancement pass
+
+### Re-verified against current source
+
+- `record_ancillary_income` handler: offer gate, caller rate/units in `ignoredArgs`,
+  phase/season accumulator, liability cap, margin call, ledger entries and standing path
+  (`src/farmbench/tools/registry/finance.ts:2383-2821`).
+- `post_custom_offer` caller rate/units and application-seam persistence (`finance.ts:2330-2377`).
+- Day-scoped completion key and unconsumed harvest evidence (`finance.ts:178-206`, `:2526-2539`).
+- Shared ancillary helpers and their live callers (`src/farmbench/engine/ancillary-income.ts`).
+- Canonical custom-work helpers (`src/farmbench/engine/finance.ts:80-269`):
+  `resolvePublishedCustomWorkRates` and `postCustomWorkLateLiability` still have zero callers;
+  `customWorkCompletionKey`/`isCustomWorkSettled` are used only inside `recordCustomWorkSale`.
+- `accept_custom_job` / `quote_custom_job` settlement (`src/farmbench/engine/custom-job-market.ts:329-547`,
+  `src/farmbench/tools/registry/market-channels.ts:1270-1311`): phase cap not accumulated; caller
+  `daysLate`/`completed` accepted despite persisted `deadlineDay`.
+- Offer observation source (`src/farmbench/engine/observe-views.ts:1310-1331`) vs accept-path offers
+  (`custom-job-market.ts:222-276`).
+- Standing stores (`src/farmbench/engine/community.ts:570-623`,
+  `src/farmbench/engine/reputation.ts:205-269`).
+
+### Could not be re-verified
+
+- Runtime cash landing for a posted offer: no dispatcher probe was authorized (seed 42, current
+  ruleset, "standard diversified farm", 365 days if it is ever run).
+- Whether the dispatcher enforces the declared `M/A/E` phase for `record_ancillary_income` (the
+  night->evening remap is dead code if it does).
+
+### Queries used (grep over `src/farmbench`, then reads)
+
+- `record_ancillary_income|post_custom_offer|customCompletionKey|completedHarvestWorkEvidence`
+- `cappedAncillaryIncomeCents|ancillaryDominanceGuard|customWorkMarginCents|customWorkLateLiabilityCents|customWorkStandingHit`
+- `customWorkCompletionKey|isCustomWorkSettled|recordCustomWorkSale|applyCustomWorkStandingHit|postCustomWorkLateLiability|resolvePublishedCustomWorkRates`
+- `publishedCustomWorkOffers|buyer_contact_id|accept_custom_job|quote_custom_job`
+
+### Evidence-class summary
+
+- source-verified: all 11 original findings and NEW-01.
+- committed-artifact: lens 57 is a committed wage-only counterfactual
+  (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1495-1511`).
+- runtime-probed: none.
+- historical: none.
+
+### Dispositions
+
+10 confirmed, 1 corrected (F57-04), 0 invalidated, 1 new (NEW-01).

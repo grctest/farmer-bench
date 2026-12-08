@@ -25,6 +25,6 @@ Is there a live oil buyer channel that quotes ¢/lb and pays cash, or does the l
 - Catalog price 25¢/lb is stored as market price 25.
 - The oil buyer converts `25 / 30 ≈ 0.83` → floored to `1` ¢/lb, then applies `4% × standing/100` premium.
 - A 2200 lb lot therefore pays ≈ 2200 × ~1¢ ≈ $22, versus ≈ 2200 × 25¢ = $550 at the per-pound basis.
-- The elevator/spot path (Stage 8) does **not** convert, so it pays ≈ 25¢/lb for the same pounds.
+- The elevator/spot path (Stage 8) does **not** use this lb→bu division; `sell_spot` pays `catalog 25¢/lb × quote/rawQuote` (≈25¢/lb at full standing, `markets-tool-sell-spot.ts:438-453`), so it pays ≈25¢/lb for the same pounds.
 
 The oil manufacturer is the advertised best outlet for oilseed but pays the least, because the per-pound catalog quote is treated as a per-bushel quote and then divided by 30. This is the unit-leak the lens is looking for, in the price direction.

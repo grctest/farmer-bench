@@ -47,3 +47,31 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-verified against current source in this pass (no runtime probe; fixed setup unchanged: seed 42,
+current ruleset, "standard diversified farm", 365 days):
+
+- LW-01: `nightWorkExposure` is only written at `tools/registry/labor.ts:1375` and only read at
+  `labor-system.ts:720,901`; the recovery block `:897-916` never clears it. **Confirmed.**
+- LW-02: blocker branch `workforce.ts:671-706` stamps `lastDone`; the rolled-attendance branch
+  `:788-803` does the same on `no_show`. **Confirmed, scope corrected.**
+- LW-03: herd-less duties still pay hours through `dutyHoursForWorkerOnDay`
+  (`workforce.ts:901-927`) while care is skipped at `:716-718`. **Confirmed.**
+- LW-04: `DutyCompletionRecord` has no `phase`; the duty record is always `'morning'`
+  (`workforce.ts:134,353`) while `advanceStandingDuties` runs inside `advanceDelegationNight`
+  (`delegation.ts:424`, from `labor-system.ts:495,621`). **Corrected wording.**
+- NEW-01: `workerSeams[].nightExposureCount` is written at `labor.ts:1353-1361`, displayed at
+  `observe-views.ts:3096`, and never read or reset. **New (Low).**
+
+What could not be re-verified: runtime behaviour of any path (no dispatcher probe authorized) and the
+generated fallback input schema for `manage_workforce` (minified JSON not inspectable without a
+shell). Grep/read queries used: `nightWorkExposure`, `nightWorkRecoveryDays`, `nightExposureCount`,
+`advanceStandingDuties`, `dutyHoursForWorkerOnDay`, `beddingStalenessPenaltyPerDay`, `settleWorkerPay`,
+`careTaskBlocker`, `standingDutyAlerts`, plus direct reads of `workforce.ts`, `labor-system.ts`,
+`delegation.ts`, `tools/registry/labor.ts` and `observe-views.ts`.
+
+Evidence-class summary for this pass: source-verified - 2 confirmed (LW-01, LW-03), 2 corrected
+(LW-02 scope, LW-04 wording), 0 invalidated, 1 new (NEW-01); no committed-artifact, runtime-probed or
+historical claims relied on.

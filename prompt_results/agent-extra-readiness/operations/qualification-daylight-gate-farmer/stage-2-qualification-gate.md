@@ -21,6 +21,6 @@ Does `operatorQualifiedForOperation` gate binding by skill and authority for the
 
 The predicate is not advisory. Every path that binds an operator to a work order calls it, and an unqualified hand leaves the order queued (dispatch) or refused (manual). Foremen cannot be bound to spray/harvest because the same `foremanCanAssignOrder` blocklist is shared with the delegation handler (`src/farmbench/engine/delegation.ts:532-534`).
 
-The one documented-but-missing piece is the retired/deceased owner check (finding F14-2): the code checks fatigue and CDL for the owner but has no retirement/death predicate at `285-301`, while `lat.md/scheduler.md` says it refuses retired/deceased owners.
+The one documented-but-missing piece is the retired/deceased owner check (finding F14-2, now Low): the code checks fatigue and CDL for the owner at `285-301`, but no owner retirement/death state exists anywhere in the source, so `lat.md/scheduler.md:61` is stale documentation rather than a missing live gate.
 
 This stage is functional for skill/authority.

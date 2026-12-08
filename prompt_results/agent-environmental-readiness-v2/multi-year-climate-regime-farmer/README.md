@@ -38,3 +38,11 @@ baseline through the public tool surface?
 
 seed 1 (prompt example), current ruleset, "standard diversified farm", 365
 days. Runtime **not re-probed**; all claims source-verified with grep/read.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Re-derived against current `src/farmbench`: 6 findings confirmed, 1 corrected (F19-6: the variable
+band is degenerate, always the last concrete kind), 0 invalidated, 0 new. The regime plumbing,
+double whiplash suppression and the two disagreeing response authorities are still present in
+source. Runtime not re-probed. See [verification.md](verification.md#enhancement-pass).

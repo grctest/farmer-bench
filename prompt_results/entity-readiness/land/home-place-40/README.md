@@ -13,8 +13,18 @@ Fixed evidence setup: **seed 42**, **current ruleset**, opening scenario
 | Dimension | Result |
 | --- | --- |
 | Overall | **Partially functional** |
-| Technical support | Identity, catalog load, lease creation, rent Night posting, field status, soil/history/zones and drainage seams are wired. Ownership acquisition works for a cash buyout, but a **financed** purchase corrupts the ledger/term-loan invariant and sale never retires the debt. Yard features `shed`/`hopper` are labels with no economic effect. |
+| Technical support | Identity, catalog load, lease creation, rent Night posting, field status, soil/history/zones and drainage seams are wired. Ownership acquisition works for a cash buyout, but a **financed** purchase corrupts the ledger/term-loan invariant and sale never retires the debt. Yard features `shed`/`hopper` are labels with no economic effect (the opening scenario materializes a machine shed and hopper bin independently). |
 | Economic viability | **Not established.** The starting lease charges 12% of the catalog rent (108,000¢/yr, not 900,000¢). The buyout quote is derived from the cheapest unrelated parcel (180,000¢/ac), not from home_place's own value. Neither a 365-day profit nor a loss is proven from source. |
+
+## Enhancement pass
+
+Re-verified every finding against current `src/farmbench` (same fixed setup;
+runtime not re-probed): **4 confirmed / 3 corrected / 0 invalidated / 1 new**.
+HP-02 re-graded High -> Medium (opening structures exist), HP-05 re-graded
+High -> Critical (sale-lot NAV mint is a money mint), HP-04 scope corrected
+(timely notice terminates; a missed notice renews with no penalty terms), and
+NEW-01 records the rent-auction reserve fallback (650¢/ac vs 28,000¢/ac
+catalog). Details in `findings-and-fixes.md`.
 
 ## Index
 

@@ -27,8 +27,10 @@ a withdrawn or rebooked sale fail closed?
   works, but the phase is not what an agent reading `lat.md/finance-night.md` would expect.
 - No storage fee is deducted at collection (it was never booked).
 - "Withdrawn or rebooked sale" is not a reachable public action in the code I traced; I could not
-  verify a fail-closed path for it. The contract status is not re-checked in the due filter
-  (a delivered contract with a receivable is collected even if later cancelled).
+  verify a fail-closed path for it. The contract status is not re-checked in the due filter, so a
+  contract already marked `defaulted` that still carries a receivable is collected in full at its
+  payment day. (`cancel_forward_contract` only accepts status `open`, so a delivered contract
+  cannot be cancelled afterwards - enhancement correction.)
 
 ## Fixes
 

@@ -17,12 +17,15 @@ target versus moving off-target?
 ## What is broken or missing for an AI agent
 
 - **Distance decay is neutralised by the caller.** `weather.ts:1609` computes
-  `maxDistance = max(distance, maxDistanceM ?? 2000)`. Every real call site
-  passes `maxDistanceM = max(2000, distance * 2)` (`crop-interventions.ts:300`,
-  `crop-operations.ts:994`). For any neighbour beyond ~1 km,
-  `distanceDecay = 1 - distance/(2*distance) = 0.5` exactly, so deposition stops
-  depending on distance. The model is continuous in the formula but flat in
-  practice for far neighbours.
+  `maxDistance = max(distance, maxDistanceM ?? 2000)`. The two settlement call
+  sites pass `maxDistanceM = max(2000, distance * 2)` (`crop-interventions.ts:300`,
+  `crop-operations.ts:994`), so for any neighbour beyond ~1 km there,
+  `distanceDecay = 1 - distance/(2*distance) = 0.5` exactly and deposition stops
+  depending on distance. The bee path (`bees.ts:241-247`) and the observation
+  readout (`observe-views.ts:625-642`) omit `maxDistanceM` and use the 2000 m
+  default instead, so decay is real below 2 km and zero at/after it - a
+  different discontinuity, not the flat 0.5 floor. The model is continuous in
+  the formula but inconsistent in practice across consumers.
 - **Hard directional cut-off.** `if (alignment > 60) return 0`
   (`weather.ts:1607`) makes deposition discontinuous at 60°, so a 1° wind shift
   flips from a positive value to zero.

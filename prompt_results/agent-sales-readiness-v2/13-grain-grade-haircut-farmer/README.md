@@ -5,7 +5,12 @@ cash a lot settles for, and do the two published grade helpers agree?
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
+
+> **Enhancement pass:** re-verified against current source. Counts:
+> confirmed 4, corrected 1, invalidated 0, new 1 (NEW-01, Medium: the
+> pre-sale spot quote bypasses the canonical buyer-standing authority).
+> Runtime magnitude remains not re-probed.
 
 - **Technical result:** grade is formed on the lot at harvest
   (`src/farmbench/engine/crop-completion-harvest.ts:1337`), read back through

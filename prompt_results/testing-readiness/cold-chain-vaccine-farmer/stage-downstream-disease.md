@@ -8,7 +8,7 @@ Traces the consequence of an unprotected herd at the next disease draw.
 |---|---|---|---|
 | Exposed | Yes | Disease draw runs inside the livestock Night tick (`livestock-disease.ts#advanceHerdDisease`). | source-verified |
 | Reachable | Yes | Called from the livestock tick path (`livestock-tick.ts#advanceHerdForTick`). | source-verified |
-| Executed | Yes | `annualRisk = 0.02 * housingRisk * (0.5+density) * (1 - vaccinationCoverage) * programmeMultiplier * max(1,intro)` (`livestock-disease.ts:220-245`). | source-verified |
+| Executed | Yes | `annualRisk = 0.02 * housingRisk * (0.5+density) * (1 - vaccinationCoverage) * programmeMultiplier * max(1,intro)` (`livestock-disease.ts:277-295`, formula at `:288-294`). | source-verified |
 | Effective | Yes | With no vaccination record `vaccinationCoverage` is 0, raising risk; a hit stamps severity `0.3`, `14` days and quarantine (`livestock-disease.ts` around `advanceHerdDisease`). | source-verified |
 | Observable / recoverable | Yes | Disease/quarantine surfaces through the sale gate and observation; treatment paths exist. | source-verified |
 | Settled / durable | Yes | Herd disease state persists; mortality settles through `settleMortality` into herd head/value (`livestock.md` Herds). | source-verified |

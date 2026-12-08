@@ -13,6 +13,17 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** add a `soybean` rule to `CROP_SPRAY_WINDOWS` with `profileId:'white_mould'`, a flowering-relative window (e.g. `startsBeforeFloweringDays:7`, `endsAfterFloweringDays:14`), `enablingTool:'spray_field'`, and `actionPressure` from `PEST_PROFILES['white_mould'].actionThreshold`. Optionally add a `whiteMouldTimingGrade` analogue of `sclerotiniaTimingGrade` in `crop-quality.ts` and consume it in the soybean harvest branch.
 - **Regression scenario (positive):** soybean at `flowering`, `predictedFloweringDay` set, `infectionPressure ≥ actionThreshold` → `cropSprayWindowAlert` returns a non-null alert naming `spray_field` and a `deadlineDay`.
 - **Regression scenario (negative):** same field outside the window, or `infectionPressure < actionThreshold` → returns `null`.
+- **Re-verified (enhancement pass):** `src/farmbench/engine/pests.ts:1237-1282`
+  still defines only `dry_bean`, `barley`, `potato`, and
+  `src/farmbench/engine/observe-alerts.ts:1277-1299` still consumes it with the
+  white-mould comment. (source-verified)
+- **Improved fix:** adding the row is not sufficient as written.
+  `CropSprayWindowRule.cropId` and `.profileId` are closed unions
+  (`pests.ts:1237-1248`) and `CROP_SPRAY_WINDOWS` is a `Record` over them, so
+  both unions must be widened (`'soybean'`, `'white_mould'`) and exhaustive
+  consumers updated. The soybean pressure fed to the alert is
+  `stand.infectionPressure` (`observe-alerts.ts:1281-1291`), so the window only
+  opens once that reaches the action threshold.
 
 ---
 
@@ -25,6 +36,11 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** in `scout_field`, when `stand.infectionPressure` is present, use it for the `disease` component of `scopedComponents` (mirroring `pestEpidemiologyAdvice`), before noise and recording. Keep the generic pressure for crops without a persisted infection value.
 - **Regression scenario (positive):** a wet soybean stand with `stand.infectionPressure = 0.6` records a disease pressure near 0.6 in `scoutingHistory` and raises the threshold alert.
 - **Regression scenario (negative):** a dry stand with `infectionPressure = 0` does not record a spurious high disease pressure.
+- **Re-verified (enhancement pass):** `field-work.ts:730-736` still calls
+  `pestPressureComponents` without the stand's `infectionPressure`,
+  `:903-910` records the max-guild scalar, and
+  `field-work-advisory.ts:159-172` still prefers `input.stand.infectionPressure`.
+  (source-verified)
 
 ---
 
@@ -37,6 +53,15 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** treat a profile that was settled during the season as harvest-relevant (e.g. pass `persistedProfileId` from the season's peak or allow `mature` for a profile with `susceptibleStages` that included the settled stage), or make the harvest branch fall back to `PEST_PROFILES['white_mould'].maxYieldLossPct` for soybean. Alternatively pass an explicit `maxYieldLossPct` rather than relying on the function default.
 - **Regression scenario (positive):** mature soybean harvested after a white-mould season applies `0.22` (profile), visible in `harvestReport`.
 - **Regression scenario (negative):** a soybean crop with no white-mould history applies no disease loss (factor 1).
+- **Correction (enhancement pass):** `settledPestProfileId`, once stamped at
+  `agronomy.ts:2059-2073`, is retained across later Nights (when
+  `settledProfile` is undefined the spread keeps the existing
+  `cropQuality`), so the gate can be satisfied by an earlier stamp, not only
+  "the last Night". `profileForCropState` also lets `persistedProfileId`
+  bypass the stage gate (`pests.ts:539-543`). If the persisted id names a
+  non-disease profile, `candidate?.kind === 'disease'` is false and the 0.25
+  default still applies. `diseaseSeverityYieldFactor`'s default is 0.25 at
+  `src/farmbench/engine/yield.ts:452-456`. (source-verified)
 
 ---
 
@@ -49,6 +74,12 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** either drop `pestEconomics` for disease profiles, or label it `advisory:true`/`applied:false` in the report so it cannot be read as settled.
 - **Regression scenario (positive):** the report for a disease harvest carries an explicit `applied:false` marker.
 - **Regression scenario (negative):** a non-disease profile still reports an applied economics block.
+- **Correction (enhancement pass):** `pestEconomics` is attached to the
+  harvested inventory lot in `realizedQualityLot`
+  (`crop-completion-harvest.ts:1463-1469`), not to `harvestReport`; the guard
+  and the economics computation are at `:1245-1253` and `:1280-1289` as
+  reported. The substance (advisory economics published for a disease whose
+  value factor is not applied) is unchanged. (source-verified)
 
 ---
 
@@ -61,6 +92,8 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** remove `pestDailyGrowth`, or wire it into `pestEpidemiologyAdvice`, and update `lat.md/precision-agronomy.md` to match.
 - **Regression scenario (positive):** if kept, a test asserts the advisory path calls it.
 - **Regression scenario (negative):** no production import remains after removal.
+- **Re-verified (enhancement pass):** `pests.ts:1062-1108` still has no caller,
+  and `lat.md/precision-agronomy.md:51` still calls it advisory. (source-verified)
 
 ---
 
@@ -73,6 +106,10 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** document that `treatmentCostCentsPerAcre` is advisory, or derive the threshold from the actual catalog product cost when a catalog is available.
 - **Regression scenario (positive):** with a catalog, the economic threshold reflects the real product cost.
 - **Regression scenario (negative):** without a catalog the profile estimate is used and labelled advisory.
+- **Re-verified (enhancement pass):** `white_mould.treatmentCostCentsPerAcre`
+  is still 2,800 at `pests.ts:402`; the actual spray is booked by
+  `createSprayWorkOrder` (`registry-work-orders.ts:1790-2176`) from product
+  inventory and rate, not the profile cost. (source-verified)
 
 ---
 
@@ -85,3 +122,25 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365-day hori
 - **Exact fix:** thread the crop catalog through `ObservationOptions`/`buildObservationContext` and pass it at `observe-views.ts:3428`.
 - **Regression scenario (positive):** a live observation alert for soybean uses the soybean yield-ceiling × base-price value.
 - **Regression scenario (negative):** absent catalog, the constant fallback is used and marked as such in alert `data`.
+- **Re-verified (enhancement pass):** `observe-views.ts:3428` still calls
+  `pestObservationAlerts(state)` with no catalog, and the fallback
+  `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE` (`pests.ts:593`) is still used at
+  `:682-683`. (source-verified)
+
+---
+
+## Enhancement pass summary
+
+| ID | Disposition | Severity |
+|---|---|---|
+| WM-1 | Confirmed (fix improved) | Medium |
+| WM-2 | Confirmed | Medium |
+| WM-3 | Corrected (mechanism clarified; severity unchanged) | Medium |
+| WM-4 | Corrected (storage location fixed; severity unchanged) | Low |
+| WM-5 | Confirmed | Low |
+| WM-6 | Confirmed | Low |
+| WM-7 | Confirmed | Low |
+
+Counts: **5 confirmed / 2 corrected / 0 invalidated / 0 new**. All claims
+source-verified; runtime was not re-probed (fixed setup: seed 42, current
+ruleset, "standard diversified farm", 365 days).

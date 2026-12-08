@@ -29,7 +29,13 @@ is observable. The mismatch is semantic: retention grows with days since the
 ## Findings
 
 See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0,
-High 0, Medium 1, Low 2.
+High 0, Medium 2, Low 2.
+
+## Enhancement pass
+
+Verdict: Partially functional -> Partially functional (unchanged after re-verification).
+Counts: confirmed 3, corrected 0, invalidated 0, new 1 (NEW-01 Medium: the effective drainage coefficient never receives the current day, so controlled-outlet retention is frozen at 35%).
+Runtime not re-probed.
 
 ## Evidence setup
 

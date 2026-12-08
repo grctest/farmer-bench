@@ -38,3 +38,27 @@
 | committed-artifact | Apiary catalog JSON |
 | runtime-probed | None |
 | historical | None |
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified, no runtime):
+
+- F33-01: flat `(month - 1) * 30 + day` still in `bees.ts:678-687` and `observe-views.ts:2820-2829`;
+  the real calendar authority is `core/calendar.ts:105-114`, `:131-139`.
+- F33-02: `lastForageCutDay` writers remain `forage.ts:548-549` and `field-work.ts:1642-1643`.
+- F33-03: placement bloom test remains crop-id-only (`registry-livestock-bees-actions.ts:177-203`).
+- F33-04: no-seam hives keep `bloomMultiplier = 1`, `blooming = inNectarSeason`
+  (`bees.ts:1165-1191`).
+- F33-05: `BLOOM_CROPS` unchanged (`apiary-quality.ts:824-831`).
+- NEW-01: standing non-bloom field returns multiplier 1 with a dearth note
+  (`apiary-quality.ts:886-893`), consumed at `bees.ts:1187-1198`.
+
+Not re-verified: realized 365-day honey economics (runtime not re-probed; fixed setup would be seed
+42, current ruleset, "standard diversified farm", 365 days).
+
+Queries used: `lastForageCutDay`; `APIARY_BLOOM_CALENDAR|apiaryBloomActive|bloomBonusForField|BLOOM_CROPS|FORAGE_CUT_NECTAR_WINDOW_DAYS`;
+`dayOfYearFor|monthDayTo|runDayFromJanDayOfYear|function daysInMonth`;
+`export function honeyGradeFromHiveState`.
+
+Evidence classes: 6 source-verified (5 confirmed, 1 new); committed-artifact apiary catalog;
+0 runtime-probed; 0 historical.

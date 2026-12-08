@@ -20,6 +20,14 @@ paths, and the tool never publishes a forward threshold-day projection.
 **Technical result:** the treatment loop works; the advisory layer is inconsistent.
 **Economic result:** not re-probed; no fixed-seed profitability claim is made.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Re-derived against current `src/farmbench`: 3 findings confirmed, 1 corrected (F39-3 scope), 0
+invalidated, 1 new (NEW-01, Low). Mite growth, treatment, withdrawal, condemnation and sale-block
+mechanics re-verified in source; runtime not re-probed. See
+[verification.md](verification.md#enhancement-pass).
+
 ## Stages
 
 1. [Orientation](stage-1-orientation.md)

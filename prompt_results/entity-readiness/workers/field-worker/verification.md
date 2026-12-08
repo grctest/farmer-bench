@@ -31,3 +31,30 @@
 - source-verified: all findings and stage claims.
 - committed-artifact / runtime-probed: none.
 - historical: prior F-01..F-06 and food-bank caveats were treated as pointers only; not relied on.
+
+## Enhancement pass
+
+- **Re-verified (source-verified):**
+  - FLD-01: `onboardingRampDays` returns 0 at `skill >= 0.8` and adds 2 peak-phase days
+    (`engine/labour-ramp.ts:54-64`; constants `:5`, `:20`, `:23`); default hire skill 1
+    (`tools/registry/labor.ts:416`).
+  - FLD-02: `hireWorker` is an append (`engine/labour-management.ts:22-27`);
+    `hireMarketCandidate` is a seeded generator (`:717-770`); validation lives in the
+    `hire_worker` handler (`tools/registry/labor.ts:319-727`).
+  - FLD-04: `rollInjury` (`engine/labor-system.ts:212`), `rollWorkerIllness` (`:283`) and
+    `runNightDomainPasses` (`:487`) are not exported.
+- **Corrected:** FLD-03 - `spray` is a second hard specialty gate: `TASK_KIND_SPECS.spray`
+  carries `requiredCertifications` (`engine/task-assignments.ts:114-120`) and the cert branch
+  rejects a mismatched specialty (`:873-892`). Severity stays Low; only the scope sentence was
+  wrong.
+- **Invalidated:** none.
+- **Could not re-verify:** runtime behaviour, a 365-day field-worker run, second-season
+  durability, and field-worker profitability.
+- **Queries used:** grep for `skill`, `requiredCertifications`, `SPECIALTY_TASK_REQUIREMENTS`,
+  `VAGUE_HOURS_MULTIPLIER`, `soilTestTurnaroundDays|soilTestResultAvailable`,
+  `function rollInjury|function rollWorkerIllness|function runNightDomainPasses`; direct reads of
+  `engine/labour-ramp.ts`, `engine/labour-management.ts`, `engine/task-assignments.ts`,
+  `engine/labor.ts`, `engine/labor-system.ts`, `engine/soil-test.ts`, `engine/field-state.ts`,
+  `tools/registry/labor.ts`, `catalog/data/labour/labour.json`.
+- **Evidence-class summary:** source-verified for all re-checks; committed-artifact none;
+  runtime-probed none; historical none relied upon.

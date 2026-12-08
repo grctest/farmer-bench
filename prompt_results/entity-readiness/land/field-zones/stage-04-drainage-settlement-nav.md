@@ -31,8 +31,9 @@ Runtime **not re-probed**.
 ## Stage verdicts
 
 - **8 Drainage/water: functional (source)**; per-zone water is the field roll-up.
-- **11 Zonal settlement/NAV: partially functional.** No double count and
-  standard-neutrality hold; but the yield factor is applied on top of zone stand
-  values whose valuation may already embed zone potential, which cannot be
-  verified without a runtime probe (flagged for follow-up, not asserted as a
-  defect).
+- **11 Zonal settlement/NAV: partially functional.** No double count between
+  field and zone stands holds and standard-neutrality holds; but the enhancement
+  pass confirmed from source that the yield factor IS applied on top of zone
+  stand values that already embed zone potential (`crop-zones.ts:484-502` ->
+  `zone-nav.ts:70-73`), so this is now asserted as NEW-01, a High defect, not a
+  follow-up. Perennial zone value is not scaled, so the two asset classes differ.

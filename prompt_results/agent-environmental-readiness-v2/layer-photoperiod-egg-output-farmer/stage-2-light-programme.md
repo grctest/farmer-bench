@@ -23,7 +23,7 @@ Does the agent set light hours through a real tool with bounded cost and a persi
 - **Handler:** `setLayerLightProgram` (`src/farmbench/engine/poultry.ts:395`).
 - **Engine mutation:** validates `8 <= hours <= 18`, finds the first batch whose phase is `laying` or `rearing`, and writes `photoperiodHours`; returns `costCents: 0` (`src/farmbench/engine/poultry.ts:406-425`).
 - **Scheduler/Night caller:** direct `M/A/E` tool call; no work order.
-- **Persisted state/invariants:** `PoultryBatchState.photoperiodHours` is a bounded number on the batch; the 8-18 range is enforced at the handler, not by a separate invariant.
+- **Persisted state/invariants:** `PoultryBatchState.photoperiodHours` is a bounded number on the batch; the 8-18 range is enforced at the handler and mirrored by the persisted-state invariant at `src/farmbench/engine/state/invariants-livestock.ts:272-273`.
 - **Observation/alert:** status and alerts report the value and warn below 14 h (`src/farmbench/engine/poultry.ts:807-814`, `821-874`).
 - **Ledger/NAV:** no posting. `costCents` is zero and no energy, labour or equipment account is debited.
 - **Source symbols:** `setLayerLightProgram`; `LAY_LIGHT_HOURS_MIN` (8), `LAY_LIGHT_HOURS_MAX` (18), `STIMULATORY_LIGHT_HOURS` (14).

@@ -39,3 +39,31 @@ pragmatist stance, 365 days (730 for residual/re-sale/year-boundary).
   in the new year; no grade is cleared at rollover.
 - **Open assertion:** `field.deepCompaction` is read by scoring but never decayed at
   rollover (R5).
+
+## Enhancement pass
+
+Re-verified against current source on the enhancement pass (no runtime re-probe;
+no dispatcher probe authorized):
+
+- **Re-verified in source:** R1 (`shop.ts:357-370,407-447`,
+  `machinery-system.ts:1034-1055`), R2 (`sprayer-hygiene.ts:610-633,746-762`),
+  R3 (`waste-system.ts:172-190` and its four callers), R4
+  (`livestock-value.ts:204,233-241`), R5 (coupling: `scoring.ts:404`,
+  `soil-grading.ts:203`).
+- **New:** NEW-01 - `completeRepairJob` clears `outOfService`/`readyTick` but not
+  `workshopJobId`/`partsStatus`/`repairVendor`/`expressRequested`/`repairTimeDays`
+  (`shop.ts:423-438`), unlike `completeReadyRepairs`
+  (`machinery-system.ts:1045-1053`).
+- **Corrected:** none. **Invalidated:** none.
+
+Queries used:
+`grep function disposeRinsate|function cleanSprayer|contaminationByMachine|contaminationByField`,
+`grep function chargeWasteDuty|chargeWasteDuty\\(`,
+`grep function removeHeadAndValue`,
+`grep environmentalQualityBreakdown|RESIDUE_NAV_BUCKET_CAP_CENTS`,
+`grep partsStatus|workshopJobId|repairVendor`, plus reads of `sprayer-hygiene.ts`,
+`waste-system.ts`, `livestock-value.ts`, `scoring.ts`, `shop.ts` and
+`machinery-system.ts`.
+
+Evidence-class summary: all enhancement claims are **source-verified**; none are
+runtime-probed. Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.

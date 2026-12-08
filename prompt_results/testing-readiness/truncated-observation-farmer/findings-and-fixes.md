@@ -2,7 +2,7 @@
 
 Ranked by severity. Every finding is source-verified unless noted.
 
-## F46-1 (High) — `critical` alerts rank below `low`
+## F46-1 (High -> Low) — `critical` alerts rank below `low`
 
 - **Evidence class:** source-verified.
 - **File/symbol:** `src/farmbench/engine/observe-alerts.ts#alertPriority`
@@ -31,6 +31,25 @@ Ranked by severity. Every finding is source-verified unless noted.
   the first 25 and `X` is within the first 200 visible tool names.
 - **Negative regression:** with no critical alerts, ordering of equal-severity
   alerts stays id-stable (`byId`) and unchanged.
+- **Re-verified (enhancement pass):** `alertPriority` still returns `3` for
+  every unhandled severity (including `undefined`) at
+  `src/farmbench/engine/observe-alerts.ts:3518-3523`, and the same comparator is
+  still consumed at `observe.ts:3516-3519`, `prompt.ts:282` and
+  `prompt.ts:341` (also by the per-domain cap `capAlertsByPriority`,
+  `observe-alerts.ts:3483-3493`) (source-verified).
+- **Correction (re-graded High -> Low):** the claim that zone-stress and
+  pen-health alerts carry `severity: 'critical'` into this ranking does not hold
+  for the current tree. `AlertObservation.severity` is
+  `EventState['severity']`, i.e. `'low' | 'medium' | 'high'`
+  (`src/farmbench/engine/state/record-state.ts:136`), and `zoneBriefingAlerts`
+  maps `ZoneAlert` `critical` to `high` before alerts enter the observation
+  (`src/farmbench/engine/realism/zone-observation.ts:41-51`). The
+  `severity: 'critical'` hits at `zone-observability.ts:686,701` belong to the
+  distinct `ZoneAlert` type (`zone-observability.ts:481`), not to
+  `AlertObservation`. No current producer emits `critical` into
+  `alertPriority`, so the "critical is dropped first" impact is latent rather
+  than reachable; the ranking gap is kept as a Low-severity robustness defect
+  for a future producer. The proposed fix remains valid as defensive hardening.
 
 ## F46-2 (Medium) — prompt notice cap is newest-first, not severity/actionable
 
@@ -51,6 +70,11 @@ Ranked by severity. Every finding is source-verified unless noted.
   oldest; assert it survives the 25-cap.
 - **Negative regression:** 10 notices (below cap) render byte-identically to the
   current slice.
+- **Re-verified (enhancement pass):** the trim is still `value.notices.slice(-25)`
+  (`src/farmbench/providers/prompt.ts:688-695`), the observation notices are
+  id-sorted before it (`observe-views.ts:3541`), and the 100-cap is still
+  actionable-first with a pond priority slice (`observe-views.ts:3508-3541`)
+  (source-verified).
 
 ## F46-3 (Low) — doc links a non-exported constant
 
@@ -64,6 +88,9 @@ Ranked by severity. Every finding is source-verified unless noted.
   or change the doc to reference `visibleToolNames` instead.
 - **Positive regression:** `lat check` resolves the link.
 - **Negative regression:** none; the constant value is unchanged.
+- **Re-verified (enhancement pass):** `MAX_PROMPT_TOOL_NAMES = 200` is still
+  module-local (`const`, not exported) at `prompt.ts:210`, and
+  `lat.md/providers.md:61` still links it (source-verified).
 
 ## F46-4 (Low) — stale doc reference `lat.md/remediation-state.md`
 
@@ -77,6 +104,9 @@ Ranked by severity. Every finding is source-verified unless noted.
   the section; do not edit `lat.md` from this audit per the brief.
 - **Positive regression:** the reference resolves via `lat locate`.
 - **Negative regression:** none.
+- **Re-verified (enhancement pass):** a glob of `lat.md/*.md` still lists no
+  `remediation-state.md`; `lat.md/providers.md#Agent observability` exists at
+  `providers.md:53` (source-verified).
 
 ## F46-5 (Low) — prompt names the wrong owner for `availableToolsForState`
 
@@ -91,6 +121,10 @@ Ranked by severity. Every finding is source-verified unless noted.
   `src/farmbench/tools/registry.ts#availableToolsForState`.
 - **Positive regression:** `lat check` resolves the link.
 - **Negative regression:** none.
+- **Re-verified (enhancement pass, line corrected):**
+  `availableToolsForState` is now at `src/farmbench/tools/registry.ts:919`
+  (not `:747`), and `availableTools` is still exported from
+  `src/farmbench/runner/dispatcher.ts:1612` (source-verified).
 
 ## F46-6 (Low) — floor truncation is opt-in at the `buildDayPrompt` API
 
@@ -105,3 +139,24 @@ Ranked by severity. Every finding is source-verified unless noted.
 - **Positive regression:** calling `buildDayPrompt` with an oversized observation
   and no options still returns a floored, marker-bearing prompt.
 - **Negative regression:** a prompt that already fits is untouched.
+- **Re-verified (enhancement pass):** the floor cut is still guarded by
+  `options.minPromptChars !== undefined && options.minPromptChars > 0`
+  (`prompt.ts:870-892`); the provider session passes `minPromptChars: floorChars`
+  (`session.ts:596`) and is the only `buildDayPrompt` caller in `src`
+  (`session.ts:576`) (source-verified).
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| F46-1 | High | Corrected (High -> Low; impact latent, no `critical` `AlertObservation` exists) |
+| F46-2 | Medium | Confirmed |
+| F46-3 | Low | Confirmed |
+| F46-4 | Low | Confirmed |
+| F46-5 | Low | Corrected (current symbol location is `tools/registry.ts:919`, was `:747`) |
+| F46-6 | Low | Confirmed |
+
+Counts: confirmed 4, corrected 2, invalidated 0, new 0.
+
+Proposed fixes: all six remain valid as written; F46-1's fix is now defensive
+hardening rather than a reachable-impact fix.

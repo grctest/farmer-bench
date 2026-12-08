@@ -37,3 +37,30 @@
 
 seed 42, current ruleset, opening scenario `standard diversified farm`, horizon 365 days,
 runtime **not re-probed**.
+
+## Enhancement pass
+
+**Re-verified (source-verified):**
+
+- M-38-1 at `operations-log.ts:258-284`: the free-form branch (`workOrderId === undefined`) matches
+  on action + `targetId` only (`:268-274`), so one entry clears every matching completed order.
+- L-38-A at `operations-log.ts:75-85` (`appendOperationsLogEntry` capped at 120) and `:292-309`
+  (`operationsLogCoverage`): eviction can make a retained completed order due again.
+- L-38-B at `operations-log.ts:120-139` (present set only for entries with `workOrderId`) and
+  `:153-165` (`recordCompletedWorkOrder` dedupes by `workOrderId` only): a manual entry does not
+  suppress a machine entry.
+- Live wiring re-checked: `recordCompletedWorkOrder` from `engine/scheduler/index.ts:2345`,
+  `withAutoRecordedWorkOrders` from `tools/registry/scheduler.ts:1118`; `executeCommand`
+  intentional-unwired (`engine/commands.ts:1-4`, `validity/authority-map.ts:22-26`).
+- NEW-01: `fileOperationsLog` checks existence and operation only (`operations-log.ts:209-223`);
+  `records.ts:24-52` forwards `workOrderId` unvalidated.
+
+**What could not be re-verified:** runtime filing/verification behaviour and 365-day
+complete-record vs deliberate-gap economics; runtime was not re-probed (no probe authorized).
+
+**Queries used:** `grep` for `recordCompletedWorkOrder|withAutoRecordedWorkOrders`,
+`executeCommand`; direct reads of `engine/operations-log.ts` (all 324 lines),
+`tools/registry/records.ts`.
+
+**Evidence classes:** source-verified for all four findings; committed-artifact: none;
+runtime-probed: none; historical: M-38-1 (carried from the prompt's open list and re-derived).

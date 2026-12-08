@@ -19,6 +19,17 @@ feature `irrigation_pivot`) in FarmBench.
 
 Runtime behaviour was **not re-probed** (no dispatcher/harness run authorized).
 
+## Enhancement pass
+
+Re-verified every finding against current `src/farmbench` (same fixed setup;
+runtime not re-probed): **3 confirmed / 2 corrected / 0 invalidated / 1 new**.
+IRR-F01/F02 are the mortgage-lifecycle pair (canonical HP-01), IRR-F03 stays
+private-symbol drift, IRR-F04 is corrected (`capRate` is an optional caller
+input on the exported reserve function), IRR-F05 is corrected (the prompt note
+concerns cost-basis derivation, not tenure), and NEW-01 records the rent-auction
+reserve divergence from the catalog rent. Details in
+`findings-and-fixes.md`.
+
 ## Fixed evidence setup
 
 - Seed `42`, ruleset `standard`, opening scenario `standard diversified farm`,
@@ -35,5 +46,5 @@ Runtime behaviour was **not re-probed** (no dispatcher/harness run authorized).
 
 ## Findings
 
-- [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 1 High / 1 Medium / 3 Low
+- [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 1 High / 2 Medium / 3 Low
 - [verification.md](verification.md) — what was and was not verified

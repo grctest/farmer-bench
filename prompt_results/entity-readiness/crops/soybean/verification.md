@@ -68,3 +68,23 @@ Source (authoritative):
 ## Limits
 
 Line numbers are valid for this working tree at the time of the audit; a later refactor can move them. Where a symbol is cited without a line, the reason is that only its existence/callers were verified, not a stable line.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-only; no runtime probe):
+
+- `SBA-01`/`SBA-02`: traced `crop-zone-commit.ts:220-580`, `crop-zones.ts:466-573`, `:985-1164`; the zoned harvest path and the non-unique lot id persist; opening field is zoned (`scenario.ts:726-744`).
+- `SBA-03`: read `catalog/data/products/seed.json:37-52`; 1¢/seed.
+- `SBA-04`: read `nutrient-demand.ts:510-551`, `crop-nutrients.ts:320-399`; suppression and harvest exemption unchanged.
+- `SBA-05`: read `yield.ts:1-33`; no ceiling clamp.
+- `SBA-06`/`SBA-07`: read `markets-specialty.ts:240-364`, `:1080-1139`; off-type from seed purity only, crop scope only for florist/flower.
+- `SBA-08`: read `registry-work-order-harvest.ts:310-349`; window hard gate still excludes soybean.
+- `SBA-09`: grep `advanceStandDayWithClimate`, `lodgingLossFactor`; test-only wrapper and advisory label persist.
+- `SBA-10`: compared `REPLANT_TRIGGERS.soybean` (`timing-curves.ts:528-532`) with 140,000 x 0.875.
+- `SBA-11`: read `crop-quality.ts:2690-2749`; soybean test weight spans 58-64, only sorghum clamped.
+- `SBA-12`: read `drying.ts:88-100`.
+- `SBA-13`: grep `PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU`, `elevator_drying_fee_cents_per_bu_per_point`.
+- `SBA-14`: grep `specialtyIdentity` in `markets-specialty.ts` and `crop-completion-harvest.ts`; writes/merges only.
+- `SBA-15`: read `scheduler.ts:945-994`; follow-up order still zero-seed.
+
+Evidence classes in this pass: source-verified for every disposition; committed-artifact for catalog rows; runtime-probed: none. Not re-verified: any runtime outcome, terminal state or profitability - runtime not re-probed.

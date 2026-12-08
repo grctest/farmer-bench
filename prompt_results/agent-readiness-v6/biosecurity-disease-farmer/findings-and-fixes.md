@@ -1,6 +1,7 @@
 # Findings and fixes — biosecurity and reportable-disease farmer
 
 Ranked by severity. Counts: **Critical 0 · High 0 · Medium 5 · Low 2.**
+Enhanced counts: **Critical 0 · High 0 · Medium 6 · Low 2** (confirmed 6 / corrected 1 / invalidated 0 / new 1).
 
 The containment loop is genuinely wired; the findings are caller-trusted inputs and localized classification/cold-chain drift. All source-verified, none runtime-probed.
 
@@ -16,6 +17,8 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Positive regression:** Healthy herd + `report_disease pathogen=foot_and_mouth` → `PRECONDITION_FAILED`, no standstill, no indemnity.
 - **Negative regression:** Herd already infected with `foot_and_mouth` → order accepted and depopulation allowed.
 
+Re-verified (source-verified): `registry-livestock-followups.ts:397-419` still gates only `high_path_ai`, and `orderStandstill` still accepts any notifiable pathogen (`livestock-reportable.ts:208-217`). Fix assessment: needs improvement - the HPAI branch it tells you to mirror is itself bypassable (see NEW-01), so validate a persisted evidence artifact for every pathogen rather than copying the length check.
+
 ---
 
 ## BF-02 — Evasion fine is capped by cash and silently skipped at zero cash
@@ -27,6 +30,8 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Fix:** Post the fine as a receivable/`fines` debit that can drive cash negative (or a bounded debt), and post it from the Night sweep for any persisted evasion marker not yet fined, independent of a later sale.
 - **Positive regression:** Zero-cash farm makes an unreported HPAI move → `fines` debit 25,000c and a notice, even with no later sale.
 - **Negative regression:** The same movement id cannot be fined twice after a subsequent sale.
+
+Re-verified (source-verified): the fine is `min(25_000, max(0, cash))` and is skipped at zero cash (`livestock-sale-gate.ts:344-350`); the once-key is written only when a fine posts (`:368-378`); callers are the movement handler (`registry-livestock-followups.ts:272`) and the sale gate (`livestock-sale-gate.ts:678`). The fix is valid.
 
 ---
 
@@ -40,6 +45,8 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Positive regression:** HPAI order active, then `report_disease pathogen=respiratory` → HPAI zone radius and remaining days are preserved.
 - **Negative regression:** No active order → the new order is written unchanged.
 
+Re-verified (source-verified): `orderStandstill` still builds a fresh `HerdDiseaseState` and replaces `herd.disease` wholesale (`livestock-reportable.ts:245-253`). The fix is valid.
+
 ---
 
 ## BF-04 — Vaccine cold-chain efficacy never reaches the Night disease roll
@@ -51,6 +58,8 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Fix:** Pass `vaccineEfficacy(state)` into the `advanceHerdDisease` call in `advanceHerdForTick`.
 - **Positive regression:** Vaccine fridge with excursions → lower effective coverage and higher infection risk than a cold chain.
 - **Negative regression:** No excursions → efficacy 1, unchanged seeded draw.
+
+Correction (source-verified): `vaccineEfficacy(state)` is no longer read only by `herd-health-programme.ts:333`; current callers are `engine/herd-health-programme.ts:333`, `tools/registry/animal-care.ts:598` and `tools/registry/herd-work.ts:234` (they gate whether a vaccination is recorded, per `lat.md/livestock-systems.md:143`). The primary Night infection path is unchanged: `livestock-tick.ts:1102-1132` still omits `vaccineEfficacy`, so the core defect and the fix stand.
 
 ---
 
@@ -64,6 +73,8 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Positive regression:** Mastitis order + depopulate → rejected.
 - **Negative regression:** Live `foot_and_mouth` order + depopulate → accepted with 50% indemnity.
 
+Re-verified (source-verified): `standstillStatus.reportable` is still `isNotifiablePathogen` (`livestock-reportable.ts:300`), which includes the natural pathogens (`:33-38, 59-65`), and `depopulationPlan` accepts that as its reportable guard (`:333-341`). The fix is valid.
+
 ---
 
 ## BF-06 — `respiratory` is both a natural pathogen and a calibrated reportable
@@ -76,6 +87,8 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Positive regression:** `report_disease pathogen=respiratory standstillDays=5` echoes `standstillDays` as ignored.
 - **Negative regression:** `enteric` still honours the caller default path.
 
+Re-verified (source-verified): `respiratory` is still in both `REPORTABLE_PATHOGENS` (`:17-28`) and `NATURAL_NOTIFIABLE_PATHOGENS` (`:33-38`), so `calibratedReportable` is true for it (`:221-227`).
+
 ---
 
 ## BF-07 — Prompt-named design documents are absent
@@ -87,3 +100,36 @@ The containment loop is genuinely wired; the findings are caller-trusted inputs 
 - **Fix:** Restore current docs under `lat.md/` or update the reference list and mark archive copies historical.
 - **Positive regression:** Every named path resolves.
 - **Negative regression:** A link checker flags the missing path.
+
+Re-verified (source-verified): `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from the current `lat.md/` tree (glob of `lat.md/*.md`). The finding is a documentation-reference defect, not an engine defect.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 - HPAI report gate accepts any non-empty string as an "approved evidence artifact"
+
+- **Severity:** Medium (caller-trusted input; same class as BF-01)
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup` (`:402-419`).
+- **Why:** the HPAI branch only checks `evidenceArtifactId.length === 0`. The string is never looked up against persisted artifacts, so `evidenceArtifactId: "x"` on a healthy herd orders an HPAI standstill, which then satisfies the depopulation guards and pays 50% indemnity. The comment claims "an approved evidence artifact is the only admissible source", but no approval state is consulted.
+- **Fix:** resolve the id against the persisted approved-artifact collection (and the herd/pathogen it covers); refuse with `PRECONDITION_FAILED` when it is unknown, unapproved or mismatched.
+- **Positive regression:** Healthy herd + `report_disease pathogen=high_path_ai evidenceArtifactId=bogus` → `PRECONDITION_FAILED`, no standstill, no indemnity.
+- **Negative regression:** A genuinely approved artifact for that herd still allows the HPAI order and depopulation.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+| --- | --- |
+| BF-01 | Confirmed (source-verified); fix needs improvement (HPAI branch bypassable, NEW-01) |
+| BF-02 | Confirmed (source-verified) |
+| BF-03 | Confirmed (source-verified) |
+| BF-04 | Corrected (stale "read only by" claim; Night path still omits vaccine efficacy) |
+| BF-05 | Confirmed (source-verified) |
+| BF-06 | Confirmed (source-verified) |
+| BF-07 | Confirmed (source-verified) |
+| NEW-01 | New (Medium) |
+
+Counts: confirmed 6, corrected 1, invalidated 0, new 1.
+
+Fix assessments: BF-01 needs improvement (validate the artifact, NEW-01); BF-02 valid as written; BF-03 valid as written; BF-04 valid as written; BF-05 valid as written; BF-06 valid as written; BF-07 valid as written.

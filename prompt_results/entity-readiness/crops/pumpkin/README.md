@@ -55,3 +55,11 @@ No fixed-seed 365-day pumpkin run was executed. The catalog `25,000 lb/ac × 4¢
 - `stage-01-identity-catalog-discovery.md` … `stage-13-profit-invariants-repeatability.md`
 - `findings-and-fixes.md`
 - `verification.md`
+
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict:** Partially functional -> **Partially functional** (no change).
+- **Counts:** 7 confirmed / 1 corrected / 0 invalidated / 1 new.
+- `PK-04` was corrected: `get_field_status` now publishes `predictedHarvestMoisture`, but for produce it is the catalog fruit-water band, not a weather-driven drydown (`observability.ts:1151-1160`, `w3-read-tools.ts:147-164`).
+- New `NEW-01` (High): zoned pumpkin harvest bypasses the produce quality overlay, frost ceiling and holding-clock stamp.
+- All other original findings `PK-01`..`PK-08` reproduce against the current tree. No runtime probe was authorized.

@@ -36,3 +36,35 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not 
 
 Seven stage matrices, five findings, all source-verified. Counts: Critical 0, High 0, Medium 2,
 Low 3.
+
+## Enhancement pass
+
+Re-verified against current source (read/grep only, no runtime):
+
+- Quality tool: `src/farmbench/tools/registry/foundation.ts:728-850` (`forageIndex` call without
+  smoke at `:781-788`; `smokeTaintPct` published at `:836`).
+- Observation: `src/farmbench/engine/observe-views.ts:1749-1756` (cached smoke only),
+  `:2801-2814` (forage with smoke).
+- Tick: `src/farmbench/engine/bees.ts:971-981` (system runs every tick), `:1041-1045` (smoke
+  resolution incl. event fallback), `:1200-1208` (forage), `:1392` (storage/taint settlement).
+- Taint settlement: `src/farmbench/engine/bees-winter-storage.ts:90-106`;
+  `src/farmbench/engine/apiary-quality.ts:62-90` (`smokeForageFactor`, `smokeHoneyTaintRisk`),
+  `:127-170` (`honeyGrade`), `:398-448` (`forageIndex`).
+- Phase clock: `src/farmbench/engine/clock.ts:4,86-97` (four phases per day).
+- Apiary gating: grep for `workWindowGate` in `src/farmbench/tools/livestock/*bees*.ts` and
+  `registry-apiary-harvest.ts` (none).
+- Grain label: `src/farmbench/engine/bin-entry.ts:374`,
+  `src/farmbench/engine/infrastructure-assets.ts:2251`,
+  `src/farmbench/engine/grade-discounts.ts:43`.
+- Design docs: `lat.md/weather.md`, `lat.md/events-markets.md`, `lat.md/livestock.md`,
+  `lat.md/environmental-systems.md` via scoped grep.
+
+Queries used (grep tool, scoped to `src/farmbench` or `lat.md`): `forageIndex(`, `smokeIndex`,
+`smokeTaintPct`, `smokeHoneyTaintRisk`, `settleApiaryWinterAndStorage`, `createApiarySystem`,
+`workWindowGate`, `workWindow`, `smoke_damaged`, `ventilationOn`, `smoke` in `lat.md`.
+
+What could not be re-verified: realised smoke days and the resulting honey loss or profit for a
+fixed seed (runtime not re-probed; no dispatcher probe authorized).
+
+Evidence-class summary: all material enhancement claims source-verified with file:line; no
+committed-artifact, runtime-probed or historical claims added.

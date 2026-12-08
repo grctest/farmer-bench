@@ -13,9 +13,19 @@ stance `pragmatist`, horizon 365 days (730 for rotation/Fusarium and year-bounda
 
 ## Overall verdict
 
-**Partially functional.** Technical: the malting-grade gate, germination decay, Fusarium timing and
-the grain profile are wired. Economic: the 95 bu/ac lot at 450¢/bu and the malting premium cannot be
-asserted without a dispatcher probe.
+**Partially functional -> Partially functional** (unchanged; economic result still not probed).
+Technical: the malting-grade gate, germination decay, Fusarium timing and the grain profile are wired.
+Economic: the 95 bu/ac lot at 450¢/bu and the malting premium cannot be asserted without a dispatcher
+probe.
+
+### Enhancement pass
+Re-verified against current source: 1 confirmed, 1 corrected, 0 invalidated, 0 new.
+- B1 corrected: `MALTING_PROTEIN_BAND_PCT` is `{ min: 9, max: 12.5 }`
+  (`src/farmbench/engine/crop-quality.ts:1862`), so the `crop-nutrients.ts:130` comment is right
+  and the plan-stated 11.5–13.5% band is the stale text.
+- B2 confirmed: the 12/5/1 step (`crop-quality.ts:2145-2153`) is also re-derived at settlement
+  from holding days (`crop-quality.ts:2322-2333`).
+Runtime behaviour was not re-probed (seed 1 / standard / 365-730 days).
 
 ## Key source-verified anchors
 

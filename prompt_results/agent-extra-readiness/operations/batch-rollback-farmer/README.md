@@ -4,7 +4,11 @@ Lens: a failed batch restores every mutable seam that the snapshot actually capt
 
 ## Overall verdict
 
-**Partially functional.** The transactional batch path is real and wired: `invokeBatch` snapshots, restores on the first failed step, breaks before later calls, and rewrites earlier envelopes to a restored state hash/NAV. One mutable session seam (`harnessErrors`) is not captured, and one captured-by-reference seam (`run`) is only correct under the engine's immutable-state convention.
+**Partially functional -> Partially functional (unchanged).** The transactional batch path is real and wired: `invokeBatch` snapshots, restores on the first failed step, breaks before later calls, and rewrites earlier envelopes to a restored state hash/NAV. One mutable session seam (`harnessErrors`) is not captured, one captured-by-reference seam (`run`) is only correct under the engine's immutable-state convention, and the transcript is restored by length only, so a trimmed transcript cannot roll back.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed). Counts: **3 confirmed / 0 corrected / 0 invalidated / 1 new**. Findings: [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary). The verdict is unchanged; F09-1..3 were confirmed with their fixes, and NEW-01 was added (canonical: `concurrent-rollback-snapshot-farmer#F15-2`).
 
 **Technical result:** rollback of the captured seams (round counters, reflection state, failure/lock maps, idempotency, transcript lengths, grid store, checkpoint) is implemented and live.
 **Economic result:** a failed batch returns the envelope NAV/state hash to the pre-batch values, so no phantom gain is booked; failure counts and three-strike locks intentionally survive (documented), so a failed batch still costs strikes.

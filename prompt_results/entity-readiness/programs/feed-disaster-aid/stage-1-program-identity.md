@@ -40,6 +40,7 @@ engine, and a caller-supplied rate is never read.
 ## Notes
 
 `DISASTER_PROGRAMS.feed_disaster` (`programs.ts:88-100`) is no longer reachable from
-`apply_grant` because of the explicit `UNSUPPORTED` gate at `programs.ts:299-315`; it is a
-dead definition (recorded as FD-05 Low), but the constants it references remain the live
-authority for the claim path.
+`apply_grant` because of the explicit `UNSUPPORTED` gate at `programs.ts:299-315`, but it
+is not dead: `close_program_documents` reads it at `programs.ts:1301-1303` to derive
+required documents (FD-05, corrected in the enhancement pass). The constants it
+references remain the live authority for the claim path.

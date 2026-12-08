@@ -13,7 +13,7 @@ Covers section-3 stages 3 and 4. Evidence setup: seed `42`, current ruleset, "st
 - `wildlifeFieldFactor` (`wildlife.ts:506`) returns exactly 1 without a seam or a planted stand (`wildlife.ts:514`).
 - With a seam it sums `pressure x damagePerAnimalDay x remainingEfficacy`, capped at 0.18 (`wildlife.ts:517-531`).
 - Called at `src/farmbench/engine/agronomy.ts:1661` as the trailing `wildlifeFactor` of `fieldPestQuality` (`agronomy.ts:984`, `1025-1026`); `pestQ` enters `advanceStage` (`agronomy.ts:2026`), `dailyQualityProduct` (`src/farmbench/engine/phenology.ts:740-778`) and `cumulativeQuality`, which drives yield (`src/farmbench/engine/crop-zones.ts:1078`), test weight/grade (`src/farmbench/engine/crop-completion.ts:575-579`) and valuation. Damage therefore reaches persisted yield/quality.
-- **Window mismatch:** `wildlifeVulnerableOnDay` (`wildlife.ts:488`) requires `clock.day <= vulnerableToDay (=150)`, while `wildlifePressure` is non-zero through day 210. Days 151-210 show goose pressure to scouting (and feed the install decision's `targetObservedPressure`) but can never cause damage. See finding WLD-goose-M4.
+- **Window mismatch:** `wildlifeVulnerableOnDay` (`wildlife.ts:488`) requires `clock.day <= vulnerableToDay (=150)`, while `wildlifePressure` is positive through day 209. Days 151-209 (59 run days; the original text said 151-210) show goose pressure to scouting (and feed the install decision's `targetObservedPressure`) but can never cause damage. See finding WLD-goose-M4.
 
 ## Evidence matrix
 

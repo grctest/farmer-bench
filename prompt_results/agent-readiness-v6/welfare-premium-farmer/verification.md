@@ -51,3 +51,40 @@ dispatcher probe (none authorized).
 
 Source arithmetic can prove a defect or an economic bound (the +8%/-10% premium spread) but cannot
 prove a dispatcher path succeeds.
+
+## Enhancement pass
+
+Re-verified against current source (seed 42 setup recorded; runtime **not re-probed**, no
+dispatcher probe authorized):
+
+- WP-50-A confirmed: `farmMeetsWelfareStandard` gates only certification
+  (`certifications.ts:395`); the processor path gates on the per-herd score
+  (`registry-livestock-depth.ts:582`) and only reports the farm flag (`:871`);
+  `livestockSaleGate` has no welfare branch (imports `procedureSaleMultiplier` at
+  `livestock-sale-gate.ts:45`). Fix flagged Needs improvement because the gate is shared with
+  product outlets.
+- WP-50-B confirmed by arithmetic: `WELFARE_MAX_PREMIUM = 0.08` and the multiplier is 0.9 at score
+  0, 1.0 at 50, 1.08 at 100 (`livestock-welfare.ts:27-30`, `:77-93`).
+- WP-50-C confirmed: `DELIVERY_WELFARE_FLOOR` aliases the canonical minimum
+  (`livestock-processing.ts:481`, `livestock-constants.ts:7`); no `PROCESSOR_WELFARE_MINIMUM`
+  remains.
+- WP-50-D corrected: `farmMeetsWelfareStandard` is `belowStandardCount === 0`
+  (`livestock-welfare.ts:280`, `:286-288`), not a head-weighted average; only the flag-vs-per-herd
+  premium mismatch remains.
+- NEW-01: `herdWelfare`'s space score uses `HERD_HOUSING_CAPS` (`livestock-welfare.ts:101-110`);
+  `checkHousingCapacity`/`housingOccupancy` (`housing.ts:564-601`) are enforced only at move time
+  (`registry/housing.ts:395`, `registry-livestock-sales.ts:1768`, `poultry.ts:357`), so assigned
+  housing capacity never reaches the welfare index.
+
+Could not be re-verified without a run: a profitable welfare season, band-to-revenue deltas under
+seed 42, and dispatcher acceptance of every alias.
+
+Queries used: `farmMeetsWelfareStandard|welfarePremiumMultiplier|WELFARE_MINIMUM_STANDARD|DELIVERY_WELFARE_FLOOR|PROCESSOR_WELFARE_MINIMUM`;
+`checkHousingCapacity`; `HERD_HOUSING_CAPS`; `priorCropHistory` (ruled out for this lens). Direct
+reads of `engine/livestock-welfare.ts`, `engine/housing.ts:150-660`,
+`engine/livestock-health.ts:380-465`, `tools/livestock/registry-livestock-depth.ts:540-630,
+840-900`, `engine/livestock-sale-gate.ts:1-120`, `engine/livestock-constants.ts:1-60`, and
+`prompts/scenario-prompts/50-welfare-premium-farmer.md`.
+
+Evidence-class summary: source-verified for every disposition; no new committed-artifact,
+runtime-probed or historical claims.

@@ -1,6 +1,6 @@
 # Findings and fixes — controlled-drainage-retention farmer
 
-Counts: Critical 0, High 0, Medium 1, Low 2.
+Counts: Critical 0, High 0, Medium 2, Low 2 (original Medium 1 plus NEW-01).
 
 ## FB-CD-01 [Medium] — Retention models controlled drainage, not a blocked outlet
 
@@ -22,6 +22,10 @@ Counts: Critical 0, High 0, Medium 1, Low 2.
   higher on day 20 than day 2.
 - **Negative regression:** free outlet → retention exactly 0; unblocked →
   no retention from blocking.
+- **Re-verified:** `controlledDrainageRetention` returns `min(0.6, 0.35 + min(age,30)/100)` for controlled
+  mode only (`water-operations.ts:712-715`), blocked multiplies by `0.25` (`tile-drainage.ts:192`)
+  (source-verified). Fix is a product decision and valid as written; see NEW-01 for the current-day bug in
+  the effective-coefficient consumer.
 
 ## FB-CD-02 [Low] — No fixed-seed open-vs-retained counterfactual
 
@@ -33,6 +37,9 @@ Counts: Critical 0, High 0, Medium 1, Low 2.
   reports trafficable days, yield and NAV.
 - **Positive regression:** wet seed → free outlet has more workable days.
 - **Negative regression:** dry seed → identical outcomes.
+- **Re-verified:** no such paired lens exists in `COUNTERFACTUAL_LENSES`/`COLD_START_LENSES` or the scripted
+  scenarios (grep `outletBlocked|outletControl` finds no counterfactual); path to NAV is indirect
+  (source-verified).
 
 ## FB-CD-03 [Low] — Ponding observation ignores outlet management
 
@@ -47,3 +54,45 @@ Counts: Critical 0, High 0, Medium 1, Low 2.
   `drainedShare` term.
 - **Positive regression:** same field, blocked outlet → ponding estimate rises.
 - **Negative regression:** as-new free outlet → unchanged from today.
+- **Re-verified:** `wetSpotPondingDays` uses the design coefficient at `:348` (source-verified).
+- **Improved fix:** fix NEW-01 first or pass the clock day in; otherwise switching to the effective
+  coefficient bakes in a frozen 35% retention and still does not reflect the growing share. Then the
+  positive regression holds for both blocked and controlled outlets.
+
+## New findings (enhancement pass)
+
+### NEW-01 [Medium] — Effective drainage coefficient freezes controlled-outlet retention at 35%
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/tile-drainage.ts:8-18` (`outletControlFactor`), `:185-203`
+  (`effectiveDrainageCoefficientMmPerDay`), `:491-496` (`tileBlowoutProbability`).
+- **Why:** `effectiveDrainageCoefficientMmPerDay(field)` calls `outletControlFactor(field)` with no
+  `currentDay`, so `controlledDrainageRetention` receives `field.outletSetDay ?? 0` as "today" and always
+  computes age 0 → retention 0.35. The advertised growth to 0.6 with days since setting is therefore
+  invisible to every consumer of the effective coefficient (night drainage capacity, ponding,
+  blowout probability), while the per-field weather tick passes the real `clock.day`
+  (`agronomy-field-weather.ts:308-311`) and applies the growing value. Two different retention numbers
+  for the same field on the same day.
+- **Exact fix:** thread the current day (or the `SimClock`) through `effectiveDrainageCoefficientMmPerDay`
+  and `tileBlowoutProbability` to `outletControlFactor`, with one default only for pure callers. Add a test
+  that effective flow falls as a controlled outlet ages.
+- **Positive regression:** controlled outlet at day 20 yields a lower effective coefficient than at day 2.
+- **Negative regression:** a free outlet and an unset `outletSetDay` behave exactly as today.
+
+## Enhancement pass summary
+
+| Finding | Disposition | Note |
+|---|---|---|
+| FB-CD-01 | Confirmed | Controlled grows; blocked is a fixed 0.25 derate. |
+| FB-CD-02 | Confirmed | No paired seeded counterfactual. |
+| FB-CD-03 | Confirmed | Design coefficient at `tile-drainage.ts:348`; improved fix depends on NEW-01. |
+| NEW-01 | New (Medium) | `effectiveDrainageCoefficientMmPerDay` never sees the current day, so retention is frozen at 0.35. |
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
+Fix assessments: FB-CD-01 valid (product decision between unified semantics and renamed lens). FB-CD-02 valid.
+FB-CD-03 needs improvement - it depends on NEW-01, otherwise it bakes a frozen 35% into the ponding estimate.
+NEW-01 valid.
+
+Collisions: FB-CD-03 and NEW-01 both touch the effective-coefficient reader; land NEW-01 first. FB-CD-01's
+semantics change also affects `tileBlowoutProbability`, which reads the same retention helper.

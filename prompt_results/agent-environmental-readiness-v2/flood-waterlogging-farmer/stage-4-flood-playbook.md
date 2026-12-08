@@ -15,7 +15,7 @@ Question: are emergency playbooks exposed and do they actually change state?
 
 ## What is broken or missing for an AI agent
 
-- Opening an incident is manual (`open_incident`); the agent must recognize flooding and choose to open it. There is no automatic flood-incident creation in the ordinary single-lens path, so a passive agent never sees a playbook.
+- Opening an incident is manual (`open_incident`); the agent must recognize flooding and choose to open it. There is no automatic flood-incident creation in the ordinary single-lens path, so a passive agent never sees a playbook. [Enhancement pass: INVALIDATED - the event engine auto-opens a flood incident and notice when a flood event triggers, `src/farmbench/engine/events.ts:1096-1137`.]
 - The flood magnitude (`EVENT_MAGNITUDES.flood`, `src/farmbench/engine/events-breadth.ts:26`, provisional band 0.65-1.25) feeds event severity but is not tied to pond depth or drainage load, so the playbook urgency and the physical ponding can disagree.
 - The flood playbook's actions (`pump`, `sandbag`) are priced but do not visibly reconnect to field pond depth or tile state.
 

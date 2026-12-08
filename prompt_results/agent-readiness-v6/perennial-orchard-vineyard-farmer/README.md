@@ -14,6 +14,8 @@ block within one 365-day scored season.
 
 ## Overall verdict: **Partially functional**
 
+Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Counts: confirmed 1, corrected 0, invalidated 0, new 2. Runtime not re-probed.
+
 Technical support: establishment, care, harvest, sale and exit are source-wired with
 NAV, quality and lien gates. The persona is structurally constrained: for apple,
 grape, peach and cherry the bearing age exceeds the 365-day horizon, so no harvest
@@ -39,9 +41,9 @@ Verification: [verification.md](verification.md)
 
 ## Finding summary
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 1 |
-| Medium | 0 |
-| Low | 0 |
+| Severity | Count | After enhancement pass |
+| --- | --- | --- |
+| Critical | 0 | 0 |
+| High | 1 | 1 (F17-A, confirmed) |
+| Medium | 0 | 0 |
+| Low | 0 | 2 (NEW-01, NEW-02) |

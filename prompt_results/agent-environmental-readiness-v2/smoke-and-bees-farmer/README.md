@@ -17,6 +17,11 @@ paid mitigation. The gaps are that apiary direct actions are not gated by the sm
 (only field work orders are), and the `get_apiary_quality` forage readout omits smoke while the
 observation includes it.
 
+**Original verdict -> enhanced verdict: Partially functional -> Partially functional.** The
+enhancement pass re-confirmed all five findings, corrected none, invalidated none, and added one
+new Medium: smoke taint and its health debit accrue per phase tick (4x per day) because the apiary
+tick runs all four phases. Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.
+
 **Technical result:** smoke affects bees, honey grade and forage; apiary labor is not restricted.
 **Economic result:** not re-probed; no fixed-seed profitability claim is made.
 

@@ -26,13 +26,17 @@ condition at a resale-basis cost, posts one repairs/cash ledger pair
 (`:520-537`) and clears `constructReady` (`:514`), so a second claim cannot
 re-mint condition from the same construct order.
 
-**Medium finding FTW-01:** the handler refuses with `PRECONDITION_FAILED`
-unless there is a *completed loader construct work order* bound to that
-structure (`machinery-repair.ts:430-469`). Yet the water-failure notice tells
-the agent "water_system failed; use repair_structure"
+**Low finding FTW-01 (corrected from Medium):** the handler refuses with
+`PRECONDITION_FAILED` unless there is a *completed loader construct work order*
+bound to that structure (`machinery-repair.ts:430-469`). Yet the water-failure
+notice tells the agent "water_system failed; use repair_structure"
 (`livestock-tick.ts:438`). The advertised recovery tool therefore cannot run
 until the agent first starts and activates a `construct` work order with a
 loader. The prerequisite is real but the alert does not disclose it.
+Enhancement note: the livestock water tool's `repair` action repairs the water
+system directly to condition 100 without a construct order
+(`registry-livestock.ts:2311-2362`), so the notice is imprecise rather than a
+dead end; severity corrected Medium -> Low.
 
 ## Stage 8 — Winter, cold and storm
 
@@ -61,6 +65,6 @@ loader. The prerequisite is real but the alert does not disclose it.
 
 | Stage | Verdict | Reason |
 |---|---|---|
-| 7 Repair | Partially functional | repair works once, but the construct prerequisite is undisclosed (FTW-01) |
+| 7 Repair | Mostly functional | repair works once; the notice is imprecise (FTW-01, Low) and the water tool has a direct repair action |
 | 8 Winter/storm | Fully functional | freeze, heater, flood protection and storm damage are live |
 | 9 Interaction | Fully functional | dry tank and failed water are consequential with specific messages |

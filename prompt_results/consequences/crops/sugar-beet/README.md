@@ -19,7 +19,12 @@ and the following-field plow/rotation legacy. Source-first against
 - **runtime-probed** — none in this report.
 
 ## Overall verdict
-**Partially functional.**
+**Partially functional.** (`original verdict -> enhanced verdict`: Partially functional -> Partially functional.)
+
+Enhancement pass: 1 confirmed / 2 corrected / 0 invalidated / 2 new. The new Critical is that the
+default zoned harvest path bypasses sugar-beet lift settlement (lifter scope, tare, sucrose/tare
+grade, frost, storability); SB-03's value-factor question is now resolved in source (capped at the
+grade-adjusted quote). No runtime was re-probed.
 
 The sugar-beet loop is real and well-instrumented on the core axes: planting
 timing, calibrated late-planting loss, final-planting void, harvest lifter

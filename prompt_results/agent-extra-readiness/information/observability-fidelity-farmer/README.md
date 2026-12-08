@@ -6,6 +6,10 @@ Audit of the narrow lens: **fidelity levels edit only the prompt/read view and n
 
 **Partially functional.** The view-only guarantee for canonical state holds on every traced path: `applyObservability` and `applyAgentObservability` are pure, return new objects, and are only consumed by prompt building and read-result projection. Two presentation defects were found: the `delayed` level leaves `noticeCount` stale, and the `full` level emits no `observability.reportKey`, so fidelity-grouped results cannot identify full runs. Read-tool payloads are fidelity-projected by design (documented), so the stricter "byte-identical payloads" expectation is not met even though canonical state is untouched.
 
+### Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**. All five original findings re-derived from current source and confirmed (5 confirmed, 1 corrected scope on F-10-01, 0 invalidated, 1 new Low: `missing` omits records per tick so delta mode reports phantom changes). F-10-02's proposed metadata-on-`full` option would change prompt goldens; a side channel is the safe fix. See [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary) and [verification.md](./verification.md#enhancement-pass).
+
 ## Technical vs economic result
 
 - Technical: canonical-state fidelity isolation **passes**; prompt/read-view consistency **partially passes** (2 Medium/Low defects).

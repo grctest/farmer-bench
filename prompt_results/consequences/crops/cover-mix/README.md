@@ -39,5 +39,14 @@ no-sale guard; the two termination paths differ in whether the service credit po
 Sound for the service credit once-per-field-year watermark; the intercrop-path
 credit asymmetry is an economic gap.
 
+### Enhancement pass
+- Overall verdict: **Partially functional -> Partially functional** (unchanged).
+- Finding counts: **2 confirmed / 0 corrected / 0 invalidated / 1 new** (see
+  `findings-and-fixes.md#Enhancement pass summary`).
+- Material delta: the zoned `terminate_cover` path also never posts the 5,000¢/ac
+  service credit (`crop-zone-commit.ts:580-589` -> `terminateZoneCover`), so C-01's
+  fix must be a single watermarked helper shared by the whole-field, intercrop and
+  zoned paths (NEW-01). No runtime probe was run.
+
 ## Files
 `gate-01..gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

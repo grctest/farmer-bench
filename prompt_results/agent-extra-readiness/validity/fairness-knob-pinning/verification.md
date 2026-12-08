@@ -33,3 +33,31 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days - not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no dispatcher probe, no `bun test`, no
+provider, no lat CLI):
+
+- `FairnessModelEvidence` (`src/farmbench/validity/gates.ts:51-64`),
+  `evaluateFairness` (`:654-743`), `knobsPresent` (`:688-699`), the commitment/rules/
+  scoring bindings (`:681-721`) and `ValidityVerifiers` (`:100-125`).
+- V12 appended only when disclosure exists (`:540-551`); `evaluateDisclosure` (`:611-651`);
+  `STRICT_RELEASE_GATE_IDS` (`:301-315`); `validityEvidenceComplete`
+  (`src/farmbench/validity/evidence.ts:374-383`).
+- `assertFairnessSettings` (`src/farmbench/validity/disclosure.ts:223-251`) and
+  `buildSeedDisclosure` (`:135-150`) have no production caller; `buildSeedDisclosure` is
+  used only by `tests/unit/validity/scoring-validity.test.ts:52,307,561`, and
+  `assertFairnessSettings` has no consumer at all.
+- `promptParityGate` (`src/farmbench/validity/disclosure.ts:161-175`) and
+  `detectAdapterDrift`'s catalog dimension (`src/farmbench/validity/bundles.ts:99,106,113`;
+  `lat.md/validity-evidence.md:45`).
+
+Could not verify: whether a season run emits the fairness evidence (no 365-day run), so
+stage 8 stays "Not verifiable". Queries used: `assertFairnessSettings|buildSeedDisclosure|promptParityGate`
+over `src/` and `tests/`, `detectAdapterDrift|catalog` over `bundles.ts`, plus reads of
+`gates.ts`, `disclosure.ts`, `bundles.ts`, `evidence.ts` and `publish-gate.ts`.
+
+Evidence-class summary: all enhancement claims are source-verified; nothing was
+runtime-probed. Dispositions: 4 confirmed, 2 corrected (F-02-03, F-02-04), 0 invalidated,
+0 new.

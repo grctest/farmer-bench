@@ -37,3 +37,27 @@
 - committed-artifact: none relied upon.
 - runtime-probed: none.
 - historical: none relied upon.
+
+## Enhancement pass
+
+Re-verified from current source (no runtime probe, no lat CLI, no dispatcher probe):
+
+- LL-01 **Confirmed** - `src/farmbench/engine/lease-shared.ts:11`, `catalog/data/community/landlords.json:5-8`, `src/farmbench/engine/reputation.ts:173-186`.
+- LL-02 **Confirmed** - `catalog/data/negotiation/profiles.json:34-48` still has 5 rounds, 1%/1%, 35% weight, 8% spread, 14-day expiry.
+- LL-03 **Corrected** (Low) - `lease_pasture` (`src/farmbench/tools/registry/leases.ts:1195-1384`) prices grazing per acre/AUM, binds `pastureFieldId` and writes `pastureAcres`/`forageKgHa`; cash settlement shares the fixed branch by design (`src/farmbench/engine/lease-engine.ts:44-48,557-562`).
+- NEW-01 **New** (Medium) - `renewLeasesOnNoticeDay` passes `cashCents >= 0` and a constant-true obligations flag into `landlordStandingDelta` (`src/farmbench/engine/lease-engine.ts:1405-1429`; `src/farmbench/engine/lease-shared.ts:52-59`), so renewal standing is a solvency proxy and the `-1` branch is unreachable. Canonical entry: `landlord-hansen` NEW-01.
+
+Could not re-verify: conservation clawback posting end to end, landlord-triggered event
+mutation, invariant rejection of duplicate/vanished obligations, runtime success and second-cycle
+durability (not re-probed).
+
+Queries used in this pass: `grep` for `landlordStandingDelta|leaseRentMultiplier|landlordReputationScore`,
+`adjustReputation\(|recordLandlord|landlordReputationKey`, `grazing`, `conservationRestriction`,
+`crpEnrollmentEffects|landlordConsented` and `landlordStandingView|landlordStatus|get_landlord|landlordView`;
+direct reads of `engine/lease-shared.ts`, `engine/lease-engine.ts` (`:495-604`, `:640-759`,
+`:1100-1479`, `:1700-1779`), `engine/finance/obligations-night.ts` (`:320-503`),
+`tools/registry/community.ts` (`:1615-1724`), `tools/registry/leases.ts` (`:1195-1384`),
+`engine/programs.ts` (`:700-789`) and `engine/scoring.ts` (`:250-264`, `:444-458`).
+
+Evidence-class summary for the pass: source-verified for every disposition; committed-artifact,
+runtime-probed and historical none. Counts: 2 confirmed / 1 corrected / 0 invalidated / 1 new.

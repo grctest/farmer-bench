@@ -17,7 +17,7 @@
 
 | # | Stage | Verdict | Headline |
 |---|-------|---------|----------|
-| 01 | Identity, catalog and discovery | Partially functional | Identity and 90 lb/ac resolve; `fs25_reference` provenance is labelled; final-planting day not surfaced. |
+| 01 | Identity, catalog and discovery | Partially functional | Identity and 90 lb/ac resolve; `fs25_reference` provenance is labelled; final-planting day is now surfaced by `get_crop_guide` (B-05 invalidated). |
 | 02 | Site and soil | Partially functional | Shared soil/rotation pressure path; Fusarium host group present; no barley-specific display proof. |
 | 03 | Nutrition | Partially functional | N/P/K uptake wired; `barleyProteinPctFromNitrogen` only recorded on fertilize passes. |
 | 04 | Weather and climate | Partially functional | 4/28/1100 GDD, small-grain Ky, crusting/heat/frost helpers; Fusarium humidity gate not verified. |
@@ -37,7 +37,7 @@
 - **B-02 (Medium)** Malting germination is `resolvedSeedGerminationPct` of the planted seed lot, not the harvested grain's germination. `src/farmbench/engine/crop-completion-harvest.ts:755`, `src/farmbench/engine/crop-completion.ts:380`.
 - **B-03 (Medium)** Protein is only recorded when N is applied to a barley stand (`isNitrogen && field.cropStand?.cropId === 'barley'`); pre-plant N or adequate soil N without a fertilize pass leaves `proteinInputs` undefined and forces feed at a 0.7 value factor. `src/farmbench/engine/crop-operations.ts:573`, `src/farmbench/engine/crop-completion-harvest.ts:790`.
 - **B-04 (Medium)** Barley test-weight grade floor is `base−2 = 46 lb/bu`, below the published 48 lb/bu band. `src/farmbench/engine/crop-quality.ts#grainTestWeightBand`.
-- **B-05 (Low)** `get_crop_guide` does not publish barley's day-125 final-planting deadline. `src/farmbench/tools/registry/observability.ts` `get_crop_guide`.
+- **[INVALIDATED] B-05 (Low)** ~~`get_crop_guide` does not publish barley's day-125 final-planting deadline.~~ Current source publishes `finalPlantingDay` for every crop (`src/farmbench/tools/registry/observability.ts:1787`).
 
 ## Documents
 
@@ -56,3 +56,7 @@
 - `stage-13-profit-invariants-repeatability.md`
 - `findings-and-fixes.md`
 - `verification.md`
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional** (technical) / economic viability not established. Re-verification against current source: 6 confirmed / 0 corrected / 1 invalidated / 0 new. B-05 is invalidated because `get_crop_guide` now publishes `finalPlantingDay` for every crop (`observability.ts:1787`); B-01/B-02/B-03/B-04/B-06 were re-confirmed at their current lines, with the B-01 and B-04 fixes tightened for regression safety. Runtime not re-probed.

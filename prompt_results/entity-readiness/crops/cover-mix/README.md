@@ -8,6 +8,12 @@
 - **Economic result:** Not established. There is no sale revenue by design; the economics are the service credit + N + rotation carry. No fixed-seed run was performed, so the net economic effect on the following crop is not verified.
 - **Runtime:** `not re-probed` everywhere.
 
+## Enhancement pass
+
+- **Verdict:** Partially functional (technical) / Not verifiable (economic) -> unchanged.
+- **Counts:** 6 findings - 6 confirmed, 0 corrected, 0 invalidated, 0 new.
+- Every finding was re-derived against current source; no runtime probe was authorised or performed.
+
 ## Stage matrix
 
 | # | Stage | Verdict | Gate summary |

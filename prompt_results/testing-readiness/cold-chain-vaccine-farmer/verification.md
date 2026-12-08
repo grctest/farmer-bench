@@ -34,3 +34,31 @@ Seed 42, current ruleset (`realism_v1`, single mode), opening scenario "standard
 | Failed roll leaves no record | source-verified |
 | Status readout hides cold-chain truth and counts ineffective doses | source-verified |
 | Downstream disease hit moves NAV | source-verified |
+
+## Enhancement pass
+
+Re-verified against current source under the same fixed setup (seed 42,
+`realism_v1`, "standard diversified farm", 365 days). No runtime was run.
+
+- `vaccineEfficacy` unchanged (`vaccine-efficacy.ts:6-9`); `checkVaccineFridge`
+  is `herd-work.ts:560-581` with the increment at `:577` and the `>= 9 °C`
+  threshold at `:571`/`VACCINE_FRIDGE_EXCURSION_C` `:49`.
+- `powerAvailable` is `power-system.ts:215-224`; `advanceHerdWorkNight`
+  (`herd-work.ts:583-597`) still reads it.
+- The cold-chain roll is `herd-health-programme.ts:333-355`; the task record's
+  independent result draw is `:269-281`; `healthProgrammeCoverage` is
+  `:488-499`; `get_herd_health_status` is `herd-health.ts:146-163`.
+- `vaccinationCoverageFor` is `livestock-disease.ts:97-123`; the annual-risk
+  formula is `:288-294`; `vaccinateHerd` is `:361-389` and no-ops within 30
+  days (`:369-376`).
+- `HerdState.vaccinations` is declared at `herd-state.ts:280-281` with no
+  invariant validator; `assertHerdWorkState` fridge bounds are
+  `invariants-extra.ts:949-955`.
+- New: `get_herd_health_status` mixes a per-herd scope with farm-wide
+  `coveragePct` (`herd-health.ts:160` vs `herd-health-programme.ts:488-499`).
+
+What could not be verified: exact excursion counts or cold-chain roll values
+for a specific seed/outage; no live run, bun test, dispatcher probe or lat CLI
+was used. Queries used: `fridgeExcursions`, `fridgeTempC`, `vaccinations`,
+`annualRisk|vaccinationCoverage`, `powerAvailable`, `vaccine`. Evidence
+classes: source-verified only; runtime not re-probed.

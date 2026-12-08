@@ -9,7 +9,7 @@
 | Exposed | Pass | source-verified |
 | Reachable | Pass | source-verified |
 | Executed | Pass | source-verified |
-| Effective | Partial — resale ignores hours | source-verified |
+| Effective | Pass — sale quote is hours-aware (enhancement correction) | source-verified |
 | Observable & recoverable | Pass | source-verified |
 | Settled & durable | Pass | source-verified |
 | Repeatable & economical | Not re-probed | — |
@@ -19,7 +19,7 @@
 | Claim | Location | Class | Verdict |
 |-------|----------|-------|---------|
 | Resale from condition | `resaleValueAtCondition` `src/farmbench/engine/machinery.ts:488` | source-verified | Pass |
-| Resale uses engine hours | — | source-verified | **Fail: condition only** |
+| Resale uses engine hours | `machineSaleQuoteCents` `machinery.ts:1773-1778` → `realisticResaleValueCents` `:565-580` | source-verified | **Pass (enhancement correction):** hours/age applied; the former Fail was based on `resaleValueAtCondition` alone |
 | Realistic resale includes hours haircut | `realisticResaleValueCents` `:565` | source-verified | Pass |
 | Auction 3% commission + 15,000¢ transport | `AUCTION_COMMISSION_RATE` `:1689`, `AUCTION_TRANSPORT_CENTS` `:1691` | source-verified | Pass |
 | 4%/yr depreciation, 0.4 floor, ±10% noise | `:1703`, `:1705`, `:1694`; `auctionRealisedGrossCents` `:1822` | source-verified | Pass |
@@ -33,5 +33,5 @@
 
 ## Specifics and gaps
 
-- **BALER-05:** the prompt says resale prices from condition *and hours*; `resaleValueAtCondition` uses only condition. The auction path and `realisticResaleValueCents` do use hours, so private sale and auction can disagree.
+- **Enhancement correction:** BALER-05 is invalidated. `sell_machine` quotes `machineSaleQuoteCents` (`machinery.ts:1773-1778`), which is `realisticResaleValueCents` (`:565-580`) - condition, engine hours, age and the used-machine haircut. `resaleValueAtCondition` is only the condition component and a display field. Private sale and auction share the hours-aware basis.
 - No double-post across tick/year boundaries observed in the helpers; not runtime-probed.

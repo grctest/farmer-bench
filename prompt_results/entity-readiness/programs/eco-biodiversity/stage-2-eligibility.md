@@ -1,10 +1,15 @@
 # Stage 2 - Eligibility
 
-**Verdict: Fully functional.**
+**Verdict: Partially functional.**
 
 `ecosystemPracticeEligible` accepts only the program's exact practice on one of its
 eligible crop ids. A nutrient-management or cover-crop label aimed at `eco-biodiversity`
 fails because `program.practice === 'habitat_strip'` is required.
+
+Enhancement pass: the crop half of the gate reads the caller's `cropId` and never the
+field's crop stand, and the record does not persist a crop id (NEW-01 in
+findings-and-fixes.md). Practice equality is enforced; crop eligibility is a caller label,
+so the verdict is no longer "Fully functional".
 
 ## Evidence matrix
 

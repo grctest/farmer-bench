@@ -27,7 +27,10 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
 - A cut books a flower lot with grade/vase-life quality
   (`flower-contract.ts`; `zone-observability.ts:619-640`) and is gated by
   cooler capacity through the flower cooler structure
-  (`scenario.ts:170`).
+  (`scenario.ts:170`). Enhancement note: the cooler gate and the hand-cut
+  labour posting live only on the whole-field path
+  (`crop-completion.ts:1445-1478`, `:1520-1526`); zoned cuts
+  (`crop-zone-commit.ts:461-500`) bypass both (NEW-02).
 - `buildObservation` reports bloom, rain and labour context; the grade effect
   persists into the lot sold at settlement.
 
@@ -46,5 +49,5 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
 
 | Stage | Verdict | Reason |
 |---|---|---|
-| 11 Crop/enterprise | Fully functional | bloom gate, exact scope, grade lot and cooler capacity are live |
+| 11 Crop/enterprise | Fully functional on whole-field cuts; partial on zoned cuts | bloom gate, exact scope, grade lot and cooler capacity are live; zoned cuts skip cooler/labour (NEW-02) |
 | 12 Resale/NAV | Fully functional | condition truth, fees, single settlement, NAV |

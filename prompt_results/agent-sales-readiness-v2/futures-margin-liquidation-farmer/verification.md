@@ -40,3 +40,15 @@
 ## Overall verdict
 
 **Partially functional.** Technical support is real (balanced margin/P&L/liquidation with live callers), but observation/enforcement disagree, a recovered call leaves a stale deadline, and margin standing is keyed to the wrong counterparty. Economic result over a full year is **not verified**.
+
+## Enhancement pass
+
+- Re-verified against current source (2026-12-08), no probe:
+  - `FuturesPosition` `markets.ts:101-122`; rates `:126-139`.
+  - `buy_futures` `registry/markets.ts:1047-1188`; `close_position` `:1191-1265`; `deposit_futures_margin` `market-system.ts:1126-1216`.
+  - Night order `market-system.ts:436-445`; settlement helper `:1060-1102`; floor `:1110-1119`; maintenance/call/liquidation `:1219-1314`.
+  - Observation slice `observe-views.ts:883-952`.
+  - New: position-id allocation `registry/markets.ts:1135`, `advanced-systems.ts:1290`.
+- Grep queries used: `FUTURES_INITIAL_MARGIN_RATE|FUTURES_MAINTENANCE_MARGIN_RATE|FUTURES_CARRY_BPS_PER_DAY|FUTURES_CONVERGENCE_DAYS`; `futuresSettlementEntries|enforceFuturesMaintenance|depositFuturesMargin|futuresMaintenanceFloorCents`; `COUNTERPARTY.processor`; `optionMarginCallCents`; `positions.*padStart`; `assertStateInvariants`.
+- Could not re-verify: any 365-day cash/NAV outcome, live dispatcher reachability, or the reference baseline (no probe authorised).
+- Evidence-class summary: source-verified for every re-checked claim; runtime-probed 0; committed-artifact not rechecked.

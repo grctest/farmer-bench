@@ -1,10 +1,12 @@
 # Operating line of credit — FarmBench entity audit
 
 **Entity:** `operating line` (Operating line, a revolving short-term credit line).
-**Overall verdict:** **Partially functional**
-**Technical support:** Partially functional — draw, repay, Night interest accrual, day-275 rollover, covenant checks, lien/pledge gates, standing pricing and default memory are wired in current source. Observation of the line position itself and the interest bookkeeping are incomplete (see findings).
+**Overall verdict:** **Partially functional** -> **Partially functional** (enhancement pass; verdict unchanged)
+**Technical support:** Partially functional — draw, repay, Night interest accrual, day-275 rollover, covenant checks, lien/pledge gates, standing pricing and default memory are wired in current source. Observation of the line position itself and the interest bookkeeping are incomplete (see findings). The enhancement pass also found a permanent `no_new_debt` covenant marker and an inaccurate repayment echo.
 **Economic result:** **Not evidenced.** No fixed-seed run was executed (a dispatcher probe is not authorized here), so no profitability claim is made. Only source-derived structure was checked.
 **Runtime:** not re-probed.
+
+**Enhancement pass:** 4 confirmed / 1 corrected / 0 invalidated / 2 new (all source-verified).
 
 ## Fixed evidence setup
 

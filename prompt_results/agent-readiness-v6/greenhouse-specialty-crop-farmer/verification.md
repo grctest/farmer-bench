@@ -28,3 +28,14 @@
 
 ## Fixed setup
 seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- GRH-01: `buildProtectedStructure`, `advanceGreenhouseNight`, `scoreFarmRun` exist; energy debits at `greenhouse-climate.ts:454-462` and `:486-491`. Kept High, needs-runtime (no committed fixed-seed fixture; economics cannot be settled from source).
+- GRH-L1: `greenhouse-climate.ts:477-493`; guard reads `state.ledger` (pre-loop) and matches a memo that is never written bare (`:457`, `:489`). Confirmed.
+- GRH-L2: `greenhouse-climate.ts:539-541`. Confirmed.
+- NEW-01: `chargeGreenhouseEnergy` returns unchanged when cash is short (`greenhouse-climate.ts:316-317`) - no payable, no notice.
+
+Could not re-verify: any runtime frost/quality/postharvest settlement, the 365-day margin, or dispatcher acceptance; no probe was authorized. Queries used: direct reads of `greenhouse-climate.ts` (`:100-330`, `:380-570`, `:570-723`), `tools/registry/greenhouse.ts`, and `grep` for `assertStateInvariants` for the invariant context. Evidence classes: source-verified for all enhancement claims; runtime-probed none; committed-artifact none; historical only the prompt's GRH notes.

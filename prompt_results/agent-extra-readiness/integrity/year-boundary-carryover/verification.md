@@ -40,3 +40,28 @@
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified on the current tree, with no bash, no test run and no dispatcher probe.
+
+- Re-verified in source: `absoluteRunDay` still validates `(yearIndex, day)` and returns `yearIndex * 365 + day - 1` (`core/calendar.ts:94-102`); `pausedDays`/`overdueDays`/`resumeWindowOpen` still use it only when a year index is supplied (`carry-over.ts:376-393,518-533,554-564`); all live callers pass the clock year (`scheduler/index.ts:2150,2205-2212,2272-2279`; `tools/registry/scheduler.ts:392,1207,1370,1532-1535,1472`).
+- Re-verified the owner-exhausted reset (`scheduler/index.ts:2163-2175`) and that the TTL check precedes it (`2147-2162`), so the machine hold is also frozen.
+- Re-verified the bump cap (`OVERDUE_BUMP_CAP` 7 at `carry-over.ts:123`, consumed at `scheduler/index.ts:2224-2231`) and the due-year anchoring (`2185-2193`).
+- Re-verified `financialLifecyclesNight` still passes the full clock to `advanceFinancialLifecycles` (`finance/lifecycle-night.ts:35-44`).
+- Could not verify: an actual multi-day sleep across day 365, persisted-state diffs, or any runtime behaviour. All claims remain `source-verified`.
+
+Queries used in this pass:
+
+- `read src/farmbench/engine/scheduler/carry-over.ts`
+- `read src/farmbench/engine/scheduler/index.ts` (2100-2319)
+- `read src/farmbench/engine/scheduler/work-orders.ts` (1500-1569)
+- `read src/farmbench/core/calendar.ts` (60-119)
+- `read src/farmbench/engine/finance/lifecycle-night.ts`
+- `read src/farmbench/tools/registry/scheduler.ts` (375-409, 1195-1224, 1358-1387, 1455-1549)
+- `grep pausedDays(|overdueDays(|resumeWindowOpen(|isStale(|releaseStaleMachine(|reassignStaleMachine(|autoResumeDecision(|overdueCancelDue( src`
+- `grep overdueBumps src`
+- `grep pausedDay|pausedYearIndex src/farmbench/**/*.ts`
+- `read lat.md/scheduler.md`
+
+Evidence classes: all re-verified claims are `source-verified`; none is `runtime-probed` or `committed-artifact`.

@@ -6,7 +6,11 @@ Fixed setup: seed 42, current ruleset, opening scenario "standard diversified fa
 
 ## Overall verdict: Partially functional
 
+Verdict: Partially functional -> Partially functional (unchanged).
+
 Enrollment, accrual, verification, payment, expiry and NAV are all wired and settle. The integrity gap is Medium: verification accepts an operations-log traceability proxy (action names matching filed log rows) rather than a measured stewardship outcome, so a diligent record-keeper can satisfy it without the land showing the practice's effect.
+
+Enhancement pass: confirmed 2, corrected 1, invalidated 0, new 3 (NEW-01 Medium enrollment-guard asymmetry; NEW-02 Low note-marker settlement; NEW-03 Low duplicate expiry-settlement owners). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 - Technical result: every stage has a live caller; clawback and expiry are invoked from real paths.
 - Economic result: verified credits settle to cash and enter NAV at a 0.5/1.0 bucket weight (scoring); the season-level delta was not re-probed.

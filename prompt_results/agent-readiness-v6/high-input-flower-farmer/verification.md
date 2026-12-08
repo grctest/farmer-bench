@@ -33,3 +33,17 @@ Setup: seed 42 · current ruleset · opening scenario "standard diversified farm
 
 ## Stale-reference check
 The prompt claims "no flower crop id, premium flower grade table, flower pollination contract, or florist contract program exists." Current source contradicts this: flower ids exist (`schemas.ts`), the grade ladder exists (`FLOWER_GRADES`), flower pollination mapping exists (`bees.ts:641-646`), and a florist specialty programme exists (`specialty-contracts.ts:1010-1038`). These are recorded as resolved, not as open findings.
+
+## Enhancement pass
+Re-verified every finding against current source; runtime was **not re-probed**.
+
+- **Confirmed (source-verified):** HI-01 (`protected-cultivation.ts`/`greenhouse-climate.ts` have no flower branch), HI-03 (`bees.ts:626-646,690-715` generic factors only), HI-04 (no flower slice in `scoring.ts#computeDetailedNav`/`zone-observability.ts`), HI-05 (`tools/registry/storage.ts#holdFlowers:1283-1372` persists no `holdingMode`), HI-06 (`crop-completion.ts:1605-1626` charges cash when `labor.ts:249-271` returned no posting).
+- **Corrected:** HI-02 - Medium -> Low; the florist premium is multiplied by bunch quantity and the lot unit is enforced (`markets-specialty.ts:1099-1121,1352-1377`), so the defect is the bushel-named field/type, not a live mispayment.
+- **Invalidated:** none.
+- **New:** NEW-01 - `flowerCutPostingKey` (`labor.ts:210-216`) omits the field, so two fields of the same crop and cut number share one posting.
+- **Stale symbol:** HI-05's `storage.ts:1348-1390` no longer exists; the owner is `src/farmbench/tools/registry/storage.ts#holdFlowers:1283-1372`.
+- **Could not re-verify:** payback on cooler/structure/transplants/pollination, runtime grade effects, and flower-specific pollination magnitude (runtime not re-probed).
+
+Search/read queries used: `grep -i flower|crop` in `protected-cultivation.ts` and `greenhouse-climate.ts`; `premiumCentsPerBu|FLOWER_SALE_UNIT|specialtyProgrammePremiumCentsPerBu` in `specialty-contracts.ts` and `markets-specialty.ts`; `CROP_POLLINATION|pollinationFactor|pollinationSensitivity` in `bees.ts`; `flower|bunch` in `state/nav.ts`, `scoring.ts`, `zone-observability.ts`; `holdFlowers|holdingMode` across `src/farmbench`; `flowerCutLabour|flowerCutPostingKey|postFlowerCutLabour|cutsThisYear` across the engine; direct reads of `labor.ts`, `crop-completion.ts`, `storage.ts`, `crop-quality.ts`, `flower-quality.ts`, `markets-specialty.ts`, `specialty-contracts.ts`.
+
+Evidence-class summary: source-verified for all enhanced findings; committed-artifact unchanged; runtime-probed none; historical unchanged.

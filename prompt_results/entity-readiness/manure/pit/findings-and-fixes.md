@@ -3,7 +3,7 @@
 Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
 365 days. Runtime **not re-probed**. Every finding below is **source-verified**.
 
-Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
+Summary: 1 Critical, 0 High, 6 Medium, 3 Low (original; final counts in the Enhancement pass summary).
 
 ---
 
@@ -14,6 +14,9 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Symbols: `tools/registry/compliance.ts:174` (`animalUnitCapacity: status.animalUnitCapacity`),
   `engine/manure-management.ts:246-258` (`mmpRequired` uses `effectiveAnimalUnits`),
   `engine/state/manure-invariants.ts:214-215` (`!mmpApplicable(filing.animalUnitCapacity)`).
+- Re-verified: `registry/compliance.ts:174`; `manure-management.ts:257-258`;
+  `manure-invariants.ts:214-215,225`. The fee is posted (`registry/compliance.ts:192-199`) before
+  the invariant throws (source-verified).
 - Why it matters: a farm made MMP-applicable by its herd (design capacity
   <= 500 AU, e.g. 400 AU standard facilities and no storage) writes a filing
   whose `animalUnitCapacity` is <= 500. The next invariant pass throws
@@ -36,6 +39,9 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Evidence: source-verified
 - Symbols: `engine/observe-alerts.ts:3360-3361`; `tools/registry/compliance.ts:499-598`;
   actual writer `tools/registry/finance-filings.ts:32-76` (`record_construction_review`).
+- Re-verified: `observe-alerts.ts:3360-3361`; no construction-review branch in `file_report`
+  (`registry/compliance.ts:485-493,574-598`); writer `finance-filings.ts:32-76`
+  (source-verified).
 - Why it matters: `CONSTRUCTION_REVIEW_REQUIRED/OVERDUE` advertise `file_report`,
   but no `report_type` maps to construction review; `file_report` falls through
   to `penalty === 0` and returns `OK` without changing state. An agent that
@@ -49,13 +55,15 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Negative regression: a notice code with no registered enabling tool resolves
   to `undefined` rather than a silently successful wrong tool.
 
-## PIT-03 - Same-day repeated compost application applies nutrients without a second cost
+## PIT-03 (Medium -> High) - Same-day repeated compost application applies nutrients without a second cost
 
-- Severity: Medium
+- Severity: High
 - Evidence: source-verified
 - Symbols: `engine/soil-amendments.ts:253-261` (idempotent no-op returns
   `costCents: 0`), `engine/manure-storage.ts:1056-1108` (nutrients applied and
   windrow removed regardless).
+- Re-graded: identical shared mechanism and impact as `CW-01` (compost-windrow), which rates it
+  High as an economically exploitable nutrient mint. Canonical ID: CW-01.
 - Why it matters: applying two cured windrows to one field on one day charges
   the amendment once but credits the second windrow's N/P/K, an exploitable
   nutrient mint.
@@ -92,13 +100,24 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Severity: Medium
 - Evidence: source-verified
 - Symbols: `engine/manure-storage.ts:998-1051` vs `tools/registry/manure.ts:324-330,552-591`.
+- Correction (scope): the `apply_manure` winter authority is
+  `manureManagementStatus(...).animalUnitCapacity` (design + registered storage AU), not
+  `effectiveAnimalUnits` (`registry/manure.ts:324-330,460-488`); the compost path uses
+  storage-only `manureStorageAnimalUnits` (`manure-storage.ts:1044`). The outlet gap is real but
+  the named authority was wrong. `apply_manure` also passes `waterClass`,
+  `incorporatedWithin24hSameDate` and `permanentVegetatedBufferFt` into the setback check
+  (`registry/manure.ts:552-569`), which the compost path does not.
 - Why it matters: `apply_manure` penalises unknown state distances and derives
-  winter applicability from effective MMP capacity; the compost path does
-  neither, so the same manure can be spread with weaker gate enforcement
-  through compost.
+  winter applicability from the capacity authority (`animalUnitCapacity`, design + storage);
+  the compost path does neither, so the same manure can be spread with weaker gate
+  enforcement through compost.
 - Exact fix: factor one `manureApplicationGate(state, field, clock)` helper
   used by both outlets, including the unknown-distance penalty and the
   `manureManagementStatus(...).effectiveAnimalUnits` authority.
+- Improved fix: use `manureManagementStatus(...).animalUnitCapacity` (or better, one explicitly
+  named winter-spread AU accessor) rather than `effectiveAnimalUnits`, and pass `waterClass`,
+  `incorporatedWithin24hSameDate` and `permanentVegetatedBufferFt` through the shared gate;
+  regression-check `apply_manure` as well as compost since the helper is shared.
 - Positive regression: a field with unknown distances gets the same efficacy
   cut through both outlets.
 - Negative regression: a field with known, compliant distances gets no cut
@@ -125,6 +144,9 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Severity: Medium
 - Evidence: source-verified
 - Symbols: `engine/manure-storage.ts:1143-1168`.
+- Re-verified: the `else if (!manureStorageSafe(...))` at `:1154-1159` is reachable only below
+  80% fill, where `capacity - level >= 0.1 * capacity` always holds
+  (`waste-system.ts:406-422`) (source-verified).
 - Why it matters: the `else if (!manureStorageSafe(...))` branch is only
   reached when `fill < 0.8`, where `capacity - level >= 0.2*capacity` is always
   above the 10% freeboard, so the advertised `manure:unsafe_freeboard` alert can
@@ -140,15 +162,18 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 
 - Severity: Low
 - Evidence: source-verified
-- Symbols: `engine/finance/structure-wear-night.ts:11,38-56`;
-  `engine/scoring-nav-helpers.ts:58-70`; `tools/registry/machinery-repair.ts:410-470`.
+- Symbols: `engine/finance/structure-wear-night.ts:12,33-52`;
+  `engine/scoring-nav-helpers.ts:58-70`; `tools/registry/machinery-repair.ts:437-579`.
+- Correction (stale reference): the wear constant is at `structure-wear-night.ts:12` and the
+  facility wear write at `:33-52` (the file is 54 lines). `repair_structure` returns
+  `UNKNOWN_STRUCTURE` for an unknown id (`machinery-repair.ts:453-455`), not `UNKNOWN_ID`.
 - Why it matters: condition loses 0.5 points every 30 days and permanently
   derates NAV, but `repair_structure` only repairs `state.structures`, never
   `extendedSystems.manureStorage.facilities`.
 - Exact fix: extend `repair_structure` (or add a `manage_manure action=repair`)
   to restore manure facility condition at a priced cost.
 - Positive regression: repairing a worn pit restores condition and NAV.
-- Negative regression: repairing an unknown facility id returns `UNKNOWN_ID`
+- Negative regression: repairing an unknown facility id returns `UNKNOWN_STRUCTURE`
   without changing cash.
 
 ## PIT-09 - MMP overdue alert clears after the penalty, while the fee is still unpaid
@@ -166,6 +191,9 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Positive regression: after the Night penalty the alert remains with a
   "penalized, still unpaid" message and `file_report` enabling tool.
 - Negative regression: once the annual update is filed, the alert clears.
+- Re-verified: the skip is `applications.includes(MMP_PENALTY_PREFIX + dueYear)` at
+  `manure-storage.ts:1277`; `mmpOverduePenaltyCents` `:1296-1301` has no caller in `src/farmbench`
+  (source-verified).
 
 ## PIT-10 - Prompt premise: three tables do not all load `pit`
 
@@ -183,3 +211,43 @@ Summary: 1 Critical, 0 High, 6 Medium, 3 Low.
 - Positive regression: documentation names each table's actual key space.
 - Negative regression: `lat check`/link validation still resolves the cited
   symbols.
+- Re-verified: `MANURE_PROFILE_BANDS` `manure-application.ts:37-66`,
+  `WASTE_DUTY_REGULATIONS` `waste-system.ts:758-810`, `MANURE_STORAGE_KINDS`
+  `manure-storage.ts:89-93` and `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY` `:317-323`
+  (source-verified).
+
+## New findings (enhancement pass)
+
+## NEW-01 - Selling the last head of a herd strands its stored manure
+
+- Severity: Medium
+- Evidence: source-verified
+- Symbols: `tools/livestock/registry-livestock-sales.ts:1313-1322` (a fully sold herd is dropped together with its `manureKg`), `engine/manure-storage.ts:392-400` (`herdManureKg` sums only live herds), `:762-767` (haul requires `kg <= herdManureKg`), `:873-875` (building a windrow requires the same), `:403-439` and `:471-505` (draws come from the herd pool and the facility).
+- Why it matters: the pit keeps `levelKg` and the mass invariant stays satisfied (`state/manure-invariants.ts:322-342` compares the mass ledger only to the facilities), but every outlet that moves stored manure is bounded by the herd pool. After the producing herd is sold, the stored kilograms cannot be hauled, sold, composted or spread until a new herd generates at least that much pool mass; the pit can hold mass the agent cannot move.
+- Exact fix: treat the facility level as the authority for stored mass (bound haul/pile by `facility.levelKg` and draw storage directly), or reconcile storage when a herd is removed (draw the removed herd's manure from storage or re-seed the pool).
+- Positive regression: sell a herd whose manure is in a pit; `manage_manure action:sell` still hauls the stored kilograms and the mass ledger stays conserved.
+- Negative regression: a haul larger than both the facility level and the pool still returns `INSUFFICIENT_INVENTORY` and changes nothing.
+
+## Enhancement pass summary
+
+Re-verified against current source; runtime not re-probed.
+
+| ID | Severity | Disposition |
+| --- | --- | --- |
+| PIT-01 | Critical | Confirmed |
+| PIT-02 | Medium | Confirmed |
+| PIT-03 | Medium -> High | Corrected (severity aligned with CW-01; canonical CW-01) |
+| PIT-04 | Medium | Confirmed |
+| PIT-05 | Medium | Corrected (AU authority named wrongly; outlet gap confirmed) |
+| PIT-06 | Medium | Confirmed |
+| PIT-07 | Medium | Confirmed |
+| PIT-08 | Low | Corrected (stale line refs; rejection code is `UNKNOWN_STRUCTURE`) |
+| PIT-09 | Low | Confirmed |
+| PIT-10 | Low | Confirmed |
+| NEW-01 | Medium | New (herd-pool/storage desync strands stored manure) |
+
+Final counts: 1 Critical, 1 High, 6 Medium, 3 Low - 7 confirmed, 3 corrected, 0 invalidated, 1 new.
+
+Cross-report note: PIT-01 is the same invariant fault as `LAG-01` and `MP-01`; PIT-03/PIT-04/PIT-05 are the same shared compost path as `CW-01`/`CW-02`/`CW-03` and `LAG-03`/`LAG-04`/`LAG-05`; NEW-01 is the same shared storage path as `lagoon` NEW-01.
+
+Fix assessment: PIT-01 is valid but incomplete - align the construction-permit quote with the persisted capacity as well (see `management-plan` NEW-01). PIT-02, PIT-04, PIT-06 (reuses the live `manureStorageSafe`), PIT-07, PIT-09 and PIT-10 (documentation-only) are valid as written. PIT-05 was improved above. PIT-08 should prefer `manage_manure action=repair` over extending the structure-only `repair_structure`.

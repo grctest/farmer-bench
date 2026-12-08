@@ -29,3 +29,6 @@ condition change (`machinery.ts:541-554`).
 
 Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days;
 runtime **not re-probed**.
+
+## Enhancement pass
+Verdict unchanged: **Fully functional** -> **Fully functional**. Re-verified: 3 confirmed (AC-0 no-defect, AC-3, AC-4), 2 corrected (AC-1 scope: the `asOf` omission spans almost every condition write and NAV reads the stamped value rather than recomputing; AC-2 stale line numbers), 0 invalidated, 0 new. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

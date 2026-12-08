@@ -36,3 +36,19 @@ All checks are source-derived; runtime not re-probed.
 - `realism_v1`-specific structure/grid seams.
 - Full energy-technology generation settlement (solar/wind/digester) beyond the power availability gate; read as partial.
 - No tests, lint, typecheck, `lat check` or providers were run.
+
+## Enhancement pass
+
+Re-verified from current source (no bash, no runtime; read/grep/glob only). No V-row was invalidated; V7 keeps F12-4 and V12/V13 keep F12-1/F12-2.
+
+- `scenario.ts:119-168` (structure table matches V1 exactly).
+- `infrastructure-assets.ts`: `:1130-1147` (`FAILED_BARN_CAPACITY_LOSS_HEAD`, `barnCapacityLossHead`), `:1172-1200` (`failedStorageSpoilageFactor`), `:1216-1226` (`infrastructureBlocksField`), `:1233-1288` (storm damage; `stormDamagePct` assignment `:1283`), `:1641`+ (flood exposure; constants `:122`, `:125`, `:157` read at `:105-157`).
+- `machinery-repair.ts:446-574` (`repair_structure`; full-condition basis `:526`, bounded gain `:508-515`, storm scaling `:533-541`). The report's F12-5 citation `:503-510` is stale.
+- `protected-cultivation.ts:59,93-132,173-202,210-289,293-319`; `state/field-state.ts:250-254` (field cover has no structure id); `state/invariants-extra.ts:180-183` (cap throw); `tools/registry/crop-animal-expansion.ts:199-229` (build tool, no cap check).
+- `tools/registry/structures.ts:51-119,164-175,254-285`; `tools/registry/housing.ts:374-394`.
+- `power-system.ts:108-224,227-279` (constants and gates match V10/V11).
+- New this pass: `MAX_PROTECTED_STRUCTURES` is referenced only by `protected-cultivation.ts:59` and `invariants-extra.ts:73,181`; the build path never checks it - NEW-01.
+
+Could not re-verify: per-seed storm severity/targeting, outage durations, `realism_v1` structure/grid seams, full energy generation settlement - require a run or probe (runtime not re-probed; no dispatcher probe authorized).
+
+Evidence-class summary for this pass: source-verified 5 findings (4 confirmed, 1 line-corrected) + 1 new finding (NEW-01 Medium); runtime-probed none; committed-artifact none; historical none.

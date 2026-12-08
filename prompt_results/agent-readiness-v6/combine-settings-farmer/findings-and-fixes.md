@@ -31,6 +31,14 @@ Counts: Critical 0, High 1, Medium 1, Low 3.
   and no `outOfService`.
 - Negative regression: same field with the trap disengaged still posts 25,000
   cents and 2 days downtime; a machine without trap capability is refused.
+- Re-verified: `RockTrapState` is declared at
+  `src/farmbench/engine/state/foundation-seams.ts:519` and referenced as
+  `machine.rockTrap` at `land-state.ts:82`; the precedence read is
+  `crop-completion-harvest.ts:857-864` and the potato-bruise read at `:1136-1139`
+  uses only `harvestMachine?.rockTrap?.engaged`, not the effect/param
+  precedence. No tool or engine writer sets `rockTrap.engaged` or
+  `rockTrapEngaged` (grep over `src/farmbench/tools` and `src`), so H1 stands.
+  The proposed fix should also route `:1137` through the same precedence chain.
 
 ## Medium
 
@@ -50,6 +58,13 @@ Counts: Critical 0, High 1, Medium 1, Low 3.
   the fields advisory in their schema descriptions.
 - Positive regression: a 100 bu cart lowers combine effective throughput.
 - Negative regression: a full-capacity cart leaves throughput unchanged.
+- Re-verified: `starvationRisk` is computed at
+  `src/farmbench/engine/harvest-logistics.ts:95-104` and read only by
+  `harvestLogisticsAlerts` (`:227-241`, filter at `:235`); `strawFate` is stored
+  at `src/farmbench/engine/state/field-state.ts:55` and only echoed
+  (`observe-views.ts:2037`, `tools/registry/harvest-logistics.ts:117-121`). No
+  production caller consumes either (source-verified); the cited fix target
+  `residueKgHaForHarvest` exists at `crop-completion.ts:533`.
 
 ## Low
 
@@ -64,13 +79,17 @@ Counts: Critical 0, High 1, Medium 1, Low 3.
 - Positive regression: a harvest order with `fanRpm: 1300` is accepted and
   settles rotor loss.
 - Negative regression: `fanRpm: 1600` is refused `COMBINE_SETUP_OUT_OF_BOUNDS`.
+- Re-verified: schema `field-work.ts:647-660`, activation bounds
+  `registry-work-order-activation.ts:960-976` (source-verified).
 
 ### L2 (FB32-L2) — Two error codes for one out-of-bounds condition
 
 - Evidence class: source-verified.
 - File/symbol: `COMBINE_SETTINGS_OUT_OF_BOUNDS`
   `src/farmbench/tools/registry-work-order-harvest.ts:94` vs
-  `COMBINE_SETUP_OUT_OF_BOUNDS` `:126` (and activation `:966`).
+  `COMBINE_SETUP_OUT_OF_BOUNDS` `:127` (the original `:126` was off by one;
+  corrected at re-verification) and activation
+  `src/farmbench/tools/registry-work-order-activation.ts:966`.
 - Why: agent-facing inconsistency for the same failure class.
 - Exact fix: use `COMBINE_SETTINGS_OUT_OF_BOUNDS` in all three sites.
 - Positive regression: one code returned for every out-of-bounds setting.
@@ -88,3 +107,19 @@ Counts: Critical 0, High 1, Medium 1, Low 3.
 - Exact fix: add published maxima to `combineSettingsInBounds` and the schema.
 - Positive regression: `rotorSpeedRpm: 1100` accepted.
 - Negative regression: `rotorSpeedRpm: 1e6` refused with a bounds code.
+- Re-verified: `combineSettingsInBounds` (`harvest.ts:416-432`) still checks only
+  cylinder/fan/ground speed; schema `field-work.ts:656-660` still has
+  `minimum: 0` with no maximum; effect caps at `harvest.ts:405-406`
+  (source-verified).
+
+## Enhancement pass summary
+
+| Finding | Disposition | Fix assessment |
+| --- | --- | --- |
+| H1 (FB32-H1) | Confirmed (High) | Needs improvement: also route `crop-completion-harvest.ts:1137` through the same precedence chain |
+| M1 (FB32-M1) | Confirmed (Medium) | Valid as written; `residueKgHaForHarvest` exists at `crop-completion.ts:533` |
+| L1 (FB32-L1) | Confirmed (Low) | Valid; remediation note update only |
+| L2 (FB32-L2) | Corrected (Low): `COMBINE_SETUP_OUT_OF_BOUNDS` at `:127`, not `:126` | Valid as written |
+| L3 (FB32-L3) | Confirmed (Low) | Valid as written |
+
+Counts unchanged: 0 Critical, 1 High, 1 Medium, 3 Low; 0 new findings.

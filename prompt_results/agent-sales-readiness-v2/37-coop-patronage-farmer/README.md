@@ -10,7 +10,9 @@ run, so runtime behaviour is **not re-probed**; all claims are source-derived.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional; re-verification did not change it)
+
+Enhancement pass: 7 original findings re-verified against current source - 5 confirmed, 2 corrected (F37-02 scope, F37-07 partial), 0 invalidated, 1 new (NEW-01, Low). See findings-and-fixes.md.
 
 - Technical support: **Partial.** Membership, delivery, patronage posting,
   capital calls, default handling and failure write-down all have live tools and

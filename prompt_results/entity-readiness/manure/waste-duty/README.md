@@ -14,7 +14,9 @@ or `lat.md` file was modified.
 
 ## Overall verdict
 
-**Partially functional** (technical support).
+**Partially functional** (technical support). Original verdict -> enhanced verdict:
+**Partially functional -> Partially functional** (unchanged; three new defects were added but
+none changes the technical-support level).
 
 Waste duties are a real, priced, scheduled obligation set: 11 duty kinds, a
 7-day collection cadence, 24-72 h dead-stock windows, a 14-day notice-to-comply,
@@ -49,7 +51,18 @@ clamped to available cash, and a `manure_storage` duty that is never enforced.
 | --- | --- |
 | Critical | 0 |
 | High | 0 |
-| Medium | 4 |
-| Low | 5 |
+| Medium | 6 (4 original + 2 new) |
+| Low | 6 (5 original + 1 new) |
 
 See [findings-and-fixes.md](findings-and-fixes.md) for ids and fixes.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (read/grep/glob only; runtime not
+re-probed). Original findings: 9 -> **9 confirmed, 0 corrected, 0 invalidated**,
+plus **3 new** (NEW-01 automation inspection re-posts spill liability nightly;
+NEW-02 rider cover is never consumed; NEW-03 missed-collection enforcement
+resets at the year boundary). Cross-report collisions: WD-04 = SP-05
+(manure-stockpile audit); WD-03 should use the shared `payOrAccrue` helper from
+the synthesis. Details in [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

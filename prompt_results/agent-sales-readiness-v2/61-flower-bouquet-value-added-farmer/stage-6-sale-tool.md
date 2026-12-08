@@ -27,7 +27,7 @@ The product sale is exposed, gated and settles to cash.
 
 ## What is broken
 
-The direct-channel finished-good path is unreachable due to a unit mismatch between the finished lot (`kg`) and the flower channel (`bunch`) (F61-2). The prompt also cites `sellFinishedGoodLot` as if it were a public registry tool; it is a private helper (F61-6).
+The direct-channel finished-good path is unreachable due to a unit mismatch between the finished lot (`kg`) and the flower channel (`bunch`) (F61-2). Beyond the unit gate it is also unpriced: `sellSpotLot` receives no authoritative finished-good quote and `processed_*` has no market profile, so the call would end in `INVALID_SALE` (NEW-01); and even a successful call is capped at the lot's booked cost, not the register price (NEW-02). The prompt also cites `sellFinishedGoodLot` as if it were a public registry tool; it is a private helper (F61-6).
 
 ## Fix
 

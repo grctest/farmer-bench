@@ -25,3 +25,16 @@ seed 42, `standard`, "standard diversified farm", 365 days (730 for carryover), 
 ## Evidence summary
 
 source-verified: catalog ids, dairy/ration helper symbols, calibration kinds. runtime-probed: none. historical: none.
+
+## Enhancement pass
+
+Re-verified from current source (no bash, no runtime; read/grep/glob only):
+
+- `equipment.json:918/945/973`; `scenario.ts:228-242` (opening `H-001` layer, 60 head); `dairy-operations.ts:71-120` (`dairyBootstrapPath`), `:175-180` (`tankCoolingOk`), `:283-291` (`servicedCoolerCapacityCPerTick`); `livestock-ration.ts:367-382` (`feedHazardFromCatalog`), `:460-472` (`rationSwitchPenalty`); `calibration.ts:47-99` (`CALIBRATION_KINDS`, worker hours, intervals).
+- `machinery-repair.ts:45-48` (`repair_machine` entry; report cited `:47`).
+- Added checks this pass: `MAX_PROTECTED_STRUCTURES`-style caps are not relevant here, but calibration-stamp consumers were enumerated: `machinery-system.ts:1000-1011`, `:1206-1212`, `:1503-1507`, `dairy-operations.ts:469-477`, `forage.ts:1274`, `crop-completion.ts:915`, `crop-completion-harvest.ts:810`, `crop-operations.ts:834,1747`. None reads the `tmr_mixer` or `milking_parlor` stamp (NEW-01).
+- `animal-care.ts:2000-2016` returns `capacityL: BULK_TANK_CAPACITY_L`; `registry-livestock.ts:1545-1562` compares occupancy against `tank.milkCapacityL` (NEW-02).
+
+Could not re-verify: acquisition/milking workflow end-to-end, machine wear for the three assets, cleanout/incident settlement, 730-day carryover, replay idempotency - require a run or probe (runtime not re-probed; no dispatcher probe authorized).
+
+Evidence-class summary for this pass: source-verified 1 scope note (F1) + 2 new findings (NEW-01 Medium, NEW-02 Low); runtime-probed none; committed-artifact none; historical none.

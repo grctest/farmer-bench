@@ -6,7 +6,7 @@ Evidence mode: **source-only**; no probe authorized, so runtime behaviour is **n
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged after re-verification)
 
 - **Technical support: supported.** Compost has a live engine profile, a catalog SKU, a paid application tool, a persisted dated record, and slow N/uptake/water effects that reach agronomy quality. The purchase/inventory stage is not enforced by the application tool, and the tool's provider schema is generated rather than hand-written.
 - **Economic result: not evidenced.** 4,200 ¢/acre against 18 kg N/ha + 4% uptake + 8% water holding has no committed fixed-seed calibration.
@@ -28,3 +28,5 @@ Evidence mode: **source-only**; no probe authorized, so runtime behaviour is **n
 
 See [findings-and-fixes.md](findings-and-fixes.md): **Medium 3 · Low 4 · High 0 · Critical 0**.
 Method and limits: [verification.md](verification.md).
+
+**Enhancement pass:** all 7 original findings were re-derived from current source: **5/2/0/0** confirmed/corrected/invalidated/new. C-5's over-credit is one day (4 ticks), not one tick; C-6's citation was corrected. The verdict and severity counts are unchanged. Runtime was not re-probed.

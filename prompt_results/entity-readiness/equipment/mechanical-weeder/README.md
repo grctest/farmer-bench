@@ -7,7 +7,11 @@
 
 ## Overall verdict
 
-**Partially functional** (technical), **economic viability not established**.
+**Partially functional** (technical), **economic viability not established**. Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged).
+
+### Enhancement pass
+
+4 findings confirmed (WEED-01, HOE-01, WEEDER-04, WEEDER-05), 0 corrected, 1 invalidated (WEEDER-06: the private sale path already uses the hours-aware `realisticResaleValueCents`), 0 new. Runtime not re-probed.
 
 The mechanical weeder is a real catalog machine with a live `weed` operation. Activation refuses non-row crops, clean fields and oversized weeds; completion reduces the persisted weed seedbank, applies timing injury and stamps a persisted mechanical-resistance state. The shared machinery lifecycle is wired. The resistance stamp is mechanical only and does not move the herbicide-resistance treadmill.
 

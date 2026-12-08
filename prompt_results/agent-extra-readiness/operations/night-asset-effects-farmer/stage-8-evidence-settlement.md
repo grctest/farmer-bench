@@ -19,7 +19,7 @@ Does a fixed-seed 365-day year show one effect and one wear charge per night in 
 
 ## Trace
 
-Wear is exactly one point per asset per executed Night by construction, and the effect runs once. A fixed-seed year would settle condition downward at that rate and replay deterministically (canonical hash + golden/reference checks, `README.md:3,47`), but this audit did not execute it and cannot report realized counts.
+Wear is exactly one point per asset per executed Night by construction, and the effect runs once. A fixed-seed year would settle condition downward at that rate and replay deterministically (canonical hash + golden/reference checks, `README.md:3`), but this audit did not execute it and cannot report realized counts.
 
 Observability gap (F15-4): the structured `lastAutomationNight` execution log is dropped on a farm with no power seam, which is the default. Notices still carry the executions, but the compact per-night log the agent could diff is missing exactly in the common case.
 

@@ -11,6 +11,8 @@ Ranked by severity. Runtime was not re-probed; all findings are source-verified.
 - **Exact fix:** Derive `lossDay` from the resolved incident/event record (`resolveNonCropLoss` evidence already names `incidentId`/`eventId`, `insurance.ts:1227-1230`) and add `lossDay` to `ignoredArgs` when supplied. Reject when no state-backed loss record exists, as the crop path already does.
 - **Positive regression:** A claim tied to an incident 10 days old is paid; one tied to an incident 45 days old is denied with `CLAIM_DENIED` and `noticeMet: false`.
 - **Negative regression:** Supplying `lossDay = currentDay` for an old incident must not change the decision (`lossDay` appears in `ignoredArgs`).
+- **Re-verified:** `src/farmbench/tools/registry/insurance.ts:1166` (caller `lossDay`), `:1210-1219` (bounds only), `:1264` (notice check), `:1227-1230` (`resolveNonCropLoss`), `:1170-1172` (`ignoredArgs`) (source-verified).
+- **Improved fix:** The evidence record currently carries only `source`/`reference`/`lossCents` (`non-crop-insurance.ts:625-665,692-697`), so the fix must extend `NonCropLossEvidence` with the state-backed loss day before it can ignore the caller: for `source: 'incident'` use the incident's `openedYearIndex`/`openedDay` (already read at `non-crop-insurance.ts:616-618`), and for `source: 'event'` the event start day via `clockAtTick(event.startTick)`. For `source: 'asset'` (book-value fallback at `:659-664`, no incident) there is no loss date: either require an incident/event for the notice check or document that a book-value loss is deemed to occur on the current day. Also validate that the loss day falls inside the policy's coverage year, and add `lossDay` to `ignoredArgs`. Regression: an old incident reported today is denied; an asset-only claim follows the documented rule rather than silently passing.
 
 ## M2 — Coinsurance is not enforced at non-crop claim settlement
 
@@ -21,6 +23,7 @@ Ranked by severity. Runtime was not re-probed; all findings are source-verified.
 - **Exact fix:** At enrolment (or claim) compute `requiredCents` from the asset's replacement/book value, not from `sumInsuredCents`; pass that value into `claimPayoutCents`. If replacement value is unavailable at enrolment, resolve it from `nonCropAssetClass`/asset state at claim time and reject the claim when it cannot be determined.
 - **Positive regression:** A policy with `sumInsured = 50%` of replacement pays `50/80 = 62.5%` of the loss, matching `coinsurancePenaltyFactor`.
 - **Negative regression:** A policy carrying the full 80% requirement still pays 100% (factor clamped at 1), and the status `penaltyFactor` equals the factor used in the payout.
+- **Re-verified:** `src/farmbench/tools/registry/insurance.ts:1062-1066` (carried clamped to sum insured; `requiredCents = 0.8 * sumInsuredCents`), `src/farmbench/engine/non-crop-insurance.ts:67-80` (`coinsurancePenaltyFactor`), `:120-151` (`claimPayoutCents`), `:874-878` (status view uses real replacement value) (source-verified). Fix valid as written; the kernel already supports the correct value, so no other consumer regresses.
 
 ## L1 — `lossDay` omitted from `ignoredArgs`
 
@@ -31,3 +34,20 @@ Ranked by severity. Runtime was not re-probed; all findings are source-verified.
 - **Exact fix:** Once M1 makes `lossDay` engine-derived, add it to `ignoredArgs` alongside `reportedDay`.
 - **Positive regression:** Result data contains `ignoredArgs: ['lossDay','reportedDay']` when both are supplied.
 - **Negative regression:** No `ignoredArgs` entry appears when the caller supplies neither key.
+- **Re-verified:** `src/farmbench/tools/registry/insurance.ts:1170-1172` (only `reportedDay` listed) (source-verified). Fix depends on M1; valid as written.
+
+## New findings (enhancement pass)
+
+None. The prevented-planting key/settlement, appeal override, coinsurance and notice paths were re-read at the cited symbols and no additional defect was found.
+
+## Enhancement pass summary
+
+| ID | Severity | Disposition | Reason |
+| --- | --- | --- | --- |
+| M1 | Medium | Confirmed (fix improved) | Caller `lossDay` still drives the 30-day notice check; evidence has no loss day yet. |
+| M2 | Medium | Confirmed | `requiredCents` is still `0.8 * sumInsuredCents`, so full-carried policies escape coinsurance. |
+| L1 | Low | Confirmed | `lossDay` still absent from `ignoredArgs`. |
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 0. Evidence class:
+source-verified. Runtime not re-probed (seed 42, current ruleset, "standard
+diversified farm", 365 days).

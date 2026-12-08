@@ -28,9 +28,16 @@ machine. The elevator queue is shared between the farm and NPC arena bookings
 (`contractor-capacity.ts`).
 
 ## Limits
-- The 35%/6-machine/3-crew NPC figures are not Hansen-specific and are only aggregate arena values
-  (`competitor-arena.ts:193-243`).
-- Slot contention "between the player and NPC farms including npc-hansen" cannot be verified
-  because `npc-hansen` does not exist; the queue is farm vs generic NPC arena. Partial.
+- **[Corrected in enhancement pass]** The 35%/6-machine/3-crew NPC figures ARE Hansen-specific:
+  they come from `npc-hansen` in `src/farmbench/catalog/data/competitors/competitors.json:5-17` and
+  are carried per competitor by `src/farmbench/engine/competitor-arena.ts:81-101`; the summary is
+  `competitorArenaSummary` (`:193`). The original text called them generic aggregate values.
+- **[Corrected in enhancement pass]** Slot contention between the player and `npc-hansen` is
+  represented: `elevatorSlots` books each catalog competitor's contractor share
+  (`src/farmbench/engine/competitor-arena.ts:110-120`). Whether it is *contested* fairly at runtime
+  was not probed. Partial.
 - I did not trace a caller path that can override the standing-derived price; the handler appears to
   compute it. Settlement to receivables for neighbour trades was not individually re-read.
+- **[Corrected in enhancement pass]** `trade_with_neighbour` has no standing precondition or
+  hostile-standing refusal (`src/farmbench/tools/registry/community.ts:865-1131`); low standing only
+  worsens price/terms. The matrix row above that says "standing precondition" overstates the gate.

@@ -22,3 +22,14 @@ execution and no live model provider (operator constraint); the fixed-seed
 
 - Realized profit difference between a husbandry-managed and unmanaged herd over
   a fixed seed (needs a run, out of scope).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime).
+
+- **Re-verified:** `recordFootbath` (`livestock-husbandry.ts:158-165`); `herdDiscipline` branches (`:383-451`, `:548-564`); `programmePenalties` (`:865-931`); `lamenessScoreForHerd` (`:2018-2040`); `shearReliefActive`/`SHEAR_RELIEF_DAYS`/`SHEAR_HEAT_RELIEF_MONTHS`/`SHEAR_HEAT_RECOVERY_SHARE` (`:1801-1832`); `heatFactorForHerd` and `SPECIES_HEAT_RECOVERY_SHARE` (`livestock-ration.ts:983-1048`); `checkBarnHygiene` (`predation.ts:566-601`); `pestCount` consumers (`predation.ts:831,890`); `dip_footbath` (`animal-care.ts:1880-1923`); parasite `footbath` (`registry-livestock-parasites.ts:185-229`); shear result (`animal-care.ts:862-869`).
+- **Could not be re-verified:** the realized cash/health difference between managed and unmanaged herds over a fixed seed (runtime not re-probed).
+- **Grep/read queries used:** `SHEAR_HEAT_RECOVERY_SHARE|SHEAR_HEAT_RELIEF_MONTHS|SHEAR_RELIEF_DAYS|recordFootbath|programmePenalties|lamenessScoreForHerd|shearReliefActive`; `checkBarnHygiene`; `pestCount`; `heatFactorForHerd`; `applyPenRemediation`; `heatRecoveryShareFor|HEAT_RECOVERY`; reads of `livestock-husbandry.ts`, `livestock-ration.ts`, `predation.ts`, `animal-care.ts`, `registry-livestock-parasites.ts`.
+- **Evidence-class summary:** 8 findings source-verified (5 confirmed originals, 2 corrected originals, 1 new); 0 runtime-probed; 0 committed-artifact; 0 historical.
+
+Verdict unchanged: **Partial**.

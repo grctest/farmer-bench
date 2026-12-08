@@ -2,9 +2,9 @@
 
 ## Stage 7 — Remediation
 
-**Verdict: not functional for chain records.**
+**Verdict: functional for chain records, with gate-semantics caveats.** (Enhancement pass correction: the original verdict was "not functional for chain records".)
 
-An agent that sees a missing chain duty cannot repair it through the public surface: there is no `record_chain_audit` tool (see stage 2). The only writers of `chainAudit` are internal processing (`value-added-processing.ts:834`). The blocking messages point to `record_chain_audit` (`community.ts:410,460`, `food-safety.ts:830`), which the registry does not contain, so the agent hits a dead end.
+An agent that sees a missing chain duty can now repair it through the registered `record_chain_audit` tool (`src/farmbench/tools/registry/foundation.ts:198-205`, dispatched `:1110-1182`) and read the result with `get_chain_audit` (`:168`, `:1107-1108`). The status is still derived from completed work orders (`chain-audit.ts:138-146`), so a caller cannot self-certify completion. Remaining caveats: the response echoes the requested status (NEW-03), waived duties never satisfy the honey gate (NEW-01), and records are not year-scoped (NEW-02).
 
 For lot-origin traceability (the `traceabilityComplete` predicate), there is nothing to remediate: origin is stamped at harvest and cannot be added afterwards by the agent through a tool I could find.
 

@@ -21,6 +21,21 @@ The six certification programs are real (`src/farmbench/catalog/data/certificati
 | 6 | Pricing/reputation | Fully functional | premiums 18/9/8/10/12/6, costs 3000/1500/1500/1200/800/1000, audit odds 25/35/20/20/10/15 - all match the catalog; caller cannot supply them |
 | 7 | Service quality/gates | Fully functional | Night audit, records-complete, suspend/reinstate |
 
+## Enhancement pass
+
+Verdict: Partially functional -> Partially functional (unchanged). Findings:
+confirmed 1, corrected 0, invalidated 0, new 0. CA-F01 re-verified against
+`certifications.json` (all three named programs are `transition_years: 0`;
+only organic is 3). The prompt's remaining caveats were re-checked:
+no `hire_inspector` tool exists (`registry/certification.ts` exposes
+`apply_certification`/`get_certifications`, `compliance.ts:961` exposes
+`reinstate_certification`); the "nightly audit marker re-draws daily" caveat
+was **not reproduced** - `certificationNightAuditKey` plus the yearly marker
+dedupe the Night draw to one per application-year
+(`certifications.ts:702-709`); `local_csa`'s outlet requirement is documented,
+not a defect (`certifications.ts:243-251`; catalog description). Runtime not
+re-probed.
+
 ## Findings
 
 ### CA-F01 - Transition-year documentation drift (Low)

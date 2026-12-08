@@ -19,6 +19,14 @@ hoof, parasite and walk chores through the public tool surface over a
   whose return depends on egg pricing and avoided health loss. Neither
   generic reference profitability nor seed 1 proves this persona.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged). Re-verified against current source: 7 findings
+confirmed, 0 corrected, 0 invalidated, 2 new (`NEW-01` mortality_pickup has no
+mortality effect; `NEW-02` mortality daily guard keyed on `lastChoreId`).
+Runtime remains **not re-probed**.
+
 ## Evidence and setup
 
 - Seed 42, current ruleset, opening scenario "standard diversified farm",

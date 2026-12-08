@@ -2,7 +2,7 @@
 
 Ranked by severity. Runtime was **not re-probed**; every finding is source-verified.
 
-Counts: Critical 0 / High 1 / Medium 1 / Low 1.
+Counts: Critical 0 / High 1 / Medium 2 / Low 1 (5 findings after the enhancement pass; original counts were Critical 0 / High 1 / Medium 1 / Low 1).
 
 ---
 
@@ -18,6 +18,10 @@ Counts: Critical 0 / High 1 / Medium 1 / Low 1.
 - **Exact fix:** replace the literal with `lotBinTemperatureC(lot)` (or the stored `lot.grainTemperatureC` when present) and pass the lot's handling profile: `{ profile: handlingProfile ?? null, donRiskPct: lot.donRiskPct }`. Reuse `ownMycotoxinRiskIndexForCoStorage(lot)` where the full lot is available so there is one composition authority.
 - **Regression scenario - positive:** a lot stored at 5 C with moisture 16% and 100 wet hours must show a strictly lower index than the same lot at 20 C after the fix, and it must equal the value settlement uses.
 - **Regression scenario - negative:** a lot at exactly 20 C with no profile must produce the identical value as before.
+- **Re-verified:** the three cited sites still pass literal `20` and no profile (`observe-views.ts:809-814`,
+  `observe-views-slices.ts:318-320`, `market-channels.ts:137-142`); the settlement authority
+  `ownMycotoxinRiskIndexForCoStorage` uses `lotBinTemperatureC(lot)` and the catalog profile
+  (`drying.ts:1144-1159`) and feeds `effectiveGradeForLot` (`drying.ts:1055-1063`) (source-verified).
 
 ---
 
@@ -30,6 +34,9 @@ Counts: Critical 0 / High 1 / Medium 1 / Low 1.
 - **Exact fix:** use `effectiveGradeForLot(lot)` as the single source for `suspect` (e.g. `suspect = effectiveGrade === 'sample'`), or call `ownMycotoxinRiskIndexForCoStorage(lot)` for the reported number. Do not recompute at 20 C.
 - **Regression scenario - positive:** a lot with `donRiskPct = 60` and cool dry storage must be flagged suspect and settle `sample` consistently after the fix.
 - **Regression scenario - negative:** a clean cool dry lot must remain not-suspect and keep its grade.
+- **Re-verified:** `mycotoxinRiskIndex(moisturePct ?? 14, 20, lot.wetHoldingHours ?? 0)` without context at
+  `logistics.ts:1673-1678`, `suspect` at `:1678`, `effectiveGradeForLot(lot)` at `:1693`, and the
+  reported `mycotoxinRisk`/`mycotoxinSuspect` at `:2074-2076` (source-verified).
 
 ---
 
@@ -42,3 +49,40 @@ Counts: Critical 0 / High 1 / Medium 1 / Low 1.
 - **Exact fix:** export one `DEFAULT_GRAIN_TEMPERATURE_C` constant (pick the calibrated neutral, 20 C or 25 C, once) from `drying.ts` and use it at every fallback; include `assumedTemperatureC: true` in the row when the fallback fired.
 - **Regression scenario - positive:** a lot with `grainTemperatureC` undefined must report the same index in `get_observation` and `get_storage_status` after the fix.
 - **Regression scenario - negative:** a lot with an explicit reading must be unaffected.
+- **Re-verified:** all cited fallbacks exist as described - `20` at `observe-views.ts:811`,
+  `observe-views-slices.ts:318`, `market-channels.ts:139`, `logistics.ts:1675`; `25` default at
+  `drying.ts:1353`; `lot.grainTemperatureC ?? 25` at `observe-views-slices.ts:117,169`
+  (source-verified).
+
+## New findings (enhancement pass)
+
+## NEW-01 · Medium · `grainStorageRiskReadout` omits the handling profile and field DON, so the storage view can disagree with the grade gate beside it
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **File / symbol:** `src/farmbench/engine/drying.ts#grainStorageRiskReadout:1366-1369`;
+  callers `src/farmbench/engine/observe-views-slices.ts:116-118` and `:167-170`.
+- **Why:** the readout calls `mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours)` with no
+  context, so it drops both the catalog mould coefficient and `donRiskPct`. The storage view's
+  `sampleGradeSuspected` flag is derived from that partial index, while `effectiveGradeForLot`
+  (same view's sale path, and the gate itself) folds DON and the profile. A high-DON lot can show
+  a low storage risk and `sampleGradeSuspected: false` while its effective grade is `sample` -
+  the same fragmented composition authority as MYC-01/MYC-02 but at a site those findings do not
+  list. The readout also accepts only a `Pick` without `donRiskPct`, so the caller cannot supply
+  it today.
+- **Exact fix:** widen the input to include `donRiskPct` (and the profile inputs already used by
+  `ownMycotoxinRiskIndexForCoStorage`) and compute through
+  `ownMycotoxinRiskIndexForCoStorage(lot)` when the full lot is available, falling back to the
+  current curve only for non-lot diagnostics.
+- **Regression scenario - positive:** a lot with `donRiskPct = 60` reports a higher storage risk
+  index and `sampleGradeSuspected: true` after the fix, matching `effectiveGradeForLot`.
+- **Regression scenario - negative:** a clean lot with an explicit temperature keeps its current
+  index, and a produce lot still returns no grain risk.
+
+## Enhancement pass summary
+
+- **Confirmed (3):** MYC-01, MYC-02, MYC-03.
+- **Corrected (0).**
+- **Invalidated (0).**
+- **New (1):** NEW-01.
+- Counts: confirmed/corrected/invalidated/new = 3/0/0/1.

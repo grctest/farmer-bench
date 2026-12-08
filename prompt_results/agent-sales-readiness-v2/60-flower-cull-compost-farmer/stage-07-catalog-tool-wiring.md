@@ -24,7 +24,7 @@ flower record.
 
 ## What is broken
 
-- The cull buyer cannot accept cull (F60-01); compost has no flower feedstock (F60-02).
+- The cull buyer cannot accept cull (F60-01); compost has no flower feedstock (F60-03).
 
 ## Fix
 

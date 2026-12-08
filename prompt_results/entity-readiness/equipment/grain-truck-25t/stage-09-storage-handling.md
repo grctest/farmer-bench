@@ -30,7 +30,7 @@ Does the truck link field, bin and elevator; does `storageCapacityAvailable` gat
 
 ## Full trace
 
-- Public tool: `haul_load`, `store_grain`, `dry_grain`, `hire_contractor`.
+- Public tool: `haul_load`, `store_grain`, `manage_storage` (action `dry_batch`), `hire_contractor`.
 - Handler: haul settles into the elevator or bin; storage checks capacity and moisture.
 - Engine mutation: lot moisture/quality/structure.
 - Scheduler/Night: wet-holding clock and spoilage advance.

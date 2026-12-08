@@ -16,6 +16,12 @@ only). No **runtime-probed** claims.
 **Partially functional.** Technical: the pound-denominated oilseed handling, Sclerotinia timing gate
 and pollination hive requirement are wired to live callers. Economic: the pound settlement arithmetic
 is unit-consistent, but the realised price cannot be asserted without a dispatcher probe.
+(`original verdict -> enhanced verdict`: Partially functional -> Partially functional.)
+
+Enhancement pass: 3 confirmed / 0 corrected / 0 invalidated / 1 new. The new Critical is that the
+default zoned harvest path bypasses sunflower settlement (no Sclerotinia grade, drydown moisture,
+DON, pollination/pest value factor) and stamps a synthetic test weight on a pound lot. No runtime
+was re-probed.
 
 ## Key source-verified anchors
 
@@ -27,7 +33,7 @@ is unit-consistent, but the realised price cannot be asserted without a dispatch
   `flowering → flowering` (`yield.ts:266`).
 - Pollination: `CROP_POLLINATION.sunflower = [0.5, fs25_boosted]` (`src/farmbench/engine/bees.ts:629`);
   `requiredHivesPerAcre`/`pollinationSensitivity` (`bees.ts:650`, `:655`). `pollinationSensitivityForEffect`
-  is advisory only (`bees.ts:611`).
+  is advisory only (`bees.ts:616`).
 - Sclerotinia: `sclerotiniaTimingGrade` (`src/farmbench/engine/crop-quality.ts:2050`) consumed at
   harvest (`src/farmbench/engine/crop-completion-harvest.ts:1064`); `sclerotiniaDiseasePressure`
   (`src/farmbench/engine/pests.ts:569`).

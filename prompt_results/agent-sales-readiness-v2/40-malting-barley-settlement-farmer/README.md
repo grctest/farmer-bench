@@ -10,7 +10,9 @@ runtime behaviour is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional; re-verification did not change it)
+
+Enhancement pass: 6 original findings re-verified against current source - 5 confirmed, 1 corrected (F40-02 Medium -> Low), 0 invalidated, 1 new (NEW-01 Medium shortfall penalty dropped). Enhanced totals: High 1, Medium 1, Low 5. See findings-and-fixes.md.
 
 - Technical support: **Partial.** Quality is computed from real crop state,
   persisted on the harvest report, degraded in storage, and read by the

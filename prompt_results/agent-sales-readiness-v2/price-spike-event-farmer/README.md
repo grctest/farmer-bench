@@ -8,19 +8,29 @@ diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (headline unchanged; two High findings were
+corrected to Medium after re-verification).
+
+## Enhancement pass
+
+Re-verified every finding against current source (no runtime probe; seed 42 setup kept as
+historical context). Counts: **confirmed 3 / corrected 2 / invalidated 0 / new 0**. `F04-1` and
+`F04-2` were corrected: the spike overlay persists in `pricesCents` until the next evening
+recompute, so M/A/E sale outlets can realize an armed morning spike in the afternoon, and the
+quote does not revert at event expiry. Details and line evidence in `findings-and-fixes.md`.
 
 - Technical result: `price_spike` is a real catalog event, `createEventSystem`
   rolls it and `arm_disaster_campaign` can stage it deterministically, and
   `createMarketSystem` applies a real multiplier to the quote that `sell_spot`
   reads. The multiplier is bounded and non-cosmetic (~1.32× for a catalog
   spike).
-- Economic result: poor capture. The catalog duration is **one tick**, the
-  overlay lives only in `pricesCents` (never `basePricesCents`), and `sell_spot`
-  is evening-only. An armed spike lands in the morning and expires before the
-  agent can sell; most randomly-triggered spikes fall in non-evening phases and
-  are likewise uncapturable. The event is real but largely unreachable as a
-  realized sale.
+- Economic result: poor capture via `sell_spot`. The catalog duration is **one
+  tick**, the overlay lives only in `pricesCents` (never `basePricesCents`), and
+  `sell_spot` is evening-only, so an armed morning spike expires before an
+  evening spot sale. Enhancement-pass correction: the overlay lingers in
+  `pricesCents` until the next evening recompute, so `M/A/E` outlets (e.g.
+  `sell_direct`) can still realize an armed spike in the afternoon - partially
+  reachable, not dead. See `findings-and-fixes.md` `F04-1`/`F04-2`.
 
 ## Files
 

@@ -15,7 +15,11 @@ Audit lens: deadstock has only disposal deadlines; saleable culls are the only r
 
 ## Findings at a glance
 
-Critical 0 · High 0 · Medium 2 · Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+Critical 0 · High 0 · Medium 2 -> 3 · Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional**. Counts: confirmed 4, corrected 0, invalidated 0, new 1 (NEW-01: the disposal observation says `disposed` after one task even when older carcasses remain, while the Night charge still runs). All four original findings re-derived; F47-4 remains source-reasoned, not runtime-probed.
 
 ## Documents
 

@@ -18,6 +18,7 @@
   new run id is rejected.
 - Negative regression: a legitimate `harness_error` replacement on the same
   seed passes.
+- Re-verified: `assertReplacementOnlyForHarnessError` exists at `retention.ts:74-97`, `assertReplacementChain` at `:99-111` has no production caller, and only tests reference either (grep over `*.ts`) (source-verified). Fix is valid; when wiring it, see NEW-01 - the chain helper does not actually compare seeds.
 
 ## F16-2 — Medium — Adapter drift never forces a separate leaderboard entry
 
@@ -36,6 +37,7 @@
   `evaluateDisclosureGate`.
 - Positive regression: two manifests differing in `scoringHash` produce two boards.
 - Negative regression: identical provenance remains one board.
+- Re-verified: `detectAdapterDrift` (`bundles.ts:86-116`) is reached only via `assertSameAdapterEntry` (`:118-127`), which `evaluateDisclosureGate` calls only when `adapter` is supplied (`disclosure.ts:190-193`); `gates.evaluateDisclosure` calls it with three arguments (`gates.ts:622-626`) and `buildSeasonLeaderboard` does not compare provenance (`reports.ts:126-147`) (source-verified). Fix is valid.
 
 ## F16-3 — Low — Drift/rerun helpers absent from the season report
 
@@ -47,6 +49,7 @@
 - Exact fix: annotate each leaderboard row with its errata/rerun status.
 - Positive regression: a stale manifest is marked stale in the report.
 - Negative regression: fresh manifests are unmarked.
+- Re-verified: `buildSeasonLeaderboard` (`reports.ts:126-147`) consults neither drift, rerun nor replacement state (source-verified). Fix is valid; it is the report-side half of F16-2, so implement with the same grouping helper.
 
 ## F16-4 — Low — `replaceHarnessFailedAttempt` is public but has no CLI command
 
@@ -62,3 +65,26 @@
 - Positive regression: the new subcommand replaces a failed harness attempt and
   the manifest shows both runs.
 - Negative regression: it refuses a provider failure.
+- Re-verified: `replaceHarnessFailedAttempt` (`manager.ts:276-334`) is exported at `ops-season.ts:47` and referenced only by tests and that barrel - no CLI subcommand calls it (grep over `*.ts`) (source-verified). Fix is valid.
+
+## NEW-01 - Medium - `assertReplacementChain` checks season identity, not seed identity
+
+- Severity: Medium
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/validity/retention.ts#assertReplacementChain` (`:99-111`), `#RetainedEvidenceRecord` (`:5-14`)
+- Why: `assertReplacementChain` passes `sameSeed: failed.seasonId === replacement.seasonId` (`:106-110`). `RetainedEvidenceRecord` has no seed, base-seed or seed-index field (`:5-14`), so the helper cannot check the policy's "harness replacement must reuse the original seed" rule at all; it only proves both records are in the same season. A replacement for a different seed of the same season would be accepted once F16-1 wires the chain check.
+- Exact fix: add `seed` (and optional `baseSeed`/`seedIndex`) to `RetainedEvidenceRecord` at index time and compare the failed and replacement seeds in `assertReplacementChain`; keep the season check as an additional guard, not the seed check.
+- Positive regression: a `harness_error` replacement with the same season and same seed passes.
+- Negative regression: same season, different seed is rejected with a seed-mismatch error; same seed, different season is also rejected.
+
+## Enhancement pass summary
+
+| Finding | Original | Disposition | Enhanced |
+| --- | --- | --- | --- |
+| F16-1 | Medium | Confirmed | Medium |
+| F16-2 | Medium | Confirmed | Medium |
+| F16-3 | Low | Confirmed | Low |
+| F16-4 | Low | Confirmed | Low |
+| NEW-01 | - | New | Medium |
+
+Counts: confirmed 4, corrected 0, invalidated 0, new 1, superseded 0. All are `source-verified`; no runtime was re-probed. Verdict stays **Partially functional**.

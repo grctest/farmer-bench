@@ -13,7 +13,7 @@ counts are derived from the code paths, not observed.
 | Gate | Result |
 |---|---|
 | Exposed | Zone tools (`get_zone_detail`, zoned plant/harvest). |
-| Reachable | `realism_v1` zones; `gridTickEnabled` false for `standard`. |
+| Reachable | `realism_v1` zones; `gridTickEnabled` is true when a field carries a grid ref and zones (`grid-tick.ts:328-332`; no `standard` ruleset exists - `RulesetId` is only `realism_v1`). |
 | Executed | Plant/advance source-verified; harvest partial. |
 | Effective | Idempotent commit bits; DE effect gated. |
 | Observable | Zone detail; booking notice only, not settlement notice. |

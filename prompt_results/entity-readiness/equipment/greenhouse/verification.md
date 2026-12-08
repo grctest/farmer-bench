@@ -54,3 +54,25 @@ The prompt's "Current implementation notes (post-remediation)" list:
 
 - Line numbers cite the current tree at audit time; they may drift.
 - The greenhouse water gap (GH-H1) is established by the absence of any water caller in the climate module and in `waterSystemStatus`; it is a source-level impossibility claim, not a runtime claim.
+
+## Enhancement pass
+
+Re-verified against the current tree; runtime still **not re-probed**.
+
+- **Re-verified:** GH-H1 (`greenhouse-climate.ts:454-462`; `water-operations.ts:247-297`),
+  GH-M1 (`greenhouse-climate.ts:317`, `:551-567`), GH-M2 (`registry/greenhouse.ts:234-241` vs
+  `agronomy.ts:1664` / `greenhouse-climate.ts:265-289`), GH-M3
+  (`registry/greenhouse.ts:112-213`; cash cost at `beneficials.ts:172-178`), GH-M4
+  (`field-state.ts:57-85`; `transplants.ts:174,246-248`), GH-L1 (`field-state.ts:57-85`) and
+  GH-L2 (`greenhouse-climate.ts:571-601` vs `registry/greenhouse.ts:133-156`).
+- **Corrected nuance:** GH-M3's release action is not free - it posts a per-acre cash cost;
+  only labour/work-order time is missing.
+- **Not re-verified:** profitability, the economic magnitude of disease loss, and end-to-end
+  dispatcher alias acceptance - all runtime questions.
+- **Queries used:** grep for `advanceGreenhouseNight`,
+  `greenhouseSettlementDiseaseFactor`, `releaseBeneficials`, `waterSystemStatus`, `cells`;
+  reads of `greenhouse-climate.ts` (full), `registry/greenhouse.ts` (full),
+  `beneficials.ts` 100-220, `water-operations.ts` 230-320, `transplants.ts` 160-320,
+  `field-state.ts` 40-85.
+- **Evidence classes:** all enhancement-pass claims source-verified; no committed artifact or
+  runtime probe used.

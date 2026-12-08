@@ -29,6 +29,13 @@ gaps (see `findings-and-fixes.md`).
 (`src/farmbench/engine/calibrated-livestock.ts:375`) exist, but no fixed-seed 365-day profitability
 claim is made without a runtime probe.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged;
+all six findings re-verified against current source, one new Low added). Counts:
+**6 confirmed / 0 corrected / 0 invalidated / 1 new**. Runtime not re-probed; see
+`verification.md` for the queries and evidence classes.
+
 ## Stages
 
 1. [Orientation](stage-1-orientation.md)

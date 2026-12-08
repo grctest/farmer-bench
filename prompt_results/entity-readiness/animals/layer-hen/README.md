@@ -5,10 +5,14 @@ Evidence base: **source-only** audit of the current tree (no runtime probe was a
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
 - Technical support: the core flock loop exists end to end - catalog identity, capped purchase, housing capacity, ration and heat intake, 21-day incubation, layer photoperiod/molt, egg accrual and graded collection, contaminated/floor-egg handling, spent-hen cull classification, range-egg premium, manure accrual and storage, mortality and HPAI reporting with a 6.2-mile control zone and depopulation indemnity.
 - Economic result: **not established.** No fixed-seed 365-day run was executed, and source arithmetic alone cannot prove flock profitability. The reference egg price (320c/dozen) and spent-hen salvage (150c/head) are provisional/low-confidence catalogue values.
+
+## Enhancement pass
+
+Re-verified every finding against current source: 7 confirmed, 2 corrected (LH-F08b, LH-F10), 1 invalidated (LH-F02 - heat already reduces egg units through `effectiveYieldMultiplier`), 2 new (NEW-01 repeated molt, NEW-02 light program reaches only the first batch). The overall verdict is unchanged: the High registration trap (LH-F01) and the remaining Medium gaps still cap the entity below fully functional. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage index
 
@@ -27,5 +31,5 @@ Evidence base: **source-only** audit of the current tree (no runtime probe was a
 | 11 | Death, disposal and disease failure | Partially functional | [stage-11-death-disposal.md](stage-11-death-disposal.md) |
 | 12 | Profit, invariants and repeatability | Partially functional | [stage-12-profit-invariants.md](stage-12-profit-invariants.md) |
 
-Open findings: 10 (0 Critical, 1 High, 5 Medium, 4 Low) - see [findings-and-fixes.md](findings-and-fixes.md).
+Open findings: 11 active (0 Critical, 1 High, 5 Medium, 5 Low), plus 1 invalidated (LH-F02) - see [findings-and-fixes.md](findings-and-fixes.md).
 Method and limits: [verification.md](verification.md).

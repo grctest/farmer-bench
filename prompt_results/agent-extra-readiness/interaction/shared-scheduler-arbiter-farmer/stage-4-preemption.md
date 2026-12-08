@@ -33,8 +33,10 @@ an in-progress or queued lower-priority one through a live path?
   and only passes `machineId` (`index.ts:1490-1508`). An active order that holds
   only an operator can never be preempted, even though the engine helper
   supports it. This is F02-1.
-- Preemption is not exercised for truck-only haul orders either (no truck id is
-  passed).
+- Preemption is not exercised for operator-only active orders (F02-1).
+  Truck-bound haul orders are already covered: a truck is a machine bound as
+  `machineId` (`boundTruckSlots`, `scheduler/index.ts:518-555`;
+  `isTruckMachine`, `capacity.ts:219-231`).
 
 ## Fix
 

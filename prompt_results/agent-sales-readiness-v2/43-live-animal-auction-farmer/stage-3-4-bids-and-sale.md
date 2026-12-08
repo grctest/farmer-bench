@@ -6,7 +6,7 @@ Design intent: sealed bids must come from a live ladder with a state-derived spr
 
 | Field | Trace |
 |---|---|
-| Public tool/action & schema | `auctionBidsForState(state, {head, priceCentsPerHead, seedDraws, bidders?})` (engine/livestock-processing.ts:1191-1205) returns `{bids, spreadFraction}`. `auctionBidsFromPrice` (:1178) also exists but has no internal caller (F43-3). |
+| Public tool/action & schema | `auctionBidsForState(state, {head, priceCentsPerHead, seedDraws, bidders?})` (engine/livestock-processing.ts:1191-1205) returns `{bids, spreadFraction}`. `auctionBidsFromPrice` (:1178-1185) is the fixed-spread variant and is called by the `get_auction_quote` read tool (tools/registry/quotes.ts:31, :511-592, call at :574); enhancement pass: the original "no internal caller (F43-3)" claim was wrong and F43-3 is invalidated. |
 | Registration / availability | Internal. |
 | Handler | Called at registry-livestock-depth.ts:403-407 with `seedDraws` from `uniform(seed,'livestock',day,rngPhaseCoordinate(...),index)` (:359-373). |
 | Engine mutation | None. |

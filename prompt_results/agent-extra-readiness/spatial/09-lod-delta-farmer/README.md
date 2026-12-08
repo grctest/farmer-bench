@@ -2,7 +2,8 @@
 
 Lens: LOD coarsening is bounded, warned, and keeps dirty-chunk delays replayable.
 
-- **Overall verdict: Partially functional.** Bounded `1 → 5 → 10` coarsening, a non-null
+- **Overall verdict: Partially functional** -> **Partially functional** (unchanged after
+  re-verification). Bounded `1 → 5 → 10` coarsening, a non-null
   downgrade warning that reaches the briefing, and deterministic dirty-chunk delta replay all
   exist and have live callers. The LOD memory guard is nevertheless unsound near the cap: the
   reuse test compares *exact allocated* bytes against `maxGridMB` while the decision uses a
@@ -19,6 +20,13 @@ Lens: LOD coarsening is bounded, warned, and keeps dirty-chunk delays replayable
 Seed 42 (shared audit contract; the prompt suggests `--seed 1`), current ruleset, opening
 scenario "standard diversified farm", horizon 365 days. **Runtime not re-probed** in this
 audit; all claims are source-verified or committed-artifact.
+
+### Enhancement pass
+
+Re-verified against current source: 6 confirmed, 2 corrected (`F09-03`, `F09-05`), 0
+invalidated, 0 new. No severity changed and no stage verdict changed. Runtime not re-probed
+(seed 42, current ruleset, standard diversified farm, 365 days). See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Documents
 

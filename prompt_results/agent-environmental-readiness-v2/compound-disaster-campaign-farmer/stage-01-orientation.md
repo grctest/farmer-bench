@@ -4,7 +4,7 @@ Does the agent see the scheduled campaign and its stages?
 
 ## What works
 
-- `get_compound_disaster_status` (events registry) returns `active`,
+- `get_disaster_campaign` (events registry) returns `active`,
   `campaignId`, `startDay`, the full `schedule`, `activeStages`,
   `activeHazardCount`, `compoundFactor` and `enablingTool`
   (`src/farmbench/tools/registry/events.ts:185-225`).

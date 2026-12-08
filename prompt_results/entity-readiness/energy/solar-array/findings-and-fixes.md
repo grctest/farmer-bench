@@ -24,6 +24,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 
 **Negative regression scenario:** With `gridUp:true` and the same meter, it returns ok, posts 8,000¢, and zeroes the meter; a second call returns `NO_POWER_EXPORT`.
 
+Re-verified: `power-system.ts:624` and `powerAvailable` 215-224 (source-verified). Same canonical issue as PE-01 and EN-WIN-01.
+
 ---
 
 ## EN-SOL-02
@@ -45,6 +47,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 **Positive regression scenario:** For condition factors 0, 0.001, 0.01 and 1, revenue is non-decreasing.
 
 **Negative regression scenario:** A high-generation site still earns `contractedKwh × 8` above the floor, and the floor equals the intended 40% of contracted allocation.
+
+Re-verified: `diversified-enterprises.ts:820-828` (source-verified). Zero generation gives `contractedShare = 1` and a 48,000¢ floor for 1 acre solar; 1 kWh gives export 1, contracted 0, share 0 and a 0¢ floor; 2 kWh gives a 24,000¢ floor.
 
 ---
 
@@ -68,6 +72,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 
 **Negative regression scenario:** Converting a truly empty field still succeeds and posts capital and liability.
 
+Re-verified: `diversified-enterprises.ts:583-592` checks only `cropStand` and `energyUse` (source-verified); `field.perennialBlock` and `field.enterpriseUse` exist in `state/field-state.ts:228,242`, fish ponds reserve a field by `fieldId` (`animal-enterprises.ts` pond state), and `perennial-blocks.ts:353` / `transplants.ts:385` already refuse `FIELD_OCCUPIED`.
+
 ---
 
 ## EN-SOL-04
@@ -89,6 +95,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 **Positive regression scenario:** A 1-acre stage on a 40-acre field leaves 39 acres plantable (or the call is refused).
 
 **Negative regression scenario:** A full-field conversion still behaves exactly as today.
+
+Re-verified: quote clamps at `diversified-enterprises.ts:186-190`; the site stores `acres: convertedAcres` (`:649`) while `field.energyUse` is written for the whole field (`:660-668`) (source-verified).
 
 ---
 
@@ -112,6 +120,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 
 **Negative regression scenario:** A condition write-down lowers both the helper and `computeNav` by the same amount.
 
+Re-verified: `energyNavDeltaCentsPerAcre` at `diversified-enterprises.ts:384-400` returns `resale + annualRevenue − capital − decommission` (source-verified). 1 acre solar: 540,000 + 120,000 − 900,000 − 90,000 = −330,000¢ versus a real NAV change of −450,000¢.
+
 ---
 
 ## EN-SOL-06
@@ -133,6 +143,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 **Positive regression scenario:** An empty farm emits no `energyExport` slice.
 
 **Negative regression scenario:** A farm with a meter still emits the slice with the correct quote.
+
+Re-verified: `observe-views.ts:1267-1277` and the constant `digesterNavDeltaCents()` (`diversified-enterprises.ts:927-933` = 200,000) (source-verified); `profit-opportunities.ts:941-945` advertises `settle_energy_contracts` whenever the meter is empty. Same canonical issue as NEW-01 in power-export-meter and EN-WIN-08.
 
 ---
 
@@ -156,6 +168,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 
 **Negative regression scenario:** A settled site raises no alert.
 
+Re-verified: no caller of `settleEnergyContracts` outside `tools/registry/diversification.ts`; no energy-settlement or pending-export deadline in `observe-alerts.ts` (source-verified).
+
 ---
 
 ## EN-SOL-08
@@ -178,6 +192,8 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 
 **Negative regression scenario:** A normal settled state passes.
 
+Re-verified: `invariants-extra.ts#assertLeverageState:350-363` covers only outage days, generator kW and fuel; `#assertDiversifiedState:244-331` covers site readings but not `PowerState` meter fields (source-verified).
+
 ---
 
 ## EN-SOL-09
@@ -199,3 +215,50 @@ Severity scale: Critical / High / Medium / Low (per prompt section 6). Every fin
 **Positive regression scenario:** Retiring an energy site at full condition credits 60% of capital to cash.
 
 **Negative regression scenario:** Retiring an at-zero-condition site credits nothing, and the payable discharge still occurs once.
+
+Re-verified: `diversification.ts:699-772` (energy branch: no proceeds posting) versus `:773-865` (digester branch posts `diversifiedDisposalProceedsCents` at `:780-819`) (source-verified).
+
+**Improved fix:** Mirror the digester branch, but do **not** reuse `diversifiedDisposalProceedsCents` unchanged - it double-applies condition (see NEW-01). Use the already condition-adjusted `structure.resaleValueCents` (or `assetFullConditionValueCents(structure) × energyCapacityFactor(condition)` once). Regression scenarios: retiring a full-condition site credits 60% of capital; retiring a half-condition site credits 30%, not 15%; the payable discharge stays once.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01
+
+**Title:** Disposal proceeds double-apply the condition haircut, under-paying retirement of a damaged diversified structure.
+
+**Severity:** Medium.
+
+**Evidence class:** source-verified.
+
+**Exact location:** `src/farmbench/engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents` (419-431, `structure.resaleValueCents * energyCapacityFactor(structure.condition)`); `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (521-533, recomputes `resaleValueCents` from the full-condition basis and the new condition).
+
+**What current source actually does:** A structure's persisted `resaleValueCents` is already condition-scaled by `applyStructureConditionWrite` (and by conversion at condition 100). `diversifiedDisposalProceedsCents` multiplies that value by `condition/100` a second time, so at 50% condition it realizes 25% of the full-condition basis instead of 50%. The digester retire branch (`diversification.ts:780-819`) consumes this helper today; the EN-SOL-09/EN-WIN-09 fix would propagate the error to energy retirement if copied verbatim.
+
+**Why it matters:** Divestment silently destroys resale value, and the reported proceeds disagree with the NAV basis the same structure carries.
+
+**Fix:** Return `structure.resaleValueCents` directly (already condition-adjusted), or `assetFullConditionValueCents(structure) * energyCapacityFactor(structure.condition)` exactly once. Add a test at condition 50 asserting proceeds equal half the full-condition basis.
+
+**Positive regression scenario:** Structure with a 540,000¢ full-condition basis at 50 condition → 270,000¢ proceeds.
+
+**Negative regression scenario:** A pristine structure still realizes its full basis, and a 0-condition structure realizes 0.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| EN-SOL-01 | High | Confirmed - `power-system.ts:624`, `powerAvailable` 215-224 |
+| EN-SOL-02 | Medium | Confirmed - `diversified-enterprises.ts:820-828` |
+| EN-SOL-03 | Medium | Confirmed - `diversified-enterprises.ts:583-592` |
+| EN-SOL-04 | Medium | Confirmed - quote 186-190 vs field write 660-668 |
+| EN-SOL-05 | Low | Confirmed - `energyNavDeltaCentsPerAcre` 384-400 |
+| EN-SOL-06 | Low | Confirmed - `observe-views.ts:1267-1277`, `profit-opportunities.ts:941-945` |
+| EN-SOL-07 | Medium | Confirmed - no Night caller; no deadline alert |
+| EN-SOL-08 | Low | Confirmed - `invariants-extra.ts:350-363` |
+| EN-SOL-09 | Medium | Confirmed - `diversification.ts:699-772` vs `:773-865`; fix improved |
+| NEW-01 | Medium | New - disposal proceeds double-apply condition |
+
+Counts: 9 confirmed / 0 corrected / 0 invalidated / 1 new. Fix assessments: EN-SOL-09 needs improvement (do not reuse the double-conditioned helper); all others are valid as written, but EN-SOL-01's fix is the same canonical fix as PE-01/EN-WIN-01 and must land once in `power-system.ts`. Line numbers in some stage documents have drifted after refactors; the cited symbols all still exist. No runtime probe was performed; all dispositions are source-verified.

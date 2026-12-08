@@ -52,3 +52,30 @@ horizon 365 days. Runtime: **not re-probed**. No model provider invoked.
 `src/farmbench/engine/facade.ts`, `src/farmbench/engine/scoring.ts`,
 `src/farmbench/runner/dispatcher-scripted.ts`;
 `README.md`.
+
+## Enhancement pass
+
+Re-read `src/farmbench/runner/dispatcher-scripted.ts`,
+`src/farmbench/cli/commands/run.ts`,
+`src/farmbench/tools/registry/clock.ts`,
+`src/farmbench/runner/phase-advance.ts`,
+`src/farmbench/runner/dispatcher.ts` and `README.md`.
+
+- Re-verified: F-10-01 (only the `scripted_farm_year` branch calls
+  `persistScoredRun`, `run.ts:309-332`), F-10-02 (`reflect` never invoked,
+  `dispatcher-scripted.ts:92-94`), F-10-03 (result has no
+  bankruptcy reason/outcome, `:24-31`, `:88-98`).
+- Corrected: F-10-01 result-shape wording - optional
+  `observabilityLevel`/`perturbationProfile` now exist (`:24-31`, `:104-109`).
+- New: NEW-01 - multi-day sleep (`wake_in_days`) is not exercised by the
+  control even though the sleep cascade exists (`phase-advance.ts:282-360`,
+  `dispatcher.ts:1549-1572`).
+- Not re-verified: terminal NAV/score and whether this seed bankrupts within
+  365 days (runtime not re-probed; no dispatcher probe authorized).
+
+Queries used: `runDispatcherNoopYears`, `persistScoredRun`,
+`end_phase|end_day|reflect`, `wake_in_days` across
+`src/farmbench/{runner,cli,tools}` and `README.md`.
+
+Evidence classes: source-verified for all findings; committed-artifact only
+for the scripted reference baseline (context); runtime-probed none.

@@ -19,3 +19,5 @@
 ## Findings
 
 None new. `createLivestockSystem` is not present under that name in the current tree (the herd is created by the acquisition handler, as in the layer audit).
+
+**Enhancement pass - invalidated:** `createLivestockSystem` does exist at `src/farmbench/engine/livestock.ts:368` and is wired as the tick system from `src/farmbench/engine/systems.ts:194`; the herd is indeed created by `buyLivestock`. The prompt's premise is accurate and no correction is needed.

@@ -40,6 +40,17 @@ source-verified (file/symbol cited), committed-artifact (`lat.md` design text), 
   NAV and next-year terms, but the deep-compaction readout advertises a decay that settlement
   does not apply, so the disclosed economic degradation can differ from the priced one.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (no severity change warranted).
+
+Counts: 1 confirmed, 0 corrected, 0 invalidated, 0 new.
+
+- F-01 re-verified at `soil-grading.ts:158-215` and `observe-alerts.ts:2418-2452`. The alert
+  also stamps `basis: 'persisted-state'` and `settlementInput: true`
+  (`observe-alerts.ts:2445-2446`) for a carried value that is never persisted, which
+  strengthens the same finding rather than adding a new one.
+
 ## Coverage caveats
 
 - 730-day continuation and `realism_v1` zone/grid history were not re-probed.

@@ -37,3 +37,22 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- `discoverObservationChars` still returns `degraded: false` for the plain `default` 12k source (`session.ts:339-344`) while `includeToolSchemaChars` is false for `default` and `fallback:*` (`:559-564`); `contextDegraded` is only set from `discovered.degraded` (`:531`).
+- `outputReserveChars` still defaults to 0 and `outputTokenReserve` is forwarded only when `maxTokens` is defined (`prompt.ts:669-672`, `session.ts:587-589`).
+- The floor-truncation guard and the `overflow` expression are unchanged (`prompt.ts:870-892,912`).
+- The alert slice, deadline floor and 8-id caps are unchanged (`prompt.ts:217-223,696-734`).
+- Newly established: observation notices are sorted `byId` before the prompt's `slice(-25)` (`observe-views.ts:3495-3542`, `prompt.ts:689-695`), so the trim can drop actionable notices (NEW-01).
+- Newly established: `trimmedSections` is pushed for any non-null step, including alert and tool-transcript steps that can leave the render identical (`prompt.ts:696-734,815-822,861-867`; NEW-02).
+
+Corrected: F-12-01's claim that the degradation is recorded - true only for `fallback:*`, not `default`.
+Added: NEW-01 (Medium) and NEW-02 (Low).
+Could not re-verify: the literal busy-day prompt text and `trimmedSections`, and whether an agent acted on a deadline. Runtime not re-probed; no scripted/`MockProvider` run was authorized.
+
+Grep/read queries used in the pass: `maxObservationChars|toolSchemaChars|outputTokenReserve|contextDegraded` in `src/farmbench/providers`; `noticesDropped|actionableNotices|const notices` in `observe-views.ts`; `transcriptLimit|todayTranscript|trimmedSections|MAX_DROPPED` in `prompt.ts`; `boundToolResultData|decisionCriticalPreview` in `dispatcher-transcript.ts`; reads of `prompt.ts:200-260,275-300,300-490,490-604,590-960`, `session.ts:240-420,500-660`, `observe-views.ts:3240-3270,3370-3440,3480-3550,4085-4120`, `dispatcher-transcript.ts:180-288`.
+
+Evidence classes after the pass: source-verified 6 findings (4 original + 2 new), runtime-probed 0, committed-artifact 0, historical 0.

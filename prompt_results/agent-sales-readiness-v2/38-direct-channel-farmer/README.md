@@ -10,7 +10,9 @@ runtime behaviour is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional; re-verification did not change it)
+
+Enhancement pass: 6 original findings re-verified against current source - 6 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01 Medium capacity authority, NEW-02 Low uncapped channel read). Enhanced totals: Medium 5, Low 3. See findings-and-fixes.md.
 
 - Technical support: **Partial.** `sell_direct` is a real, registered tool that
   prices from the catalog and engine, enforces capacity and certification,

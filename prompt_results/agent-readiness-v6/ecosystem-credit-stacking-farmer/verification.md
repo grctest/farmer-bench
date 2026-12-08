@@ -33,3 +33,17 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 | Clawback posted without cash ceiling | source-verified |
 | Cancelled flag can disagree with record status | source-verified |
 | Economic viability | not established |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no tests, no lat CLI):
+
+- F101-02: clawback still uncapped `fines`/`cash` (`programs.ts:1232-1249`); handler `yearsHeld` still lacks the day adjustment (`:1208-1211`) while `get_ecosystem_markets` previews the day-adjusted `ecosystemPendingClawbackCents` (`advanced-systems.ts:273-276`, `ecosystem-markets.ts:826-847`). Re-graded Medium -> High: an agent can cancel one day before the start anniversary, keep the verified credits and avoid the 2x clawback the preview shows. Fix improved: put the year math inside `ecosystemPermanenceClawback` (shared by both callers) rather than exporting and calling the helper from one site.
+- F101-03: `cancel_ecosystem_enrollment` still returns `OK`/`cancelled: true` unconditionally (`programs.ts:1268-1284`) although the record can stay `verified` (`ecosystem-markets.ts:610-620`). Confirmed Low.
+- F101-01 (prior High lead): confirmed resolved - `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` now maps the three practices to distinct actions (`catalog/ecosystem-markets.ts:20-26`). The prompt's still-open note is stale.
+
+Not re-verified: no fixed-seed run; credit revenue and clawback magnitudes unmeasured; no dispatcher probe.
+
+Queries/reads used: `grep requiredActionsForPractice|ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`, `grep ecosystemPendingClawbackCents`, `grep settlementQuoteCents`, `grep registryFeeCents` (`*.ts`); reads of `programs.ts:1180-1299`, `ecosystem-markets.ts:195-274,575-874`, `advanced-systems.ts:240-299,1615-1674,1788-1868`, `catalog/ecosystem-markets.ts:1-60`, `certifications.ts:590-629`, `scoring.ts:160-175`.
+
+Evidence-class summary: source-verified - F101-02 (corrected/re-graded), F101-03, F101-01 resolved; committed-artifact - none; runtime-probed - none.

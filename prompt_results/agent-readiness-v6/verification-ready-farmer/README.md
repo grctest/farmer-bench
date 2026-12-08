@@ -18,6 +18,8 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 
 **Partially functional.**
 
+Enhancement pass (source re-verification): original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**. Counts: confirmed 3, corrected 0, invalidated 1, new 1 (NEW-01, Low). The invalidated finding is V-D: invalid chain-audit rows are rejected with `VALIDATION_ERROR` at the tool surface (`foundation.ts:1110-1162`), not silently dropped; the silent no-op survives only for direct engine-API callers. See [findings-and-fixes.md](findings-and-fixes.md).
+
 - **Technical support:** partially functional. Duty discovery, audit recording, the eight verify check kinds and outcome persistence are wired, but chain-duty evidence is not year/field scoped, bounded retention can hide an open verification issue, and invalid audit rows are silently dropped.
 - **Economic viability:** **not verifiable** from source; no fixed-seed run was executed.
 
@@ -38,3 +40,5 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 ## Finding counts
 
 Critical 0 · High 1 · Medium 1 · Low 2.
+
+Post-enhancement: Critical 0 · High 1 · Medium 1 · Low 2 (V-D invalidated at the tool surface, NEW-01 added as Low).

@@ -11,6 +11,10 @@ Narrow lens: standing Night rules and nightly scheduler passes execute in order.
 
 `runNightAutomations` is live from the scheduler at Night and processes every rule kind: `irrigation_timer` proposes a work order, and every other kind drives a bound automation asset whose effect is applied for all nine asset kinds. The capital layer is real (purchase posts capital, maintenance and residual labour post nightly). The main gap is that the registered standing rules are not observable to the agent, plus ordering and timing documentation drift.
 
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional**. Re-verified against current source: 4 confirmed, 1 corrected (FB-08-05), 0 invalidated, 1 new (NEW-01). Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 ### Technical result
 - All 6 `AUTOMATION_RULE_KINDS` map to a live execution seam: functional.
 - `runTick` calls the scheduler in canonical order: functional.

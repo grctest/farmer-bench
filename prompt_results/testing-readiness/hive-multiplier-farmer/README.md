@@ -12,6 +12,9 @@ window is dead: `SPLIT_RECOVERY_DAYS` is never applied, no code writes
 `lastSplitTick`, and the gate's recovery test is inverted. Duplicate live colony
 ids are also not rejected by the invariants.
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged after enhancement pass).
+
 - Technical result: identity allocation is sound; the recovery gate is not implemented.
 - Economic result: an agent can split repeatedly in the same window, and a
   duplicated id would not fail closed.
@@ -28,8 +31,15 @@ ids are also not rejected by the invariants.
 
 ## Evidence summary
 
-Critical: 0 · High: 1 · Medium: 1 · Low: 1.
+Original: Critical 0 · High 1 · Medium 1 · Low 1. Enhanced: Critical 0 ·
+High 1 · Medium 1 · Low 2 (NEW-01 added).
 
 Fixed setup: seed 42, current ruleset, opening scenario "standard diversified
 farm", horizon 365 days. Runtime: **not re-probed**. Evidence is
 `source-verified`.
+
+## Enhancement pass
+
+Counts: confirmed 3 / corrected 0 / invalidated 0 / new 1. F1, F2 and F3 were
+confirmed at their cited symbols; NEW-01 (Low) records that the high-water
+invariant is skipped when the mark is absent. Verdict unchanged.

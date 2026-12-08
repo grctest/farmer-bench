@@ -45,3 +45,11 @@ See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verific
 
 Claims are labelled **source-verified**, **committed-artifact**,
 **runtime-probed** or **historical**. Nothing here is runtime-probed.
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional** (technical
+support still partial; economics still not verifiable). Findings: 1
+confirmed (CN-D), 0 corrected, 0 invalidated, 1 new (NEW-01, Low). Current counts:
+0 Critical / 0 High / 1 Medium / 1 Low. See
+[findings-and-fixes.md](findings-and-fixes.md).

@@ -27,6 +27,8 @@ Ranked. No dispatcher probe was run.
 - Negative regression: a fleet at condition 39 reports zero machine slots and
   dispatches none.
 
+Re-verified: serviceable filter `condition > 0` and grounded subtraction at `src/farmbench/engine/scheduler/capacity.ts:355-363`; `GROUNDED_CONDITION = 40` at `src/farmbench/engine/machinery.ts:636`; `machineWorkRateFactor` 0.8-0.9 in [40,70) at `machinery.ts:374-381`, consumed for dispatch hours at `src/farmbench/engine/scheduler/index.ts:1030` (source-verified). Fix is valid as written.
+
 ## 11-F2 (Low, source-verified): automatic lay-up needs a covered shed
 
 - File/symbol: `applyMachineLayUp` in
@@ -48,3 +50,14 @@ Ranked. No dispatcher probe was run.
   debit of 8,500c.
 - Negative regression: no shed yields one `NO_COVERED_SHED` notice, no ledger
   posting and `layUpBlocked: true`.
+
+Re-verified: `applyMachineLayUp` at `src/farmbench/engine/machinery-system.ts:2404-2441`; freezing gate `:2407`; `NO_COVERED_SHED` notice without `enablingTool` at `:2428-2441`; `MACHINE_LAY_UP_COST_CENTS = 8_500` at `:2318`; standard `machine_shed` at `src/farmbench/engine/scenario.ts:129-135` (source-verified). Fix is valid as written; `get_machinery_status` (`tools/registry/machinery.ts:685-759`) still has no `layUpBlocked` field.
+
+## Enhancement pass summary
+
+| ID | Disposition | Note |
+| --- | --- | --- |
+| 11-F1 | Confirmed | Slot count stays binary at grounding (`GROUNDED_CONDITION = 40`); work-rate factor absorbs 40-69 |
+| 11-F2 | Confirmed | Night lay-up emits `NO_COVERED_SHED` with no cost and no `enablingTool`; status has no blocked flag |
+
+Confirmed 2, corrected 0, invalidated 0, new 0. No new defect found in the wear/grounding/lay-up/repair slice beyond the two Low notes; runtime not re-probed.

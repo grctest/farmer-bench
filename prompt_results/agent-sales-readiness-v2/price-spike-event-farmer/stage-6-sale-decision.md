@@ -1,6 +1,7 @@
 # Stage 6 — Sale decision
 
-Gate: **Not functional for most spikes** (High).
+Gate: **Not functional for most spikes** (High). **Correction (enhancement pass): partially
+functional, Medium** - see below.
 
 Can the agent observe the spike and sell at the engine-derived bumped close?
 
@@ -35,3 +36,11 @@ Can the agent observe the spike and sell at the engine-derived bumped close?
 
 So the agent can observe the spike but usually cannot transact during it.
 See `findings-and-fixes.md#F04-1`.
+
+**Correction (enhancement pass):** "armed spikes are uncapturable" is wrong outside
+`sell_spot`. The overlay lingers in `pricesCents` until the next evening recompute
+(`markets.ts:511-514`; `market-system.ts:371-383`), and `sell_direct` is `M/A/E`
+(`market-channels.ts:412-415`) pricing grain from `marketPrice(market, ...)`
+(`market-channels.ts:1052-1060`). An armed morning spike is therefore sellable in the
+afternoon through a direct channel; only the evening-only `sell_spot` misses it. `F04-1` is
+corrected to Medium.

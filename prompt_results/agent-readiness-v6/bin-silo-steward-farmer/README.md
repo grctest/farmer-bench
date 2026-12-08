@@ -2,12 +2,18 @@
 
 Overall verdict: **Partially functional**.
 
+Verdict: original **Partially functional** -> enhanced **Partially functional** (unchanged).
+
 - Technical result: storage status, bin prep, intake/move, aeration, failed-asset
   interaction, quality aging and every sale outlet are registered and wired to
   real engine mutations and Night settlement. The meaningful gap is a
   caller-controlled aeration efficacy parameter.
 - Economic result: not established. No fixed-seed 365-day run was executed
   (runtime not re-probed).
+
+### Enhancement pass
+
+Re-verified against current source: original 3 findings -> 3 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01 Low: `storedQuantityInStructure` compares raw mixed units against bushel capacity). F-42-2's fix was improved to normalize units as well as widen the parameter type. Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
 diversified farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher

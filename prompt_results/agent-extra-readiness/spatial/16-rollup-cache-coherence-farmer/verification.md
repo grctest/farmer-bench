@@ -37,3 +37,18 @@
 ## Fixed setup
 
 seed 42, `realism_v1`, standard diversified farm, 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified every material claim against current source using `read`/`grep`/`glob` only (no bash, no runtime, no `bun test`, no lat CLI).
+
+- Confirmed: RC-1 (`observability.ts:457`), RC-2 (`rollup-cache.ts:163`; tests `parallel-rollup-cache.test.ts:97`), RC-3 (`grid-tick.ts:1269-1272`), RC-4 (`rollup-cache.ts:196-200`; `scheduler/index.ts:1096`).
+- Corrected: none.
+- New: NEW-01 (`qDayRollup` at `spatial-nutrients-spray-health.ts:1209-1216` weights zero-cell zones at 1; empty zone lists come from `zoneStripsForField` at `grid-tick.ts:400-403` and `closeNightChunks` at `:989-995`).
+- Fix assessment: RC-1 and RC-2 valid; RC-3 needs a concrete `rasterChanged` signal; RC-4 needs a global-cache fallback.
+- Stale references: none found; `cachedFieldRollup` is still at `rollup-cache.ts:163`, `notifyZoneCommits` at `:196`, `markRollupDirty` at `:89`.
+- Not re-probed: the fixed-seed 365-day season; no dispatcher probe was authorized.
+
+Queries used: `cachedFieldRollup|cachedZoneMean` in `src` and `tests`; `notifyZoneCommits` in `src`; `gridQuality` in `engine/realism/zone-nav.ts`; `gridQualityFactorFor` in `engine`; `qDayRollup` in `engine`; `rollupCacheStats` in `src/farmbench`; `rollupCache` in `runner/dispatcher.ts` and `runner/session-commit.ts`.
+
+Evidence-class summary: source-verified 5 (4 confirmed + 1 new); committed-artifact 1 (existing cache unit tests); runtime-probed 0; historical 0.

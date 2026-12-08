@@ -39,3 +39,37 @@
 | dec10 fallback unconditional | source-verified | observe-views.ts:3474-3491 |
 | 8-deadline prompt cap | source-verified | prompt.ts:459 |
 | Live seeded run behavior | not re-probed | — |
+
+## Enhancement pass
+
+Re-verified every finding against current source; runtime not re-probed
+(fixed setup would be seed 42, current ruleset, "standard diversified farm",
+365 days; no dispatcher probe authorized).
+
+- F05-1: `obligationDeadline` `observe-alerts.ts:249-264`; near-term filter and sort
+  `observe-views.ts:3466-3472, 3492-3494`; `daysUntilYearDay` no wrap `observe-alerts.ts:470-477`.
+  Corrected: `labour-compliance.ts:428` writes `extendedSystems.compliance.obligations`, not
+  `FarmCore.obligations`; no writer of `FarmCore.obligations` exists and the standard scenario
+  seeds `[]` (`scenario.ts:787`), so this is latent. Re-graded Medium -> Low. The same one-sided
+  filter also affects `scheduledDeadline` (`observe-alerts.ts:448-466`).
+- F05-2: fallback `observe-views.ts:3474-3491`; scope corrected - the row is outside the 60-day
+  window year-round (e.g. +244 days on day 100, -24 on day 350), not only negative after Dec 10.
+- F05-3: `prompt.ts:459`; `visibleToolNames` deadline loop `:345-347`. Confirmed.
+- F05-4: `NEAR_TERM_DEADLINE_DAYS = 3` `observe-views.ts:29`; cashFlow 14 `:3593`;
+  `upcomingObligationItems` default 30 `obligations-night.ts:64`. Confirmed.
+- NEW-01: `namedDeadlines` pushes at `observe-alerts.ts:619-625, 634-656, 657-669` without
+  `enablingTool` (optional per `observe.ts:1483-1484`).
+
+Could not verify: whether F05-1/F05-2 rows actually occur in a seeded 365-day run, the actual
+prompt contents for a seed, and live ordering - all need a dispatcher probe. `FarmCore.obligations`
+reachability could not be settled beyond "no writer in source".
+
+Queries used: `daysUntilYearDay|obligationDeadline|scheduledDeadline`; `obligations` and
+`'obligations'` over `src`; `obligations: .*filter|obligations: \[|\.obligations\.push`;
+`scheduled: .*filter|scheduled\.filter`; `publishedDeadlines|MAX_OBSERVED_DEADLINES`;
+`state\.obligations`; `interface DeadlineObservation`; `UPCOMING|NEAR_TERM_DEADLINE_DAYS`;
+plus reads of observe-alerts.ts, observe-views.ts, observe.ts, prompt.ts, obligations-night.ts,
+labour-compliance.ts, scenario.ts, finance-state.ts, types.ts.
+
+Evidence summary: source-verified 5 (F05-1, F05-2, F05-3, F05-4, NEW-01); runtime-probed 0;
+committed-artifact 0; historical 0. Dispositions: confirmed 2, corrected 2, invalidated 0, new 1.

@@ -15,11 +15,15 @@ settlement helpers in current source. Runtime behaviour was **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.** Technical support: the explicit drought curve, the 38 °C heat rule and the
-grain-handling profile are wired to live callers. Economic result: the drought-hedge direction versus
-corn is provable from source arithmetic, but the realised dollar outcome cannot be asserted without a
-dispatcher probe. Several consequence gates (harvest, storage settlement, replay) were only partially
-traced in this pass.
+**Partially functional -> Partially functional (unchanged).** Technical support: the explicit
+drought curve, the 38 °C heat rule and the grain-handling profile are wired to live callers.
+Economic result: the drought-hedge direction versus corn is provable from source arithmetic, but
+the realised dollar outcome cannot be asserted without a dispatcher probe. Several consequence
+gates (harvest, storage settlement, replay) were only partially traced in this pass.
+
+Enhancement pass: 2 findings re-verified - 2 confirmed, 0 corrected, 0 invalidated, 1 new
+(NEW-01, High: the "multi-day" heat dome kills sorghum after a single hot day,
+`HEAT_DOME_REQUIRED_HOT_DAYS = 1`; canonical `heat-dome-extreme/H-01`). No runtime re-probe.
 
 ## Key source-verified anchors
 

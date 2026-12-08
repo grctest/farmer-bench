@@ -16,6 +16,8 @@ Narrow strategy: planting-timing specialist (GDD/soil-temperature windows, frost
 
 **Partially functional.**
 
+Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Counts: confirmed 2, corrected 1, invalidated 0, new 0; prior lead V28-02 re-confirmed not reproducible. Runtime not re-probed.
+
 - Technical support: the timing tech tree is exposed and wired end-to-end in source: `plant_field` is registered once (`src/farmbench/tools/registry/field-work.ts:273`), the calibrated timing curves are consumed by planting completion (`src/farmbench/engine/crop-completion.ts:828`, `:838`), the frost planting gate is called (`src/farmbench/tools/registry-work-order-planting.ts:137`), insurance settlement runs at Night (`src/farmbench/engine/finance-system.ts:176`, `src/farmbench/engine/finance/lending-night.ts:126`), and replant advice reads persisted stand truth (`src/farmbench/tools/registry/observability.ts:2700`). The prior lead V28-02 (caller-supplied planting day/rain preferred) is **not reproducible** in current source.
 - Economic viability: **Not verifiable**. A source-only audit cannot establish that seed-42 persona planting is profitable; no runtime was permitted.
 

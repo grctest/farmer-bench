@@ -31,3 +31,12 @@
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days (audit brief). Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-read all eleven documents in this report directory and re-derived each material claim against current source. No runtime was available or authorized.
+
+- Re-verified: `src/farmbench/engine/scoring.ts:24-27`, `:798-820`, `:849-869`, `:1028-1104`; `src/farmbench/runner/results.ts:190-247`, `:596-600`, `:648-676`, `:697-738`, `:775-807`, `:864-907`, `:1408-1479`, `:1611-1627`; `src/farmbench/validity/gates.ts:611-651`, `:704-736`; `src/farmbench/validity/production-verifiers.ts:90`, `:107`, `:130-144`; `src/farmbench/validity/publish-gate.ts:76-104`; `src/farmbench/season/reports.ts:340`; `src/farmbench/season/manager.ts:142-143`; `src/farmbench/season/cli.ts:551-556`; `src/farmbench/engine/crop-valuation.ts:19-23`; `src/farmbench/engine/observe.ts:2931`.
+- Could not re-verify: an actual tampered-record run, the live hash value at HEAD, and runtime seed-disclosure behavior.
+- Queries used: `SCORING_POLICY|scoringHash|FORCED_LIQUIDATION` over `observe*.ts`; `PROVISIONAL_GROWING_CROP_HAIRCUT` repo-wide; `readRunResultFile|verifySealedRunResultRecord`; `collectSeasonEvidence`; `--seed|options.seed|seed:` over `src/farmbench/season`.
+- Evidence classes: 7 source-verified dispositions (6 confirmed + NEW-01); 0 corrected; 0 invalidated; 0 runtime-probed; 0 historical.

@@ -31,3 +31,17 @@ Seed 42 · current ruleset · opening scenario "standard diversified farm" · ho
 ## Scope note
 
 `lat.md/` was not modified per the audit contract; no Lat CLI was run.
+
+## Enhancement pass
+
+Re-verified against current source (runtime not re-probed; fixed setup unchanged: seed 42, current ruleset, "standard diversified farm", 365 days):
+
+- F-82-1: `refuel` `machinery-logistics.ts:764`, pump `:863-937`, yard `:938-1082`, `orderYardFuel` `:1247-1318`; `rationedSupplyQuantity` callers remain `input-market.ts:734`, `market-input-quote.ts:152`, `supply-shocks.ts:201/455`. Confirmed. Nuance recorded: `revalidateSupplyShockExposure` (`supply-shocks.ts:391-405`) only adjusts deliveries when a shock starts.
+- F-82-2: `machinery-logistics.ts:914` and `:1216`. Corrected to Low: `invariants.ts:210` (per tick) and `:1131` require ledger cash === `finance.cashCents`, and `dispatcher.ts:1518-1534` rejects violating tool states; 12 other registry sites share the pattern.
+- F-82-3: `fuel-pricing.ts:52` confirmed; `deliveredFuelPriceCentsPerL` (`machinery.ts:1276-1287`) does not use it, and `scheduler/index.ts:1953` prices burn through that helper. Scope corrected; negative `discountCents` at `machinery-logistics.ts:1186-1188,1241`.
+- F-82-4: `lat.md` listing has none of the four cited documents.
+- NEW-01: `grade` dropped at `machinery-logistics.ts:806-808`; delivery lot minted without a grade at `machinery-system.ts:1128-1143`.
+
+Could not re-verify: any runtime behaviour (no dispatcher probe authorized), and the seeded 365-day economics. Queries used: `rationedSupplyQuantity`, `fuelDeliveryCostCents|deliveredFuelPriceCentsPerL|DIESEL_PRICE_CENTS_PER_L`, `name: 'refuel'|refuelToolEntry|function refuel`, `cashCents:` over `machinery-logistics.ts`, `finance.cashCents` over `engine/state`, `assertSummaryInvariants`, plus direct reads of `fuel-pricing.ts` and the refuel handler.
+
+Evidence classes: source-verified for every enhancement claim; runtime-probed: none; committed-artifact: none; historical: the original prompt notes only.

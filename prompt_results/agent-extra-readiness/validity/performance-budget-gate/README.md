@@ -38,5 +38,12 @@ Economic result: not applicable (release-integrity lens).
 | 7 Release wiring | [stage-07-release-wiring.md](stage-07-release-wiring.md) | Partially functional |
 | 8 Evidence and settlement | [stage-08-evidence-settlement.md](stage-08-evidence-settlement.md) | Partially functional |
 
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Counts: 3 confirmed,
+0 corrected, 0 invalidated, 2 new. Verdict: `Partially functional ->
+Partially functional` (unchanged). New: `--profile` exits 0 on a p95 breach
+(NEW-01, Medium) and the strict profile gate has no caller (NEW-02, Low).
+
 Findings: [findings-and-fixes.md](findings-and-fixes.md)
 Verification: [verification.md](verification.md)

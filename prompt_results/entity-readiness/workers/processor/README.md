@@ -8,6 +8,10 @@ Evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 
 **Fully functional.**
 
+Original verdict -> enhanced verdict: **Fully functional -> Fully functional** (enhancement pass).
+
+Enhancement pass: re-verified against current source. 3 findings confirmed, 0 corrected, 1 invalidated (PR-03), 1 new (NEW-01, Low). Runtime not re-probed.
+
 - **Technical support:** the key exists and is pre-seeded, is read through the single buyer-standing authority, prices payout and settlement terms, is moved by welfare and clawback writers, is disclosed in buyer terms and the reputation list, and rejects invalid deliveries with specific codes.
 - **Economic result:** welfare-driven standing can improve processor terms and payout within a bounded band; no run was executed, so processor profitability is not established.
 
@@ -24,7 +28,7 @@ Evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 
 ## Index
 
-- [findings-and-fixes.md](findings-and-fixes.md) — 4 Low.
+- [findings-and-fixes.md](findings-and-fixes.md) — 3 Low confirmed, 1 Low invalidated (PR-03), 1 new Low (NEW-01).
 - [verification.md](verification.md)
 
 ## Documents consulted

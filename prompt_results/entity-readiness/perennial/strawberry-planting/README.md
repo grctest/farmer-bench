@@ -31,4 +31,9 @@ horizon 365 days. Runtime behaviour is **not re-probed**.
 - [verification.md](verification.md)
 
 ## Finding counts
-Critical 0 · High 0 · Medium 4 · Low 3
+Critical 0 · High 0 · Medium 5 · Low 3
+
+## Enhancement pass
+Verdict: **Partially functional** (unchanged; no stage verdict changed). All 7 original findings
+re-verified against current source: 7 confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01`,
+Medium). Counts: 7/0/0/1. Runtime not re-probed; every disposition is source-verified.

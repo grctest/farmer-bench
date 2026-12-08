@@ -10,8 +10,9 @@ Run identity: seed 1, standard, 730-day horizon for year-boundary claims. Runtim
 | Sample lot grade | Lot grade persisted; regrade only by Night decay | `crop-quality.ts:1567` |
 | Receivables | Ledger posting | `engine/ledger.ts#postLedgerEntry` |
 
-**Gap (Medium):** a stand left unharvested across the year boundary is recorded
-as a planting row with no yield, but because `sugar_beet` is not in
-`UNHARVESTED_HISTORY_MARKERS`, `hasUnharvestedHistoryMarker` returns false and no
-carryover fitness penalty applies (`field-history.ts:711`). Contrast pumpkin/dry
-bean (`:696`). **Verdict: partially pass.**
+**Gap (Medium):** a stand left unharvested across the year boundary is
+[Enhanced: not recorded as a planting row - no caller writes one - so]
+`hasUnharvestedHistoryMarker` returns false and no carryover fitness penalty
+applies (`field-history.ts:711`). Contrast pumpkin/dry bean (`:696`), whose
+markers also cannot fire while no row without yield exists.
+**Verdict: partially pass.**

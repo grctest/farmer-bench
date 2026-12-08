@@ -35,3 +35,20 @@ persisted truth.
 ## Finding counts
 
 Critical 0 · High 1 · Medium 0 · Low 2 (see [findings-and-fixes.md](findings-and-fixes.md)).
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (F1 keeps High).
+
+Counts: confirmed 1 · corrected 1 · invalidated 1 · new 1.
+
+- F2 is **invalidated**: `dryingFeePaidCents` now has a live reader that credits it against the
+  elevator drying fee (`src/farmbench/tools/registry/logistics.ts:1601-1618`).
+- F1 is **corrected in scope**: the specialty outlet already docks DON/bruise/severe moisture via
+  `settledLotPriceCents` (`engine/market-sale-paths.ts:474-594`), but it still skips the
+  hold/quarantine gate and the bin-heating/chilling ceilings, so the single-gate claim still fails.
+- F3 is **confirmed** at `storage.ts:1042` and `:1194` (the same pattern also appears at `:646`).
+- NEW-01 (Low): the dryer fuel tank is checked but never consumed, and `NO_DRYER_FUEL` names
+  `refuel_generator`, which cannot refill the dryer.
+
+Current counts after the pass: Critical 0 · High 1 · Medium 0 · Low 2 (F3, NEW-01).

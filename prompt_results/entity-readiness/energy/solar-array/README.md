@@ -12,6 +12,12 @@
 
 The solar site is catalog-backed, converted through a real structure seam, generates from the state weather stream, settles once per year, and feeds a real grid-export meter that pays at the published tariff. The core loop is wired. It is not fully functional because several gates are partial: the export settlement's grid-down gate is `powerAvailable` (so a generator can let an export settle while the grid is down), the contracted floor is non-monotonic at zero generation, conversion does not refuse fields occupied by a perennial block, pond or other enterprise use, staged conversion occupies the whole field, and settlement/export are purely manual with no Night caller or deadline alert.
 
+## Enhancement pass
+
+**Verdict:** Partially functional -> Partially functional (unchanged; EN-SOL-01 remains High and is shared with PE-01/EN-WIN-01).
+
+Counts: **9 confirmed / 0 corrected / 0 invalidated / 1 new**. All EN-SOL findings were re-derived from current source. New: NEW-01 (Medium) - `diversifiedDisposalProceedsCents` multiplies the already condition-adjusted `structure.resaleValueCents` by the condition factor again, so retiring a damaged structure realizes too little (this also affects the digester branch today and the proposed EN-SOL-09 fix). No runtime probe was performed.
+
 ## Technical support vs economics (reported separately)
 
 - **Technical support:** **Partially functional.** Every named tool (`convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`, `settle_power_export`, `get_enterprise_status`, `get_power_status`) is registered once and provider-visible, and the handler → engine → ledger → meter path exists. Gaps are gate/coverage defects, not a dead loop (details in `findings-and-fixes.md`).

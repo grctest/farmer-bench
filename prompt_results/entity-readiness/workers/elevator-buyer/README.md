@@ -3,7 +3,10 @@
 Entity: the `COUNTERPARTY.elevator`/`elevator-staff` buyer behind `spot_elevator`
 ("Local elevator spot"), its receiving slots, haul queue, scale/dockage and settlement.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (re-confirmed in the enhancement pass)
+
+Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 0 new. No runtime probe was
+authorized; every disposition is source-verified.
 
 - Technical support: booking, hauling, grading/dockage, settlement, replay guard and buyer standing
   are real and wired. Two gaps weaken the buyer relationship: `get_elevator_slots` reports available

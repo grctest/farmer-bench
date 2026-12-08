@@ -16,6 +16,7 @@ Prior IDs are preserved where they still apply (`WW-01`, `WW-04`). New IDs use `
 - **Exact fix:** in `advanceZoneTick`, credit chill per Night tick (`vernalizationHoursDelta: 24 * (soilTempC < CHILLING_SOIL_TEMP_C ? 1 : 0.15)`) and compute GDD through `effectiveGddForDay` (vernalization x photoperiod x solar) as `quarterlyCropGdd` does; make `isZoneMature` require `stand.stage === 'mature'` (or a harvest-ready stage) when `stand.vernalizationIncluded === true`.
 - **Positive regression:** zone-planted winter wheat in autumn does not report harvest-ready while its stage is `vegetative` and its chill hours are below 600; after a cold winter the zone reaches `mature` and the July window.
 - **Negative regression:** a zone-planted corn stand still matures and harvests on its unchanged GDD path.
+- Re-verified: `crop-zones.ts:653-693` (`advanceZoneTick` passes plain `gddForDay` and no `vernalizationHoursDelta`), `:704-708` (`isZoneMature` accepts `gddAccrued >= 0.95*gddTarget`), `:528` (zone stand stamped `vernalizationIncluded: true` for winter wheat) (source-verified).
 
 ---
 
@@ -29,6 +30,7 @@ Prior IDs are preserved where they still apply (`WW-01`, `WW-04`). New IDs use `
 - **Exact fix:** factor the whole-field harvest settlement into a shared helper that takes a stand and returns lot fields (moisture, grade, sprout, DON, combine loss, contract factor, storage quality, straw, nutrient export), and call it from the zoned commit path with per-zone stand/acres; mint the straw lot per harvested zone or aggregate it once per order.
 - **Positive regression:** a zone harvest at 22% moisture produces a lot with `moisturePct: 22` and a wet-holding clock, is capped at sample at sale, and mints a straw lot; a zone harvest with a mis-set combine prices rotor loss.
 - **Negative regression:** a dry, well-set zone harvest at 12.5% keeps US No. 1 with no sprout marking, and its lot value equals the reference price.
+- Re-verified: `crop-zone-commit.ts:488-500` (no `moisturePct`, `combineLossPct`, `testWeight` or nutrient settlement passed); `crop-zones.ts:1071-1155` (`moisturePct ?? null`, `combineLossPct ?? 0`, grain test-weight default, no straw branch); `scheduler/index.ts` dispatches zoned D/E orders to `applyZoneDECommit` (source-verified). Same shared root cause as sunflower/canola/soybean.
 
 ---
 
@@ -42,6 +44,7 @@ Prior IDs are preserved where they still apply (`WW-01`, `WW-04`). New IDs use `
 - **Exact fix:** make the season default horizon crop-aware (or ship a winter-wheat scenario with `days: 730` in `SCENARIOS`), and keep the 730-day disclosure. Optionally add an opening standing-wheat scenario for single-year audits.
 - **Positive regression:** `season --days 730` with an autumn wheat planting reaches the year-two harvest and the grain sale.
 - **Negative regression:** a corn-only 365-day season is byte-identical to today.
+- Re-verified: `winter_wheat.json:45-58` (`year_offset: 1`), `run-config.ts:103-115` (`winter_wheat: 730`), `season/manager.ts:9` (`SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR`) (source-verified).
 
 ---
 
@@ -307,3 +310,38 @@ Prior IDs are preserved where they still apply (`WW-01`, `WW-04`). New IDs use `
 - **Why it matters:** economic conclusions are unavailable until calibration.
 - **Exact fix:** register sourced values for yield, GDD, seeding and price.
 - **Positive regression:** a provenance report shows no provisional gaps for wheat; negative: low-confidence values still fail coverage instead of shipping as calibrated.
+
+---
+
+## Enhancement pass summary
+
+Re-derived against the current tree with read/grep only (no runtime probe; see `verification.md`). Every finding was re-checked or carried forward with its original evidence class; none was contradicted.
+
+| ID | Severity | Disposition | Basis |
+|---|---|---|---|
+| WW-C01 | Critical | Confirmed | `crop-zones.ts:653-693,704-708,528` - no chill or vernalization GDD scaling on zones |
+| WW-C02 | Critical | Confirmed | `crop-zone-commit.ts:488-500`; `crop-zones.ts:1071-1155` |
+| WW-01 | Critical | Confirmed | `winter_wheat.json:45-58`; `run-config.ts:103-115`; `season/manager.ts:9` |
+| WW-H01 | High | Confirmed | `RMA_CROP_PROFILES` (`calibrated-finance.ts:134-210`) has no winter_wheat |
+| WW-H02 | High | Confirmed | zone summary at `observability.ts:511-518` omits stage/vernalization/stress |
+| WW-H03 | High | Confirmed | `CROP_SPRAY_WINDOWS` (`pests.ts:1250-1282`) has dry_bean, barley, potato only |
+| WW-H04 | High | Confirmed | no channel lists `straw-bedding`; `strawIncomeOnceKey`/`strawIncomeAlreadyPosted` uncalled (`market-sale-paths.ts:245-253`) |
+| WW-H05 | High | Confirmed | zoned dispatch at `registry-work-order-harvest.ts:262-264` precedes the window gate at `:326-370` |
+| WW-H06 | High | Confirmed | `finalPlantingCoverage` only in `crop-completion.ts:838`; none in zone commit |
+| WW-M01 | Medium | Confirmed | DON persisted only for barley (`crop-completion-harvest.ts:973-979`) |
+| WW-M02 | Medium | Confirmed | `sign_forward_contract` appears only as an enabling-tool hint (no registry entry) |
+| WW-M03 | Medium | Confirmed | `cropCalendarWindow` offsets only `endDay` (`catalog/crops.ts:269-281`); published at `observability.ts:1005-1040` |
+| WW-M04 | Medium | Confirmed | no `winter_wheat` in `REPLANT_TRIGGERS`; canola-only stand fraction at `crop-completion.ts:1006-1010` |
+| WW-M05 | Medium | Confirmed | water/N/next-tool block gated on sorghum (`observability.ts:869-901`) |
+| WW-M06 | Medium | Confirmed | no `heave` symbol in `src/`; hardened slope applied unconditionally (`agronomy.ts:834-845`) |
+| WW-M07 | Medium | Confirmed | `resolveSeedInventory` returns null consumption when stock is short (`registry-work-order-planting.ts:392-462`) |
+| WW-M08 | Medium | Confirmed | `GRADE_DISCOUNTS.sprout_damaged = 0.25` > `sample = 0.15`; `worstGrade` ranks by discount (`grade-discounts.ts:45-48,91-105`) |
+| WW-L01 | Low | Confirmed | `direct_csa` crop list (`markets.json:77-89`) excludes winter wheat |
+| WW-L02 | Low | Confirmed | no wheat row in `SPECIALTY_PROGRAMME_TERMS` (`specialty-contracts.ts:684`) |
+| WW-L03 | Low | Confirmed | `waterStressFactor` has no production caller (only public exports/advisory labels) |
+| WW-L04 | Low | Confirmed | mulch leg priced at planting (`crop-completion.ts:980-1001`) |
+| WW-L05 | Low | Confirmed | settlement calls `estimateHarvestMoisture` (`crop-completion-harvest.ts:527`), which falls back to `estimateFieldHarvestMoisturePct` (`harvest-moisture.ts:300`) |
+| WW-L06 | Low | Confirmed | `reiEntryOutcome`/`diseaseWindowSprayValue` have no production caller |
+| WW-04 | Low | Confirmed | all `winter_wheat.json` provenance rows are low confidence |
+
+Counts: 24 confirmed / 0 corrected / 0 invalidated / 0 new. Fix review: the highest-value fixes are shared-surface fixes (zoned harvest/plant settlement, `finalStandFraction`, `REPLANT_TRIGGERS`) and must not be implemented per-crop - they collide with the sunflower/canola/soybean reports and with the flower overlay branch (`_synthesis/02-cross-report-conflicts.md` §8). WW-H04's fix must choose one owner for the straw once-key rather than adding a second stamp writer.

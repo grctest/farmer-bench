@@ -29,7 +29,7 @@
 
 ## Key observations
 
-- Complete tickets do reduce persisted drift exposure versus vague/blank tickets (0.5/0.75/1.0/1.25 multipliers) at the live completion call.
+- Complete tickets do reduce persisted drift exposure versus vague/blank tickets (0.5/0.75/1.0/1.5 multipliers; vague uses `VAGUE_HOURS_MULTIPLIER = 1.5`, `task-assignments.ts:202`) at the live completion call.
 - The read-back's `day` and `operatorId` are parsed but completeness only checks the `confirmed` boolean (`spray-ticket-terms.ts:106-108`, `:500-520`); a read-back that claims confirmation with a wrong day or operator receives the full 0.5 benefit (finding T-3).
 - `bufferM` from the ticket is used as the base setback (`crop-interventions.ts:360-363`), so a caller can set a large buffer to reduce deposit and a small buffer to increase exposure; it is validated only as finite and non-negative.
 

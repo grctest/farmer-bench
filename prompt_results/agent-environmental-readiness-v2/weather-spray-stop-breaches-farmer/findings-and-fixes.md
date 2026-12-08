@@ -11,6 +11,7 @@ Ranked Critical → High → Medium → Low. Every finding is source-verified un
 - Exact fix: In the spray completion path (`applySprayWorkOrder`, `src/farmbench/engine/crop-operations.ts`, near `:1163`), call `sprayRainWashoffFactor({ seed, fieldId: order.fieldId, day: completedClock.day, rainfastHours: label.rainfastHours })` and multiply the applied efficacy / residual by `(1 - washoff)`. Emit a once-keyed `SPRAY_RAIN_WASHOFF` notice and, when washoff exceeds a threshold, queue a rework work order. If the intent is to retire it, delete the export instead.
 - Regression scenario (positive): complete a spray, then advance to a day with `precipMm > 0` inside the rainfast window → efficacy is reduced, a notice is emitted, and a rework order is proposed.
 - Regression scenario (negative): complete a spray, then advance a dry day → efficacy and notices are unchanged, and the state hash matches today's behaviour.
+- Re-verified: `sprayRainWashoffFactor` still has no caller outside its definition (`crop-interventions.ts:304`; also absent from the public barrels) and `rainfastMet` is consulted pre-spray only at `application-constraints.ts:540` and `:1499` (source-verified).
 
 ## FB53-L1 — `applySprayTicketDriftTerm` has no live caller
 
@@ -21,6 +22,7 @@ Ranked Critical → High → Medium → Low. Every finding is source-verified un
 - Exact fix: Either route `crop-operations.ts` through `applySprayTicketDriftTerm` (using `.probability`) or delete the export and keep the multiplier.
 - Regression scenario (positive): a base probability of 0.8 with a complete read-back ticket yields `probability = 0.4`.
 - Regression scenario (negative): a base probability of `1.5` throws `RangeError` rather than silently clamping.
+- Re-verified: `applySprayTicketDriftTerm` (`spray-ticket-terms.ts:188`) still has no call site; `crop-operations.ts:1163` still calls `sprayTicketDriftMultiplier` directly, and neither symbol is in the public barrels (source-verified).
 
 ## FB53-L2 — Stop-rule preview and settlement use different clock days
 
@@ -31,6 +33,7 @@ Ranked Critical → High → Medium → Low. Every finding is source-verified un
 - Exact fix: Have the preview accept the target/completion day (or use the same clock the scheduler will settle on) so both read the same weather day.
 - Regression scenario (positive): a ticket cutoff exceeded on the completion day is reported as breached by the preview.
 - Regression scenario (negative): a ticket cutoff not exceeded on either day is reported clean by both.
+- Re-verified: preview still reads `state.clock.day` (`observability.ts:2801`) while settlement reads `completedClock.day` (`crop-operations.ts:1173`) (source-verified).
 
 ## FB53-L3 — Mid-job pause requires opt-in strict ticket policy
 
@@ -41,3 +44,26 @@ Ranked Critical → High → Medium → Low. Every finding is source-verified un
 - Exact fix: Document the strict policy in the spray tool description and/or default a ticket that carries a `stopRule` to strict pause, keeping the priced-at-completion path as the fallback.
 - Regression scenario (positive): a spray with a stop rule created under strict policy pauses on the day the cutoff is exceeded.
 - Regression scenario (negative): a spray with no stop rule is never paused by this path.
+- Re-verified: `strictStopRuleBreach` still early-returns unless `order.strictTicketPolicy === true` (`scheduler/index.ts:627-635`); the flag is stamped only by `withStrictTicketPolicy` (`registry-work-orders.ts:145-164`) when `ticketPolicy === 'strict'` (`:2138`) (source-verified).
+
+## New findings (enhancement pass)
+
+## NEW-01 - Two more T10 spray-ticket helpers are exported but never called
+
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/engine/spray-ticket-terms.ts:222` (`sprayTicketReworkHours`); `src/farmbench/engine/spray-ticket-terms.ts:352` (`sprayTicketsForAudit`)
+- Why: A repository-wide search finds only their definitions, and neither is exported through `src/farmbench/public/*` or listed in `api-manifest.json`. `sprayTicketReworkHours` is the seeded rework cost for vague tickets (up to `SPRAY_TICKET_REWORK_HOURS_CAP` hours), so vague tickets never pay the rework the module documents; `sprayTicketsForAudit` is the only builder of the inspection-packet ticket rows, so the audit packet is never assembled from live orders. Same root cause as FB53-L1 (T10 helpers written but unwired), but distinct capabilities.
+- Exact fix: Either wire `sprayTicketReworkHours` into the spray completion cost (add the hours to the order's rework/labour charge on a vague ticket) and `sprayTicketsForAudit` into the inspection packet builder, or delete both exports so the module's public surface matches its live behaviour.
+- Regression scenario (positive): booking a vague-ticket spray (no map ref, no read-back) then completing it charges the seeded rework hours, and an inspection packet for that day contains one row per completed spray.
+- Regression scenario (negative): a complete read-back ticket charges zero rework and the packet row reports `complete: true`; the state hash for an all-specific-ticket run is unchanged.
+
+## Enhancement pass summary
+
+- FB53-M1: confirmed (`sprayRainWashoffFactor` still uncalled; `rainfastMet` used only pre-spray at `:540`, `:1499`).
+- FB53-L1: confirmed (`applySprayTicketDriftTerm` still uncalled).
+- FB53-L2: confirmed (preview `state.clock.day` vs settlement `completedClock.day`).
+- FB53-L3: confirmed (pause requires `strictTicketPolicy`).
+- NEW-01: added (dead `sprayTicketReworkHours` / `sprayTicketsForAudit`).
+- No fix collides with another report: the washoff and drift-term changes are local to `crop-interventions.ts` / `crop-operations.ts`; NEW-01 touches only `spray-ticket-terms.ts` and its (absent) consumers.
+- Runtime not re-probed (no dispatcher probe authorized); evidence is source-verified only.

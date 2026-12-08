@@ -4,7 +4,11 @@ Lens: the live per-cell weather path (`cellDelta`) drives grid-tick water, therm
 
 ## Overall verdict
 
-**Partially functional.** The live path is real: `updateDirtyChunks` calls `cellDelta` per dirty cell (`grid-tick.ts:686`), converts it with `cellWeatherInputs` (`:701`), writes per-cell moisture (`:718`) and accumulates water/thermal/physical quality into the running-day channels (`:839-851`); the hail swath reaches physical quality (`:795-797`). Two prompt premises are false in the current code: `cellWeatherInputs` **is** live-called, and `driftExposure01` **has** a consumer (`sprayDepositCell` at `:788`). The real gaps are that drift's consumer reads a raster no tool ever writes, per-cell GDD never reaches crop development, and none of the per-cell deltas are exposed to the agent.
+**Partially functional -> Partially functional (re-verified).** The live path is real: `updateDirtyChunks` calls `cellDelta` per dirty cell (`grid-tick.ts:686`), converts it with `cellWeatherInputs` (`:701`), writes per-cell moisture (`:718`) and accumulates water/thermal/physical quality into the running-day channels (`:839-851`); the hail swath reaches physical quality (`:795-797`). Two prompt premises are false in the current code: `cellWeatherInputs` **is** live-called, and `driftExposure01` **has** a consumer (`sprayDepositCell` at `:788`). The real gaps are that drift's consumer reads a raster no tool ever writes, per-cell GDD never reaches crop development, and none of the per-cell deltas are exposed to the agent.
+
+## Enhancement pass
+
+Re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 1 new finding (NEW-01: frost stress reads field-level soil temperature, so per-cell temperature and frost-pocket offset cannot change frost damage). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 ## Technical vs economic result
 

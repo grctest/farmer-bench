@@ -4,7 +4,9 @@ Audit of whether per-field microclimate (frost pocket, elevation, hail exposure,
 
 ## Verdict
 
-**Partially ready.** Field-level weather, hail pricing, drydown-at-harvest and profile read/write tools are wired and mutating real state. The most consequential gap is that the harvest frost gate reads *regional* `tMinC`, so a field's frost-pocket offset never reaches the decision that blocks a tender-crop harvest. Cell-level (grid) thermal/hail profile coupling is opt-in and off by default.
+**Partially ready -> Partially ready (unchanged).** Enhancement pass: confirmed 8, corrected 0, invalidated 0, new 2.
+
+ Field-level weather, hail pricing, drydown-at-harvest and profile read/write tools are wired and mutating real state. The most consequential gap is that the harvest frost gate reads *regional* `tMinC`, so a field's frost-pocket offset never reaches the decision that blocks a tender-crop harvest. Cell-level (grid) thermal/hail profile coupling is opt-in and off by default.
 
 ## Documents
 

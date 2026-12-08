@@ -36,3 +36,12 @@
 ## Overall verdict
 
 **Partially functional.** Both named seams are only partly true: base prices are catalog-backed in a live run, and limit orders have a real Night fill that settles cash. The remaining gaps are order-year rollover, no cancel, ambiguous lot selection, and unregistered fallback provenance. The full-season economic result is **not verified**.
+
+## Enhancement pass
+
+- Re-verified from current source: `place_limit_order` (src/farmbench/tools/registry/markets.ts:339-397), `settleLimitOrdersNight` (src/farmbench/engine/market-system.ts:1548-1717), `limitOrderFillHandling` (:1373-1537), `BASE_PRICES_CENTS`/`DEFAULT_PRICE_PROFILES`/`MARKET_BASE_PRICE_FALLBACK_PROVENANCE` (src/farmbench/engine/markets.ts:232-404, `createMarketState` :414-454), catalog base-price assembly (src/farmbench/engine/scenario.ts:638-665), the scripted limit scenario (src/farmbench/runner/scripted.ts:1107-1114).
+- Corrected: F12-03's "typo'd product" example - the `saleable[0]` fallback only runs when `productId` is absent (`market-system.ts:1595-1600`).
+- New: NEW-01 (scheduled-id collision from `SCHED-${length+1}`) and NEW-02 (partial fill retires the remainder), both source-verified.
+- Could not verify: any 365-day cash/NAV outcome (no dispatcher probe authorized; runtime not re-probed).
+- Queries used: grep for `place_limit_order`, `settleLimitOrdersNight|limitOrderFillHandling|dueYearIndex|LIMIT_ORDER`, `BASE_PRICES_CENTS|DEFAULT_PRICE_PROFILES|MARKET_BASE_PRICE_FALLBACK_PROVENANCE|marketPriceProvenance`, `cancel.*limit|limit.*cancel|cancel_order`, `stop_order|place_stop|stopOrder|stop_loss`; reads of the listed files.
+- Evidence-class summary: source-verified for all re-checked claims; committed-artifact for the scripted scenario; runtime-probed none.

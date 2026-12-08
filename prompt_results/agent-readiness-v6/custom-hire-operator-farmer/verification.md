@@ -19,10 +19,21 @@
 
 ## What was not verified
 
-- Whether `settleDueContractorBookings` has a Night caller in the standard pass (only its definition and booking notices were traced).
 - Actual machinery maintenance execution at Night.
 - Full `record_ancillary_income` handler parity with `acceptCustomJob`.
 - Any 365-day profit or second-job-cycle behavior.
+
+## Enhancement pass
+
+**Re-verified (source-verified):** F26-03 (`market-channels.ts:1295-1309`; `custom-job-market.ts:329,365-366,405-431,149-155`), F26-04 (`custom-job-market.ts:222-276`, sliding deadlines at `:236,269`), F26-02 (`market-channels.ts:1270-1311`; no fallback map entry), F26-05 (the four `lat.md` files are still absent). The earlier open question "whether `settleDueContractorBookings` has a Night caller" is now resolved: it is called from `engine/labor-system.ts:516` in the Night pass.
+
+**New:** NEW-01 (Medium) - `acceptCustomJob` applies `cappedAncillaryIncomeCents` per call (`custom-job-market.ts:405-415`) without the per-phase ledger `record_ancillary_income` uses (`finance.ts:2560-2589`), so multiple accepted offers in one phase each get the full phase cap; only the season cap still binds.
+
+**Could not re-verify:** machinery maintenance at Night, full ancillary-handler parity, and any 365-day economics; runtime is not re-probed.
+
+**Queries used:** `accept_custom_job|quote_custom_job|completed|daysLate`, `export function acceptCustomJob|export function publishedCustomJobOffers|completed = options.completed|daysLate|deadlineDay`, `settleDueContractorBookings`, `contractor_booking`, `TOOL_ARG_KEYS_BY_NAME`, `post_custom_offer`; direct reads of `ancillary-income.ts`, `custom-job-market.ts` and `coop-system.ts`.
+
+**Evidence-class summary:** source-verified - all four originals and NEW-01; committed-artifact - none used; runtime-probed - none; historical - the prior F26-01 lead.
 
 ## rg / grep queries used
 

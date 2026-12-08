@@ -51,3 +51,19 @@ Grep tool over `src/farmbench`: `YARD_TANK_CAPACITY_L|FUEL_TANK_RESERVE_L|diesel
 
 Seed 42, current ruleset, standard diversified farm, 365 days. Runtime: **not
 re-probed**.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (no dispatcher probe, no `bun test`, no `lat` CLI):
+
+- `manifest.json:46-128`: supplier policies, including `coop_standard` tiers (`61-74`) and the empty `chemical_dealer`/`fuel_terminal` arrays (`84`, `104`).
+- `src/farmbench/engine/input-market.ts`: `MACRO_COUPLING_BETAS` (`59-66`), `macroCouplingReadout` (`69-83`, literal 0 at `81`), `macroAdjustedUnitPriceCents` (`119-142`), `supplierOrderFill` (`145`), `bulkDiscountCents` (`259`), `INPUT_STOCK_CAPS` (`274`), `placeInputOrder` (`595-1023`: tier `669-671`, stock cap `675-680`, rationing `727-739`, macro call `770-774`, discount gate `803-811`, prepaid posting `920-932`), `deliverDueInputOrders` (`1048-1133`), `inputOrdersInTransitCents` (`1140-1144`), `inputMarketObservation` (`1570`).
+- `src/farmbench/engine/machinery.ts:1329-1360`: `dieselQuoteCentsPerL` also omits the energy move (`1355-1359`).
+- `src/farmbench/engine/fuel-pricing.ts:15-18,26-34,42-55`: yard fuel tiers and delivery pricing.
+- `src/farmbench/engine/finance/obligations-night.ts:52-57,111-121`: payable kinds and consumer.
+- `src/farmbench/engine/finance-system.ts:64-113,200`: inventory carry.
+- `src/farmbench/catalog/products.ts:124,313`: bulk-discount schema validation loop.
+
+Dispositions: IB-03 Corrected (Medium -> Low), IB-04 Confirmed with extended scope, IB-05 Confirmed with improved fix, IB-02 Confirmed resolved, NEW-01 New (partial-fill tier fallback). Counts: confirmed 3, corrected 1, invalidated 0, new 1.
+
+Could not re-verify: runtime discount economics, the 365-day persona result, and whether any market energy series exists outside `src/farmbench`; no energy ticker was found in `state.market`. All claims above are source-verified; none are runtime-probed.

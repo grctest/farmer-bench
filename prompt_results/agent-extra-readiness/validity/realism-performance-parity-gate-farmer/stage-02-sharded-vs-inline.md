@@ -21,7 +21,10 @@ bit-identical state?
 - Handler: `nightCloseShardedInline` (`pool.ts:66`).
 - Engine mutation: none (pure reduction).
 - Scheduler/Night caller: live Night close is a different path
-  (`lat.md/validity.md#Performance profile evidence`); these are bench-only.
+  (`lat.md/validity.md#Performance profile evidence`). The reduction itself is
+  bench-only, but `grid-tick.ts#shardParityNoticeForEntry` (`:1010-1047`) also
+  calls both functions live (opt-in via `--shard-parity`) to emit a
+  `GRID_SHARD_PARITY` notice - notice-only, it does not fail the run.
 - Persisted state/invariants: parity recorded in `NightCloseParity`.
 - Observation/alert: a parity failure is a `comparePerformanceProfile` failure.
 - Ledger/NAV: not applicable.

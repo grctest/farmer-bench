@@ -13,15 +13,25 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   `src/farmbench/engine/events.ts:866-874` (`step.startDay !== clock.day`
   exact match).
 - **Why it matters:** A campaign armed late in the year, or any campaign whose
-  offset pushes a step past 365, silently drops those stages. `get_compound_disaster_status`
+  offset pushes a step past 365, silently drops those stages. `get_disaster_campaign`
   still lists them in `schedule`, so the agent plans around hazards that will
   never occur.
 - **Exact fix:** Validate `startDay + offsetDays + durationDays - 1 <= 365` in
   `compoundDisasterSchedule`, or fire any unfired step with `startDay <= clock.day`.
+- **Re-verified:** `weather-compound-disasters.ts:232-239` adds offsets with only a
+  start-day check at `:225-227`, and `events.ts:866-874` fires on exact day equality
+  (source-verified). The status tool is `get_disaster_campaign`
+  (`tools/registry/events.ts:182`), not `get_compound_disaster_status`.
+- **Improved fix:** validate at arming time in `armDisasterCampaign`/the tool (reject a
+  campaign whose last `endDay` exceeds 365 with a specific code), and have
+  `get_disaster_campaign` report per-step `missed`/`pending` state. Do not fire all
+  missed steps on the next night: offset backlog steps by their original spacing or
+  mark them missed, otherwise several multi-day shocks stack on one tick and inflate
+  the compound factor.
 - **Regression scenarios:**
-  - Positive: arming `wind_hail_flood_replant` at day 362 marks the later
-    stages as missed/pending rather than silently scheduling them.
-  - Negative: an early-year campaign fires every step.
+  - Positive: arming `wind_hail_flood_replant` at day 362 is rejected (or the later
+    stages show `missed`), never silently scheduled.
+  - Negative: an early-year campaign fires every step on its own night.
 
 ## F20-2 - Armed campaign never completes or clears
 
@@ -38,9 +48,13 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Exact fix:** Stamp `armedYearIndex` on `activeDisasterCampaign` and clear it
   once the last step resolves, or expose a `disarm` action.
 - **Regression scenarios:**
-  - Positive: after the last stage, `get_compound_disaster_status` reports
+  - Positive: after the last stage, `get_disaster_campaign` reports
     `active: false`.
   - Negative: arming two campaigns in different years still allows only one.
+- **Re-verified:** `armDisasterCampaign` writes `activeDisasterCampaign` (`events.ts:722-725`) and no
+  source path clears or expires it (grep `activeDisasterCampaign`); event ids embed `yearIndex`
+  (`events.ts:826,875`) (source-verified). The fix's "arming two campaigns in different years still
+  allows only one" negative case is exactly what NEW-01 shows is currently not enforced.
 
 ## F20-3 - Same-kind hazards are double-counted
 
@@ -54,8 +68,15 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   incident pricing.
 - **Exact fix:** Count distinct resolved hazard kinds over overlapping windows
   rather than rows/keys.
+- **Re-verified:** `events.ts:909-915` adds `triggered.length` to `activeHazardCount(state)`, and
+  `:1395-1424` keys campaign events by `campaign:<campaignId>-<kind>-<startDay>` (source-verified). Two
+  same-kind steps with different `startDay` or a new step overlapping an existing same-kind event count
+  twice.
+- **Improved fix:** build one set of active hazard identities (event kind plus overlapping window) from
+  both existing events and newly triggered ones, and count its size once; do not add two independently
+  computed counts. Keep distinct kinds distinct so a real flood plus hail still counts as two.
 - **Regression scenarios:**
-  - Positive: two overlapping floods yield count 1.
+  - Positive: an active flood plus a newly triggered flood overlapping it yields count 1.
   - Negative: a flood plus a hail yields count 2.
 
 ## F20-4 - Stale prompt caveats
@@ -67,7 +88,8 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   and `applyReplantFieldCompletion` has a caller at
   `src/farmbench/engine/water-operations.ts:780`.
 - **Why it matters:** The caveat says the prompted campaign "still does not
-  ship" and the replant helper "has no caller". Both are false as written; the
+  ship" and the replant helper "has no caller". The first is false as written;
+  the second is imprecise - the helper's only caller is a dead alias. The
   real gaps are that the campaign is not armed by default, the alias is dead,
   and the replant path is reachable only through `respond_to_incident`. The
   stale text misdirects the auditor away from those.
@@ -77,6 +99,25 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: grep `wind_hail_flood_replant` finds the campaign definition.
   - Negative: no caveat claims the campaign is absent.
+- **Correction:** the campaign-absent half is definitively stale (`weather-compound-disasters.ts:132-165`).
+  The second half is not strictly false: `applyReplantFieldCompletion` has exactly one caller,
+  `replantFieldWorkOrderAlias` (`water-operations.ts:780`), and that alias has no caller - so there is no
+  live caller, and F20-6 is consistent with this reading. The prompt text is imprecise rather than wrong,
+  and the correction should say "only a dead alias calls it". Also note the prompt cannot be edited in this
+  pass (constraint), so this finding is a documentation-owner handoff.
+
+## New findings (enhancement pass)
+
+### NEW-01 - Arming a second campaign silently overwrites the active one and charges a second retainer
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Exact location:** `src/farmbench/engine/events.ts:691-694` (only an exact campaignId+startDay match is rejected), `:695-725` (retainer posted, then `activeDisasterCampaign` overwritten); tool description `src/farmbench/tools/registry/events.ts:236` promises "Only one campaign may be active".
+- **Why it matters:** an agent that arms a different campaign (or the same campaign on a different day) pays another 250,000c and loses the previous campaign's remaining schedule with no notice. The status tool then shows only the new one, so the loss is invisible.
+- **Exact fix:** reject any arming while `activeDisasterCampaign` exists unless it has completed or a `disarm_disaster_campaign` action was used; alternatively refund or carry over the prior retainer and return an explicit `REPLACED_CAMPAIGN` code listing the old campaign.
+- **Regression scenarios:**
+  - Positive: arming campaign B while A is active returns ALREADY_ACTIVE and cash is unchanged.
+  - Negative: after a disarm, arming B succeeds and charges once.
 
 ## F20-5 - `compoundLossFactor` takes the first factor, not the maximum
 
@@ -90,6 +131,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: factors 1.25 and 1.5 overlap and the result is 1.5.
   - Negative: no factor yields 1.
+- **Re-verified:** `events.ts:1426-1439` uses `.find(...)` over active events and only wraps the found value in `Math.max(1, ...)` (source-verified). Fix is valid as written.
 
 ## F20-6 - Dead replant alias
 
@@ -104,6 +146,8 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: no unused-export warning remains.
   - Negative: playbook replant still works.
+- **Re-verified:** `replantFieldWorkOrderAlias` (`water-operations.ts:769-785`) has no caller outside this file;
+  `applyReplantFieldCompletion` (`:752-767`) is called only at `:780` (grep) (source-verified).
 
 ## F20-7 - Flat campaign retainer ignores campaign size
 
@@ -117,3 +161,28 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: a larger campaign costs more.
   - Negative: arming with insufficient cash is still refused.
+- **Re-verified:** `DISASTER_CAMPAIGN_ARMING_COST_CENTS = 250_000` (`events.ts:674`) is used unchanged at
+  `:695` (source-verified).
+
+## Enhancement pass summary
+
+| Finding | Disposition | Note |
+|---|---|---|
+| F20-1 | Confirmed | High unchanged; tool name corrected to `get_disaster_campaign`; improved fix avoids stacking missed steps. |
+| F20-2 | Confirmed | No clearing path; fix valid. |
+| F20-3 | Confirmed | Same-kind double count; improved fix counts one identity set. |
+| F20-4 | Corrected | Campaign-absent half is stale; "no caller" is imprecise (only a dead alias calls it). |
+| F20-5 | Confirmed | `.find` instead of max at `events.ts:1426-1439`. |
+| F20-6 | Confirmed | Alias dead; helper's only caller. |
+| F20-7 | Confirmed | Flat 250,000c retainer. |
+| NEW-01 | New (Medium) | Re-arming overwrites the active campaign and charges again. |
+
+Counts: confirmed 6, corrected 1, invalidated 0, new 1. Runtime not re-probed; all claims source-verified.
+
+Fix assessments: F20-1 valid but needs improvement (validate at arming; never stack missed steps).
+F20-2 valid. F20-3 needs improvement (count one identity set, not two counts). F20-4 valid but the prompt
+cannot be edited in this pass. F20-5 valid. F20-6 valid. F20-7 valid as a product decision. NEW-01 valid.
+
+Collisions: NEW-01 and F20-2 both change the `activeDisasterCampaign` lifecycle - implement the disarm/expiry
+and the overwrite guard as one change. F20-3's count change also affects the heat-dome/other multi-event
+compound reports that read `compoundEventFactor`; keep distinct hazard kinds distinct.

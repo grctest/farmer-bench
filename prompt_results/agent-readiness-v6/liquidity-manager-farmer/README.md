@@ -14,13 +14,23 @@ and profit, never to probe bankruptcy.
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Overall: Partially functional.** (original verdict -> enhanced verdict:
+Partially functional -> Partially functional, unchanged.)
 
 - Technical: **Partially functional.** Obligation/NAV/credit/lender reads and
   the borrow/repay/service/covenant tools are registered and wired to engine
   state; projection is payables-only and the two credit reads expose
   inconsistent what-if shapes.
 - Economic: **Not verifiable.** No fixed-seed 365-day run.
+
+## Enhancement pass
+
+Every finding was re-derived against current source (`finance.ts` registry and
+engine, `lender.ts`; read/grep only, no dispatcher probe). V34-01 stays
+resolved; M1 was corrected (incomplete what-if key list), M2/L1/L2 were
+confirmed, and one new Medium (NEW-01: what-if redefines `covenantBreached`)
+was added. Counts: 4 confirmed, 1 corrected, 0 invalidated, 1 new. The verdict
+does not change.
 
 ## Stage index
 
@@ -39,4 +49,4 @@ Method: [verification.md](verification.md)
 
 ## Counts
 
-- Critical 0, High 0, Medium 2, Low 2.
+- Critical 0, High 0, Medium 3 (was 2; +NEW-01), Low 2.

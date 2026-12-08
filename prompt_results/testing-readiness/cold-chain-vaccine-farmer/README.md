@@ -25,3 +25,9 @@ The cold chain is real and state-owned: fridge excursions persist on the herd-wo
 ## Fixed setup
 
 Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days (1,460 ticks). Runtime was **not re-probed** in this audit; verdicts rest on source and committed artifacts.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged after re-verification against current source).
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 1. CCV-1/CCV-2/CCV-3 are confirmed; NEW-01 records that `get_herd_health_status` is scoped to one herd but returns farm-wide programme coverage. See `findings-and-fixes.md` and `verification.md`.

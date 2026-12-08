@@ -19,7 +19,7 @@ Does `openAirExposureLossBu` apply the uncovered and vermin multipliers from per
 ## Per-stage trace
 
 - **Tool/schema:** no dedicated exposure tool. Staging is implicit in `store_grain` / `manage_storage` availability.
-- **Registration/availability:** `store_grain` assigns a lot to a bushel structure (`src/farmbench/tools/registry/storage.ts:1869-1875`). `manage_storage` actions are `prep_bin`, `assign_bin_observer`, `bait`, `bin_prep_status`, `enter_bin`, `dry_batch`/`dry`, `aerate`, `hold_flowers`, `protect_clamp`, `move` and `estimate` (`src/farmbench/tools/registry/storage.ts:1593-1601`, `1810-1863`). No action covers a staged lot.
+- **Registration/availability:** `store_grain` assigns a lot to a bushel structure (`src/farmbench/tools/registry/storage.ts:1866-1875`). `manage_storage` actions are `prep_bin`, `assign_bin_observer`, `bait`, `bin_prep_status`, `enter_bin`, `dry_batch`/`dry`, `aerate`, `hold_flowers`, `protect_clamp`, `move` and `estimate` (`src/farmbench/tools/registry/storage.ts:1810-1864`). No action covers a staged lot.
 - **Handler:** `grainNightShrinkLoss` (`src/farmbench/engine/drying.ts:388`), called from the Night storage pass (`src/farmbench/engine/market-system.ts:561`).
 - **Engine mutation:** `stagedOutdoor` is true when the lot is unstored, the structure is missing, or the structure's capacity unit does not match (`src/farmbench/engine/market-system.ts:542-546`). The branch calls `openAirExposureLossBu(quantity, 1, 0.001, prepMultiplier, OPEN_AIR_UNCOVERED_MULTIPLIER, OPEN_AIR_VERMIN_MULTIPLIER)` (`src/farmbench/engine/drying.ts:333-344`).
 - **Scheduler/Night caller:** Night phase of `createMarketSystem` (`src/farmbench/engine/market-system.ts:436-567`).

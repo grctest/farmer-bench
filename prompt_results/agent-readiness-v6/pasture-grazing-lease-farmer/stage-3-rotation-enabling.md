@@ -6,8 +6,8 @@ Persona question: how does a leased field become grazable, and do rest, residual
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass (source-verified) | `assign_pasture`, `manage_pasture action=assign`, `rotate_pasture`, `graze_paddock`, `fence_check`, `heat_paddock_water`, `check_rotation` |
-| Reachable | Pass | requires a materialized pasture field and paddock from the opening scenario |
+| Exposed | Pass (source-verified) | `assign_pasture`, `manage_pasture action=assign`, `establish_paddock`, `rotate_pasture`, `graze_paddock`, `fence_check`, `heat_paddock_water`, `check_rotation` |
+| Reachable | Pass | requires a materialized pasture field; paddocks come from the opening scenario or the public `establish_paddock` tool (`housing.ts:1053-1113`) |
 | Executed | Pass (source-verified) | handlers call `checkRotation`, `grazePaddock`, `restPaddockGrowth` |
 | Effective | Pass (source-verified) | fence/water/rest gates refuse; grazing debits forage and resets rest |
 | Observable/recoverable | Pass | rejection codes name the enabling tool |
@@ -29,4 +29,4 @@ Persona question: how does a leased field become grazable, and do rest, residual
 
 ## Notes
 
-No public paddock-creation tool was found; paddocks come from the opening scenario, as the prompt anticipated. Prior F3 (65th paddock TypeError) was not reproduced in the inspected handlers.
+A public paddock-creation tool **does** exist: `establish_paddock` (`tools/registry/housing.ts:1053-1113`) establishes a validated paddock from caller acres/forage, capped at 64 paddocks with `RECORD_CAP_EXCEEDED` (`engine/housing.ts:441-480`); paddocks also come from the opening scenario. Prior F3 (65th paddock TypeError) was not reproduced - the tool path returns `RECORD_CAP_EXCEEDED` instead of throwing. The free caller-priced forage this tool creates is NEW-01 in `findings-and-fixes.md`.

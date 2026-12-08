@@ -21,4 +21,4 @@ Does observation and finance expose membership, equity balance and patronage due
 
 ## Result
 
-Partial. Membership, equity and haircut value are observable; patronage due and settlement year are not (F37-07).
+Partial. Membership, equity and haircut value are observable; patronage due is not. The settlement year is observable via `get_coop_status` (`src/farmbench/tools/registry/observe.ts:1562`, `src/farmbench/engine/observe-views.ts:1305`) but not via `get_coop_equity` (F37-07, corrected in the enhancement pass).

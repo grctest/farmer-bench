@@ -13,14 +13,26 @@ actual crop flowering must align or settlement collapses to a booking fee.
 
 ## Overall verdict
 
+Original verdict -> enhanced verdict: **Partially functional -> Not ready**
+(Critical money mint found on the contract lifecycle; the timing/settlement loop itself still
+works in source).
+
 **Partially functional.** Offers are GDD-projected from real crop stands, contracts are tracked,
 settlement fires at the window end and pays the full fee only when a contracted colony's field
 actually flowered inside the window, and misalignment really does fall back to a quarter-value
 booking fee. Two medium gaps remain: acceptance silently relocates hives by editing the apiary
-seams for free, and the booking-deposit ledger direction disagrees with its own cash gate.
+seams for free, and the booking-deposit ledger direction disagrees with its own cash gate. The
+enhancement pass adds a **Critical**: cancelling an accepted contract leaves the deposit posted
+with no reversal, so accept/cancel can repeat and mint cash (NEW-01).
 
 **Technical result:** the timing/settlement loop works end-to-end in source.
 **Economic result:** not re-probed; no fixed-seed profitability claim is made.
+
+## Enhancement pass
+
+Re-verified all 5 original findings against current source: 5 confirmed, 0 corrected,
+0 invalidated, 1 new (NEW-01, Critical). Evidence is source-verified only; no runtime was
+re-probed. See `verification.md` and `findings-and-fixes.md`.
 
 ## Stages
 

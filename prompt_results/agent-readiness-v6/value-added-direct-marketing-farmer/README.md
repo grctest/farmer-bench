@@ -6,6 +6,8 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 Every stage of the narrow tech tree passes the source-level gates: lines can be built, raw lots processed within daily capacity, shelf life advanced at Night, finished goods sold through the direct/specialty/product outlets with lineage and spoilage gates, and receivables collected. One Low finding remains.
 
+Enhancement pass (source re-verification): original verdict -> enhanced verdict: **Fully functional -> Fully functional (unchanged)**. Counts: confirmed 1, corrected 0, invalidated 0, new 0. See [findings-and-fixes.md](./findings-and-fixes.md).
+
 - **Technical result:** fully functional at the source level. The previously-open High F10-01 (specialty outlet selling spoiled finished goods) is **resolved**: `finishedGoodSaleGate` now returns `EXPIRED_PRODUCT` for a spoiled batch (`value-added-processing.ts:443`) and the specialty outlet rejects any non-null block (`markets-specialty.ts:967-983`).
 - **Economic result:** not established. No fixed-seed 365-day profitability run was executed; payback is not claimed.
 

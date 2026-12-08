@@ -18,3 +18,7 @@ Verdict: **Partial (bounded, but magnitude ignores acres).**
 
 `input.acres` is only used as a positive guard (`crop-quality.ts:2111`), not as a multiplier, so the
 loss is per field rather than per acre (finding D1).
+
+Enhancement pass: the shatter curve is not reached from the zoned harvest path at all
+(`crop-zone-commit.ts:433-579`), so in standard runs the bounded-loss claim is untested by settlement
+(NEW-01).

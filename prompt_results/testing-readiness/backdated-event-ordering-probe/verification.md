@@ -48,3 +48,27 @@ were not run).
 | Notice clock caller-controlled | source-verified | registry/disaster-aid.ts:112 |
 
 No committed-artifact or runtime-probed evidence was available for this prompt.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime; no dispatcher probe; `lat` CLI not run):
+
+- Confirmed: DA-1 (`disaster-aid.ts:165-191`, `insurance-night.ts:131-140`), DA-2
+  (`registry/disaster-aid.ts:112`, `disaster-aid.ts:374-384`), DA-4 (`disaster-aid.ts:147-153`),
+  DA-5 (`invariants-extra.ts:710-757`, `invariants.ts:163`), DA-6 (`disaster-aid.ts:507`,
+  `registry/disaster-aid.ts:266-268`), DA-7 (`disaster-aid.ts:103`).
+- Corrected: DA-3 scope - the per-field recovery key alone permits the cap reset; a re-file is not
+  required. Severity unchanged.
+- Invalidated: none.
+- New: NEW-01 (future `reportedDay` accepted; no clock bound), NEW-02 (scheduled
+  `grant_payment.quantity` uses raw caller acres).
+- Could not re-verify: exact seeded cash amounts and whether the standard opening rolls a forage
+  disaster in year 1 (needs a run; runtime not re-probed).
+
+Reads used: `engine/disaster-aid.ts`, `tools/registry/disaster-aid.ts`, `tools/registry/logistics.ts`
+(filing tool), `engine/finance/insurance-night.ts`, `engine/state/invariants.ts`,
+`engine/state/invariants-extra.ts`, `engine/state/types.ts`, `engine/non-crop-insurance.ts`,
+`core/canonical.ts`, `engine/clock.ts`, `engine/events.ts`.
+
+Evidence classes: source-verified only. No committed-artifact, runtime-probed or historical claims
+were added.

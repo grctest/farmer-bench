@@ -22,7 +22,7 @@
 
 ## Gap SCH-03: duplicate dry-run authority
 
-`DRY_RUN_DOMAINS` is declared twice: `src/farmbench/tools/registry.ts:214-226` (used everywhere) and `src/farmbench/tools/input-schema-fallbacks.ts:317-329` (exported, no importer). `src/farmbench/tools/registry/schema-extras.ts:10` imports the registry copy. The two sets currently match, but a change to one silently diverges the advertised `dry_run` flag from `toolAcceptsDryRun`. The fallback copy should be removed or made the single source.
+`DRY_RUN_DOMAINS` is declared twice: `src/farmbench/tools/registry.ts:218-230` (used by the registry and the dispatcher gate) and `src/farmbench/tools/input-schema-fallbacks.ts:317-329`. `src/farmbench/tools/registry/schema-extras.ts:9-13` imports the fallback copy, so both are live. The two sets currently match, but a change to one silently diverges the advertised `dry_run` flag from `toolAcceptsDryRun`. One copy should be removed after repointing the importer, or the set moved to a shared leaf module.
 
 ## Evidence class
 

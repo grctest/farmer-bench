@@ -14,7 +14,9 @@ Source-first audit of the evidence-first recordkeeper tech tree. Prompt:
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
+functional - unchanged; the enhancement pass confirmed all three findings and added one Medium
+finding.)
 
 - Technical support: filing, retention, coverage arithmetic, auto-backfill from scheduler
   completion, compliance penalty once-guards and operations-log invariants all exist and
@@ -33,12 +35,18 @@ Source-first audit of the evidence-first recordkeeper tech tree. Prompt:
 | 6 Documents and programs | [stage-6-documents-programs.md](stage-6-documents-programs.md) | Functional (source) |
 | 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economics) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 Medium, 2 Low.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) — 2 Medium, 2 Low (after the enhancement pass).
 Verification: [verification.md](verification.md).
 
 ## Finding summary by severity
 
 - Critical: 0
 - High: 0
-- Medium: 1 (M-38-1)
+- Medium: 2 (M-38-1, NEW-01)
 - Low: 2 (L-38-A, L-38-B)
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **3 confirmed, 0 corrected,
+0 invalidated, 1 new** (Medium). The original verdict is unchanged. See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

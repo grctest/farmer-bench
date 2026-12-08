@@ -21,18 +21,24 @@ path or catalog quote for it.
 - **historical** — prior prompt/audit text, may be stale.
 
 ## Overall verdict
-**Partially functional.**
+**Partially functional -> Partially functional** (enhancement pass re-verified the verdict; no finding was invalidated and new issues were added).
 
 - **Technical support: partial.** Establishment, windowed paid prune/thin, factor arithmetic,
   harvest, sale, refusal/disposal, lien guard, removal and alerts are implemented with live
   callers (`src/farmbench/engine/perennial-blocks.ts`, `src/farmbench/tools/registry/perennial-blocks.ts`).
   Two consequence seams are incomplete: `recordBlockSkippedYear` and
-  `recordBlockDiseasePressure` have no live caller (see `findings-and-fixes.md`).
+  `recordBlockDiseasePressure` have no live caller (see `findings-and-fixes.md`). The enhancement
+  pass adds three more gaps: the block structure is sellable out from under the block (NEW-01),
+  removal bypasses the lien guard (NEW-02), and thinning has no beneficial path (NEW-03).
 - **Economic result: no in-horizon monetisation.** `grape` has `bearingAgeYears: 3`
   (`perennial-blocks.ts:109`). `harvestBlock` computes `age = yearIndex - establishedYearIndex + 1`
   and rejects `age < 3` with `NOT_BEARING` (`perennial-blocks.ts:863-864`). A block established in
-  year 0 cannot be harvested until year 2 (day ≈730), so a 365-day run cannot sell grape fruit.
+  year 0 cannot be harvested until year 2 (day 731; corrected from "day ≈730" - day 730 is still
+  yearIndex 1, age 2), so neither a 365-day nor a 730-day run can sell grape fruit.
   `get_perennial_profiles` correctly discloses `noMonetizationPath: true` (`registry/perennial-blocks.ts:495`).
+
+## Enhancement pass
+Re-derived from current source on 2026-12-08. Dispositions: **7 confirmed, 0 corrected, 0 invalidated, 5 new** (see `findings-and-fixes.md`). New High: the block's `PERENNIAL-<fieldId>` structure can be sold via `sell_structure` while the block stays live, after which removal throws on a zero-amount ledger posting. Runtime not re-probed.
 
 ## Coverage caveats
 - The prompt's premise that `ROTATION_PATHOGEN_HOST_GROUPS` has no `grape` is **stale**: current

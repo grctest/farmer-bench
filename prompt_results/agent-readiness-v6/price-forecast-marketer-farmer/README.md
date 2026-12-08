@@ -4,7 +4,16 @@ Narrow-lens audit of the forecast-driven seller persona in FarmBench.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
+functional.)
+
+### Enhancement pass
+
+Counts: 4 confirmed / 1 corrected / 0 invalidated / 1 new. Enhanced severity totals: Medium 2,
+Low 4, High 0, Critical 0. PFM-02 was corrected for incomplete scope (the frost advice branch also
+bypasses the regime-aware weather resolver); PFM-01/03/04/05 re-verified unchanged; NEW-01 (Low)
+adds the missing `enablingTool`/deadline on market-report alerts. No runtime was re-probed. See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 - **Technical support:** The information, forecast, marketing-plan, market-rhythm and
   spot/forward sale surfaces are registered, provider-visible, live-caller wired and

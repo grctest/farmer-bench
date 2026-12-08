@@ -41,6 +41,19 @@ source-verified (file/symbol cited), committed-artifact (`lat.md` design text), 
   than the `sample` haircut, so a novel low-grade label can price closer to premium than it
   should until it is added to the table.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (no severity change warranted).
+
+Counts: 1 confirmed, 0 corrected, 0 invalidated, 1 new.
+
+- F-01 re-verified: `DEFAULT_GRADE_DISCOUNT = 0.05` (`grade-discounts.ts:73`) is below the
+  `sample` haircut 0.15 and is also used to rank grades in `worstGrade`
+  (`grade-discounts.ts:98`).
+- NEW-01: `DELIVERY_MISS_PENALTY_CENTS_PER_BU` is defined twice
+  (`buyer-standing.ts:70`, `market-system.ts:867`), so the standing penalty and the
+  market-system penalty can drift.
+
 ## Coverage caveats
 
 - Outlets were traced to anchors; no sale was executed at runtime.

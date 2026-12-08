@@ -8,10 +8,12 @@ Lens: does `observationDelta` report only real notice/work-order/cash changes th
 
 ## Overall verdict
 
-**Partially functional.** Delta mode is live and wired: `get_observation({mode:'delta'})` is parsed by `observationModeFromArgs` and `observationDelta` is called from the dispatcher transcript path, not only from tests. Work-order and cash/debt/operating-line deltas reconcile exactly to the full observation, and a new day returns the full view. It is incomplete as a truthful change summary: several decision-relevant slices (notably the day transcript, cash-flow wall and opportunities) are never included in `changes`, and `noticeCountDelta` cannot be reconciled against `changes.notices` without the separate `noticesDroppedDelta`.
+**Partially functional -> Partially functional (unchanged by the enhancement pass).** Delta mode is live and wired: `get_observation({mode:'delta'})` is parsed by `observationModeFromArgs` and `observationDelta` is called from the dispatcher transcript path, not only from tests. Work-order and cash/debt/operating-line deltas reconcile exactly to the full observation, and a new day returns the full view. It is incomplete as a truthful change summary: several decision-relevant slices (notably the day transcript, cash-flow wall and opportunities) are never included in `changes`, and `noticeCountDelta` cannot be reconciled against `changes.notices` without the separate `noticesDroppedDelta`.
 
 Technical result: no phantom currency delta and no suppressed work-order change found; some real changes are suppressed.
 Economic result: not measured.
+
+Enhancement pass: all four original findings re-derived from current source and confirmed (F-11-02 with a cold-exposure precision note); 0 corrected, 0 invalidated, 1 new Medium finding (delta mode reports observability-projection churn as record changes under noisy/missing). Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.
 
 ## Document index
 

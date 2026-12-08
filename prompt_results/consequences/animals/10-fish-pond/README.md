@@ -19,15 +19,24 @@ source-verified (all claims); committed-artifact none; runtime-probed none; hist
 ## Overall verdict
 **Partially functional.**
 
+**Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
+
+**Enhancement pass:** nine findings re-verified against current source - 6 confirmed, 2 corrected,
+1 invalidated, 1 new. F1 is invalidated: the `sell_fish` handler now calls `fishLienSaleGuard`
+(crop-animal-expansion.ts:674-684). Runtime not re-probed.
+
 - **Technical support: partially functional.** The pond loop is real and wired: capital structure,
   stocking caps, Night mortality/growth/water/oxygen/disease, paid aeration/treatment/repair, harvest
-  work order, lot grading and sale all have live callers. Three defects: the advertised
-  `fishLienSaleGuard` is never called by the fish outlet; grade-C fish lots are refused everywhere with
-  no lawful disposal outlet; and the fish-outlet refusal readout omits harvested grade-C lots.
+  work order, lot grading and sale all have live callers. Two defects remain: grade-C fish lots are
+  refused everywhere with no lawful disposal outlet; and the fish-outlet refusal readout omits
+  harvested grade-C lots. (Original text also listed the lien guard as never called - now
+  invalidated; the guard is called by the `sell_fish` tool.)
 - **Economic result: functional but thin.** `FISH_CENTS_PER_LB = 500` (provisional, catalog-bound),
   capital `400,000c/acre`, fingerling 200c + feed 100c each. A healthy cycle can clear a margin, but
   per-Night structure wear (2-10 condition points) can consume much of the capital basis over one
-  120-day grow-out and requires paid repair.
+  120-day grow-out and requires paid repair. (Enhancement pass: repair is priced per pond, not per
+  acre - up to 40,000c for 100 points, roughly 10% of a 1-acre pond's capital - so the erosion is
+  smaller than the original wording implies; see corrected F4.)
 
 ## Coverage caveats
 - Non-catalog identity: `fish` exists only as an enterprise/product id; no catalog animal, species or

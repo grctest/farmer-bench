@@ -20,7 +20,7 @@
 
 ## Deterministic reconciliation (40 acres, 1 year)
 
-Outflow: purchase 117,500¢ + energy (25 ML × 1.8/0.65 × 12 ≈ 831¢) + winterisation 6,000¢ = 124,331¢ (≈ $1,243), before optional frost nights (18,000¢ each) and any burst (65,000¢). Inflow depends on yield gained per mm, which is not measurable from source. Right residual on NAV: 400¢.
+Outflow: purchase 117,500¢ + energy (25 ML × 1.8/0.65 × 12 ≈ 831¢) + winterisation 6,000¢ = 124,331¢ (≈ $1,243), before optional frost nights (18,000¢ each) and any burst (65,000¢). Inflow depends on yield gained per mm, which is not measurable from source. Right residual on NAV: 400¢ pre-haircut, 280¢ as scored (`waterRights: 0.7`, `scoring.ts:812`).
 
 ## Findings
 

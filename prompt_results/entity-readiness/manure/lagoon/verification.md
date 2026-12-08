@@ -67,6 +67,40 @@ Patterns: `MANURE_STORAGE_KINDS|WASTE_DUTY_REGULATIONS|MANURE_PROFILE_BANDS|MAX_
 | runtime-probed | None |
 | historical | Only the prompt's dated audit notes, each re-checked |
 
+## Enhancement pass
+
+Re-checked against current source on the same fixed setup (seed 42, current ruleset, "standard
+diversified farm", 365 days). Runtime **not re-probed**.
+
+Re-verified (source-verified):
+
+- `manure-management.ts` (full): `MMP_ANIMAL_UNIT_THRESHOLD = 500` `:17`, `mmpApplicable` `:152-154`,
+  `effectiveAnimalUnits` `:257-258`, `MANURE_STORAGE_AU_PER_KG_CAPACITY = 1/25` `:38-39`.
+- `manure-storage.ts` (full): kind table `:89-93`, fees `:317-323`, overflow `:577-624`,
+  freeboard alert `:1143-1168`, `mmpCadenceView` `:1233-1293`, `mmpOverduePenaltyCents` `:1296-1301`.
+- Filing/invariant path: `registry/compliance.ts:131-136,174`; `manure-invariants.ts:214-215,222,344-347`.
+- Construction review: `compliance.ts:632-785`; `observe-alerts.ts:3360-3361`;
+  `finance-filings.ts:32-76`.
+- Waste duty: `waste-system.ts:86,100,110-122,634-659,1018-1055`;
+  `operations.ts:199-204,329-336`.
+- Wear/repair: `structure-wear-night.ts:12,33-52`; `machinery-repair.ts:437-579`.
+- Herd-pool desync: `registry-livestock-sales.ts:1313-1322`; `manure-storage.ts:392-400,403-439,471-505,762-767,873-875`.
+
+Corrected: LAG-03 re-graded to High (canonical CW-01); LAG-05's named AU authority
+(`effectiveAnimalUnits` -> `animalUnitCapacity`); LAG-08 line refs and rejection code
+(`UNKNOWN_STRUCTURE`). Stage corrections: stage-01 AU/kg 0.05 -> 0.04; stage-08 wear lines.
+
+Could not be verified: any runtime path, a fixed-seed 365-day run, second-season persistence, or
+entity profitability (unchanged from the original pass).
+
+Queries used: `grep` for `manureStorageSafe|manureReconciliation|mmpOverduePenaltyCents|
+mmpCadenceView|advanceManureStorageNight|pollutionLiabilityCents|pollutionRiderPremiumCents|
+missedDuties|manure_storage|WASTE_DUTY_REGULATIONS|MAX_MANURE_FACILITIES|MMP_RECORD_RETENTION_YEARS|
+manureKg|manureStorage`; direct reads of the files listed above.
+
+Evidence-class summary for this pass: all corrected/new claims are **source-verified**; no
+committed-artifact, runtime-probed or historical claim was added.
+
 ## What could not be verified
 
 - A fixed-seed 365-day run reaching a terminal state without harness faults.
@@ -75,4 +109,4 @@ Patterns: `MANURE_STORAGE_KINDS|WASTE_DUTY_REGULATIONS|MANURE_PROFILE_BANDS|MAX_
 
 ## Verdict
 
-Partially functional. 1 Critical, 0 High, 6 Medium, 3 Low.
+Partially functional. 1 Critical, 1 High, 6 Medium, 3 Low (enhanced counts; see the Enhancement pass summary in findings-and-fixes.md).

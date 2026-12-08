@@ -34,3 +34,20 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source (runtime **not re-probed**):
+
+- F13-1: the Night TTL still calls `cancelWorkOrder` directly (`scheduler/index.ts:2147-2162`); only `applyResumeCancel` (`carry-over.ts:759-805`) posts sunk cost and emits `WEATHER_WINDOW_CLOSED`. The Night plan context still has no `sunkCostPerAcre` (`index.ts:2272-2289`), which the improved fix addresses.
+- F13-2: `plowObligationResumeDecision` still requires `context.field` (`carry-over.ts:706-713`); none of the four production contexts supplies it.
+- F13-3: `overdueCancelDue` still uses `>` (`carry-over.ts:539-548`) against `isPastAutoCancelThreshold`'s `>=` (`:105-107`).
+- F13-4 (corrected): `overdueBumps` is never reset, but `work-orders.ts:500-506` explicitly documents "lifetime per order" and the notice reports a spent budget (`index.ts:2241`).
+- F13-5: `pausedDays` still returns 0 on a null year stamp (`carry-over.ts:376-393`).
+- NEW-01: `carryoverObservation` publishes `autoCancelDays: AUTO_CANCEL_PAUSED_DAYS` for every row (`observe.ts:2749`), including overdue rows governed by `OVERDUE_AUTO_CANCEL_DAYS` (`carry-over.ts:114`).
+
+Could not be verified: realized TTL cancels, bumps and resumes in a seed-42 season; profitability impact. No dispatcher probe was authorized.
+
+Queries used: `AUTO_CANCEL_PAUSED_DAYS|OVERDUE_BUMP_CAP|OVERDUE_AUTO_CANCEL_DAYS|autoResumeDecision`; `overdueBumps`; `resumeAfterTick`; `plowObligationResumeDecision|resumeContextFor`; `dueYearIndex`; direct reads of `carry-over.ts`, the scheduler Night block, `work-orders.ts`, `observe.ts:2650-2760` and `registry/scheduler.ts`.
+
+Evidence-class summary: 5 original findings and 1 new finding are source-verified (F13-5 historical/legacy shape); none are runtime-probed.

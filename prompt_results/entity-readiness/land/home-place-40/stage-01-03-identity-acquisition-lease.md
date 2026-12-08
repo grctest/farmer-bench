@@ -33,7 +33,11 @@ also do, but **`shed` and `hopper` are display-only labels**.
 
 Gap: `shed`/`hopper` have no engine consumer outside display (rg of
 `src/farmbench` finds only catalog/schema, scenario labels, observability and
-auction display). They advertise yard assets the simulation never materializes.
+auction display). The standard opening does mount `machine_shed` and
+`grain_bin_hopper` structures (`scenario.ts:119-168,780-782`), but every farm
+gets them regardless of these features, so the features advertise a
+parcel-specific asset the simulation never binds. See HP-02 (re-graded Medium
+in the enhancement pass).
 
 ## Stage 2 — Acquisition and tenure
 
@@ -80,13 +84,13 @@ installments on days 1 and 215 (`lease-engine.ts:41`), notice day 185
 through `payableLeaseInstallmentCents` (`finance/obligations-night.ts:348`).
 Renegotiation is live: `request_rent_renegotiation` (14-day deadline,
 `lease-engine.ts:1053`) and `expireRentRenegotiationsForState` on Night
-(`lease-engine.ts:1644`). However **a missed notice does not cost anything**:
-`leaseRenewsAutomatically(null|day>185)` is true (`lease-engine.ts:678-683`) and
-`leaseRenewalTerms` only uses notice day to decide renewal, which is already
-automatic; the rent multiplier depends on landlord score only
-(`lease-engine.ts:696-720`). Renewal on day 185 is `renewLeasesOnNoticeDay`
-(`lease-engine.ts:1392-1505`). The "deadline" is therefore informational, not a
-deadline loss.
+(`lease-engine.ts:1644`). A **missed** notice auto-renews the lease with no
+penalty terms: `leaseRenewsAutomatically(null|day>185)` is true
+(`lease-engine.ts:678-683`) and `leaseRenewalTerms` prices the renewal from
+landlord score only (`:696-715`); `renewalDay` only records the next deadline
+(`:1448`). A **timely** notice does terminate the agreement
+(`:1462-1468`), so the miss is not consequence-free - it locks in another term -
+but there is no missed-notice rent penalty. See HP-04.
 
 | Gate | Evidence |
 | --- | --- |

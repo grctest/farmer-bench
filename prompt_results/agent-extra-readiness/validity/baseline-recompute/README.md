@@ -6,6 +6,12 @@
 **Technical result:** The release workflow runs `validity:gates --baseline committed` before golden, and `evaluateRecomputedBaselineReleaseGate` re-runs every operator baseline and the survivalist heuristic from their committed seeds, comparing NAV, finalHash and outcome. Supplied NAV/hashes are treated as claims. The non-recomputing `evaluateBaselineReleaseGate` remains exported and trust-based, and the file-supplied path accepts arbitrary seeds.
 **Economic result:** No NAV/score change. Baseline seeds are deterministic reference runs and are all unprofitable (−23,045,970 / −27,508,202 / −16,597,981 cents in `docs/reference/scripted-year-baseline.json`).
 
+Original verdict -> enhanced verdict: **Fully functional (committed release path) -> Fully functional (committed release path)** (unchanged).
+
+## Enhancement pass
+
+Re-verified against current source (read/grep only; no runtime, no `bun test`, no lat CLI): 3 confirmed (BASE-01..03), 1 corrected (BASE-04 scope), 0 invalidated, 0 new. BASE-04: the emitted artifact records `days`, but `parseBaselineGateInput` discards it, so the horizon is unbound rather than unrecorded. Counts remain 0 Critical / 0 High / 1 Medium / 3 Low.
+
 ## Stage index
 
 | Stage | Document | Gate summary |

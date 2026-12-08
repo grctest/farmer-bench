@@ -30,3 +30,45 @@
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days (audit brief). Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified every finding against current source; no runtime was run (no bash,
+no dispatcher probe, no model provider, no lat CLI).
+
+- RANK-01: `buildLeaderboard` throws below the minimum only with
+  `publication: true` (`results.ts:1135-1142`) and otherwise annotates
+  (`:1193-1195`); `buildSeasonLeaderboard` (`season/reports.ts:143-146`) and
+  `exportLeaderboard` (`results.ts:1351`) do not pass it; writers do not enforce
+  it (`results.ts:1408-1508`); the CLI warns and exits 2
+  (`cli/commands/leaderboard.ts:36-44,66,74`).
+- RANK-02: only tests and the public barrel reference
+  `replaceHarnessFailedAttempt` (`season/manager.ts:276-334`;
+  `public/ops-season.ts:47`).
+- RANK-03: `rankability.ts:83-85` skips the outcome check when undefined.
+- RANK-04: `allowExcluded` bypasses the rankable check (`results.ts:1099-1107`).
+- RANK-05: V10 trusts the supplied count (`gates.ts:570-581`;
+  `publish-gate.ts:163-187`; `evidence.ts:327`).
+- NEW-01: V10 is not mandatory (`gates.ts:287-298`) and is conditional
+  (`:534-536`), while publish always injects it (`publish-gate.ts:149-161`).
+
+Could not re-verify: actual season attempt counts at HEAD and the fixed-seed
+dispatcher probe (runtime not re-probed).
+
+Read/grep queries used:
+
+- Reads: `src/farmbench/runner/rankability.ts`,
+  `src/farmbench/runner/results.ts:1040-1517`,
+  `src/farmbench/season/reports.ts:115-164`,
+  `src/farmbench/season/manager.ts:250-359`,
+  `src/farmbench/cli/commands/leaderboard.ts:1-80`,
+  `src/farmbench/validity/gates.ts`, `src/farmbench/validity/publish-gate.ts`,
+  `lat.md/scoring.md:43-51`.
+- Greps: `replaceHarnessFailedAttempt` over `*.ts`;
+  `writeLeaderboardStrict|function writeLeaderboard`;
+  `smallSample|minimumRankedSamples` in `results.ts`;
+  `rankedAttemptCount|normalizeEvidenceInput` in `evidence.ts`.
+
+Evidence classes: every enhancement claim is source-verified; no new
+committed-artifact, runtime-probed or historical claims. Counts: confirmed 5,
+corrected 0, invalidated 0, new 1.

@@ -38,12 +38,20 @@ Source-first audit of the spray-hygiene / chemical-steward tech tree in
 | 7 Standing | [stage-7-standing.md](stage-7-standing.md) | Partially functional |
 | 8 Profit | [stage-8-profit.md](stage-8-profit.md) | Not verifiable (economics) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 3 High, 3 Medium, 1 Low.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) — 3 High, 4 Medium, 1 Low.
 Verification: [verification.md](verification.md).
 
 ## Finding summary by severity
 
 - Critical: 0
 - High: 3 (H-36-1, H-36-2, H-36-3)
-- Medium: 3 (M-36-3, M-36-4, M-36-5)
+- Medium: 4 (M-36-3, M-36-4, M-36-5, NEW-01)
 - Low: 1 (L-36-6)
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged). Re-verified against current source: 7 findings
+confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01` storage records are
+append-only, so expiry damage and the 24-record cap are permanent). Runtime
+remains **not re-probed**.

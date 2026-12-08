@@ -25,10 +25,15 @@ Tool: `retire_enterprise` (plus NAV reads).
 - Observable: returns `releasedDecommissionLiabilityCents`, `decommissionCashPaidCents`,
   `unpaidDecommissionCents`.
 - **Gap (Medium, F18-A):** when `cash < payable`, the payable balance remains on
-  `accounts_payable` but the site record is gone, so `get_nav_breakdown` /
-  `diversifiedDecommissionLiabilityCents` no longer attribute it. `unpaidDecommissionCents`
-  is reported as `payableCents - cashPaidCents`, which understates the true residual
-  `liabilityCents - cashPaidCents` when the payable account was already drawn down.
+  `accounts_payable` but the site record is gone, so `get_power_status` /
+  `diversifiedDecommissionLiabilityCents` no longer attribute it (NAV still carries
+  the payable through `outstandingObligationsCents`, `scoring.ts:1279`).
+  `unpaidDecommissionCents` is reported as `payableCents - cashPaidCents`, which
+  understates the true residual `liabilityCents - cashPaidCents` when the payable
+  account was already drawn down.
+- **Gap (Medium, NEW-01):** the energy branch removes the installation structures
+  without crediting their resale value, while the digester branch posts
+  `diversifiedDisposalProceedsCents` for the same kind of structure.
 
 ## Verdict
 

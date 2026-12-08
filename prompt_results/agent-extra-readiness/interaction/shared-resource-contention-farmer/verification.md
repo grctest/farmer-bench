@@ -30,3 +30,35 @@
 ## Fixed setup
 
 Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- SRC-M1: `bookedCrewDaysForWeek` year filter
+  (`hire-contractor.ts:105-132`, `:115`) vs `bookingYearIndex`
+  (`:486-490, 536-547`) and the year-keyed pool
+  (`contractor-capacity.ts:121-142, 380-391`) - confirmed; fix needs the wider
+  `contractorContext` caller sweep (`machinery.ts:470-473`,
+  `hire-contractor.ts:146-161, 163-188, 493-510`).
+- SRC-L1: `contractor-capacity.ts:102` vs `coop-system.ts:557-558`; forfeiture
+  `coop-system.ts:578-635` - confirmed; fix valid.
+- SRC-L2: `observe-views.ts:3734-3745` vs `machinery.ts:461-495` - confirmed;
+  fix needs a shared helper and a year key.
+- New: `hire_contractor` multi-week window checks only `startWeek` in
+  `bookContractor` (`hire-contractor.ts:486-547`;
+  `contractor-capacity.ts:354-431`) while crew-days are later distributed over
+  all weeks (`hire-contractor.ts:121-130`) - NEW-01, Medium.
+
+Could not re-verify: the magnitude of any oversubscription in a real season;
+no seeded run or dispatcher probe was executed. Runtime: not re-probed.
+
+Queries used: grep
+`contractorContext|bookContractor|contractorPoolCrewDays|cancellationPenaltyCents|CONTRACTOR_CANCELLATION_PCT`
+over `src/farmbench/**/*.ts`; reads of `contractor-capacity.ts`,
+`machinery/hire-contractor.ts`, `coop-system.ts`, `observe-views.ts`,
+`registry/machinery.ts`.
+
+Evidence-class summary: 4 source-verified findings (3 originals + 1 new);
+0 committed-artifact, 0 runtime-probed, 0 historical; 0 invalidated,
+0 superseded, 0 needs-runtime.

@@ -27,4 +27,8 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 - **Source symbols:** `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState`, `#ecosystemCreditPaymentCents`, `#ecosystemPendingClawbackCents`, `#expireEcosystemRecordsForState`, `#ecosystemNavCents`; `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`; `src/farmbench/tools/registry/programs.ts#programsToolEntries`.
 - **Evidence class:** source-verified.
 
-A caller cannot forge `practiceVerified` through the public verify tool: the tool always passes `practiceVerified: true` into `verifyEcosystemCreditsFromState`, but that function independently requires `ecosystemEvidenceValid(..., state)` and `ecosystemFieldPracticeEligible`, which read persisted operations-log rows. Field/practice evidence is state-backed. The stage is **fully functional** at the source level.
+A caller cannot forge `practiceVerified` through the public verify tool: the tool always passes `practiceVerified: true` into `verifyEcosystemCreditsFromState`, but that function independently requires `ecosystemEvidenceValid(..., state)` and `ecosystemFieldPracticeEligible`, which read persisted operations-log rows. Field/practice evidence is state-backed.
+
+Enhancement-pass re-verification: the enrolment/verify/settle path remains fully wired, but the **cancel/clawback path is partially functional**. The cancel handler counts `yearsHeld` without the day-of-year adjustment used by the pending-clawback preview (`programs.ts:1208-1216` vs `ecosystem-markets.ts:825-847`), so the charged permanence clawback can differ from the published one (NEW-01), and a cancellation with no reversal is reported as `cancelled: true` while the record stays verified (NEW-02). See [findings-and-fixes.md](findings-and-fixes.md#new-01).
+
+The stage is **partially functional** at the source level (runtime not re-probed).

@@ -36,3 +36,30 @@ committed-artifact. Economic verdict: **not established**.
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe; `bun test`, harness, model provider and
+lat CLI were not run):
+
+- SP-01: **invalidated**. `get_field_status` now emits `targetPlantsPerAcre`
+  (`observability.ts:640-645`) and an `establishment` block with `populationFactor`
+  (`observability.ts:1145-1150`, built by `w3-read-tools.ts:84-104`).
+- SP-02: **confirmed**. `plantingSeedbedFactor` still falls back to `rawSeedsPerAcre` when
+  `seedRateSeedsPerAcre` returns null (`crop-interventions.ts:82-91`).
+- SP-03: **confirmed**. `SEEDEBED_ESTABLISHMENT_BONUS_PCT = 0.08` (`crop-interventions.ts:126`)
+  is still used as a fraction and as the cap (`:117`, `:121`).
+- SP-04: **corrected refs**. Hard gates confirmed at `registry-work-order-planting.ts:1168`,
+  `:1185`, `:1204` (originally cited as `:1162`, `:1179`, `:1197`).
+- SP-05: **confirmed**. `crustingStandFactor` (`timing-curves.ts:233`) hard-codes `'loam'`
+  (`:244`) and has no caller.
+
+Grep/read queries used in this pass: `SEEDEBED_ESTABLISHMENT_BONUS_PCT`,
+`crustingStandFactor`, `PLATE_MISMATCH|METER_MISMATCH|TENDER_CLEANOUT_REQUIRED`,
+`targetPlantsPerAcre`, `populationFactor`, `establishmentBlockFor`, `assertSeedPopulations`,
+`get_seed_population_guide`; direct reads of `crop-interventions.ts`, `timing-curves.ts`,
+`observability.ts`, `w3-read-tools.ts`, `registry-work-order-planting.ts`, `crop-completion.ts`.
+
+Could not re-verify: economic viability, thin-stand NAV discounting and queued-order
+exclusion (need a 365-day run). Evidence classes: all enhancement claims are
+**source-verified**; none is runtime-probed or committed-artifact.

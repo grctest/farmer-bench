@@ -19,5 +19,5 @@
 
 ## Findings
 
-- **WA-06 (Low):** `<` makes a right last `years + 1` years.
+- **WA-06 (Low -> Medium):** `<` makes a right last `years + 1` years.
 - **WA-02 (High):** a same-year re-purchase is an unguarded reset of `usedMl`.

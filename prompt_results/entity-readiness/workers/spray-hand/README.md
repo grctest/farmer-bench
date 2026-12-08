@@ -2,6 +2,10 @@
 
 **Entity:** `spray_hand` production specialty ("Crop-protection application").
 **Overall verdict:** Partially functional.
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (enhancement pass).
+Enhancement pass: re-verified against current source. 4 findings confirmed, 0 corrected, 0 invalidated,
+1 new (NEW-01, Low). Runtime not re-probed.
 **Technical support:** Partially functional. The role, both required certifications, the
 specialty-to-operation mapping, the spray qualification gate, label/PHI/REI/buffer gates,
 PPE/filing/heat-injury plumbing and the drift→complaint→standing chain all exist in current

@@ -41,3 +41,19 @@ reads of `soybean.json`, `grain-handling.json`, `bees.ts`, `yield.ts`, `field-hi
 
 - Seed population: 140,000 seeds/ac × 0.875 = 122,500 final stand (inside the 90k–220k planted band).
 - N credit: 40 lb/ac × 1.12085 = 44.834 kg/ha.
+
+## Enhancement pass
+
+Re-verified with current source (`grep`/`read` only; no bun/harness/provider/lat CLI, no dispatcher probe):
+
+- `field-history.ts:694-698`, `:669-685`, `:711-722`, `:750-782` - unharvested markers are pumpkin/dry_bean only, `withPlantingHistoryQuality` has no caller, and the live fitness factor reads `field.fieldHistory` from `crop-completion.ts:821-825`.
+- `withFieldHistory` callers (`crop-completion-harvest.ts:158-169`, `crop-completion.ts:1562-1571`, `crop-operations.ts:1438-1443`, `field-history.ts:408-435`): all pass a yield, so no unharvested marker row can exist today.
+- `registry-work-order-harvest.ts:260-265`, `:326-370`, `:629-635` - zoned harvest runs before the dated-window gate and the catalog-window warning; soybean is not in the dated branch.
+- `timing-curves.ts:51-58`, `:433-450`; `crop-completion.ts:826-831` - calibrated planting factor applies late tiers only.
+- `crop-completion-harvest.ts:576-641` - wet/shatter loss and the soil-only legume N credit.
+- `bees.ts:630`, `:655-657`, `:690-709` - soybean pollination sensitivity is `light` (0.25).
+- `scheduler/index.ts:1055-1091`, `crop-zone-commit.ts:488-500`, `crop-zones.ts:1071-1092` - zoned harvest settlement inputs (NEW-01).
+
+Could not be settled from source: pollination effect on realized yield (needs-runtime). Evidence-class
+summary for this pass: source-verified for all dispositions; runtime-probed: none; historical: none.
+

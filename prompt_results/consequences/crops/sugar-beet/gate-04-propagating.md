@@ -13,5 +13,8 @@ Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
 
 **Gap:** sugar beet is absent from `UNHARVESTED_HISTORY_MARKERS`
 (`field-history.ts:694`), so skipped harvest does not propagate the unharvested
-carryover fitness penalty through `unharvestedCarryoverFitnessFactor`. Rotation
-pressure still reads the planting row. **Verdict: partially pass.**
+carryover fitness penalty through `unharvestedCarryoverFitnessFactor`.
+[Enhanced: no planting row is written at all - `withPlantingHistoryQuality`
+(`field-history.ts:669`) has no caller and every history writer records a
+harvest yield - so the skipped season adds no rotation-pressure row either,
+and the marker path cannot fire for any crop.] **Verdict: partially pass.**

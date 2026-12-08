@@ -47,14 +47,18 @@ Defects:
    `dads_place_240` sale lot has reserve 6,300,000¢ but a catalog market value of
    790,000 × 240 plus 2% closing = 193,392,000¢ (`parcels.json:63-71`,
    `land-auctions/auctions.json`). Winning at the reserve books a ~187M¢
-   immediate NAV gain for ~6.3M¢ cash. See finding HP-05.
+   immediate NAV gain for ~6.3M¢ cash. See finding HP-05 (re-graded Critical in
+   the enhancement pass).
 2. **Rent-lot reserve unit mismatch.** For rent lots the engine reserve
    replaces the catalog reserve (`land-auctions.ts:96-120,290-310`). For a parcel
    with a purchase price it is a real per-acre figure; for `home_place_40`
    (purchase price `null`) the fallback is `openingBid / acres` =
    26,000 / 40 = **650¢/ac**, versus the catalog `rent_cents_per_acre: 28,000`
-   (`auctions.json`). This path is unreachable while the starting lease is held
-   (`ALREADY_HELD`), but becomes reachable after termination.
+   (`auctions.json`). The lot is unreachable while the parcel record is held
+   (`ALREADY_HELD`, `land-auctions.ts:290-295`); `terminate_lease` does not
+   remove the parcel record (`leases.ts:1886-1893`), so it is reachable only
+   after the record is removed (e.g. buyout then sale). See finding NEW-01
+   (Low, latent).
 
 | Gate | Evidence |
 | --- | --- |
@@ -77,8 +81,9 @@ disclose the parcel's soil class and features (home yard/shed/hopper)
 bounds notices with `MAX_OBSERVED_NOTICES = 100` and flags deadlines within
 `NEAR_TERM_DEADLINE_DAYS = 3` (`observe-views.ts:26-29,3472,3533-3537`). Lease
 notice status is surfaced in `get_lease_status` (`leases.ts:1787`), and zone
-alerts are included (`observe-views.ts:3390`). Because a missed lease notice has
-no consequence (stage 3), the notice alert is accurate but not a real deadline.
+alerts are included (`observe-views.ts:3390`). A missed lease notice auto-renews
+without penalty terms (stage 3), so the notice alert is accurate but is not a
+rent-bearing deadline.
 
 | Gate | Evidence |
 | --- | --- |

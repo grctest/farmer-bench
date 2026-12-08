@@ -1,10 +1,12 @@
 # Term loan — FarmBench entity audit
 
 **Entity:** `term loan` (Term loan, a longer-dated amortising loan).
-**Overall verdict:** **Partially functional**
+**Overall verdict:** **Partially functional** -> **Partially functional** (enhancement pass; verdict unchanged)
 **Technical support:** Partially functional — underwriting, disbursement, per-loan interest capitalization, due-date servicing, covenant/lien gates, standing pricing and default memory are wired. The default path and refinance path have material gaps.
 **Economic result:** **Not evidenced.** No fixed-seed run was executed; no profitability claim is made.
 **Runtime:** not re-probed.
+
+**Enhancement pass:** 3 confirmed / 1 corrected / 0 invalidated / 1 new (all source-verified).
 
 ## Fixed evidence setup
 - Seed **42**, current ruleset, opening scenario **"standard diversified farm"**, horizon **365 days**.

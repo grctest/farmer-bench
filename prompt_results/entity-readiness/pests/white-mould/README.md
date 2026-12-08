@@ -7,6 +7,16 @@
 
 ## Overall verdict: **Partially functional**
 
+(original verdict -> enhanced verdict: **Partially functional -> Partially
+functional**)
+
+**Enhancement pass:** 5 confirmed, 2 corrected, 0 invalidated, 0 new findings.
+WM-3's mechanism (the persisted id is retained from any earlier Night, not only
+the last) and WM-4's location (`pestEconomics` is stored on the harvested lot,
+not in `harvestReport`) were corrected. All claims re-derived from current
+source; runtime was not re-probed (fixed setup: seed 42, current ruleset,
+"standard diversified farm", 365 days).
+
 The wetness/degree-day infection pressure is computed from real weather (`crop-zones.ts` → `diseaseInfectionPressure`) and reaches persisted stand quality and the harvested soybean lot. But the white-mould loop is not fully exposed/observable: soybean has **no crop-bound fungicide window** (no `CROP_SPRAY_WINDOWS` entry, so no deadline alert), the `scout_field` pressure channel is a generic seeded figure rather than the persisted infection pressure that settles the loss, and the harvest-stage profile gate can drop `white_mould` at maturity.
 
 ## Results separated

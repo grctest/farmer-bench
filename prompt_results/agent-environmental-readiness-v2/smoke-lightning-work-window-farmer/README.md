@@ -6,7 +6,7 @@ surface, and is the gate consequential over a 365-day season?
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional.**
 
 - **Technical result:** The seam is default-enabled
   (`src/farmbench/engine/weather.ts:1281-1286` calls
@@ -23,6 +23,13 @@ surface, and is the gate consequential over a 365-day season?
   draw, so outdoor work is nominally closed on roughly 45% of all days with no
   wildfire. That makes the "restriction" frequent but not meaningfully tied to
   hazard, which weakens the profit signal rather than strengthening it.
+
+Enhancement pass: all seven findings were re-checked against current source.
+Five were confirmed, two corrected for scope/source (F18-2 now also covers the
+create-order gate, the night-work gate and the alert path; F18-4 notes strict
+mode still re-draws instead of reading the cached seam), and one new Low was
+added (positional trafficability is ignored by the spray verdict). Counts:
+5 confirmed / 2 corrected / 0 invalidated / 1 new. Runtime was not re-probed.
 
 ## Files
 

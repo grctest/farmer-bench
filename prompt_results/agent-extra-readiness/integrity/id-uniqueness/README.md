@@ -8,7 +8,7 @@ dispatcher probe was authorized); findings are source-verified.
 
 ## Overall verdict
 
-**Partially functional.** The core collections and the sell/re-buy pivots that
+**Partially functional -> Partially functional** (unchanged; enhancement pass re-derived both findings). The core collections and the sell/re-buy pivots that
 matter most are protected by high-water allocators and by the hub's uniqueness
 sweep, and the same-tick notice collision is fixed. The hub's cross-cutting sweep
 does not cover the extended id collections, and many of those still mint ids from
@@ -28,6 +28,12 @@ have a Medium coverage gap. Economic result: not assessed at runtime.
 | Low | 1 |
 
 See `findings-and-fixes.md`.
+
+## Enhancement pass
+
+- F-ID-01 corrected: the sweep list still ends at core + leases + labour (`src/farmbench/engine/state/invariants.ts:1253-1340`), and additional `length + 1` minting sites exist (`compliance.ts:920`, `nutrient-timing.ts:578`, `operations-log.ts:225`).
+- F-ID-02 confirmed at `src/farmbench/core/ids.ts:198-203` and `src/farmbench/engine/animal-enterprises.ts:1176-1180`; fix improved with the missing persisted pond high-water.
+- Counts: **1 confirmed / 1 corrected / 0 invalidated / 0 new**. Runtime not re-probed.
 
 ## Stage index
 

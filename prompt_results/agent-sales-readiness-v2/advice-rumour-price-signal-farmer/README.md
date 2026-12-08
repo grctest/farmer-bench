@@ -6,7 +6,7 @@ scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed*
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Enhancement pass: Partially functional -> Partially functional, unchanged.)
 
 - Technical result: the advice leg is real and reaches settlement. Paid advice
   stages a persisted signal with the published lag; a fresh price signal moves
@@ -19,6 +19,10 @@ scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed*
   descriptive. The named seam ("accuracy/bias/lag only decorate advice") is
   partly stale - advice does change an executed sale price - but the rumour half
   remains decorative.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe): 6 original findings -> 5 confirmed, 0 corrected, 1 invalidated, 0 new. AR-3 is invalidated because the advice factor is a relative multiplier already bounded by the published cap (`market-advice.ts:525-546`); the claimed cap overrun cannot occur. AR-1/2/4/5/6 reproduce at their cited symbols. Verdict unchanged.
 
 ## Files
 

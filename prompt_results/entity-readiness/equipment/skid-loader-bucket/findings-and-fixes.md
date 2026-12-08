@@ -20,6 +20,10 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
 - Negative regression: a `grade` order with the bucket is still refused, and a
   `dig` order with the bucket still succeeds.
 
+Re-verified: `application-constraints.ts:1996` still gives the bucket `['dig','lift','carry']` and `:1999` gives `skid_loader` all four; `machinery.ts:879` gates only when an attachment id is known, and activation falls back to the bound loader row (`machine-capability.ts:435`). (source-verified)
+
+Collision note: same root cause as `skid-loader` SL-01 and `skid-loader-blade` BLF-02. The shared fix (remove the `skid_loader` key) must be applied once and regression-tested against all three attachments.
+
 ## SLB-03 (Medium) Configure-before-bind friction
 
 - Evidence class: historical (from the post-remediation notes; not re-probed).
@@ -33,6 +37,8 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
 - Positive regression: start-with-attachment then activate succeeds.
 - Negative regression: activating without a configured attachment returns a
   specific code naming `configure_machine`.
+
+Needs-runtime (mechanism now source-verified, day cost not): `machine-capability.ts:380-418` refuses only when the construct order stamps `requiredAttachmentId` or `attachmentKind`, returning `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'`. Because the base loader passes the suitability gate without any attachment (SLB-02/SL-01), an order with no attachment requirement is not refused at all. The "costs extra days" part still needs a dispatcher probe; the original historical class is kept for it.
 
 ## SLB-04 (Medium) Construction economics are not evidenced
 
@@ -48,6 +54,8 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
   construction value.
 - Negative regression: an idle bucket shows negative net value.
 
+Needs-runtime: the catalog provenance remains `estimate/low` (`equipment.json:462-465`) and `applyStructureConstruction` still returns the resale uplift (`infrastructure-assets.ts:1508`), but source alone cannot price the bucket's construction value. No fixed-seed run was executed, so economic viability stays not established rather than invalidated.
+
 ## SLB-01 (Low) Attachment has no fuel tank of its own
 
 - Evidence class: source-verified.
@@ -62,7 +70,20 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm",
 - Positive regression: the loader's tank decreases on a bucket job.
 - Negative regression: the bucket row has no independent tank to drain.
 
+Re-verified: `equipment.json:451` (`fuel_l_per_hour: null`) and `:467` (`fuel_capacity_l: null`); `defaultFuelCapacityL` (`machinery.ts:1440-1455`) only supplies a tank when the catalog is silent for a bound machine, so the bucket contributes none and fuel settles on the power unit. (source-verified)
+
 ## No High or Critical finding
 
 The catalog entry, construct gate, idempotent completion, wear, repair, sale
 and NAV are all live in current source.
+
+## Enhancement pass summary
+
+| ID | Disposition | Evidence |
+|----|-------------|----------|
+| SLB-02 | Confirmed (Medium); same root cause as SL-01 | `application-constraints.ts:1996,1999`; `machine-capability.ts:435` |
+| SLB-03 | Needs-runtime (mechanism source-verified) | `machine-capability.ts:380-418` |
+| SLB-04 | Needs-runtime (economic) | `equipment.json:462-465`; `infrastructure-assets.ts:1508` |
+| SLB-01 | Confirmed (Low) | `equipment.json:451,467`; `machinery.ts:1440-1455` |
+
+No new bucket-specific defect met the evidence standard. The SLB-02 fix collides with `skid-loader` SL-01 and `skid-loader-blade` BLF-02 and must be applied once.

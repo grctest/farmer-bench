@@ -1,7 +1,8 @@
 # Findings and fixes (V35)
 
 Fixed setup: seed 42, current ruleset, `standard diversified farm`, 365 days.
-Runtime: not re-probed. Counts: Critical 0, High 0, Medium 1, Low 2.
+Runtime: not re-probed. Counts after the enhancement pass: Critical 0, High 1,
+Medium 1, Low 2.
 
 ## Resolved since prior audit
 
@@ -16,6 +17,11 @@ Runtime: not re-probed. Counts: Critical 0, High 0, Medium 1, Low 2.
   Margin deposits settle once.
 - Regression: settling the same `positionId` twice posts cash only once and the
   second call returns `ALREADY_SETTLED`.
+- Re-verified: `settle_option` returns `ALREADY_SETTLED` when
+  `position.status !== 'open'` (`advanced-systems.ts:902-907`) and
+  `optionSettlementCashFlowCents` returns zero deltas for a non-open position
+  (`options.ts:473-483`); margin release is `position.marginCents` posted once
+  (`:491-497`). Still resolved (source-verified).
 
 ## Medium
 
@@ -40,6 +46,11 @@ Runtime: not re-probed. Counts: Critical 0, High 0, Medium 1, Low 2.
   opening with no physical grain is refused with a named enabling tool.
 - Negative regression: a speculative acknowledgement still opens but posts the
   higher maintenance margin.
+- Re-verified: neither `openOptionPosition` (`options.ts:202-261`) nor
+  `settleOptionPosition` (`:392-444`) reads inventory, and `open_option`
+  (`advanced-systems.ts:702-876`) never checks an unsold lot against
+  `contract.underlying_crop_id`; the only `underlyingCropId` use is the
+  position field at `options.ts:244` (source-verified). Still open Medium.
 
 ## Low
 
@@ -56,6 +67,11 @@ Runtime: not re-probed. Counts: Critical 0, High 0, Medium 1, Low 2.
   `openOptionPosition`.
 - Positive regression: expiry within the contract is accepted.
 - Negative regression: expiry after the contract is refused `VALIDATION_ERROR`.
+- Re-verified: `openOptionPosition` only checks valid dates and that expiry is
+  not before opening (`options.ts:206-234`), while the registry passes caller
+  `expiresYearIndex`/`expiresDay` straight through and computes
+  `daysRemaining` from them (`advanced-systems.ts:735-745`)
+  (source-verified). Still Low.
 
 ### L2 (FB35-L2) — `floorPriceCentsPerUnit` is stored on plain options
 
@@ -70,3 +86,50 @@ Runtime: not re-probed. Counts: Critical 0, High 0, Medium 1, Low 2.
 - Positive regression: a min-price product records the floor.
 - Negative regression: a plain call with a floor is refused or echoes it in
   `ignoredArgs`.
+- Re-verified: the floor is persisted on any position
+  (`options.ts:257-259`) and accepted by `open_option`
+  (`advanced-systems.ts:708-710,764-772`); the only reader of a floor is
+  `structuredMarketingPayoffCents`, which takes it as a parameter
+  (`options.ts:522-535`), never from the position (source-verified). Still Low.
+
+## New findings (enhancement pass)
+
+### NEW-01 - High - caller-supplied option `positionId` is not checked for uniqueness
+
+- Evidence: source-verified.
+- File/symbol: `src/farmbench/tools/registry/advanced-systems.ts#open_option`
+  (`:727-729`, `:858-862`);
+  `src/farmbench/engine/state/invariants-advanced-systems.ts#assertOptionsPosition`
+  (`:578-610`); `src/farmbench/tools/registry/advanced-systems.ts#settle_option`
+  (`:896-907`).
+- Why: `positionId` is accepted from the caller (`positionId` is a declared
+  `open_option` fallback arg in `input-schema-fallbacks.ts:136-140`) and the new
+  position is appended without checking the existing positions. The options
+  invariant rejects duplicate ids (`ids.has(position.id)` at
+  `invariants-advanced-systems.ts:584`), so a repeated id turns the next
+  invariant sweep into a `TypeError` (state corruption / harness fault).
+  `settle_option` resolves with `positions.find`, so the second position can
+  never be settled and its margin stays locked, while the first id settles
+  once. A caller can also collide with a *settled* position id.
+- Exact fix: reject a `positionId` that already exists in
+  `state.options.positions` with a specific code (or always generate the id
+  server-side and ignore the caller value via `ignoredArgs`).
+- Positive regression: opening twice with the same `positionId` is refused and
+  the second premium/margin is not posted.
+- Negative regression: two positions with distinct ids both settle exactly
+  once and the invariant passes.
+
+## Enhancement pass summary
+
+| ID | Disposition | Evidence |
+| --- | --- | --- |
+| V35-01 | Confirmed resolved | `advanced-systems.ts:902-907`; `options.ts:473-498` |
+| M1 (V35-02) | Confirmed (Medium) | `options.ts:202-261,392-444`; `advanced-systems.ts:702-876` |
+| L1 | Confirmed (Low) | `options.ts:206-234`; `advanced-systems.ts:735-745` |
+| L2 | Confirmed (Low) | `options.ts:257-259,522-535`; `advanced-systems.ts:708-710,764-772` |
+| NEW-01 | New (High) | `advanced-systems.ts:727-729,858-862,896-907`; `invariants-advanced-systems.ts:578-610` |
+
+Counts: 3 confirmed, 0 corrected, 0 invalidated, 1 new. No proposed fix was
+wrong as written; NEW-01's fix (server-side ids or a uniqueness check) is
+independent of L1 (expiry clamp) and L2 (floor schema), and applying it does not
+regress option settlement.

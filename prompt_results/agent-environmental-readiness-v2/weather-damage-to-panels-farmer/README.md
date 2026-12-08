@@ -6,18 +6,18 @@ ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.** Storm and flood paths do reach structure condition,
-resale value and (for energy sites) settled capacity, and repair tools exist.
-But panel exposure is farm-wide and swath-blind: the seeded hail swath that
-spares a neighbouring field does not gate which structures are damaged, and
-calibrated-extreme metadata is largely advisory.
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+Storm and flood paths do reach structure condition, resale value and (for energy sites) settled capacity, and repair tools exist. But panel exposure is farm-wide and swath-blind: the seeded hail swath that spares a neighbouring field does not gate which structures are damaged, and calibrated-extreme metadata is largely advisory.
 
 ## Technical vs economic result
 
-- Technical: structure condition writes are canonical (`applyStructureConditionWrite`),
-  energy capacity factor reads condition, and repair paths exist.
-- Economic: damage lowers NAV and energy revenue, but exposure is not tied to
-  the agent's siting choices, so it is only partly consequential.
+- Technical: structure condition writes are canonical (`applyStructureConditionWrite`), energy capacity factor reads condition, and repair paths exist.
+- Economic: damage lowers NAV and energy revenue, but exposure is not tied to the agent's siting choices, so it is only partly consequential.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). 4 original findings -> 2 confirmed, 2 corrected, 0 invalidated, 1 new (NEW-01: fire is applied twice). H1 stands as the main defect; its fix needs the structure-to-field association first. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Stage documents
 
@@ -33,5 +33,7 @@ calibrated-extreme metadata is largely advisory.
 
 ## Findings summary
 
-1 High, 2 Medium, 1 Low. See [findings-and-fixes.md](findings-and-fixes.md);
-method in [verification.md](verification.md).
+Original: 1 High, 2 Medium, 1 Low. Enhanced: 1 High, 2 Medium, 2 Low
+(M2 Medium -> Low; NEW-01 Medium added). See
+[findings-and-fixes.md](findings-and-fixes.md); method in
+[verification.md](verification.md).

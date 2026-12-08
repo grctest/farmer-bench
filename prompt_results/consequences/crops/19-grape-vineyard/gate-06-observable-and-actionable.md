@@ -21,3 +21,6 @@ is 140 days past the day-60 prune end, so prune severity is `high`. The prune al
 **Pass.** Overdue care, windows, ids and enabling tools are disclosed before irreversible loss.
 Caveat: the harvest alert is the only notice for a skipped harvest, and no persisted marker
 accompanies it (see Gate 5).
+Enhancement pass caveats: `nextOpenYearIndex` is one year late for the wrap prune window (at day
+200 it reports next year, but the window reopens at day 345 of the current year - NEW-05), and
+`nextTool` advertises harvest on a juvenile block (NEW-04).

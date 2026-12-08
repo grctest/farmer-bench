@@ -11,7 +11,7 @@ days, rollover decisions and frozen-line recovery.
 | Reachable | pass | Any day; terms count only inside the review window (`finance-credit.ts:655`). |
 | Executed | pass | Files year-stamped markers and recomputes line limit/spread (`:643-680`). |
 | Effective | pass | Incomplete package shrinks limit and widens spread (`src/farmbench/engine/lender.ts#operatingLineLimit`, `:378-399`). |
-| Observable/recoverable | partial | Status shows gaps, but a frozen line has no unfreeze path (F-43-4). |
+| Observable/recoverable | partial | Status shows gaps, but a frozen line has no unfreeze path (F-43-3; corrected from the original F-43-4 cross-reference). |
 | Settled/durable | pass | Markers are year-stamped; prior year cannot satisfy this one (`finance-credit.ts:634-652`). |
 | Repeatable/economical | pass | Duplicate documents are filtered (`:649-652`). |
 

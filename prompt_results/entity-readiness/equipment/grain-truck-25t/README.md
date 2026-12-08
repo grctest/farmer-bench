@@ -40,12 +40,19 @@ Partially supported. Stages 1-4 and 6-12 pass their source-verifiable gates; sta
 ## Top findings
 
 1. **T25-F01 Medium** - Road haul fuel charges the progressed one-way distance times the load count, not a round trip; a multi-load haul under-charges the return leg. `src/farmbench/engine/machinery-system.ts:800-835`.
-2. **T25-F02 Medium** - Payload/GVW/axle math uses a 56 lb/bu default for every crop, so heavier grains (e.g. wheat at ~60 lb/bu) are under-weighed and can pass an overweight gate. `src/farmbench/engine/crop-haul.ts:405-416`.
+2. **T25-F02 Medium** - Payload/GVW/axle math uses a 56 lb/bu default for every crop, so heavier grains (e.g. wheat at ~60 lb/bu) are under-weighed and can pass an overweight gate. Scope (enhancement pass): also `registry-work-order-activation.ts:590-594`, `scheduler/index.ts:452`, `observe-views.ts:3006` and `truckLoadsForBushels` (`elevator.ts:94-102`, fixed 25-ton payload). `src/farmbench/engine/crop-haul.ts:405-416`.
 3. **T25-F03 Low** - `elevatorQueueWaitMinutes` is exported with no production caller; the live queue cost is `elevatorQueueCost` in `elevator.ts`. `src/farmbench/engine/storage-logistics.ts:745`.
 4. **T25-F04 Low** - Cold-season wear multiplier is 4, not the prompt's 2. `src/farmbench/engine/machinery.ts:181`.
 5. **T25-F05 Low** - No hard 6-exposure annual cap on cold exposure. `src/farmbench/engine/machinery-system.ts:2574-2593`.
 
 Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method and limits: [verification.md](verification.md).
+
+## Enhancement pass
+
+Verdict unchanged (Partially functional; economic result not established). Re-verified: 4
+confirmed (T25-F01, T25-F03, T25-F04, T25-F05), 1 corrected (T25-F02 scope), 0 invalidated, 0
+new. The catalog-absent no-op in `haulLoadGate` was examined and rejected as a finding because
+`lat.md/crop-operations.md` documents it as intentional. No runtime probe was performed.
 
 ## Deliverables
 

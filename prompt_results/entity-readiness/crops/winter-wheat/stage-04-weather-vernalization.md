@@ -63,5 +63,5 @@ Is winter wheat's GDD basis (0/25 C, 1,650 C-days) and - uniquely - its vernaliz
 
 - Zone stands never accumulate chilling hours and never go through `stageForStandGdd` with a real chill count; they are harvested on GDD alone. This defeats the crop's defining trait on the shipped field (WW-C01).
 - No Fusarium spray-window alert for winter wheat, although harvest settlement prices head timing for it (WW-H03).
-- Crusting loss on wheat cannot produce replant advice because no wheat replant trigger exists (WW-M06).
+- Crusting loss on wheat cannot produce replant advice because no wheat replant trigger exists (WW-M04).
 - `waterStressFactor` is advertised in the prompt as a consumed factor but is advisory; the live path is `etDeficitYieldFactor` (Low prompt drift).

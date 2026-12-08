@@ -57,3 +57,26 @@ Direct reads: `src/farmbench/engine/ecosystem-markets.ts` (full),
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+- **Re-verified against current source**: every EB finding and the stage traces were
+  re-derived from `src/farmbench/engine/ecosystem-markets.ts`,
+  `src/farmbench/tools/registry/{advanced-systems,programs}.ts`,
+  `src/farmbench/catalog/data/ecosystem-markets/programs.json`,
+  `src/farmbench/engine/state/{advanced-systems-state,invariants-advanced-systems}.ts`,
+  `src/farmbench/engine/scoring.ts` and `src/farmbench/runner/dispatcher.ts`.
+- **Could not be re-verified**: runtime reachability and realized economics (no probe
+  authorized; fixed setup seed 42, current ruleset, "standard diversified farm", 365
+  days); the generated provider-schema vocabulary for `loggedActions` (minified generated
+  JSON, no tooling run).
+- **Queries used**: `ecosystem`,
+  `programStackingAllowed|programStackingConflict|ecosystemStackingConflict`,
+  `permanence_years|contract_years`, `program\.verification|program\.measurement`,
+  `verification|measurement|permanence` in `ecosystem-markets.ts`,
+  `enroll_ecosystem_market_season`, `assertEcosystemMarkets|assertStateInvariants`,
+  `ecosystemPendingClawbackCents|ecosystemCreditsNavCents|ecosystemNavCents`,
+  plus direct reads of the cited ranges.
+- **Evidence-class summary**: source-verified - all re-checked findings and new findings;
+  committed-artifact - 0; runtime-probed - 0; historical - 1 (EB-09, by absence).
+- **Dispositions**: 5 confirmed, 4 corrected, 0 invalidated, 4 new (NEW-01..NEW-04).

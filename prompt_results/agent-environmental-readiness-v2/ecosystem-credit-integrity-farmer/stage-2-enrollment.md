@@ -12,7 +12,7 @@ Can the agent enroll land, and does it mutate state? `enrollLandEnterprise` (and
 | Effective | Yes | practice/crop eligibility gated |
 | Observable | Yes | record status `pending`/`enrolled` |
 | Settled | Yes | registry fee posted |
-| Repeatable | Yes | duplicate guards |
+| Repeatable | Partial | duplicate/stacking guards only in `enroll_ecosystem_market_season` (NEW-01) |
 
 ## Trace
 
@@ -24,3 +24,5 @@ Can the agent enroll land, and does it mutate state? `enrollLandEnterprise` (and
 ## Notes
 
 Enrollment is a real state change gated by program practice/crop eligibility and duplicate/stacking guards (`ecosystemEnrollmentDuplicate`, `ecosystemStackingConflict`). `enrollLandEnterprise` is a distinct land-enterprise lease (easement/hunting), not the ecosystem credit program (Low, FB55-L1).
+
+Enhancement pass: the duplicate/stacking guards live only in `enroll_ecosystem_market_season` (`src/farmbench/tools/registry/programs.ts:1060-1095`). The primary `enroll_ecosystem_market` (`src/farmbench/tools/registry/advanced-systems.ts:1604-1688`) has neither, so a repeat enrollment charges the fee again and poisons verification of every record on that field-year with `PROGRAM_CONFLICT` (`src/farmbench/engine/ecosystem-markets.ts:534-547`) - recorded as NEW-01 (Medium).

@@ -12,7 +12,7 @@ Do `coldStressIndex` and `stressIsDangerous` surface dangerous thresholds before
 ## What is missing or weak
 
 - `thermalBandsForDay`'s cold bands use raw `tMinC` at -15 / -20 °C (`src/farmbench/engine/livestock-ration.ts:1144-1149`) while the wind-chill penalty is a separate additive term in the tick. There is no single combined cold index, so two cold days with the same dry-bulb minimum but different wind produce band penalties plus an uncorrelated extra.
-- The danger threshold is a fixed constant; the alert and the tick share it, which is good, but the *housing* leg (`shelterThermalRelief.coldFactor`) only scales the added wind component, not the base band penalty, so a barn does not reduce a -20 °C band.
+- The danger threshold is a fixed constant; the alert and the tick share it, which is good. Correction (enhancement pass): the *housing* leg does scale the base band penalty too - `mitigateThermalLoad` splits heat from cold and applies `coldFactor` to the whole cold leg, base -20 °C band included (`src/farmbench/engine/livestock-ration.ts:1080-1092`), after the tick adds wind chill (`src/farmbench/engine/livestock-tick.ts:236-260`).
 - No forecast-based wind-chill warning with lead time was found in the inspected alert path.
 
 ## Evidence

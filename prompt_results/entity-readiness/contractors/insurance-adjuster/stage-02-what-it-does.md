@@ -23,8 +23,10 @@
 - **Engine mutation:** policy claim fields, scheduled prevented-planting item,
   ledger.
 - **Scheduler / Night:** `insuranceBillingNight`, `insuranceSettlementNight`
-  (`insurance-night.ts:56,131`); prevented-planting item settled by the
-  scheduled-item Night pass (`insurance-night.ts:480-548`).
+  (`insurance-night.ts:56,131`); prevented-planting item settled by
+  `settleDuePreventedPlanting` (`insurance-engine.ts:447-550`) from the Night
+  pass at `finance/lending-night.ts:126` (the old `insurance-night.ts:480-548`
+  reference is stale: that file now ends at line 377).
 - **Persisted state / invariants:** `claimYearIndex`, `claimLossDay`,
   `claimReportedDay`, `claimNoticeMet`, `adjusterHoldUntilDay`,
   `settledYear`, `settledCents`.

@@ -28,6 +28,18 @@ diversified farm, 365 days); runtime was not re-probed.
   waterhemp band, not 1.
 - **Negative regression scenario:** corn field with zero weed pressure; assert
   `pestValueFactor === 1` and the lot value equals the no-pest baseline.
+- **Re-verified (enhancement pass):** `agronomy.ts:1053-1069` still takes
+  `max(floor, pestQuality(pressure))`, and
+  `crop-completion-harvest.ts:1245-1253` still returns 1 when
+  `settlementProfile` is a disease or `diseasePressure <= 0`; `:1280-1289`
+  prices `pestEconomics` from the same `diseasePressure`. Shared root cause
+  with SA-M1 (soybean-aphid) and P-01 (potato). (source-verified)
+- **Improved fix:** removing only the `kind === 'disease'` guard is not enough -
+  the pressure argument is still `diseasePressure`. Persist per-guild pressure
+  at Night (`cropQuality.pestPressures` keyed by guild or profile id, written
+  where `settledPestProfileId` is written, `agronomy.ts:2059-2073`) and pass the
+  weed guild's value here. Coordinate with SA-M1 and P-01 so all three reports
+  consume one field instead of adding three.
 
 ---
 
@@ -52,6 +64,14 @@ diversified farm, 365 days); runtime was not re-probed.
   `1_800 * acres` (waterhemp), not `3_000 * acres`.
 - **Negative regression scenario:** complete a fungicide spray order; assert it
   is not charged through the weed settlement path and no double debit occurs.
+- **Re-verified (enhancement pass):** `agronomy.ts:794-808` still reads
+  `settledPestProfileId` and charges `pestTreatmentChargeCents(profile, acres)`
+  whenever `chemistry` is true or the profile is a weed; the id is still the
+  non-provisional Night selection (`:2059-2073`). (source-verified)
+- **Improved fix:** keep the guild-first resolution and route every treatment
+  charge (weed, spray, profile) through one resolver. Collides with P-02
+  (potato) and SA-L4 (soybean-aphid); applying P-02's spray charge without this
+  fix would create two charge identities for the same order.
 
 ---
 
@@ -75,6 +95,12 @@ diversified farm, 365 days); runtime was not re-probed.
   corn_rootworm.
 - **Negative regression scenario:** scout with a genuine insect pressure;
   assert the corn rootworm alert still fires unchanged.
+- **Re-verified (enhancement pass):** `pests.ts:655-677` still ignores the
+  entry `focus`, and `field-work.ts:898-922` still stores only the max
+  pressure. Scope extended: nutrient/moisture/stand paid visits also write a
+  scalar `pressure` (`info-records.ts:54-85`), so a non-pest read can raise the
+  alert - same root cause as NEW-01 in the soybean-aphid report.
+  (source-verified)
 
 ---
 
@@ -95,6 +121,15 @@ diversified farm, 365 days); runtime was not re-probed.
   live charge-identity implementation is referenced by settlement.
 - **Negative regression scenario:** replay a completed weed order; assert the
   ledger contains exactly one posting for it.
+- **Re-verified (enhancement pass):** `weedSpeciesTreatmentChargeCents`
+  (`pests.ts:295-302`) still has no caller, and
+  `weedChargeMemo`/`ledgerRecordsWeedCharge`
+  (`application-constraints.ts:1600-1610`) are referenced only by each other;
+  the live settlement uses `weedChargeOrderTag`/`ledgerRecordsWeedOrder`
+  (`agronomy.ts:734-746`, `:770-812`). The prompt's "Current implementation
+  notes" claim that the ladder is priced by `weedSpeciesTreatmentChargeCents`
+  and stamped with `weedChargeMemo` is contradicted by current source.
+  (source-verified)
 
 ---
 
@@ -115,3 +150,22 @@ diversified farm, 365 days); runtime was not re-probed.
   disease profile; assert a finite 0..1 value.
 - **Negative regression scenario:** call it with `waterhemp`; assert the
   documented `TypeError` (not a silent zero).
+- **Re-verified (enhancement pass):** `pests.ts:876-879` still throws for a
+  non-disease profile, and `pestWeatherGrowthFactor` (`:832-863`) still applies
+  wetness only to diseases. (source-verified)
+
+---
+
+## Enhancement pass summary
+
+| ID | Disposition | Severity |
+|---|---|---|
+| W-01 | Confirmed (fix improved) | Medium |
+| W-02 | Confirmed (fix improved) | Medium |
+| W-03 | Confirmed (scope extended) | Medium |
+| W-04 | Confirmed | Low |
+| W-05 | Confirmed | Low |
+
+Counts: **5 confirmed / 0 corrected / 0 invalidated / 0 new**. All claims
+source-verified; runtime was not re-probed (fixed setup: seed 42, current
+ruleset, "standard diversified farm", 365 days).

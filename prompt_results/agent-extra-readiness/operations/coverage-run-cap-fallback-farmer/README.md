@@ -29,3 +29,12 @@ Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification: [verific
 - `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP`, `#WORK_ORDER_MASK_CELL_CAP`, `#WORK_ORDER_MASK_FALLBACK_NOTE`, `#assertCoverageInvariants`, `#advanceWorkOrder`
 - `src/farmbench/engine/scheduler/index.ts` (note -> effect, 1038-1052)
 - `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/spatial-internals.md#Cell addressing and hashing`
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**. All four
+findings were re-derived from current source; runtime remains **not re-probed**. Counts:
+**3 confirmed / 1 corrected / 0 invalidated / 0 new**. F12-1 is corrected from Medium to Low: the
+fallback note is not transient - the `emit` effect is persisted as a `NoticeState` and exposed by
+observation - so the remaining defect is diagnostic precision (no committed permille, no
+per-order fallback flag).

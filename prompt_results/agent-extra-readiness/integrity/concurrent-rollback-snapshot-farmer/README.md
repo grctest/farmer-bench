@@ -5,7 +5,7 @@ Audit lens: a failing transactional batch under two contending provider sessions
 - Prompt: `prompts/extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md`
 - Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days.
 - Runtime: **not re-probed**.
-- Overall verdict: **Partially functional**
+- Overall verdict: **Partially functional -> Partially functional** (unchanged; enhancement pass confirmed all three findings)
 
 ## Technical result
 
@@ -23,6 +23,13 @@ Not applicable to this lens.
 - **High** - the durable rollback (`truncateRunAfter`) is keyed on `runId`, not on the session, so one contending session's failed batch deletes rows committed by the other session after its checkpoint (see `findings-and-fixes.md` F15-1).
 - **Medium** - transcript restore is length-only: when a commit trimmed the transcript during the batch, the dropped head entries are not restored and the post-snapshot tail remains (F15-2).
 - **Low** - after a rollback, the contending session's `lastCommitted` watermark still points at deleted rows, so its next commit can merge stale ids or over-truncate (F15-3).
+
+## Enhancement pass
+
+- F15-1 confirmed: `checkpointRun` is run-scoped and `truncateRunAfter` deletes by `run_id` only, then zeroes both watermarks (`src/farmbench/persistence/run-store.ts:1042-1124`). Fix improved: `RunCheckpoint` does not carry the watermarks, and the fix overlaps F15-3's generation idea.
+- F15-2 confirmed at `src/farmbench/runner/session-snapshot.ts:136-140` (length-only restore vs. `splice` trims at `dispatcher-transcript.ts:105-114`, `session-commit.ts:109-116`).
+- F15-3 confirmed at `src/farmbench/runner/session-snapshot.ts:151-159` and `src/farmbench/runner/session-commit.ts:62-75`.
+- Counts: **3 confirmed / 0 corrected / 0 invalidated / 0 new**. Runtime not re-probed.
 
 ## Stage index
 

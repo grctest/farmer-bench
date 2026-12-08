@@ -36,3 +36,4 @@
 - The overdue penalty is real and reaches the persisted stand, not only a notice (source-verified).
 - A starting-fleet planter has no stamp, so it is overdue on day 0 until calibrated (P8-01).
 - Repeated calibration is not blocked when current; each call consumes worker pay (Low).
+- Enhancement pass: once any calibration stamp exists, `applyCalibrationConsequences` also runs the unconditional tyre check (`machinery-system.ts:1401-1411`), but `calibrationKindsForMachine` maps a planter to `['planter']` only, so the emitted `TYRES_UNCALIBRATED` cannot be cleared (`CALIBRATION_NOT_APPLICABLE`, `machinery-logistics.ts:149-163`) (NEW-02; source-verified).

@@ -5,7 +5,8 @@ Audit lens: bankruptcy freezes settlement and blocks post-termination calls **id
 - Prompt: `prompts/extra-prompts/integrity/13-bankruptcy-terminal-freeze-farmer.md`
 - Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
 - Runtime: **not re-probed** (no bun test / check chain / model provider / lat CLI authorized). Evidence is source-verified and committed-artifact only.
-- Overall verdict: **Partially functional**
+- Overall verdict: **Partially functional -> Partially functional** (unchanged)
+- Enhancement pass: every finding re-derived from current source - 3 confirmed, 0 corrected, 0 invalidated, 0 new. F13-2's fix was improved: the named `registeredReadOnlyToolNames()` helper does not exist, and widening `availableTools` would break the provider's bankruptcy exit unless `providers/session.ts:553,1115` switch to `isBankrupt` in the same commit. Runtime not re-probed.
 
 ## Technical result
 

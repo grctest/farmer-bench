@@ -48,3 +48,36 @@
 
 seed 42, current ruleset, opening scenario `standard diversified farm`, horizon 365 days,
 runtime **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-verified only; runtime not
+re-probed):
+
+- `src/farmbench/engine/sprayer-hygiene.ts` in full: `PRODUCT_MODE`
+  (`:18-29`), `registerSprayer` (`:192-226`), `recordSprayResidue`
+  (`:229-250`), `changeoverReason` (`:276-289`), `recordContamination`
+  (`:296-336`), `contaminationFactor` (`:343-357`), `cleanSprayer`
+  (`:589-645`), `disposeRinsate` (`:699-772`), `notifyPollinators`
+  (`:775-805`), `inventoryPesticide` (`:808-864`), `pollinatorNoticeActive`
+  (`:867-883`), `sprayEfficacyMultiplier` (`:886-900`), `storageEfficacyFactor`
+  (`:902-928`), `sprayerHygieneAlerts` (`:931-977`).
+- `src/farmbench/engine/agronomy-spray-efficacy.ts` in full (read path omits
+  the machine id); `src/farmbench/engine/crop-operations.ts:940-1034`
+  (settlement passes `boundMachineId`, pollinator consumer `:1011-1021`).
+- `src/farmbench/tools/registry-work-orders.ts:1970-2029` (inventory
+  reservation from `state.inventory` only).
+- `src/farmbench/tools/registry/sprayer-hygiene.ts:40-256` (action handler,
+  register code mapping `:46-64`, status projection `:200-250`).
+- Design docs read: `lat.md/compliance-trade.md#Sprayer hygiene and
+  changeover` (`:91-105`).
+
+What could not be re-verified: runtime behaviour of any dispatcher path, the
+365-day season outcome and profitability, and the Night inspection lottery
+magnitudes. Read/grep queries used: `storage:`, `quantityL` (record-size
+limited), `sprayEfficacyForField`, `pollinatorNoticeActive`,
+`notifyPollinators`, `storageEfficacyFactor`, `contaminationFactor`,
+`boomSpills`, `registerSprayer`.
+
+Evidence-class summary: 8 findings (7 original + 1 new), all
+source-verified; 0 committed-artifact, 0 runtime-probed, 0 historical.

@@ -42,3 +42,10 @@ None. All runtime behaviour is "not re-probed".
 | F-EQ-02 odometer in realism ruleset only | Resolved - unconditional Night pass |
 | No-calibration-seam | Resolved - irrigation calibration kind at 180 days |
 | Winter-fee caveat | **Still open** - IP-M1 |
+
+## Enhancement pass
+
+- **Re-verified from current source:** IP-M1 (`WINTERISATION_COST_CENTS` posting at `registry-work-orders.ts:2354-2370` before activation; `MACHINE_LAY_UP_COST_CENTS = 8_500` at `machinery-system.ts:2318`), IP-M2 (`machine-capability.ts:336-350` optional `installedFieldId` guard; `machinery-configure.ts:107-118`), IP-M3 (pivot diesel burn `machinery-system.ts:390-418` plus pumping electricity `water-rights.ts:1770-1791`), IP-L1 (decay at `machinery-system.ts:2574-2593`, 8% nightly cap at `machinery.ts:1537-1541`), IP-L2 (`yield.ts:88-99` advisory; `agronomy.ts:228-241` live).
+- **Could not be re-verified:** 365-day profitability, dispatcher alias acceptance, and the economic size of the double energy channel - runtime not re-probed.
+- **Queries used:** grep `WINTERISATION_COST_CENTS|MACHINE_LAY_UP_COST_CENTS|WINTERISATION_DEADLINE_DAY`, `installedFieldId`; reads of `registry-work-orders.ts:2265-2427`, `machine-capability.ts:315-359`, `machinery-system.ts:340-450,2385-2604`, `water-rights.ts:925-1044,1725-1794`, `machinery.ts:1480-1542`, `yield.ts:80-109`, `agronomy.ts:175-244`, `catalog/data/equipment.json:527-553`.
+- **Evidence-class summary:** all enhancement dispositions are source-verified. No committed-artifact, runtime-probed or historical claims were added; runtime behaviour remains "not re-probed".

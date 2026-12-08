@@ -14,6 +14,11 @@ source-verified or explicitly unverifiable.
   `waterStress` is a published legacy calculator with no production caller. A
   test that asserts a yield drop by calling `waterStress` would be testing a
   helper that never runs in the game.
+- **Re-verified (enhancement pass):** `engine/yield.ts:180` is still the alias of
+  `waterStressFactor` (`:94`), the live ET path is `etDeficitYieldFactor`
+  (`:308`) consumed at `engine/agronomy.ts:230,236`, and
+  `validity/authority-map.ts:136-141` still classifies it `advisory-no-caller`
+  (source-verified).
 - **Exact fix:** either wire `waterStressFactor` into a live path (not
   recommended, it duplicates the ET path) or update the prompt/test to assert
   on `etDeficitYieldFactor` with `WATER_STRESS_KY` and on
@@ -24,11 +29,12 @@ source-verified or explicitly unverifiable.
 - **Regression (negative):** a well-watered field has `etDeficitYieldFactor`
   ≈ 1 and an unchanged hash.
 
-## WLF-02 (Low) — `soil.ts#waterStress` is a depletion read, not a yield multiplier
+## WLF-02 (Low, corrected scope) — `soil.ts#waterStress` is a depletion read, not a yield multiplier
 
 - **Evidence class:** source-verified.
 - **File/symbol:** `src/farmbench/engine/soil.ts#waterStress` (line 667);
-  consumers `src/farmbench/engine/automation.ts:544` and
+  consumers `src/farmbench/engine/automation.ts:544`, the legacy water-quality
+  channel `src/farmbench/engine/agronomy.ts:1942` and
   `src/farmbench/tools/registry/observability.ts:872-883`.
 - **Why:** the prompt lists it as a yield stress. It is a 0..1 soil-water
   depletion index used for automation and display, so citing it as the yield
@@ -52,3 +58,15 @@ source-verified or explicitly unverifiable.
   recorded terminal NAV and at least one completed harvest or paid prevented-planting claim.
 - **Regression (negative):** a positive-NAV run must not be driven by hidden
   truth (verify via the published-status tools only).
+- **Re-checked (enhancement pass):** still Needs-runtime. No source-level proof of
+  a profitable or dead-end dryland path was found, and no run was authorized.
+  Runtime not re-probed.
+
+## Enhancement pass summary
+
+- WLF-01: Confirmed (Medium kept; live ET path and advisory alias re-verified).
+- WLF-02: Corrected (Low kept; consumer list completed with
+  `engine/agronomy.ts:1942`).
+- WLF-03: Needs-runtime (unchanged; no run authorized).
+- Invalidated: none. Superseded: none. New: none.
+- Counts: confirmed 2, corrected 1, invalidated 0, new 0.

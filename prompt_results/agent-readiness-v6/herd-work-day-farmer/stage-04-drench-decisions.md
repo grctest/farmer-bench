@@ -29,4 +29,4 @@ Whether a drench decision uses persisted FEC data, computes efficacy and resista
 
 ## Verdict
 
-Partially functional. Fabricated FEC cannot bypass the decision, but the treatment is recorded whole-herd with no individual scope (HW-08), so one dosed animal blocks the entire herd's sales.
+Partially functional. Fabricated FEC cannot bypass the decision, but the treatment is recorded whole-herd with no individual scope (HW-07), so one dosed animal blocks the entire herd's sales.

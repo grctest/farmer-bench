@@ -45,3 +45,25 @@ Source-first read of the current tree. I read the barley catalog JSON, the share
 ## Prior items checked
 
 - The prompt's "resolved, do not re-report" items were treated as closed unless current source shows a regression: `waterStressKyDiagnostics` exported and consumed; `settledLotPriceCents` is the sale authority; `MULCH_BONUS_CROPS` includes barley; nitrogen-driven protein is wired from `barleyProteinPctFromNitrogen` into `maltingBarleyQuality`. No regression was found for those specific claims. B-01/B-02/B-03 are about *when and from what* the malting inputs are taken, not about the wiring being absent.
+
+## Enhancement pass
+
+Source-only re-verification; no runtime probe (probe context if ever authorised: seed 42, current ruleset, opening "standard diversified farm", horizon 365 days). Runtime not re-probed.
+
+Re-verified (source-verified):
+
+- B-01: `crop-completion-harvest.ts:754-788` still grades malting on `harvestMoisturePct` (`:775`); `crop-quality.ts:1923-1924` rejects >13.5%; `grainGradeAfterDrying` (`:2756-2769`) still only upgrades `'high moisture'`. Fix tightened: promote at settlement from persisted lot moisture, not from a harvest-time target.
+- B-02: `crop-completion-harvest.ts:754-758` still uses `resolvedSeedGerminationPct(harvestSeedLot, ...)`; `crop-completion.ts:380` unchanged.
+- B-03: `crop-operations.ts:567-625` still records protein only on a barley N pass (`:574`, `:607`); feed fallback at `crop-completion-harvest.ts:784-788`.
+- B-04: `crop-quality.ts:2698-2749` still derives `minTestWeightLbPerBu = base − 2` for single-value bands; `grain-handling.json:111` is 48/48 for barley. Fix must be scoped to all single-value-band crops (corn/soybean/wheat/oats/barley).
+- B-06: `drying.ts:1460-1486` - `MAX_DRYING_AIR_TEMP_C = 60`, `maxDryingAirTempCForCrop` special-cases only `dry_bean` (35 °C); the 43 °C malting-barley note is at `grain-handling.json:113`.
+
+Invalidated:
+
+- B-05: `get_crop_guide` now returns `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` for every crop (`observability.ts:1780-1787`), so the day-125 barley deadline is published. The sorghum-only branch at `:1673-1675` is inside the nested `window` object, not the guide-level field. Updated in `findings-and-fixes.md`, `README.md`, `stage-01`, `stage-06`.
+
+Could not be settled from source: economic viability (still needs a fixed-seed run).
+
+Grep/read queries used: `maltingBarleyQuality`, `harvestMoisturePct`, `grainGradeAfterDrying`, `resolvedSeedGerminationPct`, `proteinInputs`, `barleyProteinPctFromNitrogen`, `grainTestWeightBand`, `finalPlantingDay`, `FINAL_PLANTING_DAYS`, `MAX_DRYING_AIR_TEMP_C`, `maxDryingAirTempCForCrop`.
+
+Evidence-class summary: source-verified for every re-checked finding; committed-artifact for catalog JSON; runtime-probed: none; historical: none used for status.

@@ -35,5 +35,5 @@ Docs: `lat.md/simulation.md#Determinism`, `lat.md/state-model.md`,
   but no code reads that key (`dispatcher.ts:877-887`) (F-12-04).
 - **Source symbol:** `src/farmbench/core/rng.ts#uniform`,
   `src/farmbench/core/canonical.ts#canonicalHash`,
-  `src/farmbench/runner/dispatcher.ts#invokeToolBatch`.
+  `src/farmbench/runner/dispatcher.ts#invokeBatch`.
 - **Evidence class:** source-verified.

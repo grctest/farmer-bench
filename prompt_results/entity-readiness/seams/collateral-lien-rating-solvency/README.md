@@ -11,9 +11,17 @@ solvency.
 - Technical support result: pledge value is asset-derived, the lien guard is
   called at every sale outlet found, and rating events persist. The rating
   does not tighten the operating-line band and is not consulted by the
-  operating-line draw.
+  operating-line draw; pledged headroom is also discarded by the persisted
+  line-limit check (NEW-01).
 - Economic result: default consequences reach term-loan pricing and product
   eligibility, but a downgraded farm can still draw the full operating line.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe): verdict unchanged
+(Partially functional -> Partially functional). Counts: **4 confirmed, 0 corrected,
+0 invalidated, 1 new**. See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
 ## Files
 
@@ -33,5 +41,6 @@ solvency.
 | CLS-02 | Medium | `lenderStandingBand` treats C and D the same as B |
 | CLS-03 | Low | Overdraft distress duplicates the rating authority inline |
 | CLS-04 | Low | `pledgedCollateralValueCents` trusts raw funds when called without applications |
+| NEW-01 | Medium | Persisted lender line limit discards pledged-collateral headroom |
 
 No Critical finding: no cash mint was found in the distress or pledge postings.

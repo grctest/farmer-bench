@@ -4,10 +4,14 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.** Water rights, irrigation completion, VRI, sensors, frost protection, winterisation and burst-pipe outcomes are implemented with real engine symbols and Night callers. But irrigation accounting is inconsistent: the permit and pumping energy are charged on the **ordered/applied** millimetres while soil water is credited on the **acre-weighted effective** millimetres after VRI, stage, uniformity and setback multipliers. That both wastes paid water under VRI and credits more soil water than was pumped at peak stages.
+**Partially functional -> Partially functional** (unchanged by the enhancement pass). Water rights, irrigation completion, VRI, sensors, frost protection, winterisation and burst-pipe outcomes are implemented with real engine symbols and Night callers. But irrigation accounting is inconsistent: the permit and pumping energy are charged on the **ordered/applied** millimetres while soil water is credited on the **acre-weighted effective** millimetres after VRI, stage, uniformity and setback multipliers. That both wastes paid water under VRI and credits more soil water than was pumped at peak stages.
 
 - Technical result: **Partially functional**.
 - Economic result: **Not established** (no fixed-seed 365-day run).
+
+## Enhancement pass
+
+Re-verified against current source: 3 original findings -> 3 confirmed (F27-01 High, F27-02 Medium, F27-03 Low), 0 corrected, 0 invalidated, 0 new. Verdict unchanged.
 
 ## Findings summary
 

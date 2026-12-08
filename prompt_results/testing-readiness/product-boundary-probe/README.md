@@ -4,7 +4,11 @@ Decision-boundary audit: constants that were deliberately left as product decisi
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (enhanced verdict unchanged).
+
+### Enhancement pass
+
+Re-verified against current source: 2 confirmed, 1 corrected, 0 invalidated, 0 new. F-52-1's fallback is confirmed at `animal-enterprises.ts:86-106`, but its premise that the docs promise a single authority is wrong: `lat.md/marketing-channels.md:149-151` documents the engine fallback. Bearing-horizon and refuge-acres claims re-checked and hold.
 
 Most seams behave: bearing ages are explicit published profile values with provisional disclosure rather than hidden arbitrary numbers, refuge acres are an attested compliance input with no fabricated opportunity credit, and unavailable features return specific codes such as `NOT_IMPLEMENTED`/`UNSUPPORTED`. One seam fails the strict test: the fish price still has an engine fallback constant, so a missing catalog row silently prices fish instead of refusing. Two design docs cited by the prompt are also missing from the tree.
 

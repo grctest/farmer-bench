@@ -6,7 +6,7 @@ An alternate product must restore the capped shortfall once and must not mint ex
 
 | Gate | Result | Evidence | Class |
 | --- | --- | --- | --- |
-| Exposed | Pass | Quote publishes `substitutes` and `substituteUsed` (`market-input-quote.ts:137`, `:152-159`, `:213`). | source-verified |
+| Exposed | Pass | Quote publishes `substitutes` (`market-input-quote.ts:137`, `:152-156`, `:213`); `substituteUsed` is returned only by the order result (`input-market.ts:1016`), not the quote. | source-verified |
 | Reachable | Pass | Any active shock with published substitutes reaches the order path. | source-verified |
 | Executed | Pass | `rationedSupplyQuantity` is called with substitutes in `input-market.ts:733-739`, quote `:152-156`, and revalidation `supply-shocks.ts:454-460`. | source-verified |
 | Effective | **Fail** | Recovery is a flat 50% added to the rationing allowance (`supply-shocks.ts:221-227`). No alternate product is selected, priced or consumed; the extra quantity is delivered as the scarce product. | source-verified |

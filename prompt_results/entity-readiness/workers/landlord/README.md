@@ -2,7 +2,7 @@
 
 **Entity:** the landlord counterparty behind leased land (reputation key `landlord`, named lessor
 `landlord-hansen`, negotiation profile `neg-landlord-standard`).
-**Overall verdict:** Partially functional.
+**Overall verdict:** Partially functional -> Partially functional (unchanged by the enhancement pass).
 **Technical support:** Partially functional. The reputation key, the named lessor, the negotiation
 profile with the exact documented parameters, the lease engine with rent forms and rent settlement
 all exist. The prompt's central premise that **no named landlord ID exists is false**: the source
@@ -13,6 +13,12 @@ and grazing behaviour were not fully traced.
 
 **Evidence setup:** seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. No dispatcher probe was authorized.
+
+**Enhancement pass:** 2 confirmed / 1 corrected / 0 invalidated / 1 new. LL-03 was corrected after
+tracing the grazing lease (`lease_pasture`, `src/farmbench/tools/registry/leases.ts:1195-1384`);
+NEW-01 (Medium) records that the renewal standing delta is fed a cash-solvency proxy rather than
+rent-payment conduct (`src/farmbench/engine/lease-engine.ts:1424-1429`) - the same shared defect as
+`landlord-hansen` NEW-01, which is the canonical entry.
 
 ## Files
 - [stage-identity-and-reachability.md](stage-identity-and-reachability.md) — stage 1

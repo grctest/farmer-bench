@@ -26,8 +26,9 @@ originating enterprises before dispatch?
 
 ## What is broken or missing
 
-- `enterpriseId` is only shown when it is explicitly set; for most orders it is
-  absent from the view because it defaults to `fieldId` (see stage 3).
+- `enterpriseId` is stamped on every new order by `createWorkOrder`
+  (`work-orders.ts:608`) and defaults to `fieldId`, so the view shows a field
+  id rather than a real enterprise identity (see stage 3, F02-2).
 
 ## Fix
 

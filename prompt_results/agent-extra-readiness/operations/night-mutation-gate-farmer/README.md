@@ -43,4 +43,10 @@ Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification:
 | Critical | 0 |
 | High | 0 |
 | Medium | 3 |
-| Low | 0 |
+| Low | 1 (NEW-01, enhancement pass) |
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+Re-verification against current source confirmed F02-2 and F02-3, corrected F02-1's scope (the same refusal also occurs in Reflection), and added one new Low finding (NEW-01). Counts: 2 confirmed / 1 corrected / 0 invalidated / 1 new. Runtime not re-probed.

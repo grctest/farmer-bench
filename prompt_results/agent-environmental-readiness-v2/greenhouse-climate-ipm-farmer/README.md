@@ -14,6 +14,16 @@ It is not fully functional because:
 - status/field reads do not expose the **energy rate**, so the agent cannot budget the dominant nightly cost;
 - a beneficial release does not reduce sticky-card pest pressure or clear the pest alert, and heat nights **increase** disease pressure, so heat mode is the most expensive and least favourable mode.
 
+## Enhancement pass (enh-006)
+
+Verdict: **Partially functional -> Partially functional** (unchanged). All eleven
+findings were re-derived in current source; the fail-open finding was corrected
+(the fault-residual path does post its notice - only the debit is skipped), and
+one new Low finding was added: scouting reuses the fail-open energy helper and
+still consumes the 3-day cooldown when it charges nothing. Counts: 10 confirmed,
+1 corrected, 0 invalidated, 1 new. Runtime not re-probed (seed 42, current
+ruleset, "standard diversified farm", 365 days).
+
 ## Technical vs economic result
 
 - **Technical:** loop executes and persists; observation and alerts exist; recovery paths (service, disable, scouting) exist. Functional with the defects above.

@@ -5,19 +5,22 @@ the ledger rather than being display-only.
 
 ## Overall verdict
 
-**Partially functional (source-verified; runtime not re-probed).** The core is
+**Partially functional -> Partially functional (unchanged; runtime not re-probed).** The core is
 live: on-board tank burn is drawn against a real reserve floor, work activation
 refuses a dry tank, the scheduler posts fuel cost from litres burned at the
-delivered price, and bulk tiers price yard deliveries. Two defects break the
+delivered price, and bulk tiers price yard deliveries. Defects break the
 settlement story: a fractional yard shortfall can throw out of
-`fuelDeliveryCostCents`, and the pump/burn paths post two parallel fuel
+`fuelDeliveryCostCents`, the pump/burn paths post two parallel fuel
 accounting tracks that credit diesel inventory the pump purchase never
-debited.
+debited, and the pump path can post fractional cents into the integer-only
+ledger (NEW-01).
 
 Technical result: gating and burn are wired; refuel settlement has an error
 path and an accounting inconsistency. Economic result: bulk buying does lower
 the per-litre price, but the NAV effect of the double fuel track is not
 reconciled.
+
+Enhancement pass: confirmed 2, corrected 0, invalidated 0, new 1 (NEW-01, High).
 
 ## Index
 

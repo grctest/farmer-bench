@@ -6,7 +6,8 @@ re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Enhancement pass: unchanged; original verdict
+Partially functional -> enhanced verdict Partially functional.)
 
 - Technical support: the catalog entry exists with exact scope
   `[cut_flowers, sunflower_flowers]`, `cut_flowers` is a schedulable
@@ -21,9 +22,14 @@ re-probed**.
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 0 |
+| High | 2 |
 | Medium | 1 |
 | Low | 3 |
+
+Original counts were High 0 / Medium 1 / Low 3; the enhancement pass adds two
+High findings (NEW-01, NEW-02).
+
+Enhancement pass: 4 confirmed / 0 corrected / 0 invalidated / 2 new.
 
 See [findings-and-fixes.md](./findings-and-fixes.md).
 

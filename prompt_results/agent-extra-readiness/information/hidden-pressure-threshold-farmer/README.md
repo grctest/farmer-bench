@@ -4,7 +4,11 @@ Narrow lens: hidden wildlife/pest pressure stays unpublished while noisy sightin
 
 ## Overall verdict
 
-**Partially functional.** Pressure is drawn on an isolated, seed-addressed `wildlife` stream; sightings are noisy and bounded; `economicThresholdPressure` really feeds control purchases and damage gating; controls mutate state and the ledger; and damage reaches yield. But hidden pressure leaks to the agent through a stale-observation fallback in `get_wildlife_status` and `install_wildlife_control`, and through the published `fieldDamageFactor`.
+**Partially functional -> Partially functional** (re-confirmed; no severity change). Pressure is drawn on an isolated, seed-addressed `wildlife` stream; sightings are noisy and bounded; `economicThresholdPressure` really feeds control purchases and damage gating; controls mutate state and the ledger; and damage reaches yield. But hidden pressure leaks to the agent through a stale-observation fallback in `get_wildlife_status` and `install_wildlife_control`, and through the published `fieldDamageFactor`.
+
+## Enhancement pass
+
+Re-verified against current source: confirmed 3 (HP-1 High, HP-2 Medium, HP-3 Low), corrected 0, invalidated 0, new 1 (NEW-01 Low: `scout_wildlife` charges no owner hours, unlike `scout_field_visit`). All fixes were assessed: HP-1 and HP-2 need improvement (unregistered error code; settlement caller must not change), HP-3 needs improvement (the 0.5 noise clamp defeats sub-0.5 multipliers). Evidence classes: all source-verified; runtime not re-probed (no dispatcher probe authorized). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
 
 ## Technical vs economic result
 

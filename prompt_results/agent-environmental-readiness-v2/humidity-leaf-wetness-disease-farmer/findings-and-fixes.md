@@ -19,6 +19,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: 2 mm rain plus a 10 h dew night returns > 10 h.
   - Negative: a warm dry day still returns 0.
+- Re-verified: `src/farmbench/engine/pests.ts:797-801` - `rainHours = min(24, precipMm*2.5)`, `dewHours = min(10, max(0,12-tMin)*humidity*1.5)`, returned as `Math.max(rainHours, dewHours)` (source-verified).
 
 ## F17-2 - Greenhouse observation factor is not the settlement factor
 
@@ -38,8 +39,9 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: read and settle factors match for the same climate/day.
   - Negative: a vented low-degree-hour day remains factor 1.
+- Re-verified: observation calls `greenhouseDiseaseFactor` (`observe-views.ts:2311-2314`); settlement passes `greenhouseSettlementDiseaseFactor` into `fieldPestQuality` (`agronomy.ts:1662-1669`), which adds the heating-load term (`greenhouse-climate.ts:265-289`) (source-verified).
 
-## F17-3 - Forecast alerts bypass the single profile authority
+## F17-3 (Medium) [CORRECTED] - Forecast alerts bypass the single profile authority
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -49,10 +51,17 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   provisional/susceptible-stage filters. It can alert on a profile settlement
   would never select, contradicting
   `lat.md/precision-agronomy.md#Pest pressure`.
+- **Correction (enhancement pass):** the alert does apply the crop and
+  susceptible-stage filters inline (`observe-alerts.ts:1917-1924`), so
+  "stage-inappropriate" is wrong. The real bypass is that it includes
+  `provisional` profiles, which `profileForCropState` excludes by default
+  (`pests.ts:544-546`), and it picks the maximum pressure rather than the one
+  profile the authority would select (`pests.ts:535-560`). The finding stands
+  at Medium for the provisional-profile path.
 - **Exact fix:** Select the profile with `profileForCropState` and compute one
   forecast pressure.
 - **Regression scenarios:**
-  - Positive: an out-of-stage profile never produces an alert.
+  - Positive: an out-of-stage or provisional profile never produces an alert.
   - Negative: an in-stage disease profile still alerts.
 
 ## F17-4 - Scouting alerts use one scalar for all guilds
@@ -68,6 +77,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: a weed-only record raises no disease alert.
   - Negative: a disease record still raises a spray alert.
+- Re-verified: `src/farmbench/engine/pests.ts:665-677` - `pressure = pestScoutingAccumulatedPressure(history)` is passed as `weeds: pressure, insects: pressure, disease: pressure` (source-verified).
 
 ## F17-5 - Settlement disease growth is weather-blind; wetness enters only as an overlay
 
@@ -85,6 +95,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: a wet day settles higher disease than a dry day at equal GDD.
   - Negative: non-disease guilds are unchanged.
+- Re-verified: `src/farmbench/engine/agronomy.ts:1593-1602` calls `pestPressureComponents(seed, day, fieldId, cropId, plantedDays)` with no `weather`, though the signature accepts `options.weather` (`:881-890`); the separate overlay is at `:1610-1613` and `:1669` (source-verified).
 
 ## F17-6 - Canopy susceptibility is never supplied
 
@@ -100,6 +111,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: a susceptible stage settles higher than a resistant one.
   - Negative: the default path is unchanged when no profile exists.
+- Re-verified: `src/farmbench/engine/pests.ts:896` defaults canopy susceptibility to 1; the `diseaseInfectionPressure` call at `crop-zones.ts:1648-1657` passes no `canopySusceptibility` (source-verified).
 
 ## F17-7 - Humidity model ignores wind and floors at 30%
 
@@ -117,3 +129,16 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: a windy day dries faster than a calm day at equal temperature.
   - Negative: a rainy day is still more humid than a dry one.
+
+## Enhancement pass summary
+
+- `F17-1` - Confirmed (High). Re-derived at `pests.ts:797-801`.
+- `F17-2` - Confirmed (High). Re-derived at `observe-views.ts:2311-2314`, `agronomy.ts:1662-1669`, `greenhouse-climate.ts:265-289`.
+- `F17-3` - Corrected (Medium): stage filtering IS applied; the valid bypass is provisional profiles plus max-pressure selection.
+- `F17-4` - Confirmed (Medium). Re-derived at `pests.ts:665-677`.
+- `F17-5` - Confirmed (Medium). Re-derived at `agronomy.ts:1593-1602`; the proposed fix is valid because `pestPressureComponents` already accepts `options.weather` (`:881-890`).
+- `F17-6` - Confirmed (Low). Re-derived at `pests.ts:896`, `crop-zones.ts:1648-1657`.
+- `F17-7` - Confirmed (Low). Re-derived at `weather.ts:488-497`, `harvest-moisture.ts:341-356`.
+- Proposed fixes: all valid as written after the `F17-3` correction; `F17-1` and `F17-7` touch the same wetness/humidity inputs and should land together. No collision with another assigned report in this batch.
+- Runtime: not re-probed (no dispatcher probe authorized).
+- Counts: **6 confirmed, 1 corrected, 0 invalidated, 0 new**.

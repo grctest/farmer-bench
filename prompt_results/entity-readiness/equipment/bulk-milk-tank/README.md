@@ -11,6 +11,8 @@
 
 The milk -> tank -> cooling -> graded dump -> ledger-loss loop is wired end to end in current source, and the thermostat calibration seam is live. The tank is not, however, complete: a bought tank arrives thermostat-overdue (0.6 cooler capacity), the primary observation omits fill/headroom, and used purchases bypass the catalog lead. Economic viability of one tank cannot be established without a fixed-seed run, which was not authorised.
 
+**Enhancement pass:** original verdict -> enhanced verdict: **Partially functional -> Partially functional** (no change). Re-derived from current source: 6 confirmed, 1 corrected (BT-03 Medium -> Low: used-immediate is a documented global rule), 0 invalidated, 2 new Low findings (repeat calibration re-charges; no discrete cold-start failure/retry). Runtime not re-probed.
+
 ## Stage matrix
 
 | Stage | Verdict | One-line basis |
@@ -32,7 +34,7 @@ The milk -> tank -> cooling -> graded dump -> ledger-loss loop is wired end to e
 
 1. **BT-01 Medium - A new bulk tank arrives thermostat-overdue.** `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` stamps only plant/spray/harvest kinds, so `bulk_tank` (capability `construct`) gets no `thermostat` stamp; `src/farmbench/engine/dairy-operations.ts#bulkTankCoolerCapacityCPerTick` then applies `THERMOSTAT_LAPSE_CAPACITY_FACTOR` (0.6) from day 0.
 2. **BT-02 Medium - Primary observation omits tank fill/headroom.** `src/farmbench/engine/observe.ts#buildObservation` publishes only `tankTempC`; capacity is visible only through `manage_dairy action=get_dairy_status`.
-3. **BT-03 Medium - Used tank bypasses the 14-day lead.** `src/farmbench/tools/registry/machinery.ts` (`const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`, line 882) makes a used purchase immediate, while the prompt describes activation after the lead.
+3. **BT-03 Low - Used tank bypasses the 14-day lead.** `src/farmbench/tools/registry/machinery.ts` (`const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`, line 882) makes a used purchase immediate; this is the documented global used-market rule, so it is prompt drift rather than a tank defect.
 4. **BT-04 Low - Cold exposure has no 6-night annual cap.** `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` applies diminishing-return loss without the prompt's six-night ceiling.
 5. **BT-05 Low - `storageCapacityAvailable` is not the milk buffer.** `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` serves grain/structure storage; milk capacity is `bulkTankOccupancyLitres` (`src/farmbench/engine/dairy-operations.ts`). Prompt drift, not a defect.
 

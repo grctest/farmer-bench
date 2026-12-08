@@ -41,3 +41,28 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source on 2026-12-07:
+
+- `convertByFactor` still returns a float (`units.ts:212-218`); only
+  `toScaledInteger` rounds and asserts (`184-196`); the mass converters are
+  still `92-130`.
+- `assertNonNegative` is still a hand-maintained field list
+  (`invariants.ts:1411-1534`), with the acres exemption at
+  `1506-1520,1522-1526`.
+- The previously unverified handler question is now answered:
+  `lotQuantityKg`/`kgToLotUnit` are called in the post-harvest processing line
+  (`postharvest.ts:486,503-518,539-542`) and the kept units are stored as the
+  graded lot quantity (`581`); `kgToLotUnit` floors bushels and flower bunches
+  but not mass units (`263-279`).
+
+Could not re-verify: the 365-day season with cwt/tonne lots - runtime not
+re-probed.
+
+Queries used: `assertNonNegativeInteger`, `toScaledInteger(`,
+`lotQuantityKg(|kgToLotUnit(`, `hundredweightsToKilograms|tonnesToKilograms|shortTonsToKilograms`.
+
+Evidence-class summary: all enhancement claims are source-verified; the
+historical fractional-kg reports remain historical.

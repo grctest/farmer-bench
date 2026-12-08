@@ -14,7 +14,9 @@ Evidence labels: `source-verified`, `committed-artifact`, `runtime-probed`, `his
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
+
+> Enhancement pass: confirmed 3, corrected 2, invalidated 0, new 0. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 The light-to-lay path is live: a persisted per-batch photoperiod feeds `layerLayMultiplier`, the daily livestock tick applies it to egg accrual, and molt suppresses the multiplier to 0.15. Lighting is free, only the first laying/rearing batch can be targeted, shell quality is not coupled to feed or health, and the Night program pass does not post the egg lot (collection does).
 

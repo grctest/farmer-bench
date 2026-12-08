@@ -2,7 +2,7 @@
 
 The pollination contract is supposed to expose its bloom window and required hive count, reserve colonies once, and charge the documented booking fee.
 
-Verdict: **Fully functional** (source-verified; runtime not re-probed).
+Verdict: **Partially functional** (source-verified; runtime not re-probed). Original verdict -> enhanced verdict: Fully functional -> Partially functional (NEW-01).
 
 ## Evidence matrix
 
@@ -25,3 +25,14 @@ Verdict: **Fully functional** (source-verified; runtime not re-probed).
 - Persisted state/invariants: contract ids and colony reservations; reserved colonies excluded from `effectiveHives` (`bees.ts:783-797`).
 - Observation/alert: apiary alerts via `apiaryAlert`/notices (`bees.ts:833-839`).
 - Ledger/NAV: deposit posted; apiary enterprise value counted by `computeNav`.
+
+## Enhancement pass (NEW-01)
+
+`cancel_contract` removes the contract and its seams without reversing the
+posted 25% deposit and reports `feePolicy: 'none'`
+(`registry-apiary-contracts.ts:265-317`). Since the contract is deleted, the
+same-offer duplicate guard (`:424-437`) and the one-contract-per-year guard
+(`:352-363`) no longer block a re-accept, so accept -> cancel -> accept repeats
+the deposit (`:438-440,490-509`). The deposit is an advance netted at settlement
+(`bees.ts:1650-1657`), so each cycle mints unearned cash/revenue. Shares the
+canonical F100-03 root cause; fix once in the shared handler.

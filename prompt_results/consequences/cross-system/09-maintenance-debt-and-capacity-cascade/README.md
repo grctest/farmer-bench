@@ -34,6 +34,17 @@ authorized for this run. All claims are source-derived.
 
 **Partially functional.**
 
+Verdict: `Partially functional -> Partially functional (unchanged)`.
+
+### Enhancement pass
+
+Re-derived against current source (no runtime re-probe). Counts:
+**5 confirmed / 1 corrected / 0 invalidated / 1 new** (F1, F2, F3, F5, F6
+confirmed; F4 corrected; NEW-01 added). The overall verdict is unchanged: the
+same two recovery seams (unbounded service restore, unwired repair idempotency)
+and the same capacity-resume friction remain, and the Night service path can
+additionally clear an active out-of-service state (NEW-01).
+
 - **Technical support: partially functional.** Wear, breakdown gating, grounding,
   capacity derivation, repair-as-time, lien guards and one-shot ledger keys exist
   and are wired through real callers. Two recovery seams are incomplete: routine

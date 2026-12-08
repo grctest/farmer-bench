@@ -15,7 +15,7 @@ Status: **works**.
 
 ## Trace
 
-`finishedGoodPriceCentsPerKg('processed_bouquet')` -> `PROCESSING_LINES.bouquet.salePriceCentsPerKg` (4,200). It has three live callers: the status readout, the direct-channel base price, and the product-sale helper. The settlement price on `sell_direct` is `directSalePriceCents(basePrice, premiumPct, standing)` where `basePrice` is this register price; on `sell_product` it is the register price itself.
+`finishedGoodPriceCentsPerKg('processed_bouquet')` -> `PROCESSING_LINES.bouquet.salePriceCentsPerKg` (4,200). It has three live callers: the status readout, the direct-channel base price, and the product-sale helper. On `sell_direct`, `directSalePriceCents(basePrice, premiumPct, standing)` is only the channel quote fed into `settledLotPriceCents` (`market-channels.ts:1095-1115`); the final payable is the lesser of that quote and the lot's booked cost per kg, and `sellSpotLot` can still refuse for lack of an authoritative quote (NEW-01). On `sell_product` the register price itself is the payable (`markets.ts:215-231`).
 
 ## What works
 
@@ -23,8 +23,8 @@ The published price is the price the engine settles from, and caller price keys 
 
 ## What is broken
 
-Nothing in this stage; the missing grade haircut is recorded in Stage 3.
+The register price is the payable only on `sell_product`; on `sell_direct` it is a cap over the booked cost, so the two outlets disagree (NEW-02). The missing grade haircut is recorded in Stage 3.
 
 ## Fix
 
-None.
+Make one finished-good settlement reader the authority (NEW-02 fix), and keep the register price as the engine quote with the booked value as accounting-only.

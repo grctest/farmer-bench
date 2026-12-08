@@ -41,3 +41,16 @@ is undermined by a **0.3 background intensity share** that damages every field
 during a hail event, **two parallel swath implementations** that can disagree,
 and a **free `set_field_microclimate` tool** that lets the agent zero its own
 hail risk. Damage is also under-calibrated against the published stage band.
+
+## Enhancement pass (enh-006)
+
+Verdict: **Partially ready -> Partially ready** (unchanged). Every finding was
+re-derived in current source. HS-07 was corrected and downgraded: a hail-keyed
+prevented-planting claim and a generic crop-loss claim path exist, so what is
+missing is hail attribution/per-field loss, not insurance altogether. One new
+Medium finding was added: the 0.3 background branch bypasses the exposure
+multiplier and can exceed in-swath edge intensity, making per-field damage
+non-monotone. Counts: 8 confirmed, 1 corrected, 0 invalidated, 1 new. Note the
+prompt's "no-floor fix remains in place" note is stale - `agronomy.ts:1717-1722`
+still applies the 0.3 background share. Runtime not re-probed (seed 42, current
+ruleset, "standard diversified farm", 365 days).

@@ -7,7 +7,7 @@ shrink a channel?
 
 | Item | Symbol | Evidence | Class |
 |---|---|---|---|
-| Standing | `apiqary-quality.ts#buyerStanding` (497-549) | Score from fulfilment, years, residue violations; band thresholds 85/60/30. | source-verified |
+| Standing | `apiary-quality.ts#buyerStanding` (497-549) | Score from fulfilment, years, residue violations; band thresholds 85/60/30. | source-verified |
 | Band premium | `apiary-quality.ts#BUYER_BAND_PREMIUM_PCT` (463-470) | preferred +6, reliable +2, watch 0, suspended -15. | source-verified |
 | Gate | `apiary-quality.ts#buyerChannelGate` (963-993) | Suspended → blocked; else cap = `channelCapacityLb ?? 500`; price multiplier from band. | source-verified |
 | Sale band | `registry-livestock-sales.ts:970-1009` | Worst persisted band, then the authoritative derived band can only make it worse. | source-verified |

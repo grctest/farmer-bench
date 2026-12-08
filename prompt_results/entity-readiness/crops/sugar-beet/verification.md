@@ -46,6 +46,15 @@ The prompt lists SB-01 as "remains High". I re-derived it from current source: t
 - Crop-scoped lifter + mandatory plow: confirmed live.
 - `settledLotPriceCents` caller-price fix: confirmed for caller prices; the value-factor cap is a separate defect (SB-01).
 
+## Enhancement pass
+
+Re-verification against the current tree, source-only.
+
+- **Re-verified:** SB-01 (settlement cap vs persisted factor), SBT-02 (`deliver_to_coop` unit gate), SBT-03 (quote unit/default profile), SBT-05 (clamp sucrose/tare decay vs storability), SBT-04 (programme terms table), plus the stage-01/02 anchors (catalog row, `SPECIALTY_CROP_IDS`, `CONTRACT_DISCOUNTED_CROPS`, `FINAL_PLANTING_DAYS`, `REPLANT_TRIGGERS.sugar_beet`, rotation interval 3 at `crop-quality.ts:1645`).
+- **Could not be re-verified:** any runtime behaviour (GDD accumulation, gate firing, cash movement, clamp rot) - no run was executed. The fixed probe setup (if one is ever authorised): seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+- **Queries used:** `grep settledValueFactor`, `grep stateFactor`, `grep DEFAULT_MARKET_PRICE_UNIT|MARKET_PRICE_UNITS|sugar_beet` in `engine/markets.ts`, `grep sugarBeetStorability|rootHoldingDays`, `grep SPECIALTY_PROGRAMME_TERMS|sugar_beet|ware_potato` in `engine/specialty-contracts.ts`, reads of `market-sale-paths.ts`, `crop-completion-harvest.ts`, `community.ts`, `markets.ts`, `crop-quality.ts`, `timing-curves.ts`, `catalog/crops.ts`, `sugar_beet.json`.
+- **Evidence-class summary:** source-verified for all five findings; committed-artifact for the catalog/coop channel membership; no runtime-probed claim. The only material change is the SBT-02 line range (508-516 -> 513-518); every severity and claim stands.
+
 ## Uncertainty log
 
 - "4 C GDD base" in the prompt vs catalog `base_c: 4.4` - the 4 C is the soil gate.

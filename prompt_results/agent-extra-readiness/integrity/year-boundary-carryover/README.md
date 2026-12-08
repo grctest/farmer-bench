@@ -28,3 +28,7 @@ Seed 42, current ruleset, "standard diversified farm", horizon 365 days. Note th
 | 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-verified against current source with no runtime probe: 5 confirmed, 0 corrected, 0 invalidated, 1 new finding (the single-comparator claim is not true of the Night path). Verdict unchanged: **Partially functional.** See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).

@@ -2,7 +2,8 @@
 
 Agentic-readiness audit of FarmBench under the bloom-calendar lens: wildflower nectar windows and crop bloom state driving honey flow, with mowing a bloom crop blacking out nectar.
 
-Overall verdict: **Partially functional.**
+Overall verdict: **Partially functional.** (original verdict -> enhanced verdict: Partially
+functional -> Partially functional; one Low finding added.)
 
 The bloom calendar, bloom bonus and nectar blackout are real, live and observable through the public tool surface: `APIARY_BLOOM_CALENDAR` is consulted every night, `bloomBonusForField` multiplies colony nectar flow, and a forage cut inside `FORAGE_CUT_NECTAR_WINDOW_DAYS` forces dearth rations. The loop is not fully clean: the calendar is converted with flat 30-day months against a real 365-day clock, the mowing blackout is only stamped by forage/pasture cuts (not mowing a blooming cash crop), and the `near_bloom` placement bonus keys on crop identity rather than live bloom stage.
 
@@ -24,7 +25,14 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Findings summary
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 2, Low 3.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 2, Low 4.
+
+## Enhancement pass
+
+Re-verified all five original findings against current source (5 confirmed, 0 corrected, 0
+invalidated) and added 1 new finding (NEW-01 Low: a standing non-bloom field returns full nectar
+although the note and dearth logic say dearth rations). Runtime not re-probed; all evidence is
+source-verified.
 
 ## Design docs consulted
 

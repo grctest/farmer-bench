@@ -4,10 +4,14 @@ Source-only audit of the single `canning` value-added processing line. Fixed evi
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass).
 
 - **Technical support: solid.** One registry entry, capital-posted NAV structure with an idempotence guard, real batch minting at 0.9 yield, Night ageing, gate parity at every outlet, NAV/persistence durability. The 365-day shelf life means the spoilage path is not exercised inside a single 365-day season.
 - **Economic result: strongly positive at the register, not runtime-probed.** `sell_product` pays 1,200 ¢/kg against a processing cost of roughly 316 ¢/kg raw plus a modest raw-produce value, giving a very large per-day margin and a short payback. `sell_direct` is again capped at book value, and the processing tool redirects canning output to `sell_direct`, i.e. to the lower-paying outlet.
+
+## Enhancement pass
+
+Re-verified every finding against current source (seed 42, `standard` opening, 365-day horizon; runtime not re-probed): **10 confirmed, 2 corrected, 0 invalidated, 1 new** (NEW-01 Medium labour-rate unit mismatch, which also lowers the F-CANNING-02 margin when fixed). F-CANNING-04 gained a scope correction (no `lotId` support; `sell_direct` shares first-lot blocking), F-CANNING-10 a description correction (`VALIDATION_ERROR`, not silent). Details: [findings-and-fixes.md](findings-and-fixes.md#Enhancement pass summary), [verification.md](verification.md#Enhancement pass).
 
 ## Line profile (source)
 
@@ -36,4 +40,4 @@ Source-only audit of the single `canning` value-added processing line. Fixed evi
 
 ## Findings summary
 
-[findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 7 Low (12 findings). Method and limits: [verification.md](verification.md).
+[findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 7 Low (12 original findings; +1 new Medium in the enhancement pass). Method and limits: [verification.md](verification.md).

@@ -24,7 +24,10 @@
 
 The beneficial target gate uses `cropRelevantPestIds`, which includes
 provisional potato profiles because it filters only on `cropIds`
-(`beneficials.ts:310-314`). A release targeting `potato_pvy` can therefore be
-purchased, but the pressure it suppresses never settles a PVY loss - the
-suppression is applied to the shared `fieldPestQuality` potato read that
-blight dominates.
+(`beneficials.ts:310-314`). However, no published beneficial lists
+`potato_pvy`/`potato_blackleg` in `targetPestIds` (`beneficials.ts:24-57`;
+only `soybean_aphid` and `corn_rootworm` are targeted), so
+`beneficialTargetsCrop` refuses a release aimed at them and such a release
+cannot be purchased. Any release that is allowed on potato suppresses the
+shared `fieldPestQuality` potato read that blight dominates, never a
+PVY/blackleg settlement.

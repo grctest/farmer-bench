@@ -13,6 +13,10 @@ tool-schema boundary: generated numeric argument fragments are plain `{type:'num
 fractional kilograms and out-of-safe-range integers are accepted there (NaN/Infinity are
 rejected by Ajv's strict number mode). Score assembly also lacks a terminal finite check.
 
+Enhancement pass: `Partially functional` -> `Partially functional` (unchanged).
+Counts: 2 confirmed, 0 corrected, 0 invalidated, 0 new. Both findings were re-verified
+against current source; no stage claim required correction.
+
 ## Technical result
 
 - `canonicalStringify`/`canonicalHash` throw on non-finite and unsafe integers

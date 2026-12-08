@@ -5,7 +5,9 @@ Runtime behavior: **not re-probed** (source-only audit; no dispatcher probe auth
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
+functional - unchanged; the enhancement pass confirmed all three Low findings and added one Medium
+finding.)
 
 - **Technical support:** tillage policy, intercropping, soil amendments, cover N credit, rotation memory, nutrient uptake/settlement and harvest grading are all implemented with live consumers in source. The only defects found are Low: one cover N-credit leak and one stale prompt finding.
 - **Economic viability:** not established. No fixed-seed 365-day run was executed; one seed or the reference opening does not prove this persona profitable.
@@ -28,7 +30,13 @@ Runtime behavior: **not re-probed** (source-only audit; no dispatcher probe auth
 | --- | --- | --- |
 | Critical | 0 | - |
 | High | 0 | - |
-| Medium | 0 | - |
+| Medium | 1 | NEW-01 |
 | Low | 3 | R-01, R-02, R-03 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **3 confirmed, 0 corrected,
+0 invalidated, 1 new** (Medium). The original verdict is unchanged. See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 Full detail: [findings-and-fixes.md](findings-and-fixes.md). Evidence and limits: [verification.md](verification.md).

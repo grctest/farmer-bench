@@ -34,3 +34,13 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not r
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against the current tree (no harness, dispatcher probe, model provider or lat CLI run; runtime not re-probed; fixed setup unchanged: seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** F-26-2 (`community.ts:398-411`, `verification.ts:860`, `conduct.ts:351`, no crop/grain sale reader), F-26-3 (`food-safety.ts:382-405` and every `traceabilityComplete(` call site), F-26-4 (`food-safety.ts:198-267`, `food-safety-residue-lab.ts:128-135`), plus `residueTestOutcome` risk constants (`:189-192,219-258`).
+- **Invalidated:** F-26-1 - `record_chain_audit` is registered (`foundation.ts:198-205`) and dispatched (`:1110-1182`), and `get_chain_audit` (`:168,1107-1108`) exposes `chainAuditReport`. The prior "no tool definition anywhere" grep no longer holds.
+- **Could not be verified:** a fixed-seed traced-vs-untraced residue comparison, a real season completing every lifecycle duty, and honey-sale reachability (all need a runtime probe).
+- **Queries used:** `record_chain_audit|get_chain_audit|chain_audit` over `src/farmbench/tools`; `recordChainAudit|chainAuditReport|chainAuditTraceable` over `src/farmbench/engine`; `traceabilityComplete\(` over `src/farmbench`; `programmeId:` and `refugeAcres` cross-checks; reads of `chain-audit.ts`, `lifecycle-chains.ts`, `foundation.ts` (185-214, 1095-1217), `food-safety.ts` (185-449), `community.ts` (385-464), `food-safety-residue-lab.ts` (100-149), `value-added-processing.ts` (444, 834), `verification.ts` (860), `lat.md/{compliance-trade,crops,enterprise-economics}.md`.
+- **Evidence-class summary:** all original findings and NEW-01..NEW-03 are source-verified; the F-26-1 invalidation is source-verified. No committed-artifact, runtime-probed or historical claims were added.

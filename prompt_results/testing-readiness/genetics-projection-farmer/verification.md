@@ -32,3 +32,17 @@ Seed 42, current ruleset (`realism_v1`), "standard diversified farm", 365 days. 
 | Mating selection is advisory only | source-verified |
 | Canonical tick is the head-count authority | source-verified |
 | Pair inbreeding callback is short-circuited | source-verified |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no `lat` CLI):
+
+- **GPF-1:** `livestock-genetics.ts:322-326` still resolves `sire.inbreedingPct ?? dam.inbreedingPct ?? inbreedingForPair ?? inbreedingCoefficient`; `registry-livestock-depth.ts:1000-1001` supplies the pair callback, so the short-circuit defeats a live value (`BreedingCandidate.inbreedingPct` at `:63`).
+- **GPF-2 (invalidated):** `registry-livestock-depth.ts:970-972` returns `replacementRate`, `replacementTargetHead` and `replacementDue` from `replacementTargetForHerd` (`:937-939`, `livestock-genetics.ts:612-637`), not `ReplacementPressureView`. Repo-wide grep for `replacementPressureView` finds only its definition (`livestock-genetics.ts:648`) plus prior report prose - no caller in `src/farmbench`.
+- **Unchanged authority claims:** `projectHerdStructure` callers are only its definition and `replacementPressureView` (`:390`, `:694`); `survivorsAfterDays` is used only by `cohortSurvivorProjection` (`calibrated-livestock.ts:163-192`), re-exported at `livestock.ts:4-9` with no live caller; `selectMatings` feeds only `matingRecommendations` (`registry-livestock-depth.ts:977-1003`); `advanceHerdForTick` is called at `livestock.ts:556` and invariants run at `tick.ts:116-118`.
+
+Not re-verified: any runtime comparison of projected versus settled head; exact recommendations for a candidate set.
+
+Queries used: `projectHerdStructure|selectMatings|survivorsAfterDays`, `cohortSurvivorProjection`, `projectedHead|replacementPressureView|replacementDue`, `inbreedingPct`; reads of `engine/livestock-genetics.ts`, `engine/calibrated-livestock.ts`, `engine/livestock.ts`, `engine/livestock-tick.ts`, `engine/tick.ts`, `tools/livestock/registry-livestock-depth.ts`.
+
+Evidence classes: every enhancement claim is source-verified; runtime was not re-probed.

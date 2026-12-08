@@ -8,13 +8,15 @@ diversified farm", horizon 365 days. No dispatcher probe authorized; runtime is
 
 ## Overall verdict
 
-- **Fully functional** (technical), with three Low findings.
+Original verdict: **Fully functional** (technical) -> Enhanced verdict: **Partially functional** (technical; one Medium added in the enhancement pass).
 - **Technical support:** the enterprise row, the enrollment/termination/duty
   tools, acre removal from planting and harvest, state-derived payment, unique
   id, duplicate guard, one-time clawback on exit and on breach, and NAV
   exclusion (to avoid double counting cash) are all present and wired.
 - **Economic result:** the annual payment is `acres * 6_500¢` and 20% is clawed
-  back on early exit or duty breach. No seed-based margin is claimed.
+  back on early exit or duty breach - but the breach clawback is capped at
+  available cash and the remainder is never collected (NEW-01). No seed-based
+  margin is claimed.
 
 ## Documents
 
@@ -28,4 +30,8 @@ diversified farm", horizon 365 days. No dispatcher probe authorized; runtime is
 
 ## Finding counts
 
-Critical 0 · High 0 · Medium 0 · Low 3
+Critical 0 · High 0 · Medium 1 · Low 3
+
+## Enhancement pass
+
+Re-verified the three Low findings against current source: **3 confirmed / 0 corrected / 0 invalidated / 1 new** (Medium: duty-breach clawback capped at cash and remainder forgiven). Runtime not re-probed.

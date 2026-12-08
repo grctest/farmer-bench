@@ -31,3 +31,15 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none used to establish current status.
+
+## Enhancement pass
+
+Re-verified without a runtime probe. Re-checked in current source: (a) `POSTHARVEST_LINES` five kinds, the 8-line cap and both window constants (`postharvest.ts:45-101,160-185`); (b) `pruneProcessedDays` as the only window consumer (`:294-321`) and the 3-key invariant (`invariants-extra.ts:138-146`); (c) graded-lot stamping and Night spoilage (`postharvest.ts:577-595,676-742`); (d) `gradedLotSaleGate` call sites (`market-channels.ts:787`; `community.ts:437`) versus `sell_spot` (`markets-tool-sell-spot.ts:607-650`) and the elevator; (e) the premium ledger (`postharvest.ts:557-560,610-631`); (f) the status payload (`crop-animal-expansion.ts:142-196`).
+
+Re-checked and changed: PH-D is invalidated by the status payload's new `gradedLots` block; PH-B is downgraded because the constants are already distinct and documented.
+
+Could not re-verify: runtime profitability, capacity saturation, dispatcher outcomes (no probe authorized). Fixed setup remains seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+
+Grep/read queries used this pass: `gradedLotSaleGate`, `gradedLotPriceCentsPerKg`, `POSTHARVEST_PROCESSING_WINDOW_DAYS`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, `POSTHARVEST_MAX_RETAINED_DAY_KEYS`, `POSTHARVEST_LABOUR_CENTS_PER_MINUTE`, `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`, `packaged`; direct reads of `postharvest.ts`, `value-added-processing.ts`, `market-channels.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `crop-animal-expansion.ts`, `observe-alerts.ts`, `invariants-extra.ts`.
+
+Evidence-class summary for this pass: source-verified for every disposition; committed-artifact, runtime-probed and historical: none.

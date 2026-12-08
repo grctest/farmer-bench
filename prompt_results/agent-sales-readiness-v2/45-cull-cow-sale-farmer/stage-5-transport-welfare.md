@@ -19,5 +19,5 @@ Transport condition and hours drive `transportScore`, `shrinkPct`, `mortalityPct
 ## Agent view
 
 - **Works:** poor transport materially cuts cash and can kill head; it is not decorative.
-- **Broken:** even a 25-hour, "poor" journey settles at the 0.75 payout floor with only an advisory issue; there is no refusal or override requirement for a journey the model itself labels "exceeds welfare limit".
+- **Broken:** even a 25-hour, "poor" journey settles at a deep discount with only an advisory issue; there is no refusal or override requirement for a journey the model itself labels "exceeds welfare limit". (Corrected in the enhancement pass: the 0.75 floor applies only to the mortality term, not the total multiplier - 25 h poor computes to transportScore 0, shrink 18.8%, mortality 2%, payoutMultiplier ~0.585.)
 - **Fix:** reject journeys beyond a published maximum (or require an explicit `acceptWelfareRisk` flag) with a specific code, as other welfare gates do.

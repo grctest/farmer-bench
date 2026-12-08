@@ -12,7 +12,7 @@ Does the lot readout expose moisture, temperature, wet-holding hours and field D
 | Moisture disclosed | `quality.moisturePct` | `src/farmbench/engine/observe-views.ts:846` | source-verified |
 | Wet-holding hours disclosed | `wetHoldingHours`, `wetHoldingLimitHours` | `src/farmbench/engine/observe-views.ts:851-852` | source-verified |
 | Field DON folded in | `{ donRiskPct: lot.donRiskPct }` | `src/farmbench/engine/observe-views.ts:813` | source-verified |
-| Temperature disclosed / used | **No** - index uses literal `20` | `src/farmbench/engine/observe-views-slices.ts:811` | source-verified |
+| Temperature disclosed / used | **No** - index uses literal `20` | `src/farmbench/engine/observe-views.ts:811` (also `observe-views-slices.ts:318`) | source-verified |
 | Sample suspicion flag | `sampleGradeSuspected` at threshold | `src/farmbench/engine/observe-views.ts:849-850` | source-verified |
 | Authoritative quote alongside | `spotQuoteForLot` | `src/farmbench/engine/observe-views.ts:823` | source-verified |
 

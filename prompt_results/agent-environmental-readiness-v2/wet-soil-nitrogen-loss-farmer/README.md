@@ -6,6 +6,8 @@ Grounding docs: [[crops#Soil]], [[nutrient-herd-detail#Timing and retention]], [
 
 ## Verdict
 
+Original verdict -> enhanced verdict: **Partially ready -> Partially ready** (unchanged). Enhancement pass: 3 confirmed / 2 corrected / 0 invalidated / 3 new. F-2's scope was incomplete (the balance read also uses the wrong denitrification band) and F-5's cap arithmetic was wrong; new findings cover the zoned fertilize path, urea incorporation rain, and the missing mineralization read.
+
 **Partially ready.** The N engine is live and conserved: mineralization and denitrification respond to temperature and WFPS, leaching is tied to real drainage, tile drainage feeds the soil-water pool, and the mass-balance assertion runs inside `updateSoilWithFlux`. What is incomplete is the *agent-facing* side: wet-spring retention is computed from a caller number rather than the season's rain, and the nitrogen-balance read recomputes a different flux than the simulation settles and never shows the persisted process ledger.
 
 ## Findings by severity
@@ -15,6 +17,8 @@ Grounding docs: [[crops#Soil]], [[nutrient-herd-detail#Timing and retention]], [
 | High | 2 |
 | Medium | 2 |
 | Low | 1 |
+
+After the enhancement pass: High 2, Medium 4, Low 2 (NEW-01 and NEW-02 are Medium, NEW-03 is Low).
 
 See [findings-and-fixes.md](findings-and-fixes.md).
 

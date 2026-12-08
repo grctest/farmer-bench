@@ -3,7 +3,7 @@
 ## Verdict
 - Stage 6: **Fully functional** at the source level.
 - Stage 7: **Fully functional** at the source level.
-- Stage 8: **Partially functional**.
+- Stage 8: **Fully functional** at the source level (corrected in the enhancement pass).
 
 ## Evidence matrix
 | Stage | Public tool / schema | Registration / availability | Handler | Engine mutation | Night / scheduler | Persisted state | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
@@ -22,5 +22,10 @@ advance, and heat/ergonomic/safety incident rates are consumed by the Night inju
 reliability feed settlement and attendance.
 
 ## Limits
-- Coaching is limited to exam skill gain; no separate coaching tool was traced. Stage 8 Partial.
-- I did not trace a machine-operator-specific performance score distinct from the generic seam.
+- ~~Coaching is limited to exam skill gain; no separate coaching tool was traced. Stage 8 Partial.~~
+  **Correction (enhancement pass):** `coachWorker` and `warnWorker` exist and adjust the persisted
+  `performanceScore` (`worker-performance.ts:132-188`), `setAutonomyPolicy` sets the review floor
+  (`:191-...`), and the score feeds `workerSkillFactor` (`workforce.ts:1127-1146`). The earlier
+  "no separate coaching tool" statement was a coverage miss, not a defect.
+- I did not trace a machine-operator-specific performance score distinct from the generic seam
+  (still open as a coverage note, not a defect).

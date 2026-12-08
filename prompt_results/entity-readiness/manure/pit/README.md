@@ -25,6 +25,16 @@ functional.
   positive at provisional prices, but no fixed-seed 365-day run was executed, so
   entity profitability is unproven.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (technical support unchanged; the
+Critical MMP filing invariant fault is still reproduced in current source).
+
+- Confirmed: 7
+- Corrected: 3
+- Invalidated: 0
+- New: 1
+
 ## Documents
 
 - [stage-01-identity-registration.md](stage-01-identity-registration.md)
@@ -44,7 +54,7 @@ functional.
 | Severity | Count |
 | --- | --- |
 | Critical | 1 |
-| High | 0 |
+| High | 1 |
 | Medium | 6 |
 | Low | 3 |
 

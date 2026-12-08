@@ -43,3 +43,42 @@
 
 seed 42, current ruleset, "standard diversified farm", 365 days. Runtime not
 re-probed.
+
+## Enhancement pass
+
+Re-verified every finding against current source; no runtime was run (no bash,
+no dispatcher probe, no model provider, no lat CLI).
+
+- F17-1: `kernels.ts:60-76` accumulates sequentially, `shards.ts:125-131`
+  merges sorted partials, `performance.ts:441` compares with `Object.is`.
+  Arithmetic counterexample added (`[1e16, 1, 1]`); the failure is fail-closed.
+- F17-2: no realism label in `PERFORMANCE_BUDGETS`/`PERFORMANCE_BASELINE`
+  (`performance.ts:34-49,592-605`); `REQUIRED_PROFILE_LABELS` (`:607-615`) has
+  no reader; `--profile` coverage uses baseline keys
+  (`scripts/validity-gates.ts:280-303`). Fix corrected accordingly.
+- F17-3: `NightCloseParity` (`performance.ts:195-207`) has no timing fields;
+  the profile times only the sharded close at shard count 1 (`:466-473`).
+- NEW-01: dead `REQUIRED_PROFILE_LABELS` (grep: declaration only).
+- NEW-02: `verifyNightCloseParity` (`pool.ts:134-145`) has no caller.
+- NEW-03: `--profile` `pass` omits `comparison.pass`
+  (`scripts/validity-gates.ts:311`).
+
+Could not re-verify: actual standard-vs-realism hash/NAV equality, actual
+bit-identity at each shard count, and measured p95 values (runtime not
+re-probed; the counterexample is arithmetic only).
+
+Read/grep queries used:
+
+- Reads: `src/farmbench/engine/spatial/parallel/pool.ts`, `shards.ts`,
+  `kernels.ts:1-98`, `src/farmbench/validity/performance.ts`,
+  `src/farmbench/engine/realism/zone-nav.ts`,
+  `src/farmbench/engine/scoring.ts:1180-1219`,
+  `src/farmbench/engine/spatial/grid-tick.ts:985-1144`,
+  `lat.md/validity.md`, `lat.md/engine-support.md:67-81`,
+  `lat.md/runner-internals.md:63-77`, `scripts/validity-gates.ts`.
+- Greps: `REQUIRED_PROFILE_LABELS`; `zoneCropValues`;
+  `verifyNightCloseParity|nightCloseSync|nightCloseShardedInline` over `*.ts`.
+
+Evidence classes: every enhancement claim is source-verified (F17-1 arithmetic
+only); no new committed-artifact, runtime-probed or historical claims. Counts:
+confirmed 3, corrected 0, invalidated 0, new 3.

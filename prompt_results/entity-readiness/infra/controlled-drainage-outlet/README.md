@@ -36,3 +36,9 @@ Grep-tool / `grep -rn` patterns are in `verification.md`.
 ## Finding counts
 
 Critical 0, High 0, Medium 1, Low 3.
+
+## Enhancement pass
+
+- Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+- 4 original findings: 4 confirmed, 0 corrected, 0 invalidated; 0 new.
+- Counts unchanged: **Critical 0, High 0, Medium 1, Low 3**.

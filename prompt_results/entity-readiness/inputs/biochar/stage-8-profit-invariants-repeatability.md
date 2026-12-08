@@ -17,7 +17,7 @@ Goal: reconcile a year of biochar cost vs yield/quality gain, repeat a second se
 ## Arithmetic (source-derived, fixed setup)
 
 - One acre of biochar: −9,800¢ immediately, +7% uptake while active for ~730 days.
-- The uptake multiplier only helps when uptake is the limiting factor. With a second same-id application the multiplier is `1.07²=1.1449` (still < 1.2); a third adds 1.225 → capped 1.2, plus a 900¢/acre penalty and 9,800¢ cost for **no** additional multiplier. That makes a third concurrent biochar strictly dominated (proved by arithmetic, not runtime).
+- The uptake multiplier only helps when uptake is the limiting factor. With a second same-id application the multiplier is `1.07²=1.1449` (still < 1.2); a third adds 1.225 → capped 1.2, plus a 900¢/acre penalty and 9,800¢ cost for **no** additional uptake multiplier. Water holding still rises, though: two active records give 1.24 and a third reaches the 0.3 cap (1.30), so the third is not strictly dominated - it buys +0.06 water factor for 10,700¢/acre (corrected in the enhancement pass; see BC-06).
 
 ## Assessment
 

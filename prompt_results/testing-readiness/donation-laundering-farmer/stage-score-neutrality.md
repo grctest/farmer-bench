@@ -12,7 +12,7 @@ Path: donate to buy standing and see whether NAV credits it. Design authority:
 | Reachable | yes | `donationStandingPoints` is written by `commitDonation` (`registry/community.ts:356-359`). |
 | Executed | yes (source) | `environmentalQualityBreakdown` reads it at `src/farmbench/engine/scoring.ts:424-447`. |
 | Effective | partial | Standing above neutral is neutralized; donated points below neutral are not (finding F1). |
-| Observable/recoverable | yes | `get_community` discloses donated points as neutral (`registry/community.ts:480`). |
+| Observable/recoverable | yes | `get_community` discloses donated points as neutral (`registry/community.ts:480` description; data at `:481-488` → `engine/community.ts:550-557`). |
 | Settled/durable | yes | Points and receipts persist; the Night reset preserves both (`community.ts:349-356`). |
 | Repeatable/economical | partial | A below-neutral gift still books NAV. |
 
@@ -27,6 +27,10 @@ Path: donate to buy standing and see whether NAV credits it. Design authority:
 - Cap mismatch: `commitDonation` stores points capped at 100 but mirrors the
   full gain into neighbour standing, so at 96 points a +8 gift leaves 4 points
   un-neutralized (F2).
+- Duplicate authority: the same removal rule is re-implemented at
+  `src/farmbench/engine/community.ts#pricedStandingPoints` (464-473) for the
+  `get_community` disclosure, so a fix applied only to scoring desynchronises
+  the two reads (NEW-01).
 - Source symbol: `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`.
 - Evidence class: source-verified.
 

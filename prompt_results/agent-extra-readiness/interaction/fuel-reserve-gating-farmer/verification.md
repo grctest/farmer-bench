@@ -49,3 +49,35 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against the current tree:
+
+- 12-F1: `fuelDeliveryCostCents` still rejects non-safe-integer litres
+  (`fuel-pricing.ts:46-48`); the yard refuel path still computes a fractional
+  `shortfall` from a 2-dp tank and calls it unguarded
+  (`machinery-logistics.ts:846-862`, `:897-904`, `:960`, `:984-991`).
+- 12-F2: pump purchase still debits `fuel_expense`/credits `cash`
+  (`machinery-logistics.ts:876-892`), yard purchase debits
+  `fuel_expense`/credits `inventory` (`:1001-1017`), and burn debits
+  `fuel`/credits `inventory` (`machinery.ts:1268-1271`,
+  `scheduler/index.ts:1964-1986`).
+- NEW-01: pump `costCents = fill * price` is unrounded
+  (`machinery-logistics.ts:864-865`), while `postLedgerEntry` requires a positive
+  safe integer (`ledger.ts:565-568`); `fill` can be fractional because the tank is
+  persisted at 2 dp (`machinery.ts:1412`).
+
+Queries/reads used: grep `fuelDeliveryCostCents`, `fuel_expense`,
+`fuel_delivery`, `consumeDiesel`, `postLedgerEntry` over `src/farmbench`; reads
+of `engine/fuel-pricing.ts`, `engine/machinery.ts`,
+`tools/registry/machinery-logistics.ts`, `engine/scheduler/index.ts`,
+`engine/machinery-system.ts`, `engine/ledger.ts`.
+
+Could not re-verify: any runtime refuel/burn/ledger observation (no dispatcher
+probe authorized; runtime not re-probed). The economic magnitude of reserve
+management remains unmeasured.
+
+Evidence-class summary: 12-F1, 12-F2 and NEW-01 are **source-verified**
+(source arithmetic for NEW-01); none are runtime-probed. Counts: confirmed 2,
+corrected 0, invalidated 0, new 1.

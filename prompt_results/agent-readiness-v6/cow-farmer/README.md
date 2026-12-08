@@ -6,6 +6,17 @@ Narrow-strategy audit of FarmBench for an AI agent running a cattle-only enterpr
 
 **Partially functional.**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional.**
+
+### Enhancement pass
+
+Re-verified against current source: **3 confirmed, 1 corrected (COW-A scope),
+0 invalidated, 0 new**. COW-B stays High only under the compliance model that
+requires a synthetic-N threshold; the source comment and `lat.md` document the
+disable as intentional. COW-A's alert/lactation mismatch is confirmed, but the
+claim that no notice exists for 60 days is corrected: the Night tick emits a
+`DRY_OFF` notice at day 245.
+
 - **Technical support:** Cattle operations are broadly implemented: dairy yield/cooling (`engine/dairy-operations.ts`), breeding/gestation (`engine/livestock-breeding.ts`), advanced reproduction, herd-health programmes, manure application/storage with setback and winter gates, and unified sale gates. Two correctness/compliance gaps remain (COW-A, COW-B), so the loop is not fully settled.
 - **Economic viability:** **Not verifiable.** No fixed-seed dairy- or beef-only margin exists (historically COW-01); the published mixed reference is not persona evidence. Runtime is **not re-probed**.
 

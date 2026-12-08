@@ -14,6 +14,8 @@ biogas/digestate, off-farm/custom work, and their NAV and exit behavior over a
 
 ## Overall verdict: **Partially functional**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
+
 Technical support: each revenue path is registered once, derives its economics
 from state, and settles through the ledger; power export has a canonical name and a
 documented alias that share one engine. Two consistency defects remain: a retired
@@ -21,6 +23,8 @@ energy site can leave an unattributed payable, and the alias returns a different
 result code for the same empty-meter condition.
 
 Economic result: **not established**. No runtime run; no persona-profitability claim.
+
+Enhancement pass: F18-A corrected (the payable is still in NAV via accounts_payable; only the decommission attribution and reported residual are wrong), F18-B confirmed, one new Medium added (energy retirement forfeits structure resale proceeds). Counts: 1 confirmed / 1 corrected / 0 invalidated / 1 new. Runtime not re-probed.
 
 ## Stage index
 
@@ -43,5 +47,5 @@ Verification: [verification.md](verification.md)
 | --- | --- |
 | Critical | 0 |
 | High | 0 |
-| Medium | 1 |
+| Medium | 2 (was 1) |
 | Low | 1 |

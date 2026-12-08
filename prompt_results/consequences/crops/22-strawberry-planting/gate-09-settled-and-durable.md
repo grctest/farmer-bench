@@ -18,3 +18,8 @@
 ## Gate verdict
 **Partial.** Cash/inventory/NAV post once and replay cleanly; removal leaves a residual
 equipment balance (accounting completeness, not a mint).
+
+Enhancement pass note: the duplicate-harvest guard is per block instance. Selling the lot,
+removing the block and re-establishing on the same field in the same year resets `yieldHistory`
+and the lot-id guard, so the row above is Pass-with-bypass; see STRAWBERRY-NEW-01 in
+`findings-and-fixes.md`.

@@ -45,3 +45,12 @@
 
 seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-read all eleven documents in this report directory and re-derived each material claim against current source. No runtime was available or authorized.
+
+- Re-verified: `src/farmbench/validity/capabilities.ts:131-143`, `:215-268`, `:283-296`, `:305-354`; `src/farmbench/validity/gates.ts:279`, `:287-315`, `:515-552`, `:611-651`, `:930-953`; `src/farmbench/validity/production-verifiers.ts:82-90`, `:108`, `:175-247`; `src/farmbench/validity/disclosure.ts:78-100`, `:140-201`; `src/farmbench/validity/evidence.ts:439-461`; `src/farmbench/validity/publish-gate.ts:47-127`; `scripts/validity-gates.ts:325-410`, `:494-515`, `:553-567`; `scripts/release.ts:118-190`.
+- Could not re-verify: live `--self-check`/`--collect` output, whether a real credential sits in any published artifact, and runtime tool-registry contents.
+- Queries used: `capabilityEnforcementReport|measureToolBoundary|secretExposureScan|promptParityGate|assertSeedDisclosure|evaluateDisclosureGate` repo-wide; `aggregatePreflightChecks` repo-wide; `function productionInputFromArgs|--secret|--public-payload` in `scripts/validity-gates.ts`.
+- Evidence classes: 4 source-verified dispositions (3 confirmed + NEW-01); 0 corrected; 0 invalidated; 0 runtime-probed; 0 historical.

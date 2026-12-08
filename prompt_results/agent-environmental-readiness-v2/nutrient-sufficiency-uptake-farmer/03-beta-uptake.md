@@ -37,11 +37,15 @@ what the crop can use. Legumes get a fixation credit.
 ## Gaps for an AI agent
 
 - **Organic-matter mineralization is credited without a pool debit on the
-  spatial path.** `src/farmbench/engine/spatial-nutrients-spray-health.ts`
-  lines 365-377 add `max(0, organicMatterPct - 3) * 0.125` to `available` for
-  uptake, but `applyNutrientFlux` only removes from mineral pools; the
-  `activeOrganicNitrogenKgHa` pool is never reduced. This creates N from
-  nothing and is the [Medium-High] caveat carried by the prompt (finding N-01).
+  spatial path.** The live grid path credits
+  `max(0, organicMatterPct - 3) * 0.125` as `mineralizedN`
+  (`src/farmbench/engine/spatial/grid-tick.ts:753-758`) and adds it to available
+  N for uptake (`src/farmbench/engine/spatial/kernels.ts:140-143`); no code
+  debits the organic pool. The originally cited
+  `src/farmbench/engine/spatial-nutrients-spray-health.ts` lines 365-377 contain
+  the same arithmetic but are no longer reached from the grid tick. This creates
+  N from nothing and is the [Medium-High] caveat carried by the prompt
+  (finding N-01, NEW-01).
 - The scalar `applyCropNutrientUptake` has **no** OM mineralization term at all,
   so `lat.md/nutrient-herd-detail.md:17` ("applyCropNutrientUptake credits
   organic-matter mineralization at 0.125 kg/ha/day per point above 3%")

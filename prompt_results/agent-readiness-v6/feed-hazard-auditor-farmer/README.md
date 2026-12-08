@@ -6,16 +6,27 @@ compound. Source-first from `src/farmbench`.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (unchanged by the enhancement pass).
 
 - Technical support: refusal on contaminated/copper-toxic lots works
   (`FEED_HAZARD_REFUSED`), `moldRisk` is assay-derived, and the Night
   active-lot downgrade applies wet-holding, damp, spoilage and copper terms.
   But the amount-based `feedHazard` ingredient table does not match catalog
-  product ids, `FEED_HAZARD_LOT` has no alert projection, and the
-  `manage_feed_safety` action is missing from the tool description.
+  product ids, `FEED_HAZARD_LOT` has no alert projection, the
+  `manage_feed_safety` action is missing from the tool description, and the
+  Night downgrade posts no notice unless that unmatched table fires (NEW-01).
 - Economic viability: **not established**. No fixed-seed 365-day run was
   executed (runtime not re-probed).
+
+### Enhancement pass
+
+Re-verified all five findings against current source: F1 confirmed
+(`livestock-depth.ts:205-252`, `livestock-tick.ts:1416-1419`), F2 confirmed
+(`livestock-tick.ts:1440-1441`), F3 confirmed (`FEED_HAZARD_LOT` only in
+`livestock-depth.ts`), F4 confirmed (`livestock.ts:91` omits the action), F5
+confirmed (`livestock-health.ts:257-271`). One new Medium finding (NEW-01).
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.
 
 ## Evidence and setup
 

@@ -4,7 +4,15 @@
 
 No prior audit used as proof.
 
-## FB-EQ04-01 — Never-configured combine escapes rotor/dockage loss
+## [INVALIDATED] FB-EQ04-01 — Never-configured combine escapes rotor/dockage loss
+
+**Invalidated:** the harvest settlement, not the machinery Night pass, now applies combine loss. For an
+opening combine `isCombine` is true from `equipmentId.includes('combine')`, a missing calibration
+stamp is overdue by construction, so `baseRotorLossPct = COMBINE_ROTOR_LOSS_BASE_PCT` (2%)
+(`crop-completion-harvest.ts:802-816`), it reduces lot quantity (`:846-850`, `:1319`), the lot is
+created with `combineLossApplied: true` (`:1324`) and appended to inventory (`:1552-1557`), and a
+`COMBINE_SETTINGS_LOSS` notice fires (`:1595-1610`). The machinery pass therefore skips the lot
+(`machinery-system.ts:1521`) - it is redundant dead code for settlement lots, not an escaped loss.
 
 - **Severity:** Medium (partial mechanic / hidden state)
 - **Evidence:** source-verified
@@ -23,8 +31,21 @@ No prior audit used as proof.
   assert the base rotor loss is applied to `L-<order>` once and a notice fires.
 - **Negative regression:** a calibrated combine with in-window settings applies
   zero loss; a second completion does not re-apply (`hasCombineLossApplied`).
+- **Re-verified (guard only):** `applyCombineLoss` is at `machinery-system.ts:1449`, the guard at
+  `:1466-1472`, the combine-kind restriction at `:1477-1482`, and the overdue/base-loss branch at
+  `:1503-1513`; the lot-level skip is at `:1521` (source-verified). The guard is real but its
+  consequence is already settled upstream.
 
-## FB-EQ04-02 — Wrong-header priced branch is unreachable by design
+## [INVALIDATED] FB-EQ04-02 — Wrong-header priced branch is unreachable by design
+
+**Invalidated:** the priced branch is deliberately reachable. `create_harvest_work_order`
+/ `harvest_field` accept `mismatchOverride`, stamp `headerMismatch: true` into the
+effect (`registry-work-order-harvest.ts:405-441`, `:507`, `:790-844`, `:922`), the
+capability gate permits binding when acknowledged
+(`machine-capability.ts:838`, `:911`, `:944`), and settlement prices the mismatch
+at `harvest.ts:843-844` via `headerMismatchOutcome` (source-verified). The
+"confirm the stamp cannot be caller-supplied" question is answered: it is
+caller-supplied by design.
 
 - **Severity:** Low (dead branch / doc drift)
 - **Evidence:** source-verified
@@ -43,7 +64,12 @@ No prior audit used as proof.
 - **Negative regression:** a caller passing `headerMismatch:true` in effect data
   cannot force the priced branch without the persisted decision.
 
-## FB-EQ04-03 — Rock presence source unverified
+## [INVALIDATED] FB-EQ04-03 — Rock presence source unverified
+
+**Invalidated:** rock presence is derived from persisted field state:
+`rockPresent: (field.stoneLoad ?? 0) > 0` at `crop-completion-harvest.ts:863`, and
+the stone damage probability consumes `field.stoneLoad` at `:268`; the engaged
+trap still suppresses the outcome (`harvest.ts:517-528`) (source-verified).
 
 - **Severity:** Medium (mechanic may be inert)
 - **Evidence:** partially source-verified; unverified wiring
@@ -62,3 +88,14 @@ No prior audit used as proof.
 - Buyer refusal across all grain outlets.
 - Shared hauling starvation when the tank fills.
 - Runtime at seeds 1/2/3 (not re-probed).
+
+## Enhancement pass summary
+
+| Finding | Disposition | Current evidence |
+|---|---|---|
+| FB-EQ04-01 | Invalidated | `crop-completion-harvest.ts:802-816`, `:1319`, `:1324`, `:1552-1557`, `:1595-1610`; `machinery-system.ts:1521` |
+| FB-EQ04-02 | Invalidated | `registry-work-order-harvest.ts:405-441`, `:507`; `machine-capability.ts:838`, `:911`; `harvest.ts:843-844` |
+| FB-EQ04-03 | Invalidated | `crop-completion-harvest.ts:268`, `:863`; `harvest.ts:517-528` |
+
+Counts: 0 confirmed / 0 corrected / 3 invalidated / 0 new. Runtime was not
+re-probed.

@@ -11,6 +11,8 @@ probe authorized).
 
 **Partially functional.**
 
+Enhancement pass (source re-verification): original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**. Counts: confirmed 4, corrected 1, invalidated 0, new 0. See [findings-and-fixes.md](findings-and-fixes.md).
+
 - Technical support: the ranking, seed-ordering, planting, soil-interaction and settlement
   paths exist and are wired through the public registry. `get_variety_ranking` is a live
   read tool that now consumes an optional `fieldId` (soil-class multiplier) and ranks
@@ -26,7 +28,7 @@ probe authorized).
 | --- | --- | --- |
 | 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (read surface) |
 | 2 Ranking | [stage-2-ranking.md](stage-2-ranking.md) | Partially functional -- advisory only, no persisted decision |
-| 3 Ordering | [stage-3-ordering.md](stage-3-ordering.md) | Partially functional -- order-side refuge is caller-attested |
+| 3 Ordering | [stage-3-ordering.md](stage-3-ordering.md) | Partially functional -- refuge requirement skipped for variety-encoded SKUs |
 | 4 Planting | [stage-4-planting.md](stage-4-planting.md) | Fully functional (auto-bind now exists) |
 | 5 Stewardship | [stage-5-stewardship.md](stage-5-stewardship.md) | Partially functional -- order vs planting gate asymmetry |
 | 6 Soil interaction | [stage-6-soil-interaction.md](stage-6-soil-interaction.md) | Fully functional (source-verified factors) |

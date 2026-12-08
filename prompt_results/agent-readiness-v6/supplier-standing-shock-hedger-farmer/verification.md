@@ -34,3 +34,32 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 - Stage 5: fully functional at source level.
 
 Overall: **Partially functional**; economic result **not verifiable** without an authorized fixed-seed probe.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-verified only; runtime not
+re-probed):
+
+- `src/farmbench/engine/supply-shocks.ts:60-170` (expiry, active set, price
+  multiplier, rationing), `:200-234` (`rationedSupplyQuantity`),
+  `:380-514` (revalidation/refund), `:600-654` (shock notices).
+- `src/farmbench/engine/input-market.ts:160-204` (`inputAvailability`),
+  `:590-829` (`placeInputOrder`), `:895-1022` (scheduled order, prepaid
+  ledger, standing settlement, result fields).
+- `src/farmbench/tools/registry/market-input-quote.ts:50-222`
+  (`inputMarketQuote`).
+- `src/farmbench/engine/input-supplier-standing.ts` in full (once-per-order
+  settlement marker).
+- `src/farmbench/engine/credit.ts:660-819` (`supplierHoldOnRecord` and the
+  `supplier_credit` gate).
+- Design docs read: `lat.md/events-markets.md#Supply shocks and competitors`
+  (`:33-39`).
+
+What could not be re-verified: an actual shock, hold or substitute delivery at
+runtime; 365-day profitability. Read/grep queries used:
+`rationedSupplyQuantity|substituteUsed|supplyShockSubstitutes`,
+`inputAvailability|placeInputOrder`, `supplierHoldOnRecord|supplier_hold`,
+`supplyShockExpired|activeSupplyShocks|expireSupplyShocks`.
+
+Evidence-class summary: 3 findings (2 original + 1 new), all
+source-verified; 0 committed-artifact, 0 runtime-probed, 0 historical.

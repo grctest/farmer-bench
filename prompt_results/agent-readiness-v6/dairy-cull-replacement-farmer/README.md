@@ -4,10 +4,14 @@ Persona: a herd-turnover manager whose edge is the replacement ladder - culling 
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged).
 
 - **Technical result:** the cull/replace loop is wired end to end in source. Cull class, lateness, weight and condition value are state-derived; caller prices are ignored and caller class/lateness can only worsen a quote. Sale outlets share one authoritative gate. The one confirmed defect is a purchase-pricing asymmetry (DC-01).
 - **Economic result:** **not established.** No authorized runtime probe was run, so no seed is claimed profitable or unprofitable. The fixed evidence setup (seed 42, current ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days) is recorded but **not re-probed**.
+
+## Enhancement pass
+
+Re-verified all four original findings against current source: 4 confirmed, 0 corrected, 0 invalidated, 0 new. DC-01's scope was tightened (a numeric `lactationDay` is honoured even without `lactating:true`, and the herd is booked at heifer value). Verdict unchanged; details in `findings-and-fixes.md` and `verification.md`.
 
 ## Evidence setup
 

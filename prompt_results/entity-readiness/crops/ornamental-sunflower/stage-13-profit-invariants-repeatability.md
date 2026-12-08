@@ -30,7 +30,7 @@ Does a fixed-seed 365-day year reconcile seed/plugs, N/P/K, lime, protection, hi
 
 ## Source-derived economics (arithmetic, not a runtime result)
 For one acre, three cuts:
-- Cut labour ≈ 3 × $320 = **$960**; cooler operating ≈ **$4,015/yr**; cooler capital **$4,000**; seed/plug, N/P/K, hive, packaging, freight extra.
+- Cut labour ≈ 3 × $320 = **$960** (catalog basis; ~$427/ac/cut fallback when no worker posting, see OS-ECON-01); cooler operating ≈ **$6,242/yr** (1,710¢/day at the 3.5 °C/92.5% RH setpoints - the bare 1,100¢/day base understates it); cooler capital **$4,000**; seed/plug, N/P/K, hive, packaging, freight extra.
 - Maximum florist revenue = cap (≤480) × ~$9.00/bunch ≈ **≤ $4,320** before grade haircuts; most seeds draw a cap nearer 120–300.
 - Output above the cap (up to 5,400/ac ceiling) must go to the −60% cull outlet or paid disposal.
 - Conclusion: premium-channel revenue is at or below cooler + labour cost even at the cap; the enterprise is **structurally loss-making at ≥1 acre** with published constants. A paid hive can raise grade, but the demand cap, not grade, is the binding constraint.

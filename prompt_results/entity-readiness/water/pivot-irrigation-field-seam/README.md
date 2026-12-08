@@ -25,3 +25,9 @@ inconsistency across two public outlets (one free and stronger, one paid and wea
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 farm", horizon 365 days. Runtime **not re-probed**.
+
+## Enhancement pass
+
+- Verdict: `Partially functional -> Partially functional` (unchanged).
+- Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new (NEW-01, Medium: `servicePivot` has no pivot-existence precondition and can charge 6,000¢ to create a phantom pivot-uniformity state).
+- P7-1, P7-2 and P7-3 all reproduce in current source; the P7-1 fix must be coordinated with the free `inspect_pivot` service branch. Details in [verification.md](verification.md).

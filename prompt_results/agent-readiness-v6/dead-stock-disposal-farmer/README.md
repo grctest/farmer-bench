@@ -4,9 +4,11 @@ Persona: mortality manager. Fixed setup: seed 42, current ruleset, opening scena
 
 ## Overall verdict
 
-**Partially functional**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
 
 Disposal paths exist and clear the clock, observations publish a disposal slice, and the Night compounding pass runs. It is not fully functional because the documented `enableDisposalCompounding` gate has no reader (compounding runs in every ruleset), the compounding clock under-prices multiple outstanding deaths, and inspection preview is only in the Night automation pass rather than an agent-callable surface.
+
+Enhancement pass: re-verified against current source - DS-03 confirmed (High retained), DS-05 confirmed, DS-04 confirmed with a corrected caller scope (two Night callers, not one), and three new Medium findings added (cash-clamped charge permanently forgiven, geometric escalation unreachable, observation `disposed` flag wrong for partial disposal). Counts: 2 confirmed / 1 corrected / 0 invalidated / 3 new. Runtime not re-probed.
 
 ## Technical vs economic result
 
@@ -30,4 +32,4 @@ Disposal paths exist and clear the clock, observations publish a disposal slice,
 
 ## Finding counts
 
-- Critical 0, High 1, Medium 2, Low 0.
+- Critical 0, High 1, Medium 5, Low 0 (enhanced; original counts: Critical 0, High 1, Medium 2, Low 0).

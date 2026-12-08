@@ -24,7 +24,14 @@ The remaining problem is **wiring**: the release workflow's publish step does no
 | 7. Publication attempt | `stage-7-publication-attempt.md` | Partially functional |
 | 8. Evidence and settlement | `stage-8-evidence-settlement.md` | Not verifiable |
 
-Findings: `findings-and-fixes.md` (1 High, 2 Medium, 4 Low). Evidence and method: `verification.md`.
+Findings: `findings-and-fixes.md` (1 High, 3 Medium, 3 Low; the earlier README count of 2 Medium/4 Low was corrected against the file's own summary). Evidence and method: `verification.md`.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Counts: 7 confirmed,
+0 corrected, 0 invalidated, 1 new. Verdict:
+`Partially functional -> Partially functional` (unchanged). New: an unmatched
+declared portable seal is advisory and cannot deny publication (NEW-01, Low).
 
 ## Source map
 

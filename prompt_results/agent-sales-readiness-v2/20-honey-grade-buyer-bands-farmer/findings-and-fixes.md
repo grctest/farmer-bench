@@ -14,6 +14,10 @@ live honey sale.
 - **Fix:** drop the field from the persisted record, or derive it lazily from the band everywhere.
 - **Regression (positive):** changing the stored premiumPct by hand does not change the sale price.
 - **Regression (negative):** changing the band from reliable to preferred does raise the price.
+- **Re-verified:** the stored field is set at `apiary-quality.ts:535-539`; the sale reads the band
+  table instead (`registry-livestock-sales.ts:1001-1008`) and the observation does the same
+  (`observe-views.ts:1220-1222`) (source-verified). `buyerStandingPriceMultiplier` callers pass a
+  freshly derived `premiumPct`, never the persisted record (`registry-livestock-bees-actions.ts:1636-1652`).
 
 ## F20-2 Suspended gate multiplier contradicts the band table (Low)
 
@@ -26,6 +30,9 @@ live honey sale.
   the stock-dump rate.
 - **Regression (positive):** a suspended band gate reports the same multiplier as the band table.
 - **Regression (negative):** a preferred band still reports 1.06.
+- **Re-verified:** `apiary-quality.ts:972-979` returns the hard-coded `0.5`, and the sale returns
+  immediately on `allowed: false` (`registry-livestock-sales.ts:1010-1021`), so the value is
+  unreachable today (source-verified). The band table is `apiary-quality.ts:463-470`.
 
 ## F20-3 Band caps diverge from the published default (Low)
 
@@ -38,3 +45,17 @@ live honey sale.
 - **Fix:** publish the per-band cap table as a named constant and cite it from the doc.
 - **Regression (positive):** a watch-band buyer refuses a 150 lb sale.
 - **Regression (negative):** a preferred-band buyer clears a 1,500 lb sale.
+- **Re-verified:** the sale caps are `registry-livestock-sales.ts:995-1000`; the engine default is
+  `DEFAULT_BUYER_CHANNEL_LB = 500` (`apiary-quality.ts:26`), also used as the upkeep tool's default
+  cap (`registry-apiary-upkeep.ts:308`) (source-verified).
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| F20-1 | Confirmed Low; re-verified that the persisted `premiumPct` has no reader. |
+| F20-2 | Confirmed Low; the 0.5 suspended multiplier is unreachable at the sale. |
+| F20-3 | Confirmed Low; the 500 lb default is also the upkeep cap default. |
+
+Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. No finding was superseded and no
+runtime probe was run.

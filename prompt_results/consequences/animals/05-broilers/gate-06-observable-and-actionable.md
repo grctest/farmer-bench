@@ -9,5 +9,9 @@ Verdict: **Pass** for poultry/chore notices.
 | Chore notices | `SPECIES_CHORE_MISSED` (species-husbandry.ts:992-1002) with overdue days. |
 | Sale gate codes | `LIVESTOCK_SALE_GATE_CODES` (livestock-sale-gate.ts:67), incl `IMMATURE_BATCH` with days/weight remaining (:655-665) and `CLINICAL_SICK` (:443). |
 | Deadline | maturity days remaining published; late-sale flag after `daysToMarket + 14` (:670-673). |
-| careStatus | `care.ts` unreadable in this environment → **not verifiable**. |
-| Evidence class | **source-verified** for alert/gate codes; care status unverified. |
+| careStatus | Verified in the enhancement pass: `careStatus` (care.ts:402) publishes ledger-derived care ages; `herdIsNeglected` (:456) and `get_herd_status` consume it. The earlier "unreadable" note was an environment artifact. |
+| Evidence class | **source-verified** for alert/gate codes and care status. |
+
+Enhancement note: the placement/hatch/molt/shell/light alerts omit the structured
+`enablingTool` that the housing and eggs-per-batch alerts carry (poultry.ts:774-813) - see
+findings NEW-01.

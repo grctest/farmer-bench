@@ -34,6 +34,7 @@ remainder at original moisture (`:1072-1119`).
 - Executed: **pass** (one charge per pass; moisture rewritten).
 - Effective: **pass** (target moisture is the persisted dryer/profile target).
 - Repeatable: **pass with caveat** — a second pass to the same target removes
-  zero points and costs zero; the accumulated `dryingFeePaidCents` is written
-  but has no reader (F2).
+  zero points and costs zero; the accumulated `dryingFeePaidCents` is credited
+  against the elevator drying fee at `logistics.ts:1601-1618` (enhancement pass:
+  F2 was invalidated - the stamp has a live reader).
 - Cash write: **low-risk drift** see F3.

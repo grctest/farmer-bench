@@ -6,6 +6,8 @@ Lens: per-phase overhead reserve, crew-hour slots and truck-slot bounds really c
 
 **Partially functional.** The overhead reserve is genuinely deducted from dispatch and reported by `get_action_capacity`, and the crew-hour budget gates operator slots. Weaknesses: the reserve is always derived with the default (non-peak) season phase, one documented slot helper has no live caller, and truck binding is not observable as remaining slots.
 
+**Enhancement pass:** verdict unchanged (**Partially functional -> Partially functional**). Re-verified: 3 confirmed, 1 corrected (F11-4), 0 invalidated, 1 new (NEW-01). See [findings-and-fixes.md](findings-and-fixes.md).
+
 **Technical result:** reserve -> `crewSlotsAfterReserves` -> `availableSlots` is one live chain in the scheduler and the capacity tool.
 **Economic result:** capacity is scarce in low-hour phases, so the reserve can prevent dispatch; the peak-season multiplier documented for planting/harvest/calving never raises it in live code.
 

@@ -49,3 +49,16 @@
 - historical: none used
 
 No files outside `prompt_results/agent-sales-readiness-v2/38-direct-channel-farmer/` were modified.
+
+---
+
+## Enhancement pass
+
+Re-verified every finding against the current tree (source only; no dispatcher probe, harness, provider or lat CLI was run).
+
+- Re-verified: F38-01 (`quotes.ts:288,331`; `marketing-contracts.ts:940,1353`; `runner/conduct.ts:418`), F38-02 (`quotes.ts:318-328` vs `market-channels.ts:504-525`), F38-03 (`market-channels.ts:894-895,935-938,1095-1099`), F38-04 (`quotes.ts:289-335` vs `market-channels.ts:867-870`), F38-05 (`market-channels.ts` has no `delivery_slots`; `logistics.ts:670,1277`; `markets.ts:457`), F38-06 (`direct-channels.ts:167-196`; `market-channels.ts:995-1021,1190-1215`).
+- Also checked: `direct-channels.ts` (whole file), `markets.json` (channels), capacity counters and the `delivery_miss` writers (`market-system.ts:866-960`, `buyer-standing.ts:93-145`).
+- Could not be re-verified: realized 365-day revenue/standing and whether read-model defects change agent decisions - these need a runtime probe or a model run, neither of which is authorized ("runtime not re-probed").
+- Grep/read queries used: `delivery_slots|deliveryWithinHours`, `delivery_miss`, `daily_capacity_units`, `defaults: |defaults\+`, `retainedMarginCents` (report 37), plus direct reads of `quotes.ts` (270-349), `market-channels.ts` (470-569, 840-1149, 1150-1229), `direct-channels.ts`, `markets.json`, `buyer-standing.ts` (60-145), `market-system.ts` (860-969).
+- Evidence classes: all enhancement dispositions are source-verified; runtime-probed: none; committed-artifact: none; historical: none.
+- Dispositions: 6 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01, NEW-02).

@@ -36,3 +36,18 @@
 ## Fixed setup
 
 Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified; no runtime probe):
+
+- H-01: `markets.ts:772-784` still prefers lot provenance and reports `ignoredForageCrop`; F23-01 does not reproduce. Confirmed.
+- H-02: `lat.md/*.md` still has no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or `navigation.md`. Confirmed.
+- H-03: `markets.ts:664-668` still picks the first matching lot without `lotId`; `registry-work-order-forage.ts:210-214` still validates `storageId` for mow/rake. Confirmed.
+- Supporting citations re-checked: `FORAGE_CROPS` (`forage.ts:80`), `advanceForageNight` (`forage.ts:680`) called at `labor-system.ts:502`, `applyForageWorkOrderCompletion` (`forage.ts:1223`) called at `crop-operations.ts:1584`, `forageCoverDays` (`forage.ts:1462`), `assertForageState` (`invariants-extra.ts:1408`) called at `invariants.ts:184`.
+
+Could not re-verify: any runtime behaviour, dispatcher acceptance or 365-day economics (no dispatcher probe authorized; runtime not re-probed).
+
+Queries used: `grep sell_forage|forageLotSaleBlockReason|residueTestAcrossLots`; `grep "export (const|function) (FORAGE_CROPS|advanceForageNight|applyForageWorkOrderCompletion|baleForage|forageCoverDays|forageCutBlockReason|isForageCropId)"`; `grep advanceForageNight|applyForageWorkOrderCompletion`; `grep assertForageState`; direct reads of `markets.ts:625-810`, `registry-work-order-forage.ts:190-229`, `forage.ts:975-1183`, `invariants.ts:175-192`, `state/nav.ts:70-80`.
+
+Evidence-class summary: all enhancement-pass claims are **source-verified**. Dispositions: 3 confirmed, 0 corrected, 0 invalidated, 0 new.

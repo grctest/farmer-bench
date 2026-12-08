@@ -13,6 +13,10 @@
 - **Technical support:** the oats catalog identity, bu/ac seed conversion at 32 lb/bu, planting window, GDD/phenology path, harvest moisture/test-weight grading, storage spoilage and graded sale chain are present and source-wired. Several observability and quality-floor gaps remain (see findings O-01..O-04).
 - **Economic viability:** **not established.** No fixed-seed 365-day run was executed and no audit may infer profitability from the catalog reference (90 bu/ac ceiling × 400¢/bu) or from one seed.
 
+## Enhancement pass
+
+Re-verified against the current tree (no runtime re-probe). Verdict unchanged: **Partially functional -> Partially functional**. Counts: **2 confirmed, 1 corrected, 1 invalidated, 0 new** findings. O-02 is invalidated: `get_crop_guide` now publishes `finalPlantingDay` for every crop in its `cropGuide` payload (`tools/registry/observability.ts:1787`). O-04 is corrected: the "high airflow required" note belongs to `winter_wheat`, not oats. O-01 and O-03 re-derived true.
+
 ## Stage matrix
 
 | # | Stage | Verdict | Headline |
@@ -34,7 +38,7 @@
 ## Top findings
 
 - **O-01 (Medium)** Oats test-weight grade floor is `base−2 = 30 lb/bu` instead of the published 32 lb/bu band, so a 30–31 lb/bu lot grades US No. 2 while the food-grade contract requires ≥32. `src/farmbench/engine/crop-quality.ts#grainTestWeightBand`.
-- **O-02 (Low)** `get_crop_guide` only publishes `finalPlantingDay` for sorghum, so oats' day-120 final planting deadline is invisible in the guide. `src/farmbench/tools/registry/observability.ts` (`get_crop_guide`).
+- **O-02 (Low) [INVALIDATED in enhancement pass]** `get_crop_guide` publishes `finalPlantingDay` for every crop in `cropGuide` (`tools/registry/observability.ts:1787`), so oats' day-120 deadline is visible; only the secondary `window` object restricts it to sorghum.
 - **O-03 (Low)** The oats nurse-crop role exists as `oats_nurse` in `INTERCROP_PROFILES` but the crop guide only prints a generic strip-intercrop note; the companion option is not enumerated for deliberate choice. `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES`.
 - **O-04 (Low)** Oats' "high airflow required" storage note is documentation only; no aeration-hours gate distinguishes oats from other grain. `src/farmbench/catalog/data/grain-handling.json` + `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`.
 

@@ -16,7 +16,7 @@ Entity `crp_ready_strip_35`. seed 42, `standard`, 365 days. Runtime **not re-pro
 | Reachable | CRP requires timely acreage report; else `MISSING_ACREAGE_REPORT` + `file_acreage_report` | `leases.ts:2006-2028` | source-verified |
 | Executed | Enrollment records `crp:<id>`, sets lease conservation restriction | `leases.ts:2029-2096` | source-verified |
 | Effective | Night pays capped annual CRP rental to cash / gov_payments | `src/farmbench/engine/finance/transfers-night.ts:320-424` | source-verified |
-| Effective | Cash-crop planting on CRP cover is blocked | `src/farmbench/tools/registry-work-order-planting.ts:813` | source-verified |
+| Effective | Cash-crop planting on CRP cover is allowed but recorded as a `crp_planting` violation; Night withholds rent, fines and unenrolls | `src/farmbench/tools/registry-work-order-planting.ts:808-819`; `engine/finance/transfers-night.ts:343-402` | source-verified (corrected) |
 | Effective | Breach withholds rent, fines 25,000¢ / lease clawback, unenrolls | `transfers-night.ts:343-402` | source-verified |
 | Observable | CRP payment deadline alert | `src/farmbench/engine/observe-alerts.ts:909-910` | source-verified |
 | Exposed | `get_land_auctions` publishes `programEligible` | `src/farmbench/tools/registry/land-auctions.ts:197` | source-verified |

@@ -34,6 +34,16 @@ authorized. All claims are source-derived.
 
 **Partially functional.**
 
+Verdict: `Partially functional -> Partially functional (unchanged)`.
+
+### Enhancement pass
+
+Re-derived against current source (no runtime re-probe). Counts:
+**2 confirmed / 2 corrected / 0 invalidated / 0 new** (W1 and W3 confirmed;
+W2 and W4 corrected for a wrong regression day and incomplete scope). The
+verdict is unchanged: the deep-compaction carryover still has no settlement
+writer and the second season still reuses the first season's day-keyed draws.
+
 - **Technical support: partially functional.** Daily/field weather, compound
   campaigns, frost/hail gates, soil-water flux, tile blowout, burst-pipe stamps,
   pest pressure and perennial legacy are implemented with real callers. The

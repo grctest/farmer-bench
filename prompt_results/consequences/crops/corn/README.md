@@ -43,6 +43,17 @@ However, an unharvested corn stand is not priced into next-year fitness, and a m
 terminated for free or harvested in a later year, so the neglect cost is weaker than the design
 claims.
 
+### Enhancement pass
+
+- Overall verdict: **Partially functional -> Partially functional** (unchanged; no new Critical or
+  High blocker found, the core loop remains reachable).
+- Finding counts: **4 confirmed / 2 corrected / 0 invalidated / 1 new** (see
+  `findings-and-fixes.md#Enhancement pass summary`).
+- Material deltas: C-04 undercounts the continuous-corn streak rather than resetting it; C-06 is
+  also wrong about the hot-day count (`HEAT_DOME_REQUIRED_HOT_DAYS = 1`); C-02's window fix must
+  live in the zoned harvest path because `createZonedHarvestWorkOrder` returns before the gate and
+  the warning. No runtime probe was run.
+
 ## Coverage matrix verdict
 
 | Dimension | Verdict |
@@ -70,3 +81,7 @@ claims.
   partial where unproven.
 - Catalog provenance for corn is `confidence: low` for calendar, GDD, seeding and economics, so the
   magnitudes are estimates rather than calibrated truth.
+- Standard-mode fields carry opening zones, so harvest bookings take the zoned path
+  (`registry-work-order-harvest.ts:263-265`). The whole-field harvest settlement traces in this
+  report (moisture/shatter/delay) therefore describe the legacy path; the zoned path's narrower
+  settlement is filed in detail as NEW-01 in the dry-bean report of this batch.

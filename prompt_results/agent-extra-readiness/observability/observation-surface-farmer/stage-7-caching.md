@@ -7,7 +7,7 @@ Does `cachedObservation` return a fresh slice each phase, or can a stale snapsho
 | Check | Result | Evidence | Class |
 | --- | --- | --- | --- |
 | cache keyed by state identity | Pass | `WeakMap<FarmState, ...>` `observe.ts:699` | source-verified |
-| secondary key covers options | Pass | `observationCacheKey` `observe.ts:703-730` (seed, yesterday, systems, nav, rounds, full transcript) | source-verified |
+| secondary key covers options | Partial | `observationCacheKey` `observe.ts:703-730` (seed, yesterday, systems, nav, rounds, transcript entries by tick/round/errorCode/toolCalls - `phase`/`promptFingerprint` omitted, NEW-01) | source-verified |
 | bounded eviction | Pass | `OBSERVATION_CACHE_LIMIT = 16`, FIFO `observe.ts:700,751-755` | source-verified |
 | live caller | Pass | `providers/prompt.ts:518` | source-verified |
 | stale reuse across a mutation | Cannot occur if callers replace state | engine contract returns replacement `FarmState` (`lat.md/tools.md` Dispatcher sessions) | source-verified (contract) |

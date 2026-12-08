@@ -31,7 +31,7 @@ Does a fixed-seed 365-day year reconcile seed/plugs, nutrients, protection, cutt
 
 ## Source-derived economics (arithmetic, not a runtime result)
 For one acre, four cuts:
-- Cut labour ≈ 4 × $480 = **$1,920**; cooler operating ≈ (1100¢/day) × ~365 ≈ **$4,015**; cooler capital **$4,000**; seed/plug, N/P/K, protection, packaging, freight extra.
+- Cut labour ≈ 4 × $480 = **$1,920** (catalog basis; the fallback charge is ~$720/ac/cut when no worker posting exists, see CF-ECON-01); cooler operating ≈ (1,710¢/day) × ~365 ≈ **$6,242** (900×1.65 + 200×1.125 at the 3.5 °C/92.5% RH setpoints; the bare 1,100¢/day base understates it); cooler capital **$4,000**; seed/plug, N/P/K, protection, packaging, freight extra.
 - Maximum florist revenue = demand cap (≤480 bunches) × ~$6.50/bunch ≈ **≤ $3,120** (before grade haircuts and premium %), and lower in most seeds because the cap is seed-derived in 120–480.
 - Even at the cap, revenue ≤ costs before any cull disposal. Output above the cap (up to 12,000/ac ceiling) must go to the −60% cull outlet or paid disposal.
 - Conclusion: the enterprise is **structurally loss-making at ≥1 acre** with the published constants. This is a design-scale mismatch, not a code bug.

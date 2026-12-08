@@ -8,7 +8,11 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged; a new Critical capacity finding was added).
+
+### Enhancement pass
+
+5 findings confirmed (MP-M1, MP-M2, MP-L1, MP-L2, MP-L3), 0 corrected, 0 invalidated, 1 new (NEW-01: the parlor session counter never releases, capping a herd at 6 milked cows per day). Runtime not re-probed.
 
 - **Technical support**: catalog identity and prices, buy/lease, the dairy parlor prerequisite, stall/session capacity, worker specialty and hours, parlor-condition yield factor, calibration debit, mastitis/SCC/withdrawal/tank gates, per-cow milk persistence, wear/breakdown/repair, lay-up and auction are wired. Gaps are the missing consolidated parlour-crew observation, no frozen-water/icy-approach gate for winter milking, and prompt drift about the housing cap and milking hours.
 - **Economic viability**: **Not verifiable from source.** No 365-day run was performed.

@@ -1,11 +1,12 @@
 # Findings and fixes — cherry orchard block
 
-Counts: **Critical 0 · High 0 · Medium 2 · Low 4**. Evidence classes are per finding.
+Counts: **Critical 0 · High 0 · Medium 2 · Low 4** (original). After the enhancement pass:
+**Critical 0 · High 0 · Medium 1 · Low 5** (CH-A re-graded). Evidence classes are per finding.
 Runtime not re-probed; all findings are source-derived.
 
 ---
 
-## CH-A (Medium) · Profile `chillHours` is dead data
+## CH-A (Medium -> Low) · Profile `chillHours` is dead data
 - **Evidence:** source-verified.
 - **Where:** `src/farmbench/engine/perennial-blocks.ts:85-171` (`chillHours`, cherry 1000 at `:136`).
   Grep shows no reader: the only chilling-hour consumers are annual-stand paths
@@ -19,6 +20,10 @@ Runtime not re-probed; all findings are source-derived.
   deferred bearing date; a normal-chill year is unchanged.
 - **Negative regression:** with the field removed/consumed, no other profile's yield or
   establishment value changes (compare before/after for apple, grape, peach, strawberry).
+- **Corrected:** re-graded Medium -> Low. `chillHours` is internal profile data, not an advertised
+  capability: `get_perennial_profiles` (`registry/perennial-blocks.ts:468-512`) does not expose it
+  and grep over `src` finds only the five profile definitions. It is localized schema drift, not
+  material agent friction.
 
 ---
 
@@ -39,6 +44,12 @@ Runtime not re-probed; all findings are source-derived.
   exactly, and the `equipment` residual equals the accumulated write-down.
 - **Negative regression:** a fresh block removed the same tick returns exactly the establishment
   cash (no mint, no leak), and non-perennial structures keep their existing wear.
+- **Re-verified:** `structure-wear-night.ts:24-32` wears every `state.structures` entry, including
+  `PERENNIAL-*`; `machinery.ts:521-533` recomputes resale from the basis; `scoring.ts:277-298,584-590`
+  sums the full basis and offsets it in `environmentalQuality`; `removeBlock:1206-1213,1236-1248`
+  credits the worn resale (source-verified).
+- **Cross-report:** this is the canonical finding for the area. The apple-orchard audit's L-08
+  claims no code wears PERENNIAL structures and is **invalidated** - do not apply its fix.
 
 ---
 
@@ -53,6 +64,8 @@ Runtime not re-probed; all findings are source-derived.
 - **Positive regression:** second prune in the same dormant season is rejected
   `PRECONDITION_FAILED`; the next season's prune succeeds.
 - **Negative regression:** prune day 360 Y then day 10 Y+1 with the new guard: only one charge.
+- **Re-verified:** `perennial-blocks.ts:443-448` and the matching `:1286` unpruned penalty
+  (source-verified). The apple-orchard audit reports the same defect as M-01; one shared fix.
 
 ---
 
@@ -65,6 +78,7 @@ Runtime not re-probed; all findings are source-derived.
   against `bearingAgeYears*365`.
 - **Positive regression:** early-day harvest in the fifth year is `NOT_BEARING` until the exact anniversary.
 - **Negative regression:** a block established on day 1 still bears exactly at the documented age.
+- **Re-verified:** `perennial-blocks.ts:863-870` (source-verified).
 
 ---
 
@@ -76,6 +90,10 @@ Runtime not re-probed; all findings are source-derived.
 - **Fix:** include bearing-age check; return a wait/NAV hint (or `prune`/`thin` next year) when juvenile.
 - **Positive regression:** a 2-year cherry block reports a non-harvest next tool.
 - **Negative regression:** a bearing block still reports harvest.
+- **Re-verified:** `perennial-blocks.ts:1360-1365` (source-verified).
+- **Improved fix:** also gate on the care window - in summer the same branch suggests
+  `prune_perennial_block`, which rejects `PRECONDITION_FAILED` outside the dormant window. Pick the
+  next tool from (window open, bearing age, not-done-this-year), not just the year stamps.
 
 ---
 
@@ -89,3 +107,27 @@ Runtime not re-probed; all findings are source-derived.
   reject before minting if it cannot.
 - **Positive regression:** harvesting a year that carries a skip replaces the marker with the real score.
 - **Negative regression:** an advisory-only record still cannot consume the year's real slot.
+- **Re-verified:** `recordBlockYield:575-583` returns state unchanged on a same-year skipped marker;
+  `harvestBlock:911` ignores the return value (source-verified).
+
+---
+
+## New findings (enhancement pass)
+
+None. Re-reading the block engine around every cited symbol produced no additional defect that met
+the evidence standard; the window-gating gap on `nextTool` was folded into CH-D's improved fix.
+
+## Enhancement pass summary
+
+| ID | Severity | Disposition |
+| --- | --- | --- |
+| CH-A | Medium -> Low | Corrected (severity) |
+| CH-06 | Medium | Confirmed (canonical; supersedes apple L-08) |
+| CH-B | Low | Confirmed (duplicate of apple M-01) |
+| CH-C | Low | Confirmed |
+| CH-D | Low | Confirmed (fix improved) |
+| CH-E | Low | Confirmed |
+
+Counts: **5 confirmed / 1 corrected / 0 invalidated / 0 new**.
+Cross-report fix collisions: CH-B = apple M-01; CH-06 conflicts with (and supersedes) apple L-08;
+CH-A = apple NEW-01.

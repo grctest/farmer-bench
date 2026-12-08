@@ -20,6 +20,14 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
   storage/service charge, so the "price of waiting" is zero; the default haircut can only fire
   from pre-seeded state.
 
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
+- Re-verified against current source (no probe): 5 confirmed, 0 corrected, 0 invalidated,
+  1 new (NEW-01, High: moisture-spec deliveries violate the forward-contract invariant).
+- The fee helper is still uncalled and the buyer-default marker still has no writer; the
+  collection-delay branch is still dead at a 0 recovery rate.
+
 ## Deliverables
 
 | File | Stage |
@@ -42,4 +50,4 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
 
 ## Finding counts
 
-Critical 0 · High 2 · Medium 2 · Low 1
+Critical 0 · High 2 · Medium 2 · Low 1 (original) -> Critical 0 · High 3 · Medium 2 · Low 1 (enhanced, +NEW-01).

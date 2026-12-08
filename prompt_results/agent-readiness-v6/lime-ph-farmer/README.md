@@ -10,6 +10,8 @@ horizon 365 days. Runtime behavior: **not re-probed** (source-only audit).
 
 **Partially functional.**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
 - Technical support: soil testing, per-zone lime recommendation, lime ordering and a
   spreader-gated `apply_lime` work order exist and mutate persisted soil pH
   (`applyLime`, `soil.ts:719`; `applyLimeWorkOrder`, `crop-operations.ts:639`). pH feeds
@@ -18,6 +20,8 @@ horizon 365 days. Runtime behavior: **not re-probed** (source-only audit).
   `PAYBACK_BEYOND_HORIZON` disclosure (`soil-grading.ts:443`).
 - Economic result: **not established.** No 365-day run; lime payback cannot be proven from
   source.
+
+Enhancement pass: 5 confirmed (LP-01..LP-05), 0 corrected, 0 invalidated, 1 new (NEW-01, Medium - lime inventory over-booking). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage documents
 
@@ -31,5 +35,5 @@ horizon 365 days. Runtime behavior: **not re-probed** (source-only audit).
 | 6 Cost control | [stage-6-cost-control.md](stage-6-cost-control.md) | Partially functional -- budget is caller-authored |
 | 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) -- 0 Critical, 0 High, 2 Medium, 3 Low.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) -- 0 Critical, 0 High, 3 Medium (LP-01, LP-02, NEW-01), 3 Low.
 Verification: [verification.md](verification.md).

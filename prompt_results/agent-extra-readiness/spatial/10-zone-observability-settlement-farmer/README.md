@@ -2,7 +2,7 @@
 
 Lens: zonal crop lifecycle and per-zone settlement settle each planted zone exactly once.
 
-- **Overall verdict: Partially functional.** Per-zone planting, advancing and harvesting are
+- **Overall verdict: Partially functional (original verdict -> enhanced verdict: Partially functional, unchanged).** Per-zone planting, advancing and harvesting are
   real engine mutations, `advanceAllZones` advances each planted zone exactly once per tick, and
   `applyZoneCompletion` is idempotent. The weak seam is harvest settlement: when a zone is not
   ready or is PHI-blocked at commit time, `applyZoneDECommit` returns state unchanged while the
@@ -35,3 +35,15 @@ zones enabled.
 | 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Evidence log: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **4 confirmed, 1 corrected,
+0 invalidated, 2 new** (F10-01 corrected with extended scope; NEW-01 lot-id collision; NEW-02
+zoned harvest bypasses grain settlement). The overall verdict is unchanged.
+
+Stale-reference correction: the Evidence setup note says `gridTickEnabled` returns false for
+`standard`; current source has no ruleset check - `gridTickEnabled` is true whenever a field
+carries both a grid ref and zones (`grid-tick.ts:328-332`), and `RulesetId` is only
+`realism_v1` (`state/advanced-systems-state.ts:15`). The `SPATIAL_DEFAULTS` observation was
+right; the "false for standard" clause is not (source-verified).

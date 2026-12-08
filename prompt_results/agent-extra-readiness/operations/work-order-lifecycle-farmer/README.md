@@ -8,8 +8,12 @@ diversified farm", horizon 365 days. No dispatcher probe was run (not authorized
 
 ## Overall verdict
 
-**Partially functional.** The status and operation vocabularies are authoritative, the
-transition table is closed at terminal states, every status write routes through
+**Partially functional** -> **Partially functional** (unchanged)
+
+### Enhancement pass
+Re-verified the three findings against current source: 2 confirmed, 1 corrected (F03-2 now counts four terminal-set copies, not three), 0 invalidated, 1 new (Medium: three tool paths write `status: 'complete'` directly, bypassing `completeWorkOrder`). Counts: 2/1/0/1. The original verdict stands.
+
+The status and operation vocabularies are authoritative, the transition table is closed at terminal states, every status write routes through
 `assertTransition`, and `completeWorkOrder` settles idempotently. One agent-reachable fault
 remains: `completeWorkOrder` throws a raw `TypeError` when progress is below 100%, which the
 tool boundary classifies as a harness fault instead of a clean domain error.

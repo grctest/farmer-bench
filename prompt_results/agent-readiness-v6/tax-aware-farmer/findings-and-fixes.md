@@ -7,13 +7,15 @@ Ranked. Source-verified. No runtime probe was run.
 | Severity | Count |
 |----------|-------|
 | Critical | 0 |
-| High | 0 |
-| Medium | 3 |
-| Low | 3 |
+| High | 1 |
+| Medium | 2 |
+| Low | 5 |
+
+Enhancement pass: confirmed 4, corrected 2, invalidated 0, new 2.
 
 ---
 
-## TX-51-A
+## TX-51-A (Medium - confirmed)
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -31,10 +33,12 @@ Ranked. Source-verified. No runtime probe was run.
 - **Positive regression:** pay 10,000 cents estimated tax, then `get_tax_forms`; assert
   `prepaidCents` is 10,000 and `balanceDueCents` falls by 10,000.
 - **Negative regression:** buy prepaid diesel; assert `get_tax_forms` prepaid is unchanged.
+- **Re-verified:** `src/farmbench/engine/tax.ts:324-327` still reads `prepaid_expenses`; `finance-tax.ts:115,129,270` still post/track/apply `prepaid_taxes`/`taxPrepaidCents` (source-verified).
+- **Fix assessment:** valid as written. It does not address the separate `Math.min(prepaidCents, incomeCents)` clamp at `tax.ts:333`, tracked as NEW-01.
 
 ---
 
-## TX-51-B
+## TX-51-B (Medium - confirmed)
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -50,12 +54,14 @@ Ranked. Source-verified. No runtime probe was run.
   unpaid remainder stays in `taxes_payable` with a `property_tax` failure candidate.
 - **Negative regression:** with sufficient cash, assert the installment posts once and
   `propertyTaxInstallmentsPaid` increments.
+- **Re-verified:** `property-tax.ts:119-148` computes the shortfall from cash + line but posts the full installment; `obligations-night.ts:547-558` records the candidate after the post (source-verified).
+- **Fix assessment:** valid. Minor gap: the failure candidate records `amountCents: paymentDueCents` (obligations-night.ts:555), not the unpaid shortfall, so a downstream handler that treats `amountCents` as the debt would overstate it. Record `shortfallCents` as the amount.
 
 ---
 
-## TX-51-C
+## TX-51-C (Medium -> High)
 
-- **Severity:** Medium
+- **Severity:** High (re-graded: economically exploitable tax shield)
 - **Evidence class:** source-verified
 - **File/symbol:** `src/farmbench/engine/tax.ts#measuredTaxIncomeCents` (87-105),
   `#postLandSaleGain` (890-971)
@@ -69,10 +75,13 @@ Ranked. Source-verified. No runtime probe was run.
 - **Positive regression:** sell a parcel above basis; assert tax due increases by the gain times the
   capital-gains rate.
 - **Negative regression:** sell at a loss; assert no tax increase and no negative income.
+- **Re-verified:** `tax.ts:87-105` still lists only the five ordinary income accounts (plus patronage); `tax.ts:920-936` and `1002-1018` still debit `other_income` and credit `capital_gains`; `capitalGainsAccountCents` (`tax.ts:865-868`) has no consumer outside `tax.ts` (source-verified).
+- **Re-grade rationale:** the posting does not merely record the gain - it debits `other_income`, removing an amount that would otherwise be taxed at the 20% rate, and parks it in an account no tax computation reads. Every land or basis-recorded equipment sale therefore reduces tax due by 20% of the gain, which is economically exploitable. Medium understated this.
+- **Collision:** TX-51-F's proposed fix feeds more gains into this untaxed account; fix TX-51-C first or the two fixes compound the shield.
 
 ---
 
-## TX-51-D
+## TX-51-D (Low - confirmed)
 
 - **Severity:** Low
 - **Evidence class:** source-verified
@@ -86,10 +95,11 @@ Ranked. Source-verified. No runtime probe was run.
 - **Positive regression:** `set_tax_election assetClass=equipment` persists
   `tax_election:<year>:equipment` and the next `taxElectionState` reports the equipment life.
 - **Negative regression:** a second election in the same year returns `ALREADY_ELECTED`.
+- **Re-verified:** `finance-tax.ts:144-190` calls `applyTaxElection`; `tax.ts:202-205` and `253-260` still push the caller values to `ignoredArgs` (source-verified). The prompt's TAX-01 "High, no mutation" note is stale; the residual is the ignored-args gap only, so Low stands.
 
 ---
 
-## TX-51-E
+## TX-51-E (Low - confirmed)
 
 - **Severity:** Low
 - **Evidence class:** source-verified
@@ -103,10 +113,11 @@ Ranked. Source-verified. No runtime probe was run.
 - **Positive regression:** if wired, deferring income reduces the current-year tax due and raises
   next year's.
 - **Negative regression:** the response field never changes the posted tax.
+- **Re-verified:** `deferIncome` has zero callers; `deferredIncomePosition` is called only from `finance-tax.ts:283` (source-verified).
 
 ---
 
-## TX-51-F
+## TX-51-F (Low - corrected)
 
 - **Severity:** Low
 - **Evidence class:** source-verified
@@ -119,3 +130,47 @@ Ranked. Source-verified. No runtime probe was run.
 - **Positive regression:** sell an asset with a recorded basis; assert a capital-gain marker posts.
 - **Negative regression:** sell an asset with no basis; assert either a full-gain posting or a
   visible notice, never a silent skip.
+- **Re-verified:** the skip is still at `tax.ts:1068-1069` inside `applyPendingAssetSaleGains` (`:1054-1083`) (source-verified).
+- **Consequence corrected:** the sale posting credits `other_income` with the gain (`machinery.ts:1523-1531`, `structures.ts:229`), and `measuredTaxIncomeCents` includes `other_income`. When the basis is missing the reclassification never runs, so the gain stays in ordinary income and **is** taxed at 20%. The basis-present path is the one that removes it to the untaxed `capital_gains` account. The original "gain escapes tax" claim is therefore inverted.
+- **Improved fix:** do not post basis-less gains to `capital_gains` while TX-51-C is open - that would increase the untaxed shield. Emit a `BASIS_MISSING` notice on the order/result and leave the gain in `other_income`; after TX-51-C is fixed, treat the full credit as gain. The land analogue `applyPendingLandSaleGains` has the same skip at `tax.ts:1107`.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 (Low) - tax-form readout clamps prepaid to income, filing does not
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/tax.ts#stateDerivedTaxPosition` (333); `src/farmbench/tools/registry/finance-tax.ts#file_tax_return` (270-273)
+- **Why:** the readout passes `Math.min(prepaidCents, incomeCents)` into `taxFormReadout`, but the filing computes `payable = max(0, due - taxPrepaidCents)` and `refund = max(0, taxPrepaidCents - due)` from the unclamped prepayment. When prepaid exceeds income (a deliberate overpayment), `get_tax_forms` understates `prepaidCents` and `refundCents` and can show a balance due that filing will not charge. The agent sees a worse position than it has.
+- **Exact fix:** pass the full prepaid amount to `taxFormReadout` (the readout already floors `balanceDueCents`/`refundCents` at 0); keep `prepaidTaxCents` as the clamp only where a cash-basis taxable-income figure is wanted.
+- **Positive regression:** income 10,000c, prepaid 5,000c; assert `get_tax_forms` reports prepaid 5,000 and the same refund `file_tax_return` would grant.
+- **Negative regression:** prepaid below income keeps today's readout exactly.
+
+## NEW-02 (Low) - year-end extension duplicates the taxable-income account list
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/tax.ts#postYearEndTaxExtension` (642-650) vs `#measuredTaxIncomeCents` (87-105)
+- **Why:** the extension memo re-implements the income sum inline (five account balances plus patronage) instead of calling `measuredTaxIncomeCents`. Two copies will drift: adding an income account to one silently changes the extension threshold but not the filing base (or vice versa). The inline copy also omits the `Math.max(0, ...)` clamp, so a negative `other_income` balance can offset other income in one place and not the other.
+- **Exact fix:** call `measuredTaxIncomeCents(state)` in `postYearEndTaxExtension` and compare it to `TAX_FILING_THRESHOLD_CENTS`.
+- **Positive regression:** an income account added to `measuredTaxIncomeCents` changes both the filing and extension decisions in one edit.
+- **Negative regression:** for current accounts the extension threshold decision is byte-identical to today.
+
+---
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+| --- | --- |
+| TX-51-A | Confirmed (Medium) |
+| TX-51-B | Confirmed (Medium); fix valid with a shortfall-amount note |
+| TX-51-C | Corrected severity (Medium -> High); fix valid |
+| TX-51-D | Confirmed (Low) |
+| TX-51-E | Confirmed (Low) |
+| TX-51-F | Corrected (consequence inverted; fix re-targeted) |
+| NEW-01 | New (Low) |
+| NEW-02 | New (Low) |
+
+No finding was invalidated. Collisions to respect when applying fixes: TX-51-C before TX-51-F (both touch the `capital_gains` bucket), and TX-51-A together with NEW-01 (both edit `stateDerivedTaxPosition`).

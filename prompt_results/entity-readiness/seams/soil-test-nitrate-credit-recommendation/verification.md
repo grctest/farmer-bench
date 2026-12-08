@@ -53,3 +53,34 @@ grep -n '^export function' src/farmbench/engine/soil-test.ts src/farmbench/engin
 
 No `lat.md/` change (reports only). `lat check` not run: the brief forbids the
 lat CLI and it is not installed.
+
+## Enhancement pass
+
+Re-verified from current source (seed 42 setup unchanged; runtime not
+re-probed):
+
+- F1: `soil-test.ts:783-786` (measurement), `:551-555` (settlement mutation),
+  `soil.ts:777-785` (flux raises the nitrate pool).
+- F2: `observe.ts:764-773`, `registry-work-orders.ts:1449-1464`,
+  `soil-test.ts:545-549`, `nutrient-timing.ts:129-139`.
+- F3: `field-work.ts:1143-1207`.
+- F4: `field-work.ts:1218-1234`, `:1258-1261`.
+- F5: `yield.ts:17-33`.
+- NEW-01: `field-work.ts:1242-1288` (immediate application without a
+  settlement marker) vs `soil-test.ts:538-543` (marker-only skip); reachability
+  bounded by `soil-test.ts:398-402` (turnaround is at least one day).
+
+Could not verify: runtime yield/value impact of F1 (no probe), and whether every
+fertiliser route uses the same credited-rate check. Source-verified facts only.
+
+Queries/reads used: `grep` for `soilTestNitrateCredit`,
+`filedSoilTestForYear|latestCompletedSoilTest|soilTestNitrateCredit\(`;
+direct reads of `soil-test.ts:300-599,760-889`,
+`field-work.ts:1014-1293`, `observe.ts:750-804`,
+`registry-work-orders.ts:1420-1509`, `nutrient-recommendations.ts:580-689`,
+`nutrient-timing.ts:110-139`, `yield.ts:1-45`, `soil.ts:740-809`,
+`strip-trials.ts:310-349`. No bash, no test/harness/lat CLI run.
+
+Evidence-class summary for the enhancement pass: source-verified - all five
+re-verifications and NEW-01; committed-artifact - none; runtime-probed - none;
+historical - none.

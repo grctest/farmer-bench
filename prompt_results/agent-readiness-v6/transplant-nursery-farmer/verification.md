@@ -35,3 +35,20 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed):
+
+- **F102-N1 (Confirmed, Medium)** - `crop-completion.ts:999` still nullish-coalesces `establishmentBonusPct ?? transplantBonusPct ?? 0`, and `:1233` still persists `establishmentBonusPct: 0` at harvest; the readout mirrors it at `observe-views.ts:582`. A second-cycle transplant premium is still masked.
+- **F102-L1 (Confirmed, Low)** - `transplants.ts:342-351` still floors the weather factor at 0.9; weather cannot kill a batch.
+- **F102-L2 (Confirmed, Low)** - expired alert still points at `raise_transplants` (`transplants.ts:504-525`) while `raiseTransplants` prunes expired batches (`:263-266`).
+- **F102-L3 (Confirmed, Low)** - `advanceTransplantNight` still returns batches unchanged when the nursery has no `greenhouseClimate` (`transplants.ts:443-446`).
+- **F102-01 prior High (Confirmed resolved)** - `healthPct` exists (`transplants.ts:82`), the health factor reaches stand population in both paths (`crop-completion.ts:922-934`, `crop-zone-commit.ts:270-279`), and 0 health yields factor 0 (`:214-220`).
+- **NEW-01 (New, Medium)** - zone settlement reads the transplant bonus as a percentage (`crop-zone-commit.ts:280-287`) while the handler stores a fraction (`crop-animal-expansion.ts:1009-1012`; unit set at `transplants.ts:402-409`, bounded `0..0.05` at `invariants-foundation.ts:95-98`), so the zone-path premium is applied at 1/100 strength.
+
+What could not be re-verified: any runtime behaviour (no dispatcher probe, `bun test`, check chain, model provider or lat CLI), the 365-day economics, and the exported schema of `raise_transplants`.
+
+Queries used in this pass: `establishmentBonusPct|transplantBonusPct|transplantHealth` over `src/farmbench/**/*.ts`; `restoreTransplantBatchAfterAbandonedPlanting|clearTransplantFieldMarkers`; `advanceTransplantNight|transplantAlerts`; `transplantHealthFactor` in `crop-zone-commit.ts`.
+
+Evidence-class summary: every enhancement claim is **source-verified** (file:line); none is committed-artifact, runtime-probed or historical. Runtime remains "not re-probed".

@@ -35,5 +35,6 @@ catalog rather than caller economics. Caller-forged ids are rejected.
 ## Verdict
 
 **Fully functional** for exposure, reachability and forged-id/price rejection. One Low schema-alias
-gap is recorded (SMP-06): the handler accepts `sensor`/`sensor_id` (`info-economy.ts:281`) but the
-generated closed schema only lists `sensorId`.
+gap is recorded (SMP-06): the handler accepts `sensor` (`info-economy.ts:281`) but the generated
+closed schema only lists `sensorId`; `sensor_id` is mirrored to `sensorId` by
+`normalizeToolArgKeys` before validation (`runner/tool-validation.ts:110`).

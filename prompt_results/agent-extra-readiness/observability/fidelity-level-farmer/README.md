@@ -8,10 +8,12 @@ Lens: do full/noisy/delayed/missing views change only what the model sees, keepi
 
 ## Overall verdict
 
-**Partially functional.** The view-only boundary holds: `applyObservability` and `applyAgentObservability` are pure functions that never receive or mutate `FarmState`, they are applied only to prompt views and read-tool results, and `full` returns the input untouched. The levels do what the docs say for the main observation (noisy rescales values, delayed withholds current-day records, missing drops records and republishes the main counts). The fidelity is not fully trustworthy because the generalized read projection (`applyAgentObservability`) explicitly leaves sibling totals untouched after dropping records, its delayed mode does not filter nested current-day records, and `missing` is not selectable through the scenario-library path.
+**Partially functional -> Partially functional (unchanged by the enhancement pass).** The view-only boundary holds: `applyObservability` and `applyAgentObservability` are pure functions that never receive or mutate `FarmState`, they are applied only to prompt views and read-tool results, and `full` returns the input untouched. The levels do what the docs say for the main observation (noisy rescales values, delayed withholds current-day records, missing drops records and republishes the main counts). The fidelity is not fully trustworthy because the generalized read projection (`applyAgentObservability`) explicitly leaves sibling totals untouched after dropping records, its delayed mode does not filter nested current-day records, and `missing` is not selectable through the scenario-library path.
 
 Technical result: perturbation is view-only, but "missing" can desync counts and "delayed" can leak.
 Economic result: not measured; settlement is unchanged by construction.
+
+Enhancement pass: all four original findings re-derived from current source and confirmed (F-10-04 with a precision note); 0 corrected, 0 invalidated, 2 new Low findings (delayed leaves the current-day transcript visible; hard-coded 365 in delayed day arithmetic). Counts: 4 confirmed / 0 corrected / 0 invalidated / 2 new. Runtime not re-probed.
 
 ## Document index
 

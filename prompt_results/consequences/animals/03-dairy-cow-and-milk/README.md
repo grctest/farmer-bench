@@ -23,7 +23,7 @@ runtime-probed (none), historical (prior-audit only).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
 
 - **Technical support: Partial.** Milking cadence, SCC/mastitis, tank physics, dump share,
   the single milk-outlet gate, HPAI milk hold and the sale/ledger paths are implemented
@@ -34,6 +34,14 @@ runtime-probed (none), historical (prior-audit only).
   (`livestock-tick.ts:632-659`), and livestock scores at a 0.85 forced haircut
   (`scoring.ts:798`). But no dairy herd is seeded at opening, and a herd's SCC can decay
   without a paid treatment.
+
+## Enhancement pass
+
+Re-verified the 2 findings against current source: 1 confirmed (F-01), 1 corrected
+(F-02, incomplete scope), 0 invalidated, 0 new. The verdict is unchanged. F-01 is the
+same shared disposal-compounding fix as `01-beef-cow-calf` and `02-feedlot-cattle`
+F-01, owned once by `finance/lifecycle-night.ts`; the additional defects in that
+settlement are NEW-01/NEW-02 in the beef report.
 
 ## Coverage caveats
 

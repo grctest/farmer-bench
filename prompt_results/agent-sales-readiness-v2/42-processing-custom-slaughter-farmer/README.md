@@ -8,6 +8,8 @@ Entity: a processor-linked livestock farm that ships animals with `send_to_proce
 
 Fixed setup for anything stated: seed 42 (brief default; the persona suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days. The documented capacity-booking defect (F42-1) is a proposed probe, not an executed one.
 
+**Enhancement pass:** 3 confirmed (F42-2, F42-3, F42-4), 2 corrected (F42-1 mechanism details, F42-5 premise; severities unchanged), 0 invalidated, 1 new (NEW-01). All claims re-derived from current source; runtime still not re-probed.
+
 ## Files
 
 - [stage-1-2-orientation-and-send-tool.md](stage-1-2-orientation-and-send-tool.md)

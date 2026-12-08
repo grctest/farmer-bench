@@ -10,7 +10,7 @@ Textured water holding should change yield and therefore profit: a sandy field d
 
 - The ET-deficit path converts actual vs potential ET into a yield factor, and actual ET depends on the soil's stored water, which is texture-bounded.
 - `soilClassYieldMultiplier` is applied at planting (`src/farmbench/engine/crop-completion.ts:810`) so the inherent class ceiling reaches yield potential.
-- Harvest settlement applies `soilGradingQualityFactor` including compaction and lime drag.
+- Whole-field harvest settlement applies `soilGradingQualityFactor` including compaction and lime drag (`src/farmbench/engine/crop-completion-harvest.ts:699`); zoned harvest does not (`src/farmbench/engine/crop-zones.ts:991-1216`), so the drag is absent on the default zoned path.
 - Fixed-seed runs are deterministic, so two textures can be compared.
 
 ## What is broken or missing for an AI agent

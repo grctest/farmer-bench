@@ -32,3 +32,6 @@ the clearing result against cash and parcel state.
 
 Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days;
 runtime **not re-probed**.
+
+## Enhancement pass
+Verdict unchanged: **Fully functional** -> **Fully functional**. Re-verified: 4 confirmed (LA-1, LA-3, LA-4, LA-5), 1 corrected (LA-2 - sale lots gate on the catalog reserve and the two tools disagree on `engine*CentsPerAcre` semantics), 0 invalidated, 2 new (NEW-01 catalog land lots never reach `buildObservation`; NEW-02 not-yet-open lots are labelled `open`). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

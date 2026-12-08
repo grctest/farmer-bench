@@ -41,4 +41,10 @@ opening scenario "standard diversified farm", horizon 365 days. Runtime behaviou
 
 ## Finding counts
 
-Critical 0 - High 1 - Medium 3 - Low 5 (9 total).
+Critical 0 - High 1 -> 2 - Medium 3 -> 3 - Low 5 (9 original, 10 after enhancement).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Overall verdict: **Partially functional -> Partially functional** (unchanged). Technical support: Supported with defects (unchanged); economic result: Not established (unchanged).
+
+Findings: 7 confirmed / 2 corrected / 0 invalidated / 1 new. WLD-RABBIT-01 re-graded Medium -> High to match the identical defect in the crow/deer/goose reports, and NEW-01 adds the 79-day band/window mismatch. See `findings-and-fixes.md#Enhancement pass summary` and the appended section in `verification.md`.

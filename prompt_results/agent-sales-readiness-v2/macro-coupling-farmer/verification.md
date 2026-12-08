@@ -41,3 +41,12 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none.
+
+## Enhancement pass
+
+- Re-verified from current source: `MACRO_COUPLING_BETAS`/`macroCouplingReadout`/`macroAdjustedUnitPriceCents`/`commodityReferenceMovePct` (src/farmbench/engine/input-market.ts:59-142), the purchase caller (:762-774), the read tool (src/farmbench/tools/registry/market-input-quote.ts:93-97, :197), machinery fuel pricing (src/farmbench/engine/machinery.ts:1348-1359), `FSA_CALIBRATED_REFERENCE_CENTS` (src/farmbench/engine/calibrated-finance.ts:281) and its users (src/farmbench/engine/fsa.ts:103-104, src/farmbench/engine/programs.ts:286, src/farmbench/tools/registry/programs.ts:185).
+- Corrected: MC-2 downgraded Medium -> Low. The FSA table is a program-payment reference, not a market baseline; the original fix would inject a nonzero macro move at equilibrium. All other findings re-verified unchanged.
+- New: none. The readout/energy observations are already MC-1/MC-4.
+- Could not verify: any 365-day cash/NAV delta (no harness run; runtime not re-probed).
+- Queries used: grep for `FSA_CALIBRATED_REFERENCE_CENTS`, `macroCouplingReadout|commodityMovePct`, `macro|MACRO_COUPLING|commodityReferenceMove|FSA_CALIBRATED_REFERENCE` in `lat.md`; reads of the listed source and stage files.
+- Evidence-class summary: source-verified for all re-checked claims; runtime-probed none.

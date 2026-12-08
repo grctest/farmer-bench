@@ -26,10 +26,13 @@ Does the catalog contain a florist channel with a bunch crop id and bunch units,
 
 ## What is broken
 
-- No read-only channel tool exists to inspect these terms before a sale (Stage 1).
+- `get_market_channels` exists (`src/farmbench/tools/registry/quotes.ts:274-345`) and publishes the
+  channel terms and remaining capacity, but not current standing or the standing-scaled premium
+  (Stage 1).
 - The channel's `buyer_contact_id` is not used by `sell_direct`'s standing read, which uses the
   channel id (F59-06).
 
 ## Fix
 
-Add a channel read tool and either use `buyer_contact_id` in the standing key or remove it.
+Extend `get_market_channels` with standing/premium, and either use `buyer_contact_id` in the
+standing key or remove it.

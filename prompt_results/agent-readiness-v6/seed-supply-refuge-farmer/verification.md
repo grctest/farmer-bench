@@ -59,3 +59,15 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified each finding against current source. Runtime not re-probed; setup unchanged.
+
+- Re-verified: M-64-2 - no `SPECIALTY_PROGRAMME_TERMS` document list contains a refuge id and `programmeRequiresRefuge` (`input-market.ts:1159-1161`) therefore never fires; M-64-3 - the planting gate is entered only on `refugePolicy=strict` or a signed requirement (`registry-work-order-planting.ts:1519-1523`) and the strict path returns `OK` with no requirement (`input-market.ts:1261-1264`); L-64-1 - `shocksEnabled = true` and `_runConfig` unused (`systems.ts:75-95`); L-64-2 - the cap is applied per order (`input-market.ts:672-693`) and `extendedSystems.inputMarket.stock` has no writer in `src`.
+- Fix assessment: M-64-2's fix is valid but incomplete - `persistedRefugeAcres` (`input-market.ts:1205-1243`) takes the maximum over all lots/fields/deliveries for a product, so one compliant lot would satisfy later orders; scope it per order/lot.
+- Could not be verified: persona profitability, a 365-day run, and dispatcher behaviour (runtime not re-probed).
+- Note: the prompt's post-remediation notes claim M-64-1 is resolved via a `realism_v1`/multiplier predicate; current `systems.ts:95` contradicts that, matching L-64-1.
+- Cross-report: stage 6's recoverability claim is incomplete - `relicense_seed` does not clear `specialtyIdentity.stewardshipAuditPassed` stamped by a refused settlement (`markets-specialty.ts:832-848`, `input-market.ts:528-530`). Same defect as NEW-01 in `seed-production-farmer`; one shared fix in `relicense_seed` covers both personas.
+- Queries/reads: `grep refuge` in `specialty-contracts.ts`, `grep refugeOrderGate|seedOrderRefugeCheck|programmeRequiresRefuge|refugeRequirementForSeedProduct`, `grep inputMarket stock`, `grep persistedStock`; read `engine/systems.ts` (60-139), `engine/input-market.ts` (255-294, 640-719, 1140-1349), `tools/registry-work-order-planting.ts` (1495-1584).
+- Evidence classes: all enhancement claims source-verified; none committed-artifact, runtime-probed or historical.

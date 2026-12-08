@@ -4,6 +4,8 @@ Agentic-readiness audit of FarmBench under the storage-quality lens: warm humid 
 
 Overall verdict: **Partially functional.**
 
+Verdict after enhancement pass: Partially functional -> Partially functional (unchanged). Enhancement pass counts: 3 confirmed, 1 corrected, 0 invalidated, 1 new (NEW-01, Medium); severity totals 0 Critical, 0 High, 2 Medium, 3 Low. Runtime not re-probed.
+
 Storage quality is real and consequential: the nightly engine rolls storage temperature and humidity from actual weather, `dryStorageSuitability` prices warm/humid/crystallizing conditions, residue and treatment withdrawals block harvest and stamp a hold on the lot, and graded lots settle through the buyer-channel gate. The loop has gaps: the `manage_bees storage` action accepts caller-supplied climate and broadcasts it to every colony with no infrastructure cost, the observation alert and the action disagree on default storage climate, and `honeyGrade` itself ignores temperature/humidity.
 
 Technical result: all seven stages are wired. Economic result: a fixed-seed 365-day profitability comparison was **not re-probed**.

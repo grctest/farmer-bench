@@ -21,4 +21,10 @@ Contract gate: `CONTRACT_DISCOUNTED_CROPS` includes `sugar_beet`
 unsigned non-strict crops (`:1082`).
 
 **Not fully verified:** that a `valueFactor` above 1 is capped to the same
-authority as a below-1 factor at final cash (see verification.md). **Verdict: pass with one open valuation question.**
+authority as a below-1 factor at final cash (see verification.md). [Enhanced:
+now traced - `settledLotPriceCents` pays at most
+`min(bookValuePerUnit, gradeAdjustedMarketPriceCents)` (`market-sale-paths.ts:687-690`);
+the above-quote branch needs a persisted `lot.settledValueFactor` that no writer
+sets, so the factor above 1 cannot lift cash above the grade-adjusted quote.
+The same branch would bypass the grade if ever populated (NEW-02).]
+**Verdict: pass with one open valuation question.**

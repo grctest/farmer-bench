@@ -18,6 +18,12 @@ It is **not fully functional** as the prompt describes it: three of the four nam
 
 **Economic viability:** *Not established.* No fixed-seed 365-day `corn_early` season was run. Source-derived arithmetic from catalog constants is positive at the ceiling (195 bu/ac x 460c = 89,700c/ac gross; 150 lb N x 55c = 8,250c; seed at the 1c floor = 33,500c; break-even ~37.4 bu/ac on seed+N), but that is an upper-bound calculation using the catalog ceiling and spot reference, not a realized result. `cumulativeQuality`, weather, price movement, fixed machinery cost and interest are unpriced in that arithmetic. The committed whole-farm reference year is not profitable, but it is not a `corn_early` result.
 
+## Enhancement pass
+
+- **Verdict:** Partially functional -> Partially functional (unchanged).
+- **Counts:** 19 findings - 18 confirmed, 0 corrected, 1 invalidated (F-11), 1 new (NEW-01, green snap unwired; canonical ID corn CR-F01).
+- Every finding was re-derived against current source; no runtime probe was authorised or performed.
+
 ## Stage matrix
 
 | # | Stage | Verdict | Key evidence |

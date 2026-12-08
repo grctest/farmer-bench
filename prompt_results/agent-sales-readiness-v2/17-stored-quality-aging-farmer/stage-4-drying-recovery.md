@@ -25,4 +25,4 @@ already aged before drying keeps its accumulated loss share even after the grade
 
 ## Verdict: Functional
 
-See F17-6 (low): drying regrades but does not reset the recorded storage-loss share.
+See F17-5 (low): drying regrades but does not reset the recorded storage-loss share.

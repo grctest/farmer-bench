@@ -7,7 +7,9 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+
+Enhancement pass: 5 findings re-verified (5 confirmed / 0 corrected / 0 invalidated / 0 new). The five findings (SB-01, SBT-02, SBT-03, SBT-04, SBT-05) still reproduce against current source; only line ranges drifted. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
 
 - **Technical support:** sugar beet is catalogued, plantable through the shared agronomy path across 1,550 C-days at a 4 C gate, harvestable through the crop-scoped `beet_defoliator_lifter`, storable in a clamp with Night rot/frost handling, and saleable by sugar/tare grade. The sucrose/tare grading, 0.75-1.2 value factor, clamp-condition multipliers and mandatory plow are live. Gaps: the >1 value factor cannot lift cash (SB-01), the dedicated co-op delivery tool refuses tonne lots, and the market quote unit defaults to bushel.
 - **Economic viability:** **not established.** The 35 t/ac x 4,800 c/t reference is a paper gross. Sugar percentage, tare, clamp rot and the plow duty move the realised figure, but no fixed-seed run was executed.

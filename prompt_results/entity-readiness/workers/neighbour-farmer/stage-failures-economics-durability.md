@@ -10,8 +10,8 @@
 |---|---|---|---|---|---|
 | 11 | Drift complaint | `recordDriftComplaint` persists debit + count | `respond_to_complaint`, donate, fair trade | `community.ts:827` | source-verified |
 | 11 | Standing collapse | `communityStandingBand` → hostile; terms multiplier rises | repair via donations/trades | `community.ts:132,150` | source-verified |
-| 11 | Hostile trade refusal | `trade_with_neighbour` standing gate | improve standing | `tools/registry/community.ts:859` | source-verified |
-| 11 | Unreturned borrowed machine | `share_equipment` leaves open loan; `return_equipment` required | return | `tools/registry/community.ts:1137,1267` | source-verified |
+| 11 | Hostile trade refusal | **[Corrected in enhancement pass]** no standing gate: `trade_with_neighbour` only checks id/kind/product/quantity (`tools/registry/community.ts:865-1131`); low standing worsens price | improve standing | `tools/registry/community.ts:865-1131` | source-verified |
+| 11 | Unreturned borrowed machine | `share_equipment` leaves open loan; `return_equipment` closes it, but no overdue penalty or Night sweep exists | return (voluntary) | `tools/registry/community.ts:1137-1340` | source-verified (NEW-02) |
 | 11 | Lost elevator slot | shared queue | rebook | `elevator.ts:1385` | source-verified (symbol) |
 | 13 | Complaint/trade/loan/donation events | mutate `neighbours`, `foodBank`, `communityEquipmentLoans` | read via `get_community` next tick | `community.ts:476` | source-verified |
 | 13 | Year-boundary carry | standing persisted on NeighbourState | — | `community.ts:570` | source-verified |

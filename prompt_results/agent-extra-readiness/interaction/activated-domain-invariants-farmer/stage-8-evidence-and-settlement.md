@@ -10,7 +10,7 @@ automated at settlement, or is coverage cosmetic?
 | Exposed | Pass | Observation, prompt and notices |
 | Reachable | Pass | All three seams have live callers |
 | Executed | Not re-probed | runtime not re-probed |
-| Effective | Partial | Validator + opportunity pass; night coverage partial |
+| Effective | Pass (source) | Validator + opportunity pass; per-domain Night advances run in their owning systems (10-F1 corrected) |
 | Observable | Pass | Domains, capabilities, opportunity list, automation notices |
 | Settled | Pass | Derived state plus persisted automation effects |
 | Repeatable | Pass | Seeded |
@@ -33,5 +33,7 @@ automated at settlement, or is coverage cosmetic?
 ## Notes
 
 Coverage is not cosmetic for validation and opportunities: both are derived
-from the live domain set. It is incomplete for night automation, which is the
-basis of the Partially functional verdict.
+from the live domain set. Night coverage is also real, but it is owned by each
+domain's own system rather than by `runNightAutomations`; the enhancement pass
+downgraded 10-F1 accordingly. The remaining gaps are Low (10-F2, 10-F3,
+NEW-01).

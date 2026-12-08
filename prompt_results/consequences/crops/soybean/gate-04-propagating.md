@@ -22,4 +22,5 @@ Gate verdict: **Pass / Partial**
 The 40 lb/ac credit reaches the following crop through real soil state, not a notice
 (`crop-completion-harvest.ts:625-641`). Consecutive soybean does not stack a second credit because
 the guard checks the last history row (`:621-624`). Propagation is weakened only where unharvested
-years leave no history.
+years leave no history. [Enhanced: the default zoned harvest path never reaches this credit - see
+NEW-01 in findings-and-fixes.md.]

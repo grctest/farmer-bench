@@ -4,7 +4,7 @@ Single entity: crop-protection SKUs in `src/farmbench/catalog/data/products/crop
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged after re-verification)
 
 - **Technical support: strong but partial.** Ordering, inventory-backed work orders, real inventory consumption at completion, label max-rate hard block, drift/scouting/resistance efficacy, PHI dockage, REI, plant-back, carryover and invariants are implemented and source-verified. Gaps: standard label mode is advisory for pollinator/wind, PHI is a downgrade not a gate, and an unlabeled SKU would silently skip rate/PHI checks.
 - **Economic result: not established per SKU.** There is no per-product ROI or attributable economics; pest-pressure control feeds yield indirectly. Not probed at runtime.
@@ -12,6 +12,8 @@ Single entity: crop-protection SKUs in `src/farmbench/catalog/data/products/crop
 Note: the prompt's `applySpray` premise is stale; live handlers are `createSprayWorkOrder` (`tools/registry-work-orders.ts:1790`) and `applySprayWorkOrder` (`engine/crop-operations.ts:1277`), with `resistanceFactorAfterSpray` in `engine/application-constraints.ts:1805`.
 
 Fixed setup: seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**.
+
+**Enhancement pass:** all 5 original findings were re-derived from current source and confirmed, and 2 new findings were added: **5/0/0/2** confirmed/corrected/invalidated/new. CP-01…CP-05 keep their line citations; NEW-01 covers litre rates published in `*LbPerAcre` label fields and NEW-02 covers the id-marker-based expired-stock gate.
 
 ## Deliverables
 

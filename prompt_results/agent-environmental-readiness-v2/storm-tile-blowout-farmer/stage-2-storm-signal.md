@@ -11,7 +11,7 @@ Do `stormTileBlowoutProbability` / `tileBlowoutProbability` make a storm raise r
 | Executed | Yes | `stormTileBlowoutProbability` called with day rain and wind (`infrastructure.ts:938-952`) |
 | Effective | Yes | storm intensity multiplies base risk (`src/farmbench/engine/tile-drainage.ts:532-555`) |
 | Observable | Yes | numeric probability per field |
-| Settled/durable | Yes (drives blowout roll) | `blowoutProbabilityForField` → roll (`src/farmbench/engine/agronomy-field-weather.ts:177-190`) |
+| Settled/durable | Yes (roll is live; the tool's displayed number does not drive it) | `blowoutProbabilityForField` → roll (`src/farmbench/engine/agronomy-field-weather.ts:177-190`); the status tool calls `stormTileBlowoutProbability` directly with regional weather (`infrastructure.ts:938-952`) — see NEW-01 |
 | Repeatable/economical | Yes | deterministic from seed/day |
 
 ## Trace

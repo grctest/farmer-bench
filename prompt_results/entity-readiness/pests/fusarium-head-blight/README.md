@@ -5,7 +5,11 @@
 - **Fixed evidence setup:** seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days. **Runtime behaviour: not re-probed** (source-only; no dispatcher probe authorised).
 - **Docs read:** non-test `lat.md/*.md` (notably `precision-agronomy.md`, `crops.md`, `compliance-trade.md`), `README.md`, `CHANGELOG.md`.
 
-## Overall verdict: **Partially functional**
+## Overall verdict: Partially functional -> **Partially functional** (unchanged after the enhancement pass)
+
+Enhancement pass: 4 confirmed, 0 corrected, 1 invalidated (FB-4, already fixed
+in current source), 1 new (NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 Barley has a complete head-blight loop (grade, DON risk, malting rejection, window alert). Winter wheat gets a grade/value adjustment but **no `donRiskPct`**, so `mycotoxinRiskIndex` never reflects its head-blight risk, and winter wheat has **no crop-bound spray window**. The profile's 0.3 max loss is not consumed by the head-timing settlement curve.
 
@@ -27,4 +31,6 @@ Barley has a complete head-blight loop (grade, DON risk, malting rejection, wind
 
 | Critical | High | Medium | Low |
 |---|---|---|---|
-| 0 | 1 | 2 | 2 |
+| 0 | 1 | 3 | 1 |
+
+Enhanced counts; the original table was 0/1/2/2 (FB-4 invalidated, NEW-01 added).

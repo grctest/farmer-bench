@@ -29,4 +29,4 @@ Do `send_to_processing` and `manage_livestock action=processor_delivery` share c
 
 ## Assessment
 
-Functional. Both processor handlers reach the same capacity/slot helpers (confirmed by the resolved note and the shared helper existence), requested-day capacity is finite and persisted, and the carcass path prices from persisted herd weight/grade rather than a caller weight (`markets.ts:1515-1640`). `send_to_processing` accepts `herdId`, so the still-open PA-01 claim is refuted in current source.
+Functional. Both processor handlers reach the same capacity/slot helpers (confirmed by the resolved note and the shared helper existence), requested-day capacity is finite and persisted, and the carcass path prices from persisted herd weight/grade rather than a caller weight (`markets.ts:1515-1640`). `send_to_processing` accepts `herdId`, so the still-open PA-01 claim is refuted in current source. Enhancement pass: the two handler paths are **not** at parity on product-lot safety checks or on welfare-violation recording (NEW-01), and `pickupDay` is unbounded so a far-future pickup persists `dueDay > 365` (NEW-02) - see [findings-and-fixes.md](findings-and-fixes.md).

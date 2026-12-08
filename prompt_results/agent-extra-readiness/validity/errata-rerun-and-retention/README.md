@@ -38,3 +38,8 @@ Economic result: not applicable.
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md)
 Verification: [verification.md](verification.md)
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: Partially functional -> Partially functional.
+Re-verified against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Medium), 0 superseded. Stage 4's same-seed row was corrected: the retention chain compares season ids, not seeds. No dispatcher probe was authorized; runtime not re-probed.

@@ -34,3 +34,27 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+- Re-verified in current source: F103-N1 (`livestock-cohorts.ts:679-687`,
+  `livestock-growth.ts:194-205`; readouts `markets.ts:1550`,
+  `animal-care.ts:1391`, `tools/livestock/registry-livestock-depth.ts:621`);
+  F103-N2 (`livestock-growth.ts:326-333`, `livestock-value.ts:278-291`,
+  `weanedSaleProductId` `:242-254`); F103-N3
+  (`livestock-cohorts.ts:677-687`).
+- Prior lead F103-01 invalidated: `breedable('feedlot')` returns null
+  (`advanced-reproduction.ts:128-134`) and `breedingSpeciesForHerd('feedlot')`
+  returns null (`registry-livestock-sales.ts:1527-1541`).
+- Could not re-verify: 365-day finishing economics and the full cash-posting
+  tail of `sellLivestockProduct` - runtime not re-probed.
+- Queries/reads used: `feedConversionAtWeight` grep across `src/farmbench`;
+  `breedable(`; `breedingSpeciesForHerd(`; `weanedHeadPremiumCents`;
+  `weanedHerdNavCents`; `weanedSaleProductId`; direct reads of
+  `livestock-cohorts.ts:640-690`, `livestock-growth.ts:160-260`,
+  `livestock-growth.ts:310-365`, `livestock-value.ts:273-292`,
+  `advanced-reproduction.ts:100-135`, `registry-livestock-sales.ts:1790-1848`,
+  `registry-livestock-sales.ts:1510-1546`.
+- Evidence-class summary: source-verified - F103-N1/N2/N3 and the F103-01
+  invalidation; runtime-probed - 0; committed-artifact - 0; historical - the
+  prior F103-01 claim.

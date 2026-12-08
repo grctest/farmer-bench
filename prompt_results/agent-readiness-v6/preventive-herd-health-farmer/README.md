@@ -6,7 +6,17 @@ played for a full 365-day season through the public tool surface.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
+functional. The enhancement pass confirmed all five original findings and added three; the two new
+Medium defects are still seam/cold-chain accounting gaps, not core-loop blockers.)
+
+### Enhancement pass
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 3 new. Enhanced severity totals: Medium 4,
+Low 4, High 0, Critical 0 (see the summary table below for the original counts and
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) for dispositions). Every
+original finding re-verified in source; no runtime was re-probed. Three fixes were assessed as
+needing improvement (PHH-B, PHH-C, PHH-D); PHH-A and PHH-E fixes are valid as written.
 
 - **Technical result:** the preventive-health tech tree is exposed, reachable, and executes
   through real handlers. Scheduling, due gating, diagnostics, care stamping, veterinary charges,

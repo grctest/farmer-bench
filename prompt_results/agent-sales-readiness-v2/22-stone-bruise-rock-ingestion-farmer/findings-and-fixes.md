@@ -17,6 +17,12 @@
 - **Positive regression:** one uncaught rock strike with stone load 2 posts exactly one repairs
   entry and its sum equals the documented damage constant (plus any explicitly labelled wear).
 - **Negative regression:** an engaged rock trap posts zero repairs and zero downtime.
+- **Re-verified:** `crop-completion-harvest.ts:267-320` still posts `8_500 * max(1, stoneLoad)`
+  plus a condition loss gated on `rockOutcome.damageCostCents > 0` and an RNG roll, and
+  `:322-339` still posts `rockOutcome.damageCostCents` for the same outcome; both post
+  `repairs` debit / `cash` credit (source-verified). `rockIngestionOutcome` is
+  `harvest.ts:517-528` (25,000 c damage, 2 days downtime). Severity Medium retained: the
+  overlap can roughly double the documented 25,000 c bill on a stony field.
 
 ## F22-2 - Stale prompt/doc reference to `crop-completion.ts` for stone and rock wiring
 
@@ -29,6 +35,9 @@
 - **Fix:** update the reference in `lat.md`/prompt docs to `crop-completion-harvest.ts`.
 - **Positive regression:** documentation link resolves to the file that actually calls both helpers.
 - **Negative regression:** `lat check` flags a wiki link to a section that no longer owns the wiring.
+- **Re-verified:** `crop-completion.ts:1663-1671` still takes `rockTrapEngaged` as an argument and
+  `:1760-1769` forwards it to `applyHarvestCompletion`; the actual helper calls remain in
+  `crop-completion-harvest.ts:692-697` and `:857-864` (source-verified).
 
 ## F22-3 - Stone dockage is not stored or itemised on the lot
 
@@ -42,3 +51,26 @@
   observation and settlement reporting.
 - **Positive regression:** a stony lot shows the same dockage share that reduced its quantity.
 - **Negative regression:** a clean field shows zero stone dockage.
+- **Re-verified:** `crop-completion-harvest.ts:1298-1322` builds the lot with
+  `harvestedQuantity` multiplied by `(1 - stoneDockage)` but no `stoneDockagePct` field; the
+  only stone-related lot inputs are `bruisePct`/`birdDamagePct` (source-verified absence).
+
+## New findings (enhancement pass)
+
+None. The area was swept around the cited symbols (`stoneBruiseDockagePct`,
+`stoneDamageProbability`, `rockIngestionOutcome`, `applyHarvestDowntime`) and no additional
+defect met the evidence standard. Two things were examined and judged intentional:
+`stoneQualityFactor` feeds the per-unit value while `stoneDockage` feeds quantity, which
+`lat.md/enterprise-economics.md:57` documents as the class/compaction/stone yield fold plus a
+separate harvest dock; and `completeReadyRepairs` (`machinery-system.ts:1033-1059`) correctly
+clears the `outOfService`/`partsStatus`/`workshopJobId` seam once `readyTick` elapses.
+
+## Enhancement pass summary
+
+| ID | Disposition | Severity |
+|---|---|---|
+| F22-1 | Confirmed (double repair posting still live) | Medium |
+| F22-2 | Confirmed (stale file reference still in prompt/docs) | Low |
+| F22-3 | Confirmed (no stone dock field on the lot) | Low |
+
+Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. No Critical/High finding.

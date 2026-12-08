@@ -10,9 +10,13 @@
 
 **Partially functional** (technical support) — `sunflower_flowers` exists as a genuine, separate cut-flower id with its own catalog row, seed/plug SKUs, varieties, transplant programme, per-cut Celsius GDD, bloom-stage cut gate, bunch-denominated lots, florist grade ladder, cooler with nightly vase-life decay, florist demand settlement, cull outlet, paid disposal, shared-Sclerotinia rotation, and a live `fs25_boosted` pollination factor. Crucially, there is **no alias collapsing it into the oilseed `sunflower`** bushel/test-weight/self-heating logic. The same structural seams as cut flowers are incomplete: the cut-time cooling gate is not a capacity/physical link, rain/wind bloom damage does not reach the grade, no final-planting date, and Sclerotinia pressure is not published for the flower id.
 
-**Economic viability: not established / likely negative at field scale** (source-derived arithmetic). The florist demand cap is 120–480 bunches per crop-year against a 5,400 bunch/ac yield ceiling and a 2,400-bunch cooler; premium revenue is capped far below cooler + labour cost. Arithmetic from constants, not a runtime result.
+**Economic viability: not established / likely negative at field scale** (source-derived arithmetic). The florist demand cap is 120–480 bunches per crop-year against a 5,400 bunch/ac yield ceiling and a 2,400-bunch cooler; premium revenue is capped far below cooler + labour cost. Cooler operating is ~1,710¢/day (~$17.10/day, ~$6,242/yr at the published 3.5 °C / 92.5% RH setpoints; `infrastructure-assets.ts:361-362,622-652`). Arithmetic from constants, not a runtime result.
 
 No runtime probe was authorised: all runtime behaviour is **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against the current tree (no runtime re-probe). Verdict unchanged: **Partially functional -> Partially functional** (technical) and economic viability still not established. Counts: **8 confirmed, 2 corrected, 0 invalidated, 3 new** findings. Corrections: OS-ECON-01 cooler operating (~$4,000/yr -> ~$6,242/yr) and OS-SCL-01 cited lines (`observability.ts:664-672` -> `:658-667`). New (shared root causes with cut-flowers): flowering-heat loss never reaches the grade, stale `predictedFloweringDay` after cut 1, and per-crop cooler-cost double count.
 
 ## Evidence base and classes
 - **source-verified** — read in the current tree (file:symbol cited).

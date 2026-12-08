@@ -43,3 +43,52 @@ committed-artifact: within-batch prevalence, disposal compounding, auction/proce
 calibrated FCR.
 runtime-probed: none.
 historical: opening herd absence (prompt-supplied).
+
+---
+
+## Enhancement pass
+
+Re-verified against current source (all source-verified, no runtime):
+
+- B-01: `processorDeliveryAcceptance` still defaults `grade` to `input.carcassGrade ?? 'A'`
+  (`livestock-processing.ts:1022`) and the input field is still declared (`:943-944`). The
+  grade does not feed `priceMultiplier` (`:1014-1016`); all three live callers supply
+  state-derived grades (`tools/registry/markets.ts:1544-1571,1644`;
+  `tools/livestock/registry-livestock-depth.ts:611-634,661,879`). Corrected to Low.
+- B-02: `meatChickenGrade` FCR leg still at `livestock-processing.ts:919-926`. New arithmetic
+  proof that the `>= 2.2` branch is unreachable: `feedConversionAtWeight`
+  (`livestock-growth.ts:194-205`) caps at `1.8 * 1.2 = 2.16`, and every live caller passes that
+  value; calibrated broiler baseline is `1.8` (`calibrated-livestock.ts:64-69`).
+- B-03: `broilerPhaseForAge` still uses `<=` (`livestock-ration.ts:125`); `broilerPhaseReadout`
+  shares it (`:135`).
+- B-04: `allocateProportionalShares` at `livestock-reserves.ts:513`; the deprecated alias
+  `allocateSequentialShares` still exists at `:546-548`, so the "non-existent symbol"
+  wording was corrected.
+- NEW-01: `poultryAlerts` (`poultry.ts:723`) omits `enablingTool` on the placement, hatch,
+  molt, shell and photoperiod alerts (`:774-813`).
+- Heat coupling: `herdDiscipline` runs `heatFactorForHerd` for every species above 32 C
+  (`livestock-husbandry.ts:215-250`) and the tick consumes the multiplier
+  (`livestock-tick.ts:821-839`); ammonia debits health/mortality on stale litter
+  (`livestock-husbandry.ts:534-546`). This retires the README's "not verified" caveat.
+- `care.ts` is present and readable in this enhancement environment
+  (`careStatus` :402, `herdIsNeglected` :456, `daysSinceShear` :390, `recordCareTask` :517);
+  the earlier "unreadable" note was an environment artifact, corrected in gate-06.
+
+Could not re-verify: NAV/scoring settlement, hatchery-to-processing end-to-end, and any
+365/730-day runtime outcome (no dispatcher probe authorized; runtime not re-probed).
+
+Read/grep queries used in this pass: `processorDeliveryAcceptance|meatChickenGrade|carcassGrade`,
+`broilerPhaseForAge|BROILER_PHASES|allocateSequentialShares|allocateProportionalShares`,
+`COHORT_MARKET_WEIGHT_KG`, `calibratedFeedConversionRatio|SPECIES_LIFECYCLE_BASELINES`,
+`ammoniaPpmForHerd\(`, `heatIntakeFactor\(`, `processingQuality`, `DELIVERY_WELFARE_FLOOR`,
+plus full reads of `livestock-processing.ts:840-1079`, `livestock-ration.ts:100-179`,
+`livestock-growth.ts:40-219`, `calibrated-livestock.ts:35-164`, `poultry.ts:320-379,630-719,720-879`,
+`species-husbandry.ts:160-379,440-659,1000-1079`, `livestock-husbandry.ts:173-322,500-579,1955-2034`,
+`livestock-tick.ts:810-869`, `markets.ts:1490-1709,1780-1909`,
+`registry-livestock-depth.ts:560-689,830-909`, `registry-livestock-sales.ts:530-599`,
+`grade-discounts.ts`, `market-sale-paths.ts:1-80,715-740`, `food-safety.ts:1-40,40-169,370-449`,
+`care.ts:1-80`, `predation.ts:100-139,210-345,380-434`, `wellbeing-system.ts:160-314,415-451`.
+
+Evidence-class summary for the pass: source-verified 5 findings and the heat/ammonia
+coupling; committed-artifact unchanged; runtime-probed none; historical none relied on.
+No finding was invalidated. Verdict unchanged: Partially functional.

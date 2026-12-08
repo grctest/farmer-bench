@@ -48,3 +48,44 @@ seed `42`, ruleset `standard`, opening scenario "standard diversified farm", hor
 - Walk freshness uses absolute ordinals and does not reset at day 365 (species-husbandry.ts:595-601).
 - Liability posting is guarded by a day-unique notice id and posts once (species-husbandry.ts:1417-1419).
 - A replacement dog is a fresh herd record and inherits no walk stamp (registry-livestock-sales.ts:2056-2120).
+
+---
+
+## Enhancement pass
+
+Re-verified against current source (source-verified, no runtime):
+
+- G1: `yardSiting.secured = housing === 'confined'` at purchase (`registry-livestock-sales.ts:2083`);
+  `repair_yard` refuses without confined housing or structure (`species-husbandry.ts:487-495`);
+  `water_yard` keeps a persisted false `secured` (`:511`); deterrence fails closed on yard flags
+  (`:617-632`); assignment rejects (`predation.ts:327-329`). Confirmed High.
+- G2: readout projects the flat liability at `probability > 0.01`
+  (`wellbeing-system.ts:447-449`), poster requires an incident with history length 1 and a
+  fresh walk (`species-husbandry.ts:1408-1436`). Confirmed Medium.
+- G3: dead ids are skipped for efficacy but still counted by the cap
+  (`predation.ts:280-291,330-336`). Confirmed Medium.
+- G4: no neighbour/premises state in `predation.ts`. Confirmed Low.
+- G5: `guardian_dog` is filtered out of controls (`predation.ts:400-405`) but still accepted by
+  the invariant (`invariants-livestock.ts:171-178`). Confirmed Low.
+- NEW-01: walk writes the predation stamp only when the dog herd has a predation seam
+  (`species-husbandry.ts:465-481`); `guardianWalkReduction` reads only that seam
+  (`:590-600`); the buy path does not create it (`registry-livestock-sales.ts:2079-2088`);
+  `manage_predation action=register` is a separate call (`tools/registry/predation.ts:43-49`).
+- NEW-02: one zero code for all deterrence failures (`species-husbandry.ts:600-632`), water
+  freshness window 2 days (`:74`) with no water alert (`:704-731`), and assign reports
+  `GUARDIAN_WALK_STALE` (`predation.ts:327-329`).
+
+Could not re-verify: nightly kill/bite frequencies and 365/730-day outcomes (runtime not
+re-probed); whether a structure is available at purchase is inventory-dependent.
+
+Read/grep queries in this pass: `guardianWalkReduction|yardSiting|assignGuardian|
+guardianHerdIds|MAX_GUARDIAN_HERDS|PREDATOR_CONTROL_IDS|guardianDog`,
+`repair_yard|water_yard|walk_guardian_dogs`; full reads of
+`species-husbandry.ts:160-379,440-659,1390-1469`, `predation.ts:100-139,210-345,380-434`,
+`registry-livestock-sales.ts:2040-2129`, `wellbeing-system.ts:160-314,415-451`,
+`tools/registry/predation.ts:1-80`, `invariants-livestock.ts:155-194`,
+`livestock-constants.ts` (cap greps), `animal-enterprises.ts:130-169`.
+
+Evidence-class summary for the pass: source-verified 7 findings and all gate claims checked;
+committed-artifact none; runtime-probed none; historical none relied on. No finding was
+invalidated. Verdict unchanged: Partially functional.

@@ -35,3 +35,18 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-verified every finding against current source (no runtime probe; harness/model/lat CLI not run).
+
+- Confirmed: WI-01, WI-02, WI-03, WI-04, WI-06, WI-07, WI-08, WI-09, WI-10, WI-11.
+- Corrected: WI-05 (scope - all failed feasibility codes lack `enablingTool`, not just two; `water-rights.ts:678-761`, burst at `:1093-1106`).
+- Invalidated: none.
+- New: NEW-01 (caller `uniformityPct` overrides persisted pivot uniformity, `registry-work-orders.ts:2225-2262`; `water-rights.ts:1728-1729`).
+- Fix review: WI-01, WI-03, WI-04, WI-06, WI-07, WI-08, WI-09, WI-10, WI-11 fixes valid as written; WI-02 fix valid and shared with RS-02; WI-05 fix collides with RS-06 (one engine-side `enablingTool` map serves both); NEW-01 fix must not break `inspect_pivot`'s persisted reading.
+- Could not re-verify: stage-01-identity-scheduling.md was unreadable in this environment (i/o error on open) and was left unedited; runtime drought severity for seed 42 and the yield value of a stage-weighted mm remain runtime quantities.
+
+Queries used (read/grep/glob only): reads of `engine/water-rights.ts`, `catalog/water.ts`, `tools/registry/water.ts`, `tools/registry/field-work-irrigation-gates.ts`, `engine/scenario.ts`, `engine/scoring.ts`; grep for `fieldWaterBudgetView|frostGuardActiveOn`, `pivotUniformity`, `uniformityPct|growthStage`.
+
+Evidence-class summary of the enhancement pass: all re-verified claims are **source-verified**; none are runtime-probed or committed-artifact.

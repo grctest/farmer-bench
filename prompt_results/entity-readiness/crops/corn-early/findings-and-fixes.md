@@ -17,6 +17,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Add `corn_early` to the `crop_ids` of `coop_contract`, `direct_csa` and `food_hub` in `catalog/data/markets/markets.json` (or, if exclusion is intended, make `rankHaulDestinations` use the same strict crop list and document the exclusion). Keep `marketCrop()` aliasing out of the channel-acceptance check unless the catalog is intentionally crop-grouped.
 - **Positive regression:** `sell_direct` to `direct_csa` with a `corn_early` lot succeeds and posts a balanced ledger entry; `rankHaulDestinations('corn_early')` no longer lists a channel that refuses it.
 - **Negative regression:** A channel that genuinely excludes a crop (e.g. `florist_direct` with corn) still refuses, and no corn alias leaks into an unrelated channel.
+- **Re-verified:** `markets.json` lists `corn_early` only under `spot_elevator` (`:20-35`); the strict crop check is `market-channels.ts:486-499`; the haul filter still accepts `marketCrop(crop)` at `logistics.ts:480-488` (source-verified).
 
 ---
 
@@ -30,6 +31,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Add a `corn_early` row to `REPLANT_TRIGGERS` (threshold/target derived from 33,500 seeds/ac x 0.955 and the hybrid's earlier deadline, e.g. before day 145 like corn) and set the planting target population from `seedPopulationForCrop(crop).finalStandSeedsPerAcre` for crops with a trigger (generalising `crop-completion.ts:1029-1034`).
 - **Positive regression:** A `corn_early` stand planted Apr 20 that takes 60 mm rain before emergence records `emergedPlantsPerAcre < 18,000`, sets `replantRecommended`, and `get_replant_advice` returns a supported crop with a target and feasibility.
 - **Negative regression:** A timely stand with a full population never flags replant, and `corn`'s existing trigger values are unchanged.
+- **Re-verified:** `REPLANT_TRIGGERS` still has no `corn_early` key (`timing-curves.ts:522-580`); the emerged baseline stays undefined at `crop-zones.ts:1587-1612` (source-verified).
 
 ---
 
@@ -43,6 +45,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Correct the prompt/documentation to say `corn_early` is provisional-RMA at day 155, or, if non-RMA is the intended design, remove `corn_early` from `RMA_CROP_PROFILES` and add it to `NON_RMA_FINAL_PLANTING_DAYS` in `timing-curves.ts:956-971` and adjust `insurance` availability. Current source behaviour should not be changed without a product decision.
 - **Positive regression:** Documentation and `get_crop_guide.finalPlantingDay` agree, and a prevented-planting claim on `corn_early` either settles under a policy (RMA design) or is refused with a clear non-RMA code (non-RMA design).
 - **Negative regression:** `corn`'s RMA profile and every other RMA crop's final-planting day are unchanged.
+- **Re-verified:** `RMA_CROP_PROFILES.corn_early` at `calibrated-finance.ts:148`; `FINAL_PLANTING_DAYS` merges it at `timing-curves.ts:981-990` (source-verified).
 
 ---
 
@@ -56,6 +59,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Apply `crop.planting.typical_final_stand_fraction` in `applyPlantCompletion` for all crops with a published fraction (replace the canola-only branch with `crop.planting.typical_final_stand_fraction ?? 1`), and seed `targetPlantsPerAcre` from the same value.
 - **Positive regression:** Planting `corn_early` at 33,500 seeds/ac yields a stand whose population factor and `emergedPlantsPerAcre` reflect 31,992.5 plants/ac.
 - **Negative regression:** A crop with a null fraction (or a deliberately different one) keeps its current factor; canola's 0.65 result is unchanged.
+- **Re-verified:** `crop-completion.ts:1006-1010` still applies the fraction only for canola (source-verified). This is the same shared defect as corn CR-F05.
 
 ---
 
@@ -69,6 +73,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Use `marketCrop(catalogCrop.id)` / `grainHandlingCropIdFor` in the handling-profile lookup, and match programmes by crop aliasing (e.g. a `programmeAcceptsCrop` helper) instead of substring `includes`.
 - **Positive regression:** `get_crop_guide(crop: 'corn_early')` returns the corn handling profile (13-15% safe, 56 lb/bu) and lists `ip_corn` with its 50c/bu premium.
 - **Negative regression:** `get_crop_guide(crop: 'corn')` and other crops return the same data as today, and `ip_soybean` does not appear for corn.
+- **Re-verified:** handling lookup without alias at `observability.ts:1730-1735`; programme filter still substring-based at `:1771-1772` (source-verified).
 
 ---
 
@@ -82,6 +87,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** In `crop-completion-harvest.ts`, change the message and `enablingTool` to a registered outlet (`sell_spot` for grain, or `sell_product` when a buyer requires it) and route the notice through `noticeEnablingTool`/`resolveEnablingTool`.
 - **Positive regression:** A BIN_FULL notice resolves to a registered tool, and `enablingToolCoverageReport` reports zero unresolved hints.
 - **Negative regression:** The order still queues with the stand intact and no cash changes; other notices are unchanged.
+- **Re-verified:** the message and `enablingTool: 'sell_grain'` are at `crop-completion-harvest.ts:488-489`; no `sell_grain` tool is registered (source-verified).
 
 ---
 
@@ -95,6 +101,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Either publish a sub-cent-capable seed price basis (e.g. cents per 1,000 seeds) so the premium is representable, or carry the variety premium onto the seed lot book value at purchase (`input-market.ts` / `registry/inputs.ts`) instead of clamping at the 1-cent price floor.
 - **Positive regression:** Ordering `seed-corn_early::corn_early_95rm` costs 4% less per acre than `seed-corn::corn-95rm` at the same seed count, and the planting ledger shows that basis.
 - **Negative regression:** An unvaried seed order still costs the catalog floor, and a positive premium still cannot fall below 1 cent/unit.
+- **Re-verified:** `Math.max(1, applyPremiumMultiplier(...))` at `inputs.ts:254-260` (source-verified).
 
 ---
 
@@ -108,6 +115,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** In `engine/agronomy.ts`, zero or scale `cropGdd` when `!trafficable` for the field tick (or add an explicit `trafficable` input to `quarterlyCropGdd`/`advanceFieldCrop`) and publish the lost growing days in field status.
 - **Positive regression:** A field above the wet threshold accrues zero (or a documented reduced) GDD for the tick and `get_field_status` shows the lost days.
 - **Negative regression:** A dry, trafficable field's GDD and hash are unchanged; work-order trafficability refusals behave as before.
+- **Re-verified:** `quarterlyCropGdd` has no trafficability parameter (`agronomy.ts:1126-1134`) and the tick call passes none (`:1321-1336`) (source-verified). The corn stage-04 trace made the opposite claim and was corrected in the same pass.
 
 ---
 
@@ -121,6 +129,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Correct the prompt to cite `advanceCropStandTick`/`quarterlyCropGdd`, or add a production caller if the climate-aware helper is the intended authority.
 - **Positive regression:** N/A for code; the corrected citation resolves to a live function.
 - **Negative regression:** No behavior change expected.
+- **Re-verified:** `advanceStandDayWithClimate` is defined at `phenology.ts:1129` with no `src/` caller (source-verified).
 
 ---
 
@@ -134,10 +143,13 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** If a window gate is intended, extend the `datedHarvest` branch to `corn_early` with an explicit `OUTSIDE_HARVEST_WINDOW` code and an enabling `end_day`; otherwise correct the prompt/docs to say the window is advisory.
 - **Positive regression:** Harvesting on Sep 1 (after maturity) returns the explicit window refusal (if gated) or the documented advisory warning only.
 - **Negative regression:** Full-season corn keeps its current behaviour, and a harvest inside the window is unchanged.
+- **Re-verified:** the window gate covers only `dry_bean`, `sugar_beet` and year-offset harvests (`registry-work-order-harvest.ts:322-370`) (source-verified).
 
 ---
 
-## F-11 - Prompt cites `applyCombineLoss`, which does not exist (prior CR-F01)
+## F-11 [INVALIDATED] - Prompt cites `applyCombineLoss`, which does not exist (prior CR-F01)
+
+> **Invalidated (enhancement pass):** `applyCombineLoss` now exists at `src/farmbench/engine/machinery-system.ts:1449` and is consumed at `:669`; the prompt citation resolves in current source. The finding described an older tree.
 
 - **Severity:** Low
 - **Location:** `src/farmbench/engine/harvest.ts:355` `combineLossFromSettings`; consumer `src/farmbench/engine/crop-completion-harvest.ts:832-856`.
@@ -160,6 +172,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Add `corn: 'corn', corn_early: 'corn'` to `ROTATION_PATHOGEN_HOST_GROUPS` (or a shared `corn_race` group) and verify the interval logic still honours `ROTATION_INTERVAL_YEARS` 1.
 - **Positive regression:** A field history of `corn` followed by `corn_early` produces a positive `refinedRotationQualityFactor` pressure.
 - **Negative regression:** A `corn_early` after soybean keeps the legume bonus and no corn pressure.
+- **Re-verified:** `ROTATION_PATHOGEN_HOST_GROUPS` (`crop-quality.ts:1612-1640`) has no `corn`/`corn_early` entry (source-verified).
 
 ---
 
@@ -173,6 +186,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Update the prompt to name the current documents.
 - **Positive regression:** Every prompt-cited doc path exists.
 - **Negative regression:** None.
+- **Re-verified:** all four documents are still absent from `lat.md/` (glob `lat.md/*.md`) (source-verified).
 
 ---
 
@@ -186,6 +200,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Add `corn: 2` to the hardiness table (making both consistent) or remove `corn_early` if corn planting is not meant to be frost-gated; document the spring-vs-autumn distinction.
 - **Positive regression:** A frost forecast blocks both corn ids with the same override path.
 - **Negative regression:** A warm forecast plants normally and the autumn frost-kill path is unchanged.
+- **Re-verified:** `corn_early: 2` at `water-rights.ts:1167`; `corn` is absent from `FROST_CROP_HARDINESS_C` (`:1163-1182`) (source-verified).
 
 ---
 
@@ -199,6 +214,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Set the `corn_early` baseline target to its catalog ceiling (195) or document that the baseline is a shared corn curve.
 - **Positive regression:** Nutrient removal per bushel reconciles with the catalog ceiling.
 - **Negative regression:** Corn's baseline is unchanged.
+- **Re-verified:** `corn_early.targetYield` is 200 bu/ac at `nutrient-demand.ts:160-161` (source-verified).
 
 ---
 
@@ -212,6 +228,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Resolve through `marketCrop(cropId)` (or `grainHandlingCropIdFor`) exactly like `grainTestWeightBand`.
 - **Positive regression:** `grainMoistureBandsForCrop('corn_early')` returns 13-15% safe and the 15% drying gate.
 - **Negative regression:** Other crops return the same values as today.
+- **Re-verified:** `grainMoistureBandsForCrop` matches `candidate.crop_id === cropId` directly at `crop-quality.ts:2591-2596` (source-verified).
 
 ---
 
@@ -225,6 +242,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Correct the note to "consumed at planting completion"; no code change.
 - **Positive regression:** A mulch-before-till sequence on `corn_early` raises establishment at planting.
 - **Negative regression:** Till-before-mulch earns no bonus.
+- **Re-verified:** `MULCH_BONUS_CROPS` at `timing-curves.ts:1141-1150`; consumed in `applyPlantCompletion` at `crop-completion.ts:980` (source-verified).
 
 ---
 
@@ -238,6 +256,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** If a hard cap is intended, clamp `yieldPotential` to the catalog ceiling at harvest; otherwise document the ceiling as a base potential.
 - **Positive regression:** A high-potential zone cannot produce more than the published ceiling (if capped).
 - **Negative regression:** Normal zones are unchanged.
+- **Re-verified:** the catalog ceiling is the base, then multiplied by zone/seedbed/setup/establishment/plow/variety factors at `crop-completion.ts:1035-1056` (source-verified).
 
 ---
 
@@ -251,8 +270,21 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 - **Fix:** Correct the prompt to describe 53 L/ha as a provenance reference, or wire it as the volumetric seed rate if that is intended.
 - **Positive regression:** The prompt's planting figures match the live seed rate.
 - **Negative regression:** The provenance field remains readable.
+- **Re-verified:** the rate is returned only as `seedRateAdvisory` with `advisoryOnly: true` at `registry-work-order-planting.ts:1668-1676` (source-verified).
 
 ---
+
+## New findings (enhancement pass)
+
+## NEW-01 - Green-snap loss is defined but never consumed for `corn_early`
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/timing-curves.ts:266` (`greenSnapFactor`); the corn-early prompt names green snap at V8-V12 among the bad-season losses that must price the crop (`prompts/plan-prompt/crops-02-corn-early.md:53`).
+- **Why:** a repository-wide search finds only the definition plus `scripts/calibration-report.ts:79,628`. The agronomy wind path prices lodging through `lodgingPercentFromWeather`/`lodgingStressFactor` and hail through `hailDamageFactor`, but a V8-V12 windstorm cannot thin a `corn_early` stand through green snap. The original report did not list it.
+- **Exact fix:** in `src/farmbench/engine/agronomy.ts` fold `greenSnapFactor(localWeather.windMs * 3.6, stage === 'vegetative')` into the stand's daily physical-quality product and record a `GREEN_SNAP` telemetry field. This is the same fix as corn `CR-F01` - apply it once in the shared agronomy helper (canonical ID: corn CR-F01), not per crop.
+- **Positive regression scenario:** 120 km/h wind during V8-V12 lowers `cumulativeQuality` and harvested yield versus a no-wind run for both `corn` and `corn_early`.
+- **Negative regression scenario:** the same wind at flowering/maturity or below 90 km/h leaves quality unchanged (`greenSnapFactor` returns 1).
 
 ## Summary table
 
@@ -268,7 +300,7 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 | F-08 | Medium | GDD accrues on untrafficable fields contrary to docs |
 | F-09 | Low | `advanceStandDayWithClimate` is test-only |
 | F-10 | Low | Harvest window advisory-only for `corn_early` |
-| F-11 | Low | `applyCombineLoss` citation missing (prior CR-F01) |
+| F-11 | Low | [INVALIDATED] `applyCombineLoss` citation missing (prior CR-F01) - symbol now exists |
 | F-12 | Low | Rotation host memory does not unify `corn`/`corn_early` |
 | F-13 | Low | Four prompt-cited `lat.md` documents are absent |
 | F-14 | Low | Frost hardiness asymmetry between `corn_early` and `corn` |
@@ -277,3 +309,35 @@ Severity scale used: Critical (core-loop blocker, state corruption, harness cras
 | F-17 | Low | Mulch bonus citation says harvest; live at planting |
 | F-18 | Low | 195 ceiling is not a hard bound |
 | F-19 | Low | 53 L/ha is provenance-only |
+| NEW-01 | Medium | Green-snap loss unwired for `corn_early` (canonical: corn CR-F01) |
+
+## Enhancement pass summary
+
+Re-verified against current source; no runtime probe was authorised or performed.
+
+| ID | Disposition | Evidence |
+|---|---|---|
+| F-01 | Confirmed | `markets.json:20-35`; `market-channels.ts:486-499`; `logistics.ts:480-488` |
+| F-02 | Confirmed | `timing-curves.ts:522-580`; `crop-zones.ts:1587-1612` |
+| F-03 | Confirmed | `calibrated-finance.ts:148`; `timing-curves.ts:981-990` |
+| F-04 | Confirmed | `crop-completion.ts:1006-1010` |
+| F-05 | Confirmed | `observability.ts:1730-1735`, `:1771-1772` |
+| F-06 | Confirmed | `crop-completion-harvest.ts:488-489` |
+| F-07 | Confirmed | `inputs.ts:254-260` |
+| F-08 | Confirmed | `agronomy.ts:1126-1134`, `:1321-1336` |
+| F-09 | Confirmed | `phenology.ts:1129`; no `src/` caller |
+| F-10 | Confirmed | `registry-work-order-harvest.ts:322-370` |
+| F-11 | Invalidated | `applyCombineLoss` exists at `machinery-system.ts:1449`, called `:669` |
+| F-12 | Confirmed | `crop-quality.ts:1612-1640` |
+| F-13 | Confirmed | four docs absent from `lat.md/` |
+| F-14 | Confirmed | `water-rights.ts:1163-1182` |
+| F-15 | Confirmed | `nutrient-demand.ts:160-161` |
+| F-16 | Confirmed | `crop-quality.ts:2591-2596` |
+| F-17 | Confirmed | `timing-curves.ts:1141-1150`; `crop-completion.ts:980` |
+| F-18 | Confirmed | `crop-completion.ts:1035-1056` |
+| F-19 | Confirmed | `registry-work-order-planting.ts:1668-1676` |
+| NEW-01 | New | `timing-curves.ts:266`; no production caller |
+
+Counts: 18 confirmed, 0 corrected, 1 invalidated, 1 new. The overall verdict is unchanged (Partially functional).
+
+Fixes reviewed: all proposed fixes remain valid as written. F-04 shares its target branch with corn CR-F05 and NEW-01 shares its helper with corn CR-F01 - apply each once in the shared code, not per crop. F-01's channel-list fix and F-03's RMA decision are product choices, not code corrections.

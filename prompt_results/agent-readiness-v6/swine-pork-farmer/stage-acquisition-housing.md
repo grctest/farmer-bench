@@ -33,7 +33,7 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime 
 9. Ledger: one cash debit.
 10. Evidence: source-verified.
 
-Catalog swine head limit is 100 (`livestock-constants.ts:62`); confinement facilities exist (`catalog/data/animals/animals.json:171-196`).
+Catalog swine head limit is 100 (`livestock-constants.ts:62`); confinement facilities exist (`src/farmbench/catalog/data/animals/animals.json:172-196`; path corrected in the enhancement pass - the catalog now lives under `src/farmbench/catalog/`).
 
 ## Verdict
 

@@ -37,3 +37,36 @@
 
 ## Overall verdict
 **Partially functional.** Technical support partial; economic viability **not verifiable** from source alone.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- Profile and pressure math: `pests.ts:392-406`, `:749-902`.
+- Live path: `crop-zones.ts:1617-1671`, telemetry `agronomy.ts:1973-1974`,
+  `fieldPestQuality` `agronomy.ts:1631-1677`, soybean harvest branch
+  `crop-completion-harvest.ts:1004-1028`, settlement profile and lot value
+  `:1235-1266`, `pestEconomics` `:1280-1289` stored at `:1463-1469`.
+- Alerts: crop-bound window consumer `observe-alerts.ts:1277-1299`,
+  infection alert `:1246-1254`, forecast `:1916-1957`, published
+  `observe-views.ts:3428`.
+- Helpers: `pestDegreeDayPressure` (`pests.ts:905-923`), `pestDailyGrowth`
+  (`:1062-1108`), `pestLossBand` (`:1132-1184`), `pestTreatmentDecision`
+  (`:963-1019`), `projectResistanceTrajectory` (`:1192-1227`).
+
+What changed: WM-3's mechanism was corrected (the persisted id is retained
+from any earlier Night) and WM-4's storage location was corrected (the lot,
+not `harvestReport`). WM-1's fix was flagged as requiring a type widening.
+WM-2, WM-5, WM-6 and WM-7 were confirmed.
+
+Queries used (grep/read only): `diseaseInfectionPressure|advancePestPressure|sclerotiniaDiseasePressure|pestSettlementEconomics|pestObservationAlerts|fieldMoaResistance|resistanceFactorAfterSpray|projectResistanceTrajectory|pestDegreeDayPressure|pestDailyGrowth|pestLossBand|pestTreatmentDecision|profileForCropState|cropSprayWindowAlert|economicThresholdPressure|beneficialSuppression|cropRelevantBeneficialSuppression|wildlifeFieldFactor|beneficialFieldFactor`;
+`pestDailyGrowth`, `settledPestProfileId`, `blightPressure`, `diseaseGrade`,
+`infectionPressure|leafWetnessHours`, `pestEconomics`.
+
+Evidence-class summary for this pass: source-verified for every claim;
+committed-artifact 0; runtime-probed 0 (runtime not re-probed); historical: the
+prompt's V-03/V-04/V-05 ids only.
+
+Could not verify: actual 365-day economics, second-season persistence
+end-to-end, and downstream sale-outlet enforcement beyond the lot's persisted
+grade/value.

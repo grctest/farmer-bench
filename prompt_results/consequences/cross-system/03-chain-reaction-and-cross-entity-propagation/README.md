@@ -23,12 +23,18 @@ The named coupling paths have real carriers and readers, but two hops rely on ca
 instead of persisted ids: premises distance for non-avian sale blocking, and the processor acceptance
 booleans.
 
+## Enhancement pass
+Verdict unchanged: Partially functional (technical support) / Fully functional (economic basis).
+Counts: 3 confirmed / 1 corrected / 0 invalidated / 0 new. F2 is downgraded Medium -> Low because the
+authoritative sale gate runs before both processor-acceptance call sites; F1 was extended with the
+caller-distance override (`01 NEW-01`). See `findings-and-fixes.md`.
+
 ## Technical-support result
 - Verified chains: wet grain → bin/dryer/buyer (`wetHoldingHours` → `effectiveGradeForLot`); drift →
   neighbour standing → buyer terms (`recordDriftComplaint` → `communityTermsMultiplier`); burst pipe →
   irrigation gate (`applyBurstFromField` shared by feasibility and settlement); broken machine →
   capacity (`capacityResourcesForState`) → paused order → `autoResumeDecision` cancel with sunk cost.
-- Gaps: F1 (zone distance), F2 (processor acceptance).
+- Gaps: F1 (zone distance); F2 downgraded to Low (processor helper drift, not an open bypass).
 
 ## Economic result
 `postLedgerEntry` and the dual-basis `computeNav`/`forcedLiquidationNav` absorb each loss once;

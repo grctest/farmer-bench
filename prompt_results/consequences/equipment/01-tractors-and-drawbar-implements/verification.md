@@ -50,3 +50,36 @@ Read in current source:
 I did not run `bun test`, lint, typecheck, `lat check`, the full check chain, a
 live model provider, or a fixed-seed dispatcher probe. All numeric consequences
 are reasoned from source, not observed.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (no runtime probe; seed 42 /
+standard ruleset / "standard diversified farm" / 365-day identity recorded but
+not executed):
+
+- **FB-EQ01-01** - `runScheduledMaintenance` (`machinery-system.ts:2614`) still
+  calls `repairMachine(machine, 100 - machine.condition, 0)` (`:2684`) and debits
+  `machineMaintenanceCostCents` (`:2657`; `machinery.ts:267-273` = 2% value +
+  12,000c). Confirmed.
+- **FB-EQ01-02** - `regimeFuelUplift` (`machinery-system.ts:993-1031`) still
+  applies tyre and till uplift; the `applyCalibrationConsequences` guard
+  (`:1194-1205`) exempts only `plant`/`bale_forage`/`bale_straw`, so the
+  cultivator (`:1307-1317`) and tyre (`:1401-1410`) notices stay suppressed for a
+  never-calibrated machine. Corrected line refs; behaviour unchanged.
+- **FB-EQ01-03** - automatic lay-up is hard-coded (`machinery-system.ts:2405`),
+  charges 8,500c per machine (`:2318`, `:2457-2474`). Confirmed.
+- **FB-EQ01-04** - the live factory passes no winterisation gate
+  (`systems.ts:200-203`); `calibration.ts:486` requires the flag to be `true`.
+  Confirmed.
+- **FB-EQ01-05** - `machineryNeglectUpliftPct` (`machinery.ts:746-756`) has no
+  caller; the tick uses `machineryNeglectUpliftWithLedger` (`:2002-2022`) at
+  `machinery-system.ts:442`. Confirmed.
+
+Queries used: `runScheduledMaintenance|machineMaintenanceCostCents|machineryNeglectUpliftPct|machineryNeglectUpliftWithLedger`,
+`regimeFuelUplift|applyCalibrationConsequences|layUpRequested|machineWinterisationGateEnabled|publishCalibrationReadinessAdvisories`,
+`TYRES_UNCALIBRATED|tyreFuelUpliftPct|PROVISIONAL_SERVICE_PARTS_RATE|PROVISIONAL_SERVICE_FEE_CENTS`,
+`MACHINE_LAY_UP_COST_CENTS`, `createMachinerySystem\(`, `odometerKm`,
+`machineServiceOverdue|MACHINE_SERVICE_DISTANCE_KM|machineHoursUntilService`.
+
+Evidence classes: all enhancement claims source-verified with file:line;
+runtime behaviour (seeds 1/2/3, 365/730 days) remains not re-probed.

@@ -29,3 +29,17 @@
 ## Evidence-class summary
 - source-verified: all material claims.
 - committed-artifact / runtime-probed / historical: none.
+
+## Enhancement pass
+
+Re-derived each finding from current source (no runtime probe; setup seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** WR-01 `field-work-resistance.ts:31-34`, `crop-operations.ts:178-249`, `:1641`; WR-02 `pests.ts:1192-1227`; WR-03 `spatial-nutrients-spray-health.ts:861-865`, `:874`, `:880`; WR-04 `crop-operations.ts:201-209`; WR-05 `agronomy.ts:617-726`, `:1653`.
+- **Corrected:** none.
+- **Invalidated:** none.
+- **New:** none.
+- **Could not re-verify (needs-runtime):** whether completed work orders are ever pruned (WR-05's dependency), the 365-day resistance trajectory, and the economic magnitude. No probe was authorized.
+
+Queries used (read/grep only): `projectResistanceTrajectory|fieldMoaResistance|weedResistance|weedResistanceForOrder`, `operation: 'spray'`, `workOrders.(slice|filter)`, `resistanceFactorAfterSpray`.
+
+Evidence-class summary for this pass: source-verified 5; runtime-probed none; committed-artifact none; historical none.

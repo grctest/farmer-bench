@@ -5,7 +5,9 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 
 ## Overall verdict
 
-**Fully functional technically; economic result not established.**
+**Original verdict -> enhanced verdict: Fully functional technically; economic result not established -> Partially functional technically; economic result not established.**
+
+Enhancement pass (source-only): 3 confirmed / 0 corrected / 0 invalidated / 2 new. The stamp-only seam is confirmed, but the rule's `herdId` is never propagated to the effect (an unlinked milker stamps every dairy herd - NEW-01), and the `lastMilkDay` stamp without a milk lot suppresses the bulk-tank spoilage clock (NEW-02).
 
 - The asset is real: 18,000,000c capital, 900,000c/yr maintenance, 6 kW, 4 h/day saved, 1.5 h/day still required, 40-head minimum, dairy-only, `set_milking` rule (`AUTOMATION_ASSET_PROFILES.robotic_milker`).
 - Purchase gates, monotonic ids, equipment/cash posting, Night rule binding, power gating, condition/service and observation are shared with the auto feeder (verified there) and apply here.
@@ -24,8 +26,8 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 | 6 | Power and load | Fully functional | [stage-06-power.md](stage-06-power.md) |
 | 7 | Interaction with the enterprise | Fully functional | [stage-07-enterprise.md](stage-07-enterprise.md) |
 | 8 | Observation and alerts | Fully functional | [stage-08-observation.md](stage-08-observation.md) |
-| 9 | NAV, resale, repeatability | Partially functional | [stage-09-nav-repeatability.md](stage-09-nav-repeatability.md) |
+| 9 | NAV, resale, repeatability | Fully functional | [stage-09-nav-repeatability.md](stage-09-nav-repeatability.md) |
 | 10 | Failure modes and recovery | Fully functional | [stage-10-failure-modes.md](stage-10-failure-modes.md) |
 | 11 | Profit and invariants | Not established (economic) | [stage-11-profit.md](stage-11-profit.md) |
 
-Findings: 3 (0 Critical, 0 High, 0 Medium, 3 Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+Findings: 5 (0 Critical, 0 High, 1 Medium, 4 Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

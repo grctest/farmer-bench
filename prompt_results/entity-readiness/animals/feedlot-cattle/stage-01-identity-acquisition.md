@@ -20,6 +20,6 @@
 - Positive regression: `canonicalSpeciesId('beef_feedlot') === 'feedlot'` and a purchase succeeds.
 - Negative regression: an unknown `beefalo` still returns `UNKNOWN_SPECIES`.
 
-### FF-F05 - Stale `createLivestockSystem` citation (Low)
+### FF-F05 (Low, corrected) - Stale `createLivestockSystem` citation
 
-The prompt cites `src/farmbench/engine/livestock.ts#createLivestockSystem`; no such symbol exists in the current tree. Herd creation is `buyLivestock`; the tick system is the only herd processor.
+The prompt cites `src/farmbench/engine/livestock.ts#createLivestockSystem`; the symbol exists as the herd tick system (`livestock.ts:368`, constructed in `systems.ts:194`), so the citation is stale only because herd creation/acquisition is `buyLivestock` (`registry-livestock-sales.ts:1677`).

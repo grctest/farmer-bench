@@ -18,6 +18,13 @@ Technical result: supplier standing is persisted and priced, shock rationing and
 
 Economic result: **not verifiable from source alone.** No fixed-seed 365-day run was probed. A substitution that inflates scarce-input quantity would make any observed profitability suspect.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged). Re-verified against current source: 2 findings
+confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01` `substituteUsed` can be
+true without an actual substitution). Runtime remains **not re-probed**.
+
 ## Index
 
 - [stage-1-standing.md](stage-1-standing.md)

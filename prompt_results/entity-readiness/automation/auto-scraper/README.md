@@ -26,3 +26,7 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 | 11 | Profit and invariants | Not established (economic) | [stage-11-profit.md](stage-11-profit.md) |
 
 Findings: 2 (0 Critical, 1 High, 0 Medium, 1 Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional** (source re-verified; no runtime probe). Counts: **2 confirmed, 1 corrected, 0 invalidated, 1 new**. AS-F01 and AS-F02 are confirmed; the stage-09 "resale not traced" claim is corrected (`sell_automation` is live). New: a shared `overnight_work_continuation` rule kind binds only the first matching asset. See [findings-and-fixes.md](findings-and-fixes.md#new-findings-enhancement-pass).

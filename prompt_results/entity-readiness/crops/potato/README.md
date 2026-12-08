@@ -44,3 +44,9 @@
 - `stage-01-identity-catalog-discovery.md` ... `stage-13-profit-invariants-repeatability.md`
 - `findings-and-fixes.md`
 - `verification.md`
+
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict:** Partially functional -> **Partially functional** (no change; the new finding is a path gap, not a new top-level verdict).
+- **Counts:** 6 confirmed / 0 corrected / 0 invalidated / 1 new (`NEW-01`, High: zoned potato harvest bypasses the cure/grade settlement and mints a bushel grain lot that cannot enter root storage).
+- All original findings `PT-01`..`PT-06` reproduce against the current tree; `PT-06`'s line citation was refreshed to `community.ts:513-519`. No runtime probe was authorized.

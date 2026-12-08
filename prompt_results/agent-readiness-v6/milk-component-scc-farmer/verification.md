@@ -33,3 +33,18 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", 365-day horizon, `standard` herd detail assumed. Runtime marked **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no dispatcher probe, no `bun test`, no lat CLI):
+
+- MC-01/MC-02 resolved claims re-checked: `registry-livestock-sales.ts:816-820` uses `bulkTankObservation`; `headWeightedTankTempC` has live callers at `dairy-operations.ts:379` and in `observe.ts`/`observe-views.ts`; `registry-livestock.ts:1710-1715` passes `workerSkillFactor(state, boundMilker)`.
+- MC-03 confirmed: `sccLimit: 400` at `registry-livestock.ts:1663` and `registry-livestock-sales.ts:900`; `MILK_SCC_THRESHOLDS.limit` exists at `dairy-operations.ts:1029-1033`; rejection at `calibrated-livestock.ts:292-297` with `sccRejectCellsPerMl: 750_000`.
+- MC-04 confirmed at `herd-health-programme.ts:257`.
+- MC-05 confirmed: sale reads the current tank at `registry-livestock-sales.ts:819-820,1121-1131`; the lot carries no temperature and spoilage age comes from `lastMilkDay` (`:1132-1152`), not lot provenance.
+- NEW-01: `settledMilkPricingFromLots` uses `lots.find` (`registry-livestock-sales.ts:309-335`) and feeds both the gate (`:841-842`) and the net multiplier (`:1047-1058`) for the whole sold quantity; lots are minted per collection (`registry-livestock.ts:1947-1994`).
+- NEW-02: `bulkTankOccupancyLitres` sums `lot.quantity` without a unit conversion (`dairy-operations.ts:414-439`); kg milk lots are minted at `registry-livestock.ts:1887-1892`.
+
+Queries/reads used: `grep bulkTankObservation|headWeightedTankTempC|TANK_TEMP_SAFE_MAX_C|milkTankTempC`, `grep sccLimit|sccRejectCellsPerMl|milkSccDiscountFactor|sccPriceAdjustmentCentsPerCwt`, `grep nextDueDay|intervalDays.*% 365|Math.min(365`, `grep lastMilkDay|lastMilkYear`, `grep settledMilkPricingFromLots`, and direct reads of `dairy-operations.ts` 330-1169, `registry-livestock.ts` 1520-2042, `registry-livestock-sales.ts` 290-1490, `herd-health-programme.ts` 230-329, `calibrated-livestock.ts` 200-319.
+
+Evidence-class summary: source-verified for all re-checks and new findings; no committed-artifact, runtime-probed or historical claim was added. What could not be re-verified: any runtime behaviour (temperature lineage, sale settlement) without a dispatcher probe.

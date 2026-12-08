@@ -34,3 +34,28 @@
 | committed-artifact | apiary catalog |
 | runtime-probed | None |
 | historical | None |
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified, no runtime):
+
+- F36-01: `beeHazardYieldFactor` still boolean-only, constant 0.88 (`crop-quality.ts:2036-2042`);
+  caller passes booleans (`crop-completion-harvest.ts:1090-1099`).
+- F36-02: contract path still `hivesAdjacent: true` (`bees.ts:1622-1626`).
+- F36-03: `notifyPollinators` validates the field only and stores `apiaryId` verbatim
+  (`sprayer-hygiene.ts:783-796`).
+- F36-04: `pollinatorNoticeActive` matches field and date, never `apiaryId`
+  (`sprayer-hygiene.ts:867-883`).
+- F36-05: `bloomSpray` still ORs field flowering with `inNectarSeason` (`bees.ts:1153-1156`).
+- NEW-01: `coloniesForaging` is global apiary presence (`work-order-label-checks.ts:175`, `:486`),
+  consumed by `pollinatorAllowed` (`application-constraints.ts:448-456`).
+
+Not re-verified: realized 365-day profitability and drift draw frequency (runtime not re-probed;
+fixed setup would be seed 42, current ruleset, "standard diversified farm", 365 days).
+
+Queries used: `requiredHivesPerAcre`; `coloniesForaging`; `pollinationForageWeather` (earlier
+report's cross-check not needed here); `beeHazardYieldFactor|pollinatorAllowed|driftOffTarget|notifyPollinators|beekeeperFallout`;
+`pollinatorNoticeActive`.
+
+Evidence classes: 6 source-verified (5 confirmed, 1 new); committed-artifact apiary catalog;
+0 runtime-probed; 0 historical.

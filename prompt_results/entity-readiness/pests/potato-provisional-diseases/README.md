@@ -9,7 +9,16 @@ diversified farm", horizon 365 days. Runtime behavior was **not re-probed**
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict:
+**Partially functional -> Partially functional**)
+
+**Enhancement pass:** 3 confirmed, 1 corrected, 0 invalidated, 0 new findings.
+Every finding was re-derived from current source (`pests.ts`, `crop-zones.ts`,
+`agronomy.ts`, `crop-completion-harvest.ts`, `field-work-resistance.ts`,
+`info-economy.ts`); runtime was not re-probed (fixed setup would be seed 42,
+current ruleset, "standard diversified farm", 365 days). The technical result
+remains partial and the economic result remains not functional for these two
+profiles.
 
 - **Technical result:** the two profiles exist as distinct, typed, bounded
   entries and are exposed through the advisory scouting/forecast surface. There

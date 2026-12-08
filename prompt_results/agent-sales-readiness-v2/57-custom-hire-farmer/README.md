@@ -5,7 +5,7 @@ custom-hire sales path, traced end-to-end through the public tool surface.
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged after re-verification).**
 
 - Technical support: **partial**. The tools are registered once, reachable by phase, and the
   settlement does post real cash and ledger entries with cumulative phase/season caps. But the
@@ -14,6 +14,16 @@ custom-hire sales path, traced end-to-end through the public tool surface.
 - Economic result: **not trustworthy**. One completed harvest order can be re-cashed once per day
   against a self-authored offer until the season cap (4,000,000 cents) is exhausted. Late liability
   and neighbour standing can be avoided by omitting `daysLate`/`completed`.
+
+### Enhancement pass
+
+Counts: **10 confirmed / 1 corrected / 0 invalidated / 1 new** (11 original findings re-derived
+from current source; no runtime probe). F57-04 was corrected: the record path's standing hit is
+written to the caller-chosen `clientId`, not the canonical `COUNTERPARTY.contractor`, so it need not
+reach the score that prices the next job. NEW-01 extends the caller-label defect to
+`accept_custom_job`, which ignores the offer's persisted `deadlineDay`. F57-05's mechanism was
+re-confirmed at its original lines and the season accumulator was found to store net rather than
+gross revenue. See [[findings-and-fixes.md]] and [[verification.md]].
 
 ## Evidence basis
 

@@ -6,7 +6,7 @@
 
 - `installTroughHeated`-style action: `installTroughHeater` ([[src/farmbench/engine/water-operations.ts#installTroughHeater]]) validates the herd, refuses duplicates (`ALREADY_CONTAINED`), caps at 16, charges `TROUGH_HEATER_COST_CENTS = 3_500` through the ledger, and appends the herd id to `heatedTroughs`.
 - The registry handler ([[src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries]], action `heater`) additionally sets `herd.waterQuality.heated = true` and `frozenFraction = 0`, so the heater is visible to both `waterSystemStatus.heaterEffective` and the tick's `troughHeated`.
-- The tick consumes `heatedTroughs` ([[src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd]] call site) so a heated trough really does stop intake loss.
+- The tick consumes `heatedTroughs` in [[src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd]] (called from the nightly livestock tick) so a heated trough really does stop intake loss.
 
 ## What is broken or missing
 

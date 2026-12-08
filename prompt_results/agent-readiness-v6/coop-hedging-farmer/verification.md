@@ -38,3 +38,29 @@
 ## Fixed setup
 
 Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- C-01 (Medium): `settle_negotiated_sale` still derives the subject lot from
+  caller `lotId` before `session.subjectId` and prices the band off that lot
+  (`advanced-systems.ts:601-635`). Confirmed.
+- C-02 (Low): quantity still falls back to caller input when the accepted offer
+  has none (`advanced-systems.ts:606-609`). Confirmed.
+- C-03 (Low): the four prompt-named docs are still absent from `lat.md/`;
+  archived copies exist in `latest_plans/archive/`. Confirmed.
+
+Corrected: none. Invalidated: none. New: none.
+
+Not re-verified: runtime settlement, Night callers, 365-day economics, terminal
+NAV. No `bun test`, harness, provider or lat CLI was run.
+
+Queries used: direct reads of `tools/registry/advanced-systems.ts:540-700`;
+globs `lat.md/*.md`, `lat.md/**/agent-readiness.md`,
+`lat.md/**/remediation-state.md`, `lat.md/**/navigation.md`,
+`latest_plans/archive/**/*agent-readiness*`, `latest_plans/**/*remediation*`.
+
+Evidence classes: all enhancement claims source-verified; no committed-artifact,
+runtime-probed or historical claim added. Setup unchanged: seed 42,
+`realism_v1`, "standard diversified farm", 365 days (runtime not re-probed).

@@ -8,10 +8,20 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially
+functional -> Partially functional)
 
 - **Technical support**: catalog identity and prices, buy/lease, `mix_tmr` with component validation and share bounds, pad/feed-condition gates, fuel and wear, calibration debit, ration lot persistence and the ration-to-milk path are wired. The main defect is that mixing alone stamps the dairy top-dress, so the 10% milk boost is granted without feeding the ration and again when it is fed.
 - **Economic viability**: **Not verifiable from source.** No 365-day run was performed.
+
+### Enhancement pass
+
+Re-verified against current source: confirmed 5, corrected 0, invalidated 0,
+new 0. The catalog row (`equipment.json:918-943`) still matches
+3,500,000/1,800,000/78,000, 7-day lead, `construct`; TMR-H1 is exact at
+`inputs.ts:1141-1155` and `livestock-tick-helpers.ts:527-532` (wording tightened:
+the window is granted twice, the 1.1x does not stack); TMR-M1/M2/M3 hold, with
+TMR-M3's fix retargeted to the produced ration lot. Runtime not re-probed.
 
 ## Stage matrix
 

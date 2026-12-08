@@ -44,3 +44,34 @@ The prompt notes "[Medium-High] retention is still dropped at completion and OM
 mineralization is credited without a pool debit." This audit confirms the OM
 mineralization half on the spatial path (N-01) and finds retention is dropped
 only on the spatial path (N-02) — the scalar completion path does apply it.
+
+## Enhancement pass
+
+Re-verified every finding against current `src/farmbench` (no runtime, no
+provider, no lat CLI). Evidence classes: all source-verified; nothing
+runtime-probed; no committed artifacts were needed.
+
+- **Re-verified:** N-01 (defect moved to `spatial/grid-tick.ts:753-758` ->
+  `spatial/kernels.ts:140-143`; the cited `applyCropNutrientUptakeToCell` is
+  unreachable), N-02 (`fertilizerZoneApplication` at
+  `spatial-nutrients-spray-health.ts:519`, called from `crop-zone-commit.ts:699`
+  with no retention), N-03 (`crop-nutrients.ts:261-264`, `soil.ts:807`,
+  `yield.ts:102-109`; re-graded Medium -> Low), N-04
+  (`spatial-nutrients-spray-health.ts:254-301`, `crop-nutrients.ts:287-294`,
+  `observability.ts:2590-2618`), N-05 (`lat.md/nutrient-herd-detail.md:17` vs
+  `crop-nutrients.ts:192-322`), N-06 (`yield.ts:16-33`), N-07
+  (`observability.ts:2563-2577` vs `phenology.ts:717-740`), N-08
+  (`soil.ts:737-744`).
+- **New:** NEW-01 - the grid nutrient rasters are written only at allocation
+  and seeding (`spatial/layers.ts:113-117,141-163`); uptake returned by
+  `nutrientCellTick` is discarded except for quality (`grid-tick.ts:738-765`).
+- **Could not be re-verified dynamically:** seasonal magnitude of N-01 /
+  NEW-01, and the profitability stage; needs a seeded 365-day run (seed 42,
+  current ruleset, "standard diversified farm", 365 days) - runtime not
+  re-probed.
+- **Queries used:** `grep applyCropNutrientUptakeToCell`, `grep
+  applyFertilizerToZones|fertilizerZoneApplication`, `grep layers.nitrogenKgHa`,
+  `grep mineralizedN|mineraliz` in `src/farmbench/engine/spatial`, plus targeted
+  reads of `spatial/grid-tick.ts`, `spatial/kernels.ts`, `spatial/layers.ts`,
+  `crop-nutrients.ts`, `soil.ts`, `nutrient-demand.ts`, `observability.ts`.
+- **Summary:** confirmed 5, corrected 3, invalidated 0, new 1.

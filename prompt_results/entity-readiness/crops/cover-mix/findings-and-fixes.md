@@ -13,6 +13,7 @@ Severity-ranked, per-entity (cover_mix).
 - **Exact fix:** In `forage.ts` guard `isForageCropId`/`baleForage` against crops whose `grain-handling` handling class is `cover_crop` (or whose catalog `base_price` is null and `soil_service_credit_cents_ac` is non-null), returning a specific refusal; alternatively remove `cover_mix` from `FORAGE_CROPS` and reject `cropId:'cover_mix'` in `manage_forage`. Defense-in-depth: `sell_forage` should refuse a hay lot whose provenance `ForageLotRecord.cropId === 'cover_mix'`.
 - **Positive regression:** A `cover_mix` stand mowed/baled returns `UNSELLABLE_CROP` (or is not in the forage crop list); no hay inventory row is created; the 5,000¢/ac service credit still posts on termination.
 - **Negative regression:** A genuine alfalfa stand still mows/bales/sells as hay; a pasture stand still bales for feed.
+- **Re-verified:** `FORAGE_CROPS.cover_mix` at `forage.ts:95-102`; the baler still mints a `productId: 'hay'` inventory row (`forage.ts:1047-1146`); `sell_forage` accepts any `hay` lot at the catalog price without provenance checks (`markets.ts:631-734`) (source-verified).
 
 ---
 
@@ -25,6 +26,7 @@ Severity-ranked, per-entity (cover_mix).
 - **Exact fix:** Route `terminateIntercrop`'s cover_mix outcome through the same `applyCoverTermination` credit logic (service credit once per field-year + biomass-scaled N), or have `terminate_intercrop` create/complete a `terminate_cover` work order. Replace the flat `nitrogenCreditKgHa` with `COVER_MIX_NITROGEN_CREDIT_LB_AC * (biomassKgHa / COVER_MIX_FULL_BIOMASS_KG_HA)`.
 - **Positive regression:** Plant_intercrop cover_mix, grow, terminate_intercrop → exactly one 5,000¢/ac ledger posting and a biomass-proportional N increase.
 - **Negative regression:** Terminating twice in a field-year posts the credit once; a thin stand banks less N.
+- **Re-verified:** `terminateIntercrop` still banks the flat `nitrogenCreditKgHa` (`intercropping.ts:453-466`; `cover_mix` 43 at `:81`) and posts no service credit, while `applyCoverTermination` owns the 5,000¢/ac posting (`crop-operations.ts:1461-1509`) (source-verified).
 
 ---
 
@@ -37,6 +39,7 @@ Severity-ranked, per-entity (cover_mix).
 - **Exact fix:** Record the intercrop's planted GDD/age and compute standing biomass from `coverMixGddFraction` × fitness at graze/terminate time instead of adding the full profile at planting.
 - **Positive regression:** Interseeding late or terminating early yields a smaller N credit.
 - **Negative regression:** A full-season cover still reaches the full 6,178 kg/ha.
+- **Re-verified:** `plantIntercrop` still adds `profile.forageKgHa` in full at planting (`intercropping.ts:190-200`) (source-verified).
 
 ---
 
@@ -49,6 +52,7 @@ Severity-ranked, per-entity (cover_mix).
 - **Exact fix:** Use `field.serviceCreditPostedYearIndex === completedClock.yearIndex` as an additional guard in the `applyCoverTermination` posting condition.
 - **Positive regression:** With history pruned, a second termination in the same year still does not re-post.
 - **Negative regression:** A new year still posts once.
+- **Re-verified:** the posting guard is `hasHistoryRecordForCropYear` (`crop-operations.ts:1432`, used at `:1468`); `serviceCreditPostedYearIndex` is written at `:1500` and read only for display at `observability.ts:1117-1121` (source-verified).
 
 ---
 
@@ -61,6 +65,7 @@ Severity-ranked, per-entity (cover_mix).
 - **Exact fix:** Set `minSoilTempC` to 0 for cover_mix (or document 4 °C as the intended frost-safe gate in the prompt).
 - **Positive regression:** A 2 °C seedbed is plantable.
 - **Negative regression:** Other crops' gates unchanged.
+- **Re-verified:** `cover_mix.minSoilTempC` is 4 at `timing-curves.ts:142-149` (source-verified).
 
 ---
 
@@ -73,3 +78,21 @@ Severity-ranked, per-entity (cover_mix).
 - **Exact fix:** Either publish a herd-free grazing path (e.g. custom grazier contractor) or make the limitation explicit in the cover-mix guidance.
 - **Positive regression:** A no-herd farm can still convert cover to a documented service.
 - **Negative regression:** Herd-based grazing still returns manure N.
+- **Re-verified:** `graze_cover_crop` is still `available: (state) => state.livestock.length > 0` (`tools/registry/intercropping.ts:53`) (source-verified).
+
+## Enhancement pass summary
+
+Re-verified against current source; no runtime probe was performed.
+
+| ID | Disposition | Evidence |
+|---|---|---|
+| CM-HAY-H1 | Confirmed | `forage.ts:95-102`, `:1047-1146`; `markets.ts:631-734` |
+| CM-SEAM-H1 | Confirmed | `intercropping.ts:81`, `:453-466`; `crop-operations.ts:1461-1509` |
+| CM-BIOMASS-M1 | Confirmed | `intercropping.ts:190-200` |
+| CM-CREDIT-M2 | Confirmed | `crop-operations.ts:1432`, `:1500`; `observability.ts:1117-1121` |
+| CM-GATE-L1 | Confirmed | `timing-curves.ts:142-149` |
+| CM-01 | Confirmed | `tools/registry/intercropping.ts:53` |
+
+Counts: 6 confirmed, 0 corrected, 0 invalidated, 0 new. The overall verdict is unchanged (Partially functional / Not verifiable economically).
+
+Fixes reviewed: all proposed fixes remain valid as written. CM-HAY-H1 and CM-SEAM-H1 both touch the shared cover-mix economic loop; apply the service-credit guard once (field-year watermark) so the forage and intercrop paths cannot each post it.

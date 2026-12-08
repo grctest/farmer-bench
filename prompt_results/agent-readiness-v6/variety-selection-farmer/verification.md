@@ -39,3 +39,19 @@ committed-artifact. The economic verdict is **not established**.
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed):
+
+- **VS-01 (Confirmed, Medium)** - `rankVarieties` still takes no field/destination parameter (`varieties.ts:198-238`), `get_variety_ranking` only post-scales by soil class (`observe.ts:1645-1651`), and no persisted variety-plan writer exists.
+- **VS-02 (Corrected, Medium)** - the second check at `input-market.ts:933` is still non-strict, but `refugeOrderGate` already blocks at `inputs.ts:327-344` and `input-market.ts:634-652`. The residual hole is the variety-encoded SKU (`<base>::<variety>`), which `isApprovedSeedSku` does not normalize (`specialty-contracts.ts:597-612`) so `refugeRequirementForSeedProduct` skips it; planting uses the base id and still blocks (`registry-work-order-planting.ts:418,1519-1561`).
+- **VS-03 (Confirmed, Low)** - duplicate `order: 71` remains at `observe.ts:1698` and `:1715`.
+- **VS-04 (Confirmed, Low)** - auto-bind at `registry-work-orders.ts:2505-2515`; one-of machine/operator refused at `:2516-2539`.
+- **VS-05 (Confirmed, Low)** - `leadDays` computed at `catalog/varieties.ts:210` but unconsumed; delivery comes from `supplier.delivery` (`input-market.ts:654-659`).
+
+What could not be re-verified: runtime dispatch, a 365-day season, cancellation/refund end-to-end, and market settlement against NAV.
+
+Additional queries used in this pass: `refugeOrderGate\(state`; `seedProductId` in `registry-work-order-planting.ts`; `varietyPlan|record_variety_choice`; `leadDays`; `varietyOrderAvailability`; `isApprovedSeedSku|approvedSkuIds`.
+
+Evidence-class summary: every enhancement claim is **source-verified** (file:line); none is committed-artifact, runtime-probed or historical. Runtime remains "not re-probed".

@@ -7,16 +7,19 @@ Output of a source-first audit of `/workspace/farmer-bench`; nothing outside
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (enhancement pass: verdict retained).
 
+- **Enhancement pass:** 3 original findings re-checked against current source: 2 confirmed, 1
+  corrected (MK-01 scope), 0 invalidated, 0 new. See
+  [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 - **Technical result:** The specialty is defined with the published floor, assigned only above
   0.5, and gates real parlour work through `SPECIALTY_FOR_OPERATION.milking` and the
   `manage_livestock collect` path. Milking cadence (2/3x), 2.5 h per 40 cows, parlor stall/session
   capacity, SCC/mastitis, bulk-tank temperature, antibiotic withdrawal and alternate-outlet gates
   are all real, and milk is priced from persisted truth with the worker's skill factor. The defects
   are on the chore path (`assign_task kind=milking` does not enforce the milker specialty and
-  performs no milking) and in the default operator selection, which refuses owner milking when a
-  non-milker crew exists.
+  performs no milking; the same gate bypass affects other mapped specialties) and in the default
+  operator selection, which refuses owner milking when a non-milker crew exists.
 - **Economic result:** **Not verifiable** here. Milk revenue and quality deduction paths are
   source-verified, but no season was run.
 

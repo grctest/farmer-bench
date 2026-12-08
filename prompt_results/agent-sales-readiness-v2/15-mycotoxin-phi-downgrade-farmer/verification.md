@@ -43,3 +43,36 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe, no lat CLI):
+
+- PHI breach: `crop-completion-harvest.ts:642-666` sets `phiViolated`,
+  `:1337` forces `sample`, `:1386` persists it in `harvestReport`, and
+  `:1611-1636` calls `recordViolation({ kind: 'spray_label' })`. This
+  **invalidates F15-1** ("no recordViolation is called"); `'phi'` is not a
+  `ViolationKind` (`compliance.ts:788-813`).
+- Zoned harvest: `harvestZone` throws `ZONE_PHI_BLOCKED`
+  (`crop-zones.ts:1028-1032`) using `isZonePhiBlocked` (`:730-745`); the
+  literal `false` at `:1087` is post-PHI by construction. F15-2 downgraded
+  Medium -> Low; zone PHI is written at `crop-zone-commit.ts:752-777`.
+- Mycotoxin readouts still differ: sale (`markets-tool-sell-spot.ts:573-582`,
+  profile, no DON, bin temperature), observation (`observe-views.ts:809-814`,
+  DON, 20 C, no profile), storage (`drying.ts:1369`, neither, default 25 C).
+- `phiViolated` source reference: `crop-completion-harvest.ts:645`; absent
+  from `crop-completion.ts`.
+- New: residue fine is skipped when `cashCents < fineCents` with no payable
+  (`registry-livestock-sales.ts:727-757`).
+
+What could not be re-verified: the seeded 365-day realized cost of a PHI
+breach vs a compliant harvest, and whether a field-level spray on a zoned field
+mirrors PHI into zones (runtime/state-dependent).
+
+Queries used (grep/read tools only): `phiViolated`, `recordViolation`,
+`ViolationKind`, `applyZonePhi`, `mycotoxinRiskIndex`, `residueTestOutcome`,
+`grainGradeAfterDrying`, `settlementTicketForLot`.
+
+Enhancement-pass evidence classes: source-verified (all material claims);
+committed-artifact 0; runtime-probed 0; historical 0; needs-runtime
+(seeded-year PHI cost).

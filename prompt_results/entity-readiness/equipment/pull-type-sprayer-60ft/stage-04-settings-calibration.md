@@ -24,7 +24,7 @@
 | Extra chemical cost posted | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (1208-1262) | source-verified | Confirmed |
 | `SPRAYER_UNCALIBRATED` notice | same (1253-1262) | source-verified | Confirmed |
 | Applied rate used in completion | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (819-850) | source-verified | Confirmed |
-| Starting sprayer has no stamp -> overdue | `src/farmbench/engine/scenario.ts` (590-618) | source-verified | Gap |
+| Starting sprayer has no stamp, so both spray consumers skip the consequence | `src/farmbench/engine/scenario.ts` (590-615); `machinery-system.ts` (1195-1205); `crop-operations.ts` (833-846) | source-verified | Gap (corrected: exempt, not overdue) |
 | No once-per-interval guard | `src/farmbench/tools/registry/machinery-logistics.ts` (271-305) | source-verified | Gap |
 
 ## Trace
@@ -34,5 +34,6 @@
 ## Source-verified specifics and gaps
 
 - The overdue debit reaches both chemical cost and crop effect (source-verified).
-- The starting-fleet sprayer is overdue on day 0 (S60-01).
+- The starting-fleet sprayer is never stamped and is therefore exempt from the over-apply/overlap debit until it is calibrated once (S60-01, corrected).
 - Overlap is computed from RTK kit presence rather than a persisted lapse state (S60-03).
+- Over-application is charged twice (Night cash waste plus completion inventory value) while overlap is never removed from inventory (NEW-01).

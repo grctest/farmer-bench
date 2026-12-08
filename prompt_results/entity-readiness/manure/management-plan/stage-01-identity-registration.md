@@ -23,8 +23,9 @@ constants are real and the status tool exposes them from state, but it is not a
   of layer herd (60 head x 0.005 AU) -> `effectiveAnimalUnits` well below 500 ->
   `safo_exempt`.
   The MMP loop only becomes reachable after herd or storage growth.
-- `manureStorageAnimalUnits` converts storage capacity at 0.05 AU/kg
-  (`1 / beef_cow_calf.manureKgPerHeadPerDay`), so a 10 t stockpile alone reaches
-  the 500 AU threshold - a strong coupling between storage and MMP.
+- `manureStorageAnimalUnits` converts storage capacity at 0.04 AU/kg
+  (`1 / beef_cow_calf.manureKgPerHeadPerDay`, 25 kg/head/day,
+  `calibrated-livestock.ts:58-63`), so a 12.5 t stockpile alone reaches the 500 AU
+  threshold - a strong coupling between storage and MMP.
 - The prompt's premise that `MANURE_STORAGE_KINDS` loads the MMP is false; the
-  MMP is not a storage kind (MP-04).
+  MMP is not a storage kind (MP-05).

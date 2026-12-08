@@ -13,7 +13,7 @@ Evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days;
 | Price/terms multipliers | PARTIAL | `communityStandingMultiplier`/`communityTermsMultiplier` exist (`:142-153`) but are applied only in neighbour trade (`src/farmbench/tools/registry/community.ts:171-181`), and town is not in `TRADE_COUNTERPARTY_KINDS` (`src/farmbench/engine/community.ts:99-102`) | source-verified |
 | `adjustReputation` effect | PASS | donation writes both stores (`src/farmbench/tools/registry/community.ts:157-169`, `:335-384`) | source-verified |
 | Standing affects drift exposure | PASS | town drift radius 3 km and sensitivity 0.5 (`src/farmbench/engine/community.ts:652-661`, `:761-768`) | source-verified |
-| Standing affects NAV | FAIL (neutralized) | donated points removed from priced standing (`src/farmbench/engine/scoring.ts:432-446`) | source-verified |
+| Standing affects NAV | PARTIAL (corrected) | donated points removed from priced standing (`src/farmbench/engine/scoring.ts:432-446`), but non-donation standing is priced at 400 cents/point around 50 (`:424-447`, `:258-260`) - e.g. +5 from `share_equipment` (`src/farmbench/tools/registry/community.ts:1240-1245`) is not neutralized | source-verified |
 | Noise complaint targeting | PASS | `complaintTargetForKind('noise')` picks the town (`src/farmbench/engine/community.ts:968-973`) | source-verified |
 
 ## Trace

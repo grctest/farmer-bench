@@ -33,3 +33,18 @@ in the pledge/release marker lifecycle (F-43-1).
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon
 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no lat CLI):
+
+- F-43-1 confirmed: pledge marker survives release (`lender.ts:640-651`, `:767-783`), released ids are skipped by `deriveCollateralFunds` (`:756-762`) and by `pledgedCollateralValueCents` (`credit.ts:841-857`), and `borrow_operating_line` sizes headroom from `deriveCollateralFunds` (`finance.ts:366-369`).
+- F-43-2 confirmed: `recordPendingPledge` appends unconditionally (`lender.ts:654-666`); `pendingPledgeFor` returns the first match (`:669-681`).
+- F-43-3 confirmed with a scope correction: `line_frozen` has a single writer (`lender.ts:1146`) and no clearer; the only caller (`lending-night.ts:179`) runs once on day 275, so duplicate markers are not reachable today.
+- F-43-4 confirmed: `navCents <= 0` forces `POSITIVE_INFINITY` even with zero debt (`lender.ts:476-479`).
+- F-43-5 confirmed: livestock (`lender.ts:254-259`) and insured growing crops (`:278-297`) already feed the advance (`:313-335`).
+- Stage-document correction: `stage-4-review-windows.md` attributed the frozen-line gap to F-43-4; corrected to F-43-3.
+- Re-confirmed supporting symbols: `lenderPackageStatus` (`lender.ts:109`), `operatingLineRollover` (`:881`), `covenantInputsFromState` (`:928`), `guaranteePricingCents` (`:1206`), `applyRatingEvent` (`credit.ts:478`), `applyOverdraftDistress` (`:579`), `commercialDenialOnRecord` (`:786`).
+- Could not re-verify: any 365-day clean/breached/denied reconciliation, runtime reachability of the re-pledge path (no dispatcher probe).
+- Queries used: reads of `engine/lender.ts`, `tools/registry/finance-credit.ts`, `tools/registry/finance.ts`, `engine/credit.ts`; greps for `line_frozen`, `pledgedCollateralHeadroomCents|pledgedCollateralValueCents`, `LIEN_RELEASE_PREFIX|CREDIT_LIEN_RELEASE_PREFIX|LIEN_PAYOFF_PREFIX`, `export function (lenderPackageStatus|operatingLineRollover|guaranteePricingCents|covenantInputsFromState|commercialDenialOnRecord|applyOverdraftDistress|applyRatingEvent)`.
+- Evidence-class summary: all enhancement claims are **source-verified** (file:line); none are runtime-probed or committed-artifact.

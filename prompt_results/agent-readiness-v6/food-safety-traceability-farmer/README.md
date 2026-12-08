@@ -14,13 +14,20 @@ Source-first audit of the saleability-guardian tech tree. Prompt:
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass).
 
 - Technical support: residue testing, withdrawal gates, lot-level hold/quarantine and
   finished-good gates exist and are shared across outlets (`sharedOutletLotBlock`,
   `lotGradeHoldQuarantineBlock`). Lineage resolution has a real scoping gap (H-37-1).
 - Economic result: **not established.** No 365-day run was authorized; no profitability
   claim is made.
+
+### Enhancement pass
+
+Re-verified against current source: 4 confirmed / 0 corrected / 1 invalidated / 0 new. M-37-C
+is invalidated because scheduler completion does call `withAutoRecordedWorkOrders` at
+`scheduler.ts:1118` and `recordCompletedWorkOrder` at `scheduler/index.ts:2345`. H-37-1,
+M-37-A, M-37-B and L-37-D all still resolve at their cited symbols. Runtime not re-probed.
 
 ## Stage index
 
@@ -34,12 +41,12 @@ Source-first audit of the saleability-guardian tech tree. Prompt:
 | 6 Evidence | [stage-6-evidence.md](stage-6-evidence.md) | Partially functional |
 | 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable (economics) |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 High, 3 Medium, 1 Low.
+Findings: [findings-and-fixes.md](findings-and-fixes.md) — 1 High, 2 Medium, 1 Low (M-37-C invalidated).
 Verification: [verification.md](verification.md).
 
 ## Finding summary by severity
 
 - Critical: 0
 - High: 1 (H-37-1)
-- Medium: 3 (M-37-A, M-37-B, M-37-C)
+- Medium: 2 (M-37-A, M-37-B; M-37-C invalidated in the enhancement pass)
 - Low: 1 (L-37-D)

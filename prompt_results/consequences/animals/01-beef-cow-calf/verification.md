@@ -66,3 +66,36 @@ disposal, dairy, processor; plus direct reads of the files cited above. Glob pat
 
 Runtime was not re-probed. All impossibility/bounds statements are source-derived
 arithmetic; no dispatcher path is claimed to succeed at runtime.
+
+## Enhancement pass
+
+Re-verified in current source (all source-verified):
+
+- F-01: `finance/lifecycle-night.ts:51` unconditional call; `enableDisposalCompounding`
+  only at `livestock-husbandry.ts:54` and documented there as legacy/unread (`:50-53`);
+  always-on documented at `:1667-1669`; `lat.md/livestock-systems.md:79,85` still says
+  opt-in and no standard-run posting.
+- F-02: alias at `livestock-reserves.ts:546-548`, live allocator call at `:679`.
+- F-03: `herdHasTickReserves` (`livestock-tick.ts:401-449`) reserve/water only, applied
+  at `:574-581`; pasture-aware sufficiency at `livestock-tick-helpers.ts:316-325`.
+- NEW-01/NEW-02: `livestock-husbandry.ts:1702-1707`, `:1766-1774`, `:1575-1580`,
+  `:1693-1703`.
+- Opening state still layer-only `H-001`: `scenario.ts:228-242`. Housing cap beef 40:
+  `livestock-constants.ts:59`. Cull condition factor: `livestock-breeding.ts:108`.
+  Sale-gate procedure multiplier: `livestock-sale-gate.ts:428`. Livestock forced haircut:
+  `scoring.ts:803`.
+
+What could not be re-verified: end-to-end dispatcher reachability and 365-day terminal
+state (runtime not authorized, not re-probed); exact auction-vs-live settlement at runtime;
+animal-fire consequences (no beef-specific fire handler located).
+
+Queries used: `grep` over `src/farmbench` for `enableDisposalCompounding`,
+`advanceDisposalCompounding`, `allocateSequentialShares|allocateProportionalShares`,
+`herdHasTickReserves`, `procedureSaleMultiplier`, `holdingTempC`; direct reads of
+`finance/lifecycle-night.ts`, `livestock-husbandry.ts`, `livestock-tick.ts`,
+`livestock-reserves.ts`, `care.ts`, `livestock-sale-gate.ts`, `scoring.ts`,
+`livestock-breeding.ts`, `scenario.ts`.
+
+Evidence-class summary of the pass: source-verified - all 5 findings and the re-checked
+stage claims; committed-artifact - the `lat.md` contract F-01 compares against;
+runtime-probed - 0; historical - 0.

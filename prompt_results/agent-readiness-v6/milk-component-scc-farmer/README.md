@@ -4,9 +4,13 @@ Persona: milk-quality specialist. Fixed setup: seed 42, current ruleset, opening
 
 ## Overall verdict
 
-**Partially functional**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
 
 Lactation, component/SCC pricing, cold-chain physics, diagnostics and sale parity all have live source paths, and MC-01 now appears resolved (the sale path reads the unclamped head-weighted tank temperature). It is not fully functional because the cold-chain penalty is evaluated only at sale time rather than stamped on the lot, SCC thresholds are duplicated across gate and pricing, and the diagnostic next-due date is year-blind.
+
+### Enhancement pass
+
+Re-verified against current source: MC-03, MC-04 and MC-05 confirmed; 2 new findings - NEW-01 (High: milk sale prices and gates the whole shipment from the first settled lot) and NEW-02 (Low: bulk-tank occupancy counts kg lots as pounds). Counts: confirmed 3 / corrected 0 / invalidated 0 / new 2. Runtime not re-probed.
 
 ## Technical vs economic result
 
@@ -30,6 +34,7 @@ Lactation, component/SCC pricing, cold-chain physics, diagnostics and sale parit
 
 ## Finding counts
 
-- Critical 0, High 0, Medium 1, Low 2.
+- Original: Critical 0, High 0, Medium 1, Low 2.
+- Enhanced: Critical 0, High 1, Medium 1, Low 3 (adds NEW-01, NEW-02).
 
 MC-01 is reported as **resolved**, not as an open finding: `src/farmbench/tools/livestock/registry-livestock-sales.ts:816-820` uses `bulkTankObservation`, whose `headWeightedTankTempC` is deliberately unclamped, so the `TEMPERATURE` block is reachable. `headWeightedTankTempC` has a live caller at `src/farmbench/engine/dairy-operations.ts:379`.

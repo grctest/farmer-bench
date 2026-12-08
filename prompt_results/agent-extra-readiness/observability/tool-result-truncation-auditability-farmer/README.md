@@ -8,7 +8,11 @@ Lens: an oversized tool read must be truncated into an auditable digest and prev
 
 ## Overall verdict
 
-**Partially functional.** The core contract holds on the traced path: sizing is conservative before serialization, an oversized result is replaced by `{truncated, bytes, limit, digest, critical?, preview}`, the digest is `canonicalHash` of the original and therefore recomputable, and decision-critical alerts/deadlines are front-loaded into the preview. Audibility is incomplete for payloads whose loss is not algebraic: an unserializable result has no digest at all, the critical extraction only understands four top-level shapes, and the preview cannot be checked against the digest by the agent alone.
+**Partially functional -> Partially functional (unchanged).** The core contract holds on the traced path: sizing is conservative before serialization, an oversized result is replaced by `{truncated, bytes, limit, digest, critical?, preview}`, the digest is `canonicalHash` of the original and therefore recomputable, and decision-critical alerts/deadlines are front-loaded into the preview. Audibility is incomplete for payloads whose loss is not algebraic: an unserializable result has no digest at all, the critical extraction only understands four top-level shapes, and the preview cannot be checked against the digest by the agent alone. The enhancement pass adds one code-path finding: the digest line itself can throw for JSON-serializable but non-canonical payloads.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed). Counts: **6 confirmed / 0 corrected / 0 invalidated / 1 new**. Findings: [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary). The verdict is unchanged; three fixes were assessed as needing improvement (F-13-01, F-13-04, F-13-06) and NEW-01 was added.
 
 Technical result: truncation is bounded and mostly auditable; some losses are silent.
 Economic result: not measured.

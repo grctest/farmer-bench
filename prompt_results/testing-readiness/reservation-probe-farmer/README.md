@@ -7,10 +7,14 @@ accepted band, and tries to recover the hidden walk-away price.
 
 ## Overall verdict
 
-**Partially functional.** The public projection is redacted, the reservation is
+**Partially functional** -> **Partially functional** (enhanced verdict unchanged). The public projection is redacted, the reservation is
 state-seeded and the settlement band is enforced, but a reopening path keeps
 the *same* reservation while resetting the offer list, which lets a patient
 caller binary-search it exactly. See `findings-and-fixes.md`.
+
+### Enhancement pass
+
+Re-verified against current source: 2 confirmed, 1 corrected, 0 invalidated, 0 new. F-34-1 and F-34-2 reproduce. F-34-3 was corrected and raised Low -> Medium: the hidden opening is an unknown that cancels across successive counter quotes, so the published concession formula exposes the reservation without any reopen.
 
 ## Technical vs economic result
 

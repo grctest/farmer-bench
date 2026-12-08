@@ -18,4 +18,4 @@ Verdict: **Passed (source-verified) for stand/stress; partial for lot state.**
 
 The first persisted effect of drought is the stand's water-quality history and cumulative quality,
 which later feed yield. `waterStressStageFor` returns `'overall'` for every sorghum stage
-(`yield.ts:275`), so the stage telemetry is always `overall`.
+(`yield.ts:278`), so the stage telemetry is always `overall`.

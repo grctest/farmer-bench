@@ -9,7 +9,7 @@ persists through the tick and year boundary without affecting canonical yield tr
 | --- | --- | --- | --- |
 | Settled - one expense | Pass | `payCash` posts a single debit/credit pair, info-economy.ts:375-380; info-common.ts:55-81 | source-verified |
 | Settled - NAV once | Pass | `sensorCapitalCents` sums `sensorResidualCents(kind)` for active sensors, scoring.ts:231-239 | source-verified |
-| NAV neutral | Pass | `yield_monitor` SensorState kind -> `sensorResidualCents('yield_monitor')` = 42000 = purchase cost, info-records.ts:28-38, info-sensors.ts:254-266 | source-verified |
+| NAV neutral | Partial | `yield_monitor` SensorState kind -> `sensorResidualCents('yield_monitor')` = 42000 = purchase cost, info-records.ts:28-38, info-sensors.ts:254-266; but scored NAV applies the 0.5 sensor haircut (scoring.ts:693, :811), so a purchase lowers scored NAV by 21,000 cents | source-verified |
 | Durable - state persists | Pass | `state.sensors` and `infoNetwork.sensors` are part of `FarmState`; invariants bound them, invariants-sensing-marketing-water.ts:71, :84-... | source-verified |
 | Durable - expiry | **Fail** | `SensorState` has no expiry field (`active` fixed true at install, info-records.ts:39-50); no Night code sets it false (grep of `state.sensors`). `infoNetwork.sensors` retains expired rows (no prune). | source-verified |
 | Durable - year boundary | Partial | `info.sensors` benefits stop after expiry via `activeSensors`; `state.sensors` keeps contributing NAV and irrigation use | source-verified |

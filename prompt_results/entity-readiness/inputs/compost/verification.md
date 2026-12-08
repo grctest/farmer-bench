@@ -36,3 +36,32 @@ Content searches for `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendment
 | historical | prior F-01…F-06 notes, each re-checked against source |
 
 `lat check` was not run; the lat CLI is unavailable and the brief forbids editing `lat.md/`.
+
+## Enhancement pass
+
+Same fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days); runtime **not re-probed**.
+
+### Re-verified against current source
+
+- C-1: handler still passes no options (`registry/soil-amendments.ts:34-39`); full lots are consumed (`soil-amendments.ts:279-292`), partial lots are not (`:154`), `MISSING_INVENTORY` unreachable (`:290-292`).
+- C-6: no committed compost benchmark; provisional band is at `soil-amendments.ts:26-27` (citation corrected from `lat.md/crops.md:81`).
+- C-7: no `inputSchema` (`registry/soil-amendments.ts:17-45`); absent from `REQUIRED_TOOL_ARGS` (`registry.ts:276-390`); fallback at `registry.ts:259-273`.
+- C-2 / C-3: the "not reproducible" notes still hold (`soil-amendments.ts:113-155`, `279-289`, `102-111`, `235-237`).
+- C-4: profile price literal unread; catalog is the charge (`soil-amendments.ts:32`, `91-100`, `239-245`).
+- C-5 (corrected): inclusive end (`:204-208`) runs the credit for 4 extra ticks (one day), since agronomy credits every tick (`agronomy.ts:1363`) with 4 ticks/day (`crop-nutrients.ts:35`); the excess share is 1/365 of 18 kg/ha, not one tick's share.
+
+### Could not be verified
+
+- Exact provider schema key set for `apply_soil_amendment` (minified fallback table), dispatcher success, seed-42 economics and 365-day terminal state (no probe).
+
+### Queries / reads used in this pass
+
+- Grep: `costCentsPerAcre`, `amendmentWaterFactor|amendmentUptakeFactor|amendmentNitrogenCredit`, `recordPrepaidAmendment`.
+- Reads: `engine/soil-amendments.ts` (full), `tools/registry/soil-amendments.ts` (full), `engine/crop-nutrients.ts:30-69`, `engine/agronomy.ts:1330-1389`, `engine/state/invariants-extra.ts:455-504`, `tools/registry.ts:250-420`, `lat.md/crops.md:60-99`.
+
+### Evidence-class summary after the pass
+
+- source-verified: all findings and stage claims.
+- committed-artifact: none.
+- runtime-probed: none.
+- historical: prior F-01…F-06 notes only.

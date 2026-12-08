@@ -12,6 +12,12 @@ unavailable, outages are bounded and expire, and storm/compound campaigns inject
 outage steps. What is missing is the economic lens: the agent sees only the
 current day's power state, not a season projection of outage cost.
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+### Enhancement pass
+
+Re-verified against current source: 2 findings confirmed, 1 corrected (H1: the cited `powerSystemSummary` no longer exists; its current owner is `powerLoadSheddingPolicy` at `power-system.ts:741-756`), 0 invalidated, 0 new. No runtime probe; runtime not re-probed.
+
 ## Technical vs economic result
 
 - Technical: outage reporting, fuel burn, automation skip and recovery are all

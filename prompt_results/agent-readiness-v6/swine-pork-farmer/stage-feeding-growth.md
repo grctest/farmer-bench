@@ -33,7 +33,7 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime 
 9. Ledger: feed cost.
 10. Evidence: source-verified.
 
-Swine ration requires `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix` (`livestock-ration.ts:85-89`); the root crop is buyable (`catalog/data/products/feed.json:46`). Growth targets 140 kg over ~120 days (`livestock-growth.ts:79-81`; `livestock-health.ts:285,300`), well inside 365 days. `mix_tmr` is not a swine requirement.
+Swine ration requires `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix` (`livestock-ration.ts:85-89`); the root crop is buyable (`src/farmbench/catalog/data/products/feed.json:37`; path and line corrected in the enhancement pass). Growth targets 140 kg over ~120 days (`livestock-growth.ts:79-81`; `livestock-health.ts:285,300`), well inside 365 days. `mix_tmr` is not a swine requirement.
 
 ## Verdict
 

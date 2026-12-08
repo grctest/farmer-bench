@@ -15,10 +15,10 @@ Question: do stones damage work and dock quality at settlement?
 
 ## What is broken or missing for an AI agent
 
-- Machine damage is gated behind `rockOutcome.damageCostCents > 0` before `stoneDamageProbability` is even consulted (`crop-completion-harvest.ts:267`), so a stony field only takes damage when a separate rock outcome already fires.
-- Stone load is read from the field but the agent is not told the current load or the projected dockage in the compact observation.
+- Machine damage is gated behind `rockOutcome.damageCostCents > 0` before `stoneDamageProbability` is even consulted (`crop-completion-harvest.ts:267`). The rock outcome is not separate from stone load, though: `rockPresent` is `(field.stoneLoad ?? 0) > 0` (`crop-completion-harvest.ts:863`, `harvest.ts:517-528`), so the only suppressed case is a field with an engaged rock trap - see the corrected L-2 in [findings-and-fixes.md](findings-and-fixes.md).
+- Stone load and projected dockage ARE in the compact observation (`src/farmbench/engine/observe-views.ts:2067-2082`: `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct`).
 
 ## How to fix
 
-- Consult `stoneDamageProbability` independently of `rockOutcome.damageCostCents`.
-- Publish `stoneLoad` and `stoneBruiseRiskPct` in the field status with the stone-pick enabling tool.
+- Decide explicitly whether a rock trap should also prevent bruise damage; do not simply roll `stoneDamageProbability` independently of `rockOutcome.damageCostCents`, which would remove the trap's protection.
+- The observation side needs no change; `stoneLoad` and `stoneBruiseRiskPct` are already published in the field status.

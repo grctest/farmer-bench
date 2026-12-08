@@ -6,6 +6,8 @@ Lens: two documented price surfaces - limit/stop fills and catalog provenance fo
 - **Technical support result: Partially functional.** The limit-order fill engine is live at Night and settles real cash; base prices are catalog-backed in a live run (the code literals are only fallbacks). The named seams are only partly true: placement is intent-only by design, but there is a real fill engine. Gaps: no order-year rollover, no cancel tool, and the fallback literals are not registered.
 - **Economic result: Partly verified.** A fill posts cash through the same lot-sale path as spot; the full-season economic outcome is **not verified** (no probe). The only committed limit scenario cannot fill.
 
+Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 5 confirmed, 1 corrected, 0 invalidated, 2 new findings (see [findings-and-fixes.md](findings-and-fixes.md)).
+
 Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime behaviour is **not re-probed**.
 
 ## Stage documents

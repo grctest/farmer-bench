@@ -27,3 +27,11 @@ afterwards in `market-system.ts:369-383` by multiplying `basePricesCents` into
 and when the event expires `pricesCents` reverts to the base. So there is no
 "new, persistent evening close" carrying the spike; there is a transient
 per-tick overlay. See `findings-and-fixes.md#F04-2`.
+
+**Correction (enhancement pass):** the overlay is *not* recomputed on every tick
+and does *not* revert at expiry. `stepMarketPrices` returns early outside evening
+(`markets.ts:511-514`), and with `spikeMultiplier` back to 1 the system keeps the
+lingering `steppedMarket.pricesCents` (`market-system.ts:371-383`). The bumped
+quote therefore survives from activation until the next evening close (morning
+spike: through the afternoon; evening spike: through the night), while
+`spikeMultiplier` already reads 1. This is corrected in `F04-2` (High -> Medium).

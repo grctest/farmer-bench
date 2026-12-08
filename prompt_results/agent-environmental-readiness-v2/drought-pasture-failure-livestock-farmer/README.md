@@ -23,8 +23,10 @@ Static audit of `src/` and `lat.md/` (no live model provider, no shell execution
 
 ## Verdict
 
-Partial. The nightly tick does apply the drought water multiplier and the pasture
+Partial (original) -> **Partial** (enhanced; no verdict change). The nightly tick does apply the drought water multiplier and the pasture
 withering, and disaster aid is a real, capped, deduplicated settlement. But the
 drought authority is split: a drought *regime* scales pasture and water demand
 while `droughtSeverityForState` and disaster aid see only an actual `drought`
 *event*, and the herd/stock-water readouts bypass the multiplier.
+
+Enhancement pass: 8 confirmed, 0 corrected, 0 invalidated, 1 new. The new finding is that `get_disaster_aid_status` is documented as pre-filing but only lists events that already have a complete filing. Runtime not re-probed.

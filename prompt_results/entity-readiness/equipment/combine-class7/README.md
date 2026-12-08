@@ -8,9 +8,11 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (verdict unchanged by the enhancement pass).
 
-Every class-7-combine loop that the prompt asks about is present in current source and wired into a live caller: catalog identity, acquisition (new/used/lease with lead time), header matching, combine setting windows and rotor/cracked-grain loss into graded lots, weather wear, fuel draw, service/breakdown, repair downtime, lay-up, cold exposure, unload into a bin, sale/auction and machinery NAV. Two real defects and several drifts keep it below fully functional: the combine grain tank is not reconciled when an onboard lot leaves inventory by a sale/haul path other than `unload_grain`, and the grain tank level/capacity is not published by `get_machinery_status`. The economic gate (repeatable 365-day profitability) is not established without an authorised fixed-seed run.
+Every class-7-combine loop that the prompt asks about is present in current source and wired into a live caller: catalog identity, acquisition (new/used/lease with lead time), header matching, combine setting windows and rotor/cracked-grain loss into graded lots, weather wear, fuel draw, service/breakdown, repair downtime, lay-up, cold exposure, unload into a bin, sale/auction and machinery NAV. The original two defects and several drifts keep it below fully functional: the combine grain tank is not reconciled when an onboard lot leaves inventory by a sale/haul path other than `unload_grain`, and the grain tank level/capacity is not published by `get_machinery_status`; the enhancement pass adds NEW-01 (a partial unload leaves a permanent stale tank). The economic gate (repeatable 365-day profitability) is not established without an authorised fixed-seed run.
+
+**Enhancement pass**: 5 original findings confirmed, 0 corrected, 0 invalidated, 1 new (**NEW-01 High** - a partial `unload_grain` request moves the whole lot but decrements only the requested bushels, leaving a permanent stale grain tank). Catalog values, starting-fleet values and the shared cold-exposure/cold-wear paths were re-derived from current source; economic viability remains not established (runtime not re-probed).
 
 ### Technical-support result
 
@@ -38,6 +40,8 @@ Partially supported. Stages 1-11 pass their source-verifiable gates with the cav
 | 12 | Profit, invariants, repeatability | Not verifiable | Repeatable & economical gate unproven | source-verified wiring only |
 
 ## Top findings
+
+Enhancement pass added: **NEW-01 High** - a partial `unload_grain` request binds the whole lot to the bin but decrements the tank by only the requested bushels, leaving a stale tank that can never be cleared (`src/farmbench/tools/registry/machinery-logistics.ts:702-725`).
 
 1. **C7-F01 Medium** - The combine grain tank (`grainTankBu`) is only decremented by `unload_grain`; a harvest lot sold or hauled directly leaves the tank full and blocks the next harvest. `src/farmbench/tools/registry/machinery-logistics.ts:724`, `src/farmbench/engine/crop-completion-harvest.ts:1586`.
 2. **C7-F02 Medium** - `get_machinery_status` does not publish grain tank level or capacity; a full tank is disclosed only at the `GRAIN_TANK_FULL` refusal. `src/farmbench/tools/registry/machinery.ts:685-812`.

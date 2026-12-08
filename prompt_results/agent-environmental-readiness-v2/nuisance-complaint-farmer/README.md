@@ -11,6 +11,14 @@ The full six-kind complaint taxonomy is live, complaints mutate persisted neighb
 - Technical result: every stage has a live caller and a persisted consequence.
 - Economic result: standing moves a ±5% price multiplier and a ±0.05 terms multiplier; the season-level profit delta was not re-probed.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Fully functional -> Fully functional** (unchanged).
+Re-derived against current `src/farmbench`: 2 findings confirmed, 1 corrected in scope
+(FB54-L1 also covers security alarms), 0 invalidated, 0 new. The six-kind taxonomy, standing
+mutation, neighbour-gated multipliers and Night application were re-verified in source; runtime
+not re-probed. See [verification.md](verification.md#enhancement-pass).
+
 ## Stage documents
 
 1. [Orientation](stage-1-orientation.md)

@@ -45,3 +45,37 @@ No `bun test`, no check chain, no live model provider, no public-dispatcher prob
 
 - Line numbers are from the current checkout and may drift on later edits.
 - I did not exhaustively read every lat.md file; I prioritised the machinery, dairy, calibration, scoring and observation seams the stages depend on.
+
+## Enhancement pass
+
+Re-verified with read/grep only (no bash, tests, harness, model provider or lat CLI):
+
+- BT-01: `deliveredCalibrationDays` maps plant/spray/harvest only (`machinery.ts:332-347`);
+  `bulk_tank` has capability `construct` (`equipment.json:990`); missing stamp means never
+  calibrated (`calibration.ts:317-319`); 0.6 factor at `dairy-operations.ts:468-477`. Confirmed.
+- BT-02: observation publishes `tankTempC` only (`observe.ts:303-312, 553-562`); occupancy is
+  read at `registry-livestock.ts:1549`. Confirmed.
+- BT-03: used-immediate is documented in the `buy_machine` description (`machinery.ts:825`) and
+  applies to all equipment. Re-graded Medium -> Low (prompt drift).
+- BT-04: no six-night cap; attenuation at `machinery-system.ts:2574-2582`. Confirmed, shared
+  with the beet and chisel-plow reports.
+- BT-05: `storageCapacityAvailable` is generic (`storage-logistics.ts:754-759`). Confirmed.
+- BT-06: no per-tick power debit (`livestock-tick.ts:1511-1533`). Confirmed.
+- BT-07: `repossessExpiredLeases` removes the asset only (`machinery-system.ts:1569-1607`).
+  Confirmed.
+- NEW-01: `calibrate_equipment` re-stamps and re-charges without an interval guard
+  (`machinery-logistics.ts:271-305`).
+- NEW-02: `coldStartFailureRisk` only scales condition loss; no discrete failure/retry.
+
+Could not be re-verified: any dispatcher outcome, second-year persistence and one-tank economic
+viability. Runtime not re-probed.
+
+Queries: greps for `tankTempC|milkUsedL|milkCapacityL|bulkTankOccupancyLitres|
+COLD_WEAR_MULTIPLIER|machineColdExposureLossPct|calibrate_equipment|repossessExpiredLeases|
+realisticResaleValueCents|USED_MACHINE_CONDITION`, then direct reads of `machinery.ts`
+(300-347, 940-1298), `dairy-operations.ts` (430-510), `calibration.ts` (1-120, 295-332),
+`observe.ts`, `livestock-tick.ts` (1500-1580), `machinery-logistics.ts` (110-390),
+`machinery-system.ts` (1565-1614, 2529-2608), `equipment.json` (bulk_tank row).
+
+Evidence-class summary: source-verified only; no committed-artifact, runtime-probed or
+historical claims added.

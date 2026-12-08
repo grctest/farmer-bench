@@ -49,3 +49,29 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 (prompt caveat treated as stale against current source) |
+
+## Enhancement pass
+
+Re-verified every finding against current source (no bash, no harness, no lat CLI;
+runtime not re-probed).
+
+- **Re-verified in source:** F-01 (`infrastructure-assets.ts:708-748,2949-2954`;
+  `registry/infrastructure.ts:123-203`), F-02 (`infrastructure-service.ts:227-288`),
+  F-03 (`infrastructure-service.ts:103-115`), F-04 (`registry-work-orders.ts:407-432`;
+  `registry/infrastructure.ts:294`), F-05 (`housing.ts:515-521`), F-06
+  (`infrastructure-assets.ts:1264-1357`), F-07 (`observe-views.ts:1873-1881`), F-09
+  (`input-schema-fallbacks.ts:193`; `registry/infrastructure.ts:216-218`).
+- **Partially re-verified:** F-08 - the handler half (ignored `dueDay`/`conditionPct`/
+  `repairCostCents`, `ignoredArgs` echo) is source-verified (`registry/infrastructure.ts:170-191`);
+  the schema-admission half cites the minified `input-schema-fallbacks.json`, whose records
+  exceed the read/grep limits available in this pass, and the TS override at
+  `input-schema-fallbacks.ts:192` lists only `assetId`/`asset_id`/`kind`.
+- **Could not be re-verified:** any runtime dispatcher path, theft frequency and gate
+  profitability, a second-year run (unchanged; no probe authorized).
+- **Queries used:** Grep for `infrastructureServiceFactor`, `fieldInfrastructureServiceFactor`,
+  `\.infrastructureServiceFactor`, `applyInfrastructureConstruction`,
+  `construct_infrastructure`, `register_infrastructure_asset`, `coldStore`; direct reads of
+  the cited ranges.
+- **Evidence-class summary:** source-verified 9 + 1 new; committed-artifact 0;
+  runtime-probed 0; historical 0. Dispositions: confirmed 9, corrected 0, invalidated 0,
+  new 1 (NEW-01).

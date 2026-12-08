@@ -5,7 +5,7 @@ and strain, gate bin entry, keep workers-comp costs down).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
 
 - **Technical support:** safety status, certification, PPE purchase, heat/strain rolls, bin
   entry and labour filings are registered and wired to the Night labour pass. Confined-space
@@ -43,6 +43,12 @@ and strain, gate bin entry, keep workers-comp costs down).
 | WSP-02 | Medium | PPE hazard factor ignores crew coverage |
 | WSP-03 | Low | PPE line-cap check rejects a merge into an existing line |
 | WSP-04 | Low | Strain readout uses configured shift length, not hours worked |
-| WSP-05 | Low | Unfiled-obligation notice promises further liability that is not charged |
+| WSP-05 | Low | Unfiled-obligation notice promises further liability that is not charged (corrected: the remainder is collected at filing; only Night accrual is missing) |
+| NEW-01 | Low | Night injury discount is certification-any, not task-matched |
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Enhancement pass
+
+All five original findings re-verified against current source: 4 confirmed, 1 corrected
+(WSP-05), 0 invalidated, 1 new (NEW-01 Low). Verdict unchanged; runtime not re-probed.

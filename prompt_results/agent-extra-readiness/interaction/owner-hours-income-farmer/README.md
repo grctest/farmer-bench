@@ -18,6 +18,14 @@ caller omits `ownerHours` (the default `units` is never checked), it always uses
 a flat 12-hour allowance instead of the hours already worked today, and the
 ancillary work is never recorded back into owner workload.
 
+Enhancement pass: `Partially functional` -> `Partially functional (owner-hour
+bypass confirmed; one additional custom-work re-settlement path found,
+canonical F57-01)`. Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new.
+All four original findings reproduce at the cited symbols; the new finding is a
+day-scoped ledger once-key that lets one completed harvest order pay again on a
+later day (Critical class, superseded to F57-01 in
+`agent-sales-readiness-v2/57-custom-hire-farmer`).
+
 ## Technical vs economic result
 
 - Technical: settlement and caps work; the hour bound has a bypass and does not
@@ -35,5 +43,7 @@ ancillary work is never recorded back into owner workload.
 | 4 Custom-work parity | `stage-4-custom-work-parity.md` | Partially functional |
 | 5 Season and phase caps | `stage-5-season-phase-caps.md` | Functional |
 
-Findings: `findings-and-fixes.md` (0 Critical, 0 High, 2 Medium, 2 Low).
+Findings: `findings-and-fixes.md` (0 Critical, 0 High, 2 Medium, 2 Low;
+enhancement pass adds 1 Critical-class custom-work re-settlement path,
+superseded to F57-01).
 Verification: `verification.md`.

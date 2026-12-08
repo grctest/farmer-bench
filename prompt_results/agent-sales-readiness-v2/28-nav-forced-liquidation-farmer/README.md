@@ -8,6 +8,12 @@
 
 **Partially functional.**
 
+> original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). The single NAV fold and the live haircut consumers re-derive exactly as reported; the enhancement pass added two Low findings on buckets that escape the haircut table.
+
+### Enhancement pass
+
+Re-verified against current `src/farmbench` (no runtime probe): 4 confirmed (F-28-1..F-28-4), 0 corrected, 0 invalidated, 2 new (NEW-01, NEW-02). See [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary).
+
 - **Technical result:** the suspected seam is **not disconnected**. `computeNav` and `forcedLiquidationNav` both fold the same `collectRawSums` through one `navCore`, differing only by the haircut table (`src/farmbench/engine/scoring.ts:767-783`, `:1107-1113`). `FORCED_LIQUIDATION_HAIRCUTS` has live callers: `forcedLiquidationBreakdown` → `forcedLiquidationNav`/`terminalNavAssessment`, `scoreFarmRun`, and `SCORING_POLICY_HASH` (`:798-869`, `:1082-1084`, `:1392`, `:1430-1487`). The haircut table is applied to a real terminal cash payout through `terminalSettlementPayout` → `terminalSettlementPosting` (`src/farmbench/season/attempt.ts:155-187`). `RANKABLE_OUTCOMES = {'completed','bankrupt'}` (`src/farmbench/runner/rankability.ts:12`) is consumed by `isRankable`/`leastLossRanking`.
 - **Economic result:** the haircuts are **flat policy constants**, not derived from what the sale outlets actually pay. Sale paths price from market/resale values while the forced basis applies fixed factors (inventory 0.85, machinery 0.75, structures 0.5, land 0.9, ...). So the bankruptcy mark can disagree with realized proceeds by construction. `growingCropValueCents`/`perennialStandValueCents` enter NAV but have no direct sale path; they realize only through later harvest.
 

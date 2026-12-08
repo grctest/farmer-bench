@@ -5,7 +5,14 @@ and does nitrogen-derived protein reach settlement?
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
+
+> **Enhancement pass:** re-verified against current source. Counts:
+> confirmed 4, corrected 0, invalidated 0, new 1 (NEW-01 Low: quality schedule
+> reports the US No. 1 rate as the default discount). F16-2's fix was flagged
+> as needing improvement: adding the malting premium inside the shared
+> settlement reader would double-pay on the logistics path. Runtime
+> magnitudes remain not re-probed.
 
 - **Technical result:** test weight is consumed by `harvestGrade`
   (`src/farmbench/engine/harvest.ts:275-297`) and is observable

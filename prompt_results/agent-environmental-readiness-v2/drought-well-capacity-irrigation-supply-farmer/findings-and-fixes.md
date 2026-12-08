@@ -15,6 +15,7 @@ Counts: Critical 0 / High 0 / Medium 2 / Low 1.
 - **Exact fix:** add an optional `droughtSeverity` (or an explicit `energyMultiplier`) to `irrigationEnergyKwh`/`irrigationEnergyCostCents`, apply a published graduated surcharge, and pass `droughtSeverityForState(state)` at the settlement call (`:1786-1791`). Keep the default multiplier 1 so existing callers are unchanged, and publish the constant next to `wellCapacityMm` so one file owns both drought effects.
 - **Regression scenario - positive:** the same mm/acres/well at severity 1 must cost strictly more than at severity 0 after the fix, and the posted ledger entry must equal the returned cost.
 - **Regression scenario - negative:** severity 0 must reproduce today's cost exactly; a pass with no severity supplied must be unchanged.
+- Re-verified: `water-rights.ts:784-816` (no severity input), settlement `:1772-1791` (source-verified).
 
 ---
 
@@ -27,6 +28,7 @@ Counts: Critical 0 / High 0 / Medium 2 / Low 1.
 - **Exact fix:** add `enablingTool` and a short remedy list to the refusal data, e.g. `enablingTool: 'irrigate_field'` with `remedies: ['reduce_mm', 'split_across_days', 'end_drought']`, and (optionally) a `suggestedMm: remainingCapacityMm`. Surface it in the tool's structured error exactly as the asset gate does.
 - **Regression scenario - positive:** a pass over capacity must return a response whose `enablingTool` is a registered tool and whose `suggestedMm` <= `remainingCapacityMm`.
 - **Regression scenario - negative:** a feasible pass must be unaffected and the refusal code must stay `WELL_CAPACITY_EXCEEDED`.
+- Re-verified: `water-rights.ts:750-760` (no `enablingTool`), propagated at `field-work-irrigation-gates.ts:82-84`; contrast the asset gate `:56-65` (source-verified).
 
 ---
 
@@ -39,3 +41,18 @@ Counts: Critical 0 / High 0 / Medium 2 / Low 1.
 - **Exact fix:** add to each field row `wellCapacityMmAtAcres` (using the field's acres and current severity), `pumpedTodayMm` and - when the caller supplies `plannedMm`/`plannedAcres` - `projectedEnergyCostCents` from the same energy authority. Mark the projection advisory.
 - **Regression scenario - positive:** the reported `wellCapacityMmAtAcres` minus `pumpedTodayMm` must equal the `remainingCapacityMm` in a capacity refusal for the same field/day.
 - **Regression scenario - negative:** with no planned pass, no projected cost is emitted and existing fields are unchanged.
+- Re-verified: `tools/registry/water.ts:117-239` - no per-field `wellCapacityMm` or projected energy (source-verified).
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Enhanced severity |
+|---|---|---|---|
+| WD-01 | Medium | Confirmed | Medium |
+| WD-02 | Medium | Confirmed | Medium |
+| WD-03 | Low | Confirmed | Low |
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 0. Runtime not re-probed.
+
+Cross-report note: `droughtSeverityForState` is event-only (`water-rights.ts:307-316`), so a drought *regime* produces severity 0 and no capacity discount. That is the same root cause as `drought-pasture-failure-livestock-farmer/F-H1`; this report scopes Stage 2 to declared events and stays "Fully functional" only in that scope.

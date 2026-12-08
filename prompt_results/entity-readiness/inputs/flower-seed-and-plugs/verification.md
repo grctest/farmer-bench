@@ -35,3 +35,14 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-verified every finding against the current tree; runtime not re-probed (same fixed setup: seed 42, current ruleset, standard diversified farm, 365 days).
+
+- Re-verified in source: `catalog/schemas.ts:43-93`; `catalog/data/products/seed.json:245-308`; `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json`; `catalog/data/varieties/varieties.json:94-133`; `catalog/seed-populations.ts:68-86,105-183,203-221,229-265,268-281`; `catalog/economics.ts:61-120,167-216`; `engine/input-market.ts:303,419-421,516-522,528-530,573,824-831,1333-1340,1371-1389,1418-1545`; `engine/varieties.ts:30-192,279-327`; `engine/crop-completion.ts:788-799,1006-1034,1120-1123`; `engine/transplants.ts:18-67`; `engine/diversified-enterprises.ts:303-327`; `tools/registry-work-order-planting.ts:694-708,1014-1048,1098-1111,1504-1517,1651-1658,2064-2102,2119-2128`; `tools/registry/inputs.ts:540-599`.
+- Corrected: F-09-01 (raw-lot-id caveat only applies to the zoned path; `seedUnit` already carried) and F-09-03 (High → Medium; catalog variety selection/premium are wired, engine list is not).
+- New: NEW-01 (zoned planting named-lot identity bypass).
+- Could not be verified: runtime dispatcher success, 365-day profitability, and any tray→plants behaviour for `plug-*` SKUs (there is no code to probe).
+- Grep/read queries used: `isSeedProductId`, `seedProductIdForCrop`, `seedLotsForPlantOrder`, `SeedPlantOrderRequest`, `seedUnit`, `seedUnits`, `transplantBatch|transplantCells|TRANSPLANT_CROPS`, `rankVarietiesCanonical|rankVarieties|varietiesForCrop`, `finalStandSeedsPerAcre|targetPlantsPerAcre`, `\\bcell\\b`, `seedLotId`, `SAVED_SEED_PRICE_SHARE`, `SEED_ORDER_DEPOSIT_PCT`.
+- Evidence-class summary: source-verified for every re-checked claim; no committed-artifact, runtime-probed or historical evidence used.

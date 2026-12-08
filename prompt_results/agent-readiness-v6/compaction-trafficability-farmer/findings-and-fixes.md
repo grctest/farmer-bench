@@ -25,6 +25,13 @@ horizon 365 days. Runtime: not re-probed. Counts: 0 Critical, 0 High, 2 Medium, 
   scheduler; keep `trafficOverride` explicit inside it.
 - Regression scenario (positive): a tiled saturated field that agronomy reopened is plantable and harvestable on the same day.
 - Regression scenario (negative): a flooded field is refused by every operation, with the same reason code.
+- Re-verified: plant gate `registry-work-order-planting.ts:797-807` (cached + live
+  soil), harvest gates `registry-work-order-harvest.ts:302-304` and `:689-691`
+  (cached only), scheduler reads `scheduler/index.ts:613-618`, `:893`,
+  `:1156`, `:1626`, `:1706`, cached writer `agronomy.ts:1412-1416`, `:1506`
+  (source-verified). Spray also only sees the cached value through
+  `closedWindowBlock` (`tools/registry/field-work.ts:170-202`), so the fix's
+  "plant, harvest, spray and scheduler" scope is correct.
 
 ---
 
@@ -44,6 +51,12 @@ horizon 365 days. Runtime: not re-probed. Counts: 0 Critical, 0 High, 2 Medium, 
   history for audit; otherwise refuse with `enablingTool: configure_machine`.
 - Regression scenario (positive): an equipped low-ground-pressure machine can override with the disclosed uplift.
 - Regression scenario (negative): a standard machine setting `trafficOverride` is refused.
+- Re-verified: `trafficOverride` is a plain caller boolean at
+  `registry-work-order-planting.ts:588` and `registry-work-order-harvest.ts:241`;
+  its only priced consequence is
+  `FORCED_WORK_WEAR_MULTIPLIER = 1.5` (`machinery.ts:187`, applied `:214`) and
+  `FORCED_WORK_FUEL_UPLIFT = 0.1` (`:189`, applied `:236`). No capability, skill
+  or frequency cap exists (source-verified).
 
 ---
 
@@ -59,3 +72,21 @@ horizon 365 days. Runtime: not re-probed. Counts: 0 Critical, 0 High, 2 Medium, 
   emit a specific `UNKNOWN_FIELD` notice.
 - Regression scenario (positive): a normal field keeps its cached trafficability.
 - Regression scenario (negative): an order referencing an unknown field is not dispatched.
+- Re-verified: `const trafficable = (field?.trafficable ?? true) || trafficOverrideFor(order)`
+  at `scheduler/index.ts:613` (source-verified). ID note: this open CT-03 is a
+  different issue from the prior-audit CT-03 (tile-drainage Night caller) that
+  stage 3 and verification.md record as resolved; the reused ID is confusing and
+  should be renumbered in a future pass.
+
+## Enhancement pass summary
+
+| Finding | Disposition | Fix assessment |
+| --- | --- | --- |
+| CT-01 | Confirmed (Medium) | Valid as written; spray scope verified |
+| CT-02 | Confirmed (Medium) | Valid as written |
+| CT-03 | Confirmed (Low); distinct from the resolved prior-audit CT-03 | Valid as written |
+| New findings | None | - |
+
+Fix collision check: CT-01's shared gate and CT-02's override prerequisite touch
+the same `trafficOverride` path; they compose (the shared gate should keep the
+override explicit) but must land together, not independently.

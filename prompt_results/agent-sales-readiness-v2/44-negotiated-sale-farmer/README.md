@@ -2,11 +2,13 @@
 
 Entity: a negotiation-led farm that opens sessions, makes offers across rounds, watches geometric counter-quotes, and settles an accepted output negotiation into cash.
 
-**Overall verdict: Fully functional** (technical support). The hidden seeded reservation, geometric concession schedule, engine-derived agreed price, hard settlement band and cash settlement are all wired end to end.
+**Overall verdict: Fully functional -> Partially functional** (technical support). The hidden seeded reservation, geometric concession schedule, engine-derived agreed price, hard settlement band and cash settlement are all wired end to end, but an accepted session can be unsettleable with no recovery path (NEW-01) and settlement can silently pay less than the price it reports (F44-1).
 
 **Economic result: Not verified.** No probe was authorized; 365-day proceeds are `not re-probed`. The settlement band is source-verified but the realised price is not quantified.
 
 Fixed setup for anything stated: seed 42 (brief default; persona suggests `--seed 1`), current ruleset, "standard diversified farm", 365 days.
+
+**Enhancement pass:** 2 confirmed (F44-1, F44-2), 2 corrected (F44-3 Low -> Medium, F44-4 scope extended to `open_negotiation`), 0 invalidated, 2 new (NEW-01, NEW-02). All claims re-derived from current source; runtime still not re-probed.
 
 ## Files
 

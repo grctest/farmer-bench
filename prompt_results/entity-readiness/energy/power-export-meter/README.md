@@ -14,6 +14,12 @@ The meter is real financial state: `settleEnergyContracts` credits 50% of metere
 
 There is no "power export" field-conversion site and no purchasable meter asset: `ENERGY_TECHNOLOGIES` is only `['solar','wind']` and `INFRASTRUCTURE_ASSET_KINDS` has no meter. The prompt's withdrawn field-conversion claim is confirmed withdrawn (source-verified).
 
+## Enhancement pass
+
+**Verdict:** Partially functional -> Partially functional (unchanged; PE-01 remains a High, shared with EN-SOL-01/EN-WIN-01).
+
+Counts: **6 confirmed / 0 corrected / 0 invalidated / 1 new**. All original findings (PE-01…PE-06) were re-derived from current source; line numbers drifted in places but every cited symbol still exists. New: NEW-01 (Low) - the `energyExport` observation slice is gated on the constant `digesterNavDeltaCents() > 0`, so it always advertises `settle_power_export`. No runtime probe was performed.
+
 ## Technical support vs economics (separately)
 
 - **Technical support:** **Partially functional.** Quote, settlement, once-only posting, alias and lien gate exist; the outage gate and durability coverage are partial.

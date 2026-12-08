@@ -6,7 +6,9 @@ work. Source-first; no harness run.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Enhancement pass: unchanged; Partially functional ->
+Partially functional. 5 confirmed / 0 corrected / 0 invalidated / 1 new; the
+new finding is NEW-01 (Low), a dead/duplicated silo-heating predicate.)
 
 - **Technical support: Partially functional.** The Night storage-shrink loop is real and
   wired (prep multiplier, failed-asset multiplier, mixing share, silo-heating loss, ledger
@@ -30,4 +32,5 @@ Fixed evidence setup for every claim: seed 42, current ruleset, opening scenario
 
 ## Finding counts
 
-Critical 0 · High 2 · Medium 2 · Low 1 (see findings-and-fixes.md).
+Critical 0 · High 2 · Medium 2 · Low 2 (see findings-and-fixes.md). Original
+counts were Low 1; NEW-01 adds one Low.

@@ -44,3 +44,21 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source (source-verified):
+
+- Report handler gates only HPAI, and HPAI's artifact id is only length-checked: `tools/livestock/registry-livestock-followups.ts:397-419`.
+- `orderStandstill` accepts any notifiable pathogen and replaces `herd.disease` wholesale: `engine/livestock-reportable.ts:208-217, 245-253`.
+- Evasion fine is cash-capped and skipped at zero cash; once-key written only on a posted fine: `engine/livestock-sale-gate.ts:344-350, 368-378`; callers `registry-livestock-followups.ts:272`, `livestock-sale-gate.ts:678`.
+- Night disease call omits `vaccineEfficacy`: `engine/livestock-tick.ts:1102-1132`; `vaccineEfficacy` callers `engine/herd-health-programme.ts:333`, `tools/registry/animal-care.ts:598`, `tools/registry/herd-work.ts:234`.
+- Depopulation guard uses notifiable status: `engine/livestock-reportable.ts:296-309, 333-341`; natural pathogens `:33-65`.
+- `respiratory` is in both pathogen sets: `:17-38`.
+- Prompt-named docs absent: glob `lat.md/*.md` shows no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or `navigation.md`.
+
+Could not re-verify: a full 365-day containment season, outbreak mortality, terminal NAV, persona profitability, and exhaustive per-outlet rollback. Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
+
+Queries/reads used: direct reads of `livestock-reportable.ts` (full), `registry-livestock-followups.ts:380-640`, `livestock-sale-gate.ts:330-380`, `livestock-tick.ts:1085-1140`, `livestock-disease.ts:190-310`, `vaccine-efficacy.ts`, `market-sale-paths.ts:474-710`; `grep "evidenceArtifactId|evidence_artifact_id|vaccineEfficacy\("`, `grep "postEvasionFine"`, `grep "advanceHerdDisease\("`, `glob "lat.md/*.md"`.
+
+Evidence-class summary: corrected and new claims are source-verified; none is runtime-probed.

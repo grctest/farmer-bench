@@ -6,6 +6,8 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Enhancement pass: 2 confirmed / 1 corrected / 0 invalidated / 0 new. WTC-01 was widened: the static-saturation seam also drives the flat `+0.15` wet base at both writers, not just `compactionUplift`'s fallback.
+
 **Partially functional.**
 
 - **Technical result:** compaction is a live, persisted field quantity. A till or planting pass computes `compactionUplift` from implement weight, tyre pressure, traffic-lane confinement and wetness, then writes the bounded result into `field.compaction` / `field.deepCompaction` (`crop-operations.ts:1711-1920`, `crop-completion.ts:1169-1239`). Every downstream reader (agronomy quality fold, harvest grading, scoring, grid infiltration, observation) reads that persisted value. One Medium seam remains: the order-time uplift is fed static `soil.saturation`, not live water-filled pore space.

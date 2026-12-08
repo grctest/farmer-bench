@@ -30,18 +30,47 @@ no fixed-seed public-dispatcher probe was authorized, and no tests/lint/typechec
 - `export function (allocateSequentialShares|...)` in `livestock-reserves.ts`
 
 ## Could not verify
-- `src/farmbench/engine/care.ts` — file is unreadable in this environment
-  (filesystem I/O error); `careStatus` was not found by grep. Its documented
-  behaviour is treated as **unverified**, not as a defect.
-- `src/farmbench/engine/scenario.ts` and `catalog/data/animals/animals.json` are
-  referenced but unreadable here, so opening `H-001` (60 layers, 126 days) is
-  **prompt-supplied**, not re-verified.
-- Sale-side egg multipliers (`eggShellQualityMultiplier`, `eggHousingPremiumMultiplier`,
-  `eggLotShellMultiplier`) were not read.
-- Disease → standstill → depopulation indemnity and NAV posting were not re-read.
+- ~~`src/farmbench/engine/care.ts` is unreadable~~ - **corrected in the enhancement pass:**
+  the file is readable; `careStatus` is at `care.ts:402`, `herdIsNeglected` at `:456`,
+  `penCleaningDueDays` at `:348` (source-verified).
+- ~~`src/farmbench/engine/scenario.ts` and `catalog/data/animals/animals.json` are
+  unreadable~~ - **corrected:** opening `H-001` is 60 layers at 126 days
+  (`scenario.ts:228-242`, source-verified); the layer catalog entry is readable under
+  `catalog/data/animals/animals.json`.
+- ~~Sale-side egg multipliers were not read~~ - **corrected:** `eggShellQualityMultiplier`
+  (`registry-livestock-sales.ts:225-274`), `eggHousingPremiumMultiplier` (`:284-298`) and
+  the private `eggLotShellMultiplier` (`:218-222`) all read persisted lot/flock state
+  (source-verified).
+- Disease → standstill → depopulation indemnity settlement and NAV posting were not
+  re-read end-to-end; `depopulationPlan` and `DEPOPULATION_INDEMNITY_RATE` exist
+  (`livestock-reportable.ts:50,329`, called at `registry-livestock-followups.ts:529`)
+  but the settlement path was not traced.
 
 ## Evidence-class summary
 source-verified: chore/egg/floor-egg/cold-chain/grade mechanics and reserve tiers.
 committed-artifact: within-herd prevalence, egg-lot contamination disposal, spent-hen outlet.
 runtime-probed: none.
-historical: opening flock composition, prior-audit context (none present).
+historical: prior-audit context (none present).
+
+## Enhancement pass
+
+Re-verified (source-verified): `FLOOR_EGG_COOP_TEMP_C` (`species-husbandry.ts:70,874`),
+`floorEggDegradationFor` warm term (`poultry.ts:553,568-570`), egg-lot creation without
+`holdingTempC` (`species-husbandry.ts:415-443`), the cold-chain default-to-safe read
+(`:1030-1032`), `eggChoreGrade` privacy (`:90`), the `allocateSequentialShares` alias
+(`livestock-reserves.ts:546-548`), `careStatus` (`care.ts:402`), opening `H-001`
+(`scenario.ts:228-242`), `computeNav` (`scoring.ts:777`) and the egg sale multipliers
+(`registry-livestock-sales.ts:218-298`).
+
+Could not re-verify: runtime end-to-end dispatch and a 365/730-day terminal state
+(runtime not authorized, not re-probed); the full depopulation-indemnity settlement path.
+
+Queries used: `grep` over `src/farmbench` for `holdingTempC`, `allocateSequentialShares|
+allocateProportionalShares`, `eggShellQualityMultiplier|eggHousingPremiumMultiplier|
+eggLotShellMultiplier`, `disposeContaminatedEggs`, `careStatus`, `FLOOR_EGG_COOP_TEMP_C`,
+`depopulationPlan|DEPOPULATION_INDEMNITY_RATE`; direct reads of `species-husbandry.ts`,
+`poultry.ts`, `care.ts`, `registry-livestock-sales.ts`, `scenario.ts`.
+
+Evidence-class summary of the pass: source-verified - all 4 findings and the corrected
+stage claims; committed-artifact - none newly relied on; runtime-probed - 0;
+historical - 0.

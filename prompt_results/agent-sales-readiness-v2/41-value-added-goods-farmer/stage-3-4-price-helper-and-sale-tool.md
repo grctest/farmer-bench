@@ -19,10 +19,11 @@ Design intent: [[lat.md/marketing-channels]] and [[lat.md/crop-operations]] say 
 
 Live callers found (prompt asked for the caller chain):
 - tools/registry/markets.ts:159 (`sellFinishedGoodLot` sets `priceCentsPerKg`)
+- tools/registry/markets.ts:853 (`sell_product` branches on the register price before dispatching)
 - tools/registry/market-channels.ts:461 (`sell_direct` finished-good branch)
 - tools/registry/value-added-processing.ts:172 (status readout)
 
-It is therefore not advisory-only.
+It is therefore not advisory-only. (Enhancement pass: the original listed three callers and omitted markets.ts:853; corrected from current source.)
 
 ## Stage 4 — Sale tool
 

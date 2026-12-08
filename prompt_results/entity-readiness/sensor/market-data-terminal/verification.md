@@ -45,3 +45,29 @@ plus `read` of info-sensors.ts, info-advice.ts, info-economy.ts, scoring.ts and 
 | committed-artifact | none relied on |
 | runtime-probed | none |
 | historical | prompt caveat that `duplicateActiveSensor` has no live caller - contradicted by info-economy.ts:329-342 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe):
+
+- `MAX_SENSORS` counts unpruned `info.sensors` (`info-economy.ts:343-349`); `activeSensors` only
+  filters reads (`info-sensors.ts:156-169`) - MT-01.
+- `toSensorState` sets `active: true` (`info-records.ts:39-50`); `sensorCapitalCents`
+  (`scoring.ts:234-240`) counts every active row and no Night pass clears it - MT-02.
+- `market_terminal` -> `imagery` (`info-records.ts:34-35`) and `imagery` -> `market_terminal`
+  (`info-sensors.ts:261`) - MT-03.
+- Handler aliases at `info-economy.ts:281` absent from `TOOL_ARG_ALIASES`
+  (`registry-types.ts:274-351`) - MT-04.
+- `marketSensorMultiplier` is price-topic only (`info-advice.ts:543-548`) - MT-05.
+- One duplicate guard, then a `quantity`-sized install loop (`info-economy.ts:329-374`) - MT-06.
+- `catalog/data/sensors/sensors.json` lacks `market_terminal` and disagrees on prices;
+  `loadSensorCatalog` has no engine consumer - MT-07.
+- `buildDayPrompt` (`providers/prompt.ts:492`) has no sensor reference - MT-08.
+
+What could not be re-verified: the economic value of the 0.7 band (needs a fixed-seed run) and any
+runtime sale-timing effect. Queries used (read/grep only): `loadSensorCatalog`,
+`buy_sensor`, `marketSensorMultiplier`, `sensor|Sensor` in `providers/prompt.ts`, `active: false`,
+`recalibrat`.
+
+Evidence-class summary: source-verified - all eight findings; committed-artifact - none relied on;
+runtime-probed - none; historical - the prompt caveat.

@@ -43,3 +43,12 @@ authorized; `bun test`, the check chain, a model provider and the lat CLI were n
 | Season evidence collector is unwired | source-verified (callers = tests) |
 | Dominance default is 4 | source-verified (`reports.ts:299`) |
 | Publish CLI emits no artifact | source-verified (`cli.ts:287-299`) |
+
+## Enhancement pass
+
+Re-read all eleven documents in this report directory and re-derived each material claim against current source. No runtime was available or authorized.
+
+- Re-verified: `scripts/release.ts:118-190`, `:290-312`, `:451-523`; `src/farmbench/cli.ts:273-306`; `src/farmbench/season/reports.ts:120-147`, `:292-343`; `src/farmbench/season/cli.ts:220-286`, `:536-562`; `src/farmbench/validity/gates.ts:857-899`; `src/farmbench/validity/exploits.ts:1033`; `src/farmbench/validity/publish-gate.ts:47-127`.
+- Could not re-verify: actual season/release execution, dominance sweep results, and whether `--collect` succeeds at runtime.
+- Queries used: `collectSeasonEvidence` (whole repo), `collectDominanceEvidence|dominanceSeeds` in `validity/exploits.ts`, `publish` in `src/farmbench`, `reference:check|RELEASE_COMMANDS|validity` in `scripts/release.ts`.
+- Evidence classes: 6 source-verified dispositions (5 confirmed + NEW-01); 0 corrected; 0 invalidated; 0 runtime-probed; 0 historical.

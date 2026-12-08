@@ -45,3 +45,19 @@ Source-first read of the current tree. I read the catalog JSON for oats, the sha
 ## Prior items checked
 
 - The prompt's "resolved, do not re-report" items were treated as closed unless current source shows a regression: `waterStressKyDiagnostics` is exported and consumed; `settledLotPriceCents` is the sale authority; `MULCH_BONUS_CROPS` is in `timing-curves.ts` and includes oats. No regression was found.
+
+## Enhancement pass
+
+**Re-verified (source-verified, current tree):** O-01 (`crop-quality.ts:2698-2749`; oats test weight `{32,32}` at `grain-handling.json:89`), O-03 (`intercropping.ts:64-70`; `observability.ts:2036-2037`). O-05 re-checked as an observation only.
+
+**Corrected:** O-04 - the "high airflow required" note is `winter_wheat`'s (`grain-handling.json:69`); the oats note is mould-risk/poor-flow (`:91`). The mechanism claim (no oats-specific aeration gate) stands.
+
+**Invalidated:** O-02 - `get_crop_guide` publishes `finalPlantingDay` for every crop in `cropGuide` (`observability.ts:1787`, returned at `:1941`); only the secondary `window` object is sorghum-only (`:1673-1675`).
+
+**New:** none.
+
+**Could not be re-verified:** executed/repeatable gates and any economic result - no runtime, no dispatcher probe. Runtime not re-probed.
+
+**Queries used:** `grep intercrop|INTERCROP`, direct reads of `observability.ts` (`get_crop_guide`), `crop-quality.ts` (`grainTestWeightBand`, `topGradeFloorForCrop`, `harvestGradeForCrop`), `grain-handling.json`, `intercropping.ts`, `quotes.ts`, `harvest-moisture.ts`, `timing-curves.ts`, `calibrated-finance.ts`.
+
+**Evidence classes:** source-verified for re-checked claims; committed-artifact for catalog facts; no runtime-probed evidence. `lat` CLI was not run.

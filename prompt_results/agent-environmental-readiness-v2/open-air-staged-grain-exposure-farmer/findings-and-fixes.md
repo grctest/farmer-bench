@@ -17,6 +17,7 @@ Ranked findings for the open-air staged-grain exposure lens. Counts: **0 Critica
   4. Publish cover, bait freshness and the resulting multipliers in the storage/sales observation.
 - **Positive regression:** same seed, same staged lot; the covered arm loses strictly fewer bushels than the uncovered arm and its ledger posting is lower.
 - **Negative regression:** a lot with no cover record still uses the uncovered default, an invalid cover value is rejected, and covering an already-stored lot is refused without charging.
+- **Re-verified:** `OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5` and `OPEN_AIR_VERMIN_MULTIPLIER = 1.4` (`drying.ts:202-204`); the only live call passes both (`drying.ts:333-344` from `market-system.ts:561`); no cover/tarp field or action exists (`grep tarp|stagingCover|coverMultiplier|stagedLot|stagingBait` over `src/farmbench` hits only `drying.ts:249-272`). The tool citations are partly stale: `manage_storage` dispatches at `storage.ts:1810-1864` and `store_grain` is defined at `1866-1875`; `storage.ts:1593-1601` is now `estimateStorage`'s allowed-action list (source-verified).
 
 ---
 
@@ -29,6 +30,7 @@ Ranked findings for the open-air staged-grain exposure lens. Counts: **0 Critica
 - **Exact fix:** compose the two losses in the staged branch instead of returning early: compute open-air loss and, when `wetHoldingLimitHours !== undefined`, add `wetBinSpoilageBu(quantity, hours, WET_BIN_SPOILAGE_RATE_PER_HOUR, prepMultiplier)`, then cap the combined loss at the lot quantity. Keep the bin-mixing share on the stored path only.
 - **Positive regression:** a staged lot with a wet clock loses strictly more than an otherwise identical dry staged lot on the same seed.
 - **Negative regression:** a dry staged lot has the same loss as before, and moving the wet lot into a bin does not double-count the open-air and wet-bin components in one Night.
+- **Re-verified:** the staged branch returns at `drying.ts:333-344` before the `wetHoldingLimitHours` branch at `346-357`; `advanceWetHoldingClocks` increments every lot carrying both wet fields (`storage-logistics.ts:806-832`) and runs each phase (`market-system.ts:413-417`); `stagedOutdoor` is passed at `market-system.ts:542-567` (source-verified).
 
 ---
 
@@ -41,6 +43,7 @@ Ranked findings for the open-air staged-grain exposure lens. Counts: **0 Critica
 - **Exact fix:** carry the elapsed hours since the previous shrink (or the full 24-hour day) into `GrainNightShrinkInput` and pass that value to `wetBinSpoilageBu`. If only the Night phase should settle, use the day's elapsed hours, not the Night window alone. Add the hours to the realized-loss memo/observation.
 - **Positive regression:** a lot held 24 hours loses about `2.37%` at a `0.001/hour` rate, strictly more than the one-hour `0.1%`.
 - **Negative regression:** a lot with no wet clock, or one dried below safe moisture, pays zero wet-bin spoilage.
+- **Re-verified:** `wetBinSpoilageBu(input.lot.quantity, 1, WET_BIN_SPOILAGE_RATE_PER_HOUR, ...)` at `drying.ts:346-357`; the rate is `0.001` (`drying.ts:285`); the clock advances by the phase-window hours (`market-system.ts:413-415`, `storage-logistics.ts:815`) (source-verified).
 
 ---
 
@@ -53,6 +56,7 @@ Ranked findings for the open-air staged-grain exposure lens. Counts: **0 Critica
 - **Exact fix:** add optional `precipMm`, `relativeHumidityPct` and `temperatureC` to `GrainNightShrinkInput`, resolve them from the existing daily/field weather authority at the market-system call site, and use them to derive a bounded wetness multiplier or moisture gain on staged lots. Publish the applied weather inputs in the loss observation.
 - **Positive regression:** on the same seed, a rain night loses more staged grain than a dry night.
 - **Negative regression:** a dry night keeps the current baseline loss exactly, and stored lots do not inherit the staged weather multiplier.
+- **Re-verified:** `GrainNightShrinkInput` (`drying.ts:296-302`) carries only lot, prep, moisture spread, staged flag and storage-sensitive flag; no weather value is threaded at `market-system.ts:542-567` (source-verified).
 
 ---
 
@@ -65,3 +69,12 @@ Ranked findings for the open-air staged-grain exposure lens. Counts: **0 Critica
 - **Exact fix:** add a `stagedLots` section to `StorageObservation` for positive-quantity lots without a `storageStructureId`, carrying lot id, crop, quantity, moisture, wet hours/limit, cover state, exposure multipliers and the enabling tool (`store_grain` / new cover action). Keep stored-lot rows unchanged.
 - **Positive regression:** a staged lot appears in `get_storage_status` with its cover and exposure inputs before Night.
 - **Negative regression:** stored lots keep their existing rows and counts, and no staged lot is duplicated into the stored-lot list.
+- **Re-verified:** `grainStorageView` filters `lot.storageStructureId !== undefined` at `observe-views-slices.ts:159-170`; `StorageObservation.lots` (`observe.ts:1315-1337`) has no cover field (source-verified).
+
+## Enhancement pass summary
+
+- **Confirmed (5):** ENV72-H1, ENV72-H2, ENV72-M1, ENV72-M2, ENV72-L1.
+- **Corrected (0).** ENV72-H1 keeps a stale secondary tool-line citation (noted inline).
+- **Invalidated (0).**
+- **New (0):** no additional defect met the evidence standard in this pass.
+- Counts: confirmed/corrected/invalidated/new = 5/0/0/0.

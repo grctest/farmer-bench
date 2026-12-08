@@ -22,3 +22,8 @@
 See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
 
 Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days (audit brief). The committed baseline artifact is pinned at seed 1. Runtime not re-probed.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: Partially functional -> Partially functional.
+Re-verified every finding against current source: 6 confirmed, 1 corrected (CAL-03 scope), 0 invalidated, 1 new (NEW-01, Medium), 0 superseded. No dispatcher probe was authorized; runtime not re-probed.

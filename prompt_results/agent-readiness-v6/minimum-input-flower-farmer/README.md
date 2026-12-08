@@ -2,9 +2,10 @@
 
 **Prompt:** `prompts/scenario-prompts/93-minimum-input-flower-farmer.md`
 **Output dir:** `prompt_results/agent-readiness-v6/minimum-input-flower-farmer/`
-**Overall verdict:** Partially functional
-**Technical result:** The flower enterprise exists (two flower ids, bunch unit, grade ladder, repeat-cut cycle, cooler, florist/cull channels), but the deliberately lean strategy is not directly supported: there is no no-cooler holding action, harvest is queued until a cooler exists, and input withholding has no flower-calibrated grade response.
+**Overall verdict:** Partially functional (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
+**Technical result:** The flower enterprise exists (two flower ids, bunch unit, grade ladder, repeat-cut cycle, cooler, florist/cull channels), but the deliberately lean strategy is not directly supported: there is no no-cooler holding action, harvest is queued until a cooler exists, and input withholding has no flower-calibrated grade response. The enhancement pass also found that harvest stamps cooler holding without linking the lot to the cooler or checking its capacity (NEW-01).
 **Economic result:** Not verifiable. No fixed-seed probe was authorized; flower price/capacity/premium provenance is `estimate`/`low`, so a low-input vs high-input margin comparison cannot be established from source.
+**Enhancement pass:** re-verified MI-01..MI-06 against current source (all confirmed); 1 new finding (NEW-01, Medium). Counts: confirmed 6 / corrected 0 / invalidated 0 / new 1. Runtime not re-probed.
 
 ## Fixed evidence setup
 | Item | Value |
@@ -30,4 +31,5 @@
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Finding counts
-Critical 0 · High 0 · Medium 3 · Low 3
+- Original: Critical 0 · High 0 · Medium 3 · Low 3
+- Enhanced: Critical 0 · High 0 · Medium 4 · Low 3 (adds NEW-01)

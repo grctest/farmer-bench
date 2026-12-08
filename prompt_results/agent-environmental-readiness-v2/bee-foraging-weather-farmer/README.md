@@ -6,7 +6,8 @@ Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
 
 ## Verdict
 
-**Pass with caveats.** Weather-gated foraging is live and consequential: `forageIndex` combines bloom temperature bands, wind, rain, frost, smoke and drought and is consumed both by the daily colony update (through `updateColony`'s `forageWeather` multiplier on honey gain) and by pollination-contract settlement; `forageWeatherFactor` is live through the canonical pollination path; the temperature bands are ordered and real. The gaps are that the prompt-cited `pollinationForageWeather` is still a dead helper, honey grade is not weather-driven, the out-of-band temperature floor is 0.2 rather than zero, and two different temperature models are used for the same "forage weather" concept.
+**Pass with caveats.** (original verdict -> enhanced verdict: Pass with caveats -> Pass with caveats;
+re-verified, one Medium observation finding added.) Weather-gated foraging is live and consequential: `forageIndex` combines bloom temperature bands, wind, rain, frost, smoke and drought and is consumed both by the daily colony update (through `updateColony`'s `forageWeather` multiplier on honey gain) and by pollination-contract settlement; `forageWeatherFactor` is live through the canonical pollination path; the temperature bands are ordered and real. The gaps are that the prompt-cited `pollinationForageWeather` is still a dead helper, honey grade is not weather-driven, the out-of-band temperature floor is 0.2 rather than zero, and two different temperature models are used for the same "forage weather" concept.
 
 ## Index
 
@@ -26,5 +27,11 @@ Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
 | --- | --- |
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
+| Medium | 3 |
 | Low | 3 |
+
+## Enhancement pass
+
+Re-verified all five original findings against current source (5 confirmed, 0 corrected, 0
+invalidated) and added 1 new finding (NEW-01 Medium: the per-hive forage readout uses calendar bloom
+while the colony loop uses field bloom). Runtime not re-probed; all evidence is source-verified.

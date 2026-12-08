@@ -10,7 +10,7 @@ is **not re-probed** (no authorized dispatcher probe; no `bun test`).
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Overall: Partially functional -> Partially functional (re-confirmed in the enhancement pass).**
 
 - **Technical support: Supported with defects.** The entity is registered, seeded,
   seasonal, gated by an economic floor, feeds the persisted crop-quality/yield path,
@@ -40,3 +40,7 @@ is **not re-probed** (no authorized dispatcher probe; no `bun test`).
 ## Finding counts
 
 Critical 0 - High 1 - Medium 2 - Low 6 (9 total).
+
+Enhancement pass: 8 confirmed, 1 corrected (WLD-VOLE-03 scope extended to every species), 0
+invalidated, 1 new (NEW-01). Enhanced total: Critical 0 - High 1 - Medium 2 - Low 7 (10 total).
+No runtime probe was authorized; every disposition is source-verified.

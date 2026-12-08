@@ -54,3 +54,30 @@
 Overall **Partially functional**. Technical **Partially functional**; economic **Not demonstrated**
 (65,000¢ purchase is carried at 32,500¢ under the forced-liquidation haircut, and forecast value is
 unproven).
+
+## Enhancement pass
+
+Re-verified against current source (`info-sensors.ts`, `info-economy.ts`, `sensor-irrigation.ts`,
+`info-records.ts`, `scoring.ts`, `machinery-system.ts`, `providers/prompt.ts`):
+
+- WST-10: farm-wide install accepts and stores `fieldId`; `sensorNoiseMultiplier` skips it for the
+  `fieldId = null` weather query (`info-sensors.ts:195`).
+- WST-11: `sensorNoiseMultiplier` reads the install-time `noiseMultiplier` (`:199`); the
+  `?? accuracy` branch in `moistureNoiseMultiplier` is unreachable because the published lookup
+  always resolves. Drift is advanced at `machinery-system.ts:685` on `state.sensors` only.
+- WST-12: no `recalibrate_sensor` entry exists under `src/farmbench/tools/`.
+- WST-13: `toSensorState` sets `active: true`; `sensorCapitalCents` counts every active row; no code
+  clears it.
+- WST-14: one duplicate check, then `Array.from({length: quantity})`; `moistureNoiseMultiplier`
+  stacks without dedupe.
+- WST-15: handler reads `sensor`/`sensor_id`; `TOOL_ARG_ALIASES` has neither.
+- WST-16: `duplicateActiveSensor` has a caller at `info-economy.ts:330`; four named lat.md files are
+  absent.
+
+What could not be re-verified: the economic return of the tighter band (runtime not probed), and
+whether a drifted station's wider band changes any realized decision (source proves the band only).
+Queries used (read/grep only): `duplicateActiveSensor|createInstalledSensor|sensorNoiseMultiplier|weatherSensorMultiplier|activeSensors|sensorResidualCents|SENSOR_CATALOG|sensorKindsForFocus`,
+`recalibrat`, `sensor|Sensor` in `providers/prompt.ts`, `active: false`, glob `lat.md/*.md`.
+
+Evidence-class summary: source-verified - all seven findings; committed-artifact - prompt text for
+WST-16; runtime-probed - none; historical - none relied on.

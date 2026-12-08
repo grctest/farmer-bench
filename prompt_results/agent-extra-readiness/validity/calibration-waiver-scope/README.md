@@ -32,3 +32,8 @@ Findings: `findings-and-fixes.md` (1 High, 3 Medium, 2 Low). Method: `verificati
 - Publication path: `src/farmbench/validity/publish-gate.ts`, `src/farmbench/cli.ts`
 - Report and release: `scripts/calibration-report.ts`, `scripts/release.ts`
 - Docs: `lat.md/validity.md#Calibration and performance`
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: Partially functional -> Partially functional.
+Re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 0 new, 1 superseded (F-04-04 by F-04-01). No dispatcher probe was authorized; runtime not re-probed.

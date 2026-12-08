@@ -7,9 +7,11 @@
 
 ## Overall verdict
 
-**Partially functional** (technical), **economic viability not established**.
+**Original verdict -> enhanced verdict:** Partially functional (technical), economic viability not established -> **Partially functional** (technical; `terminate_cover` is refused for this implement by the crop-scope gate - NEW-01), **economic viability not established**.
 
 The mulcher is a real catalog implement with two operations. Acquisition, work-order binding, capacity, fuel, wear, service, repair, lay-up and auction use the shared, live machinery loop. `terminate_cover` banks cover biomass N and residue and `mulch`-before-till earns an establishment bonus at sowing. Its calibration kind is registered but its consequence is unwired, and the `mulch` operation itself only scales residue/compaction.
+
+**Enhancement pass:** 4 confirmed, 1 corrected (MULCHER-05 Medium -> Low), 0 invalidated, 2 new (NEW-01 High, NEW-02 Medium). The main new result is that the mulcher's empty catalog `crop_scope` makes `terminate_cover` fail `CROP_SCOPE_MISMATCH` on any field with a `cropStand`; see `findings-and-fixes.md`.
 
 ## Stage matrix
 
@@ -25,7 +27,7 @@ The mulcher is a real catalog implement with two operations. Acquisition, work-o
 | 8 | Repair and parts | Pass (prompt drift) |
 | 9 | Winter lay-up and cold start | Partial |
 | 10 | Interaction with the crop and enterprise served | Pass |
-| 11 | Resale, auction and NAV | Partial (resale ignores hours) |
+| 11 | Resale, auction and NAV | Pass (MULCHER-05 corrected: sale is hours-aware; display field only) |
 | 12 | Failure modes and recovery | Pass |
 | 13 | Profit, invariants and repeatability | Not verifiable |
 
@@ -35,6 +37,6 @@ The mulcher is a real catalog implement with two operations. Acquisition, work-o
 - **MULCHER-02 (Low):** `calibrationKindsForMachine` gives the mulcher only `mulcher`, not the generic tyre interval the prompt describes.
 - **MULCHER-03 (Low):** cold wear multiplier is 4, not the prompt's 2.
 - **MULCHER-04 (Low):** operation tools come from `start_work_order`/`terminate_crop`, not `machineryToolEntries`.
-- **MULCHER-05 (Medium):** `resaleValueAtCondition` ignores engine hours.
+- **MULCHER-05 (Medium -> Low):** `resaleValueAtCondition` ignores engine hours, but the private sale settles through the hours-aware `realisticResaleValueCents`; only display fields use the hours-blind helper.
 
 See `findings-and-fixes.md` and `verification.md`.

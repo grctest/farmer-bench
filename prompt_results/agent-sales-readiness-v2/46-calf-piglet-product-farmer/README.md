@@ -19,7 +19,11 @@ The prompt's premise that "beef-calf exists but no piglet product" is **stale**:
 
 ## Findings at a glance
 
-Critical 0 · High 0 · Medium 2 · Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+Critical 0 · High 0 · Medium 2 · Low 2 -> 3. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional** (same asymmetric piglet coverage; no re-grade warranted). Counts: confirmed 3, corrected 1 (F46-4 also covers the dead `weaned_lamb` alias), invalidated 0, new 1 (NEW-01: `process_livestock` description omits the supported `piglet` product). Runtime not re-probed.
 
 ## Documents
 

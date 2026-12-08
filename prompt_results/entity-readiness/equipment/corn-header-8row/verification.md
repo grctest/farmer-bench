@@ -42,6 +42,23 @@ No `bun test`, full check chain or live model provider was run; no fixed-seed pu
 | GH-01 / GH-03 | Still open (Medium) | Setting windows are a constant; loss input is not a persisted stand condition. |
 | Lodging-unobservable / 8 kph-inferred | Resolved | A pre-commit crop:lodging alert exists and both headers publish working_speed_kph: 8. |
 
-## Uncertainty
+## Enhancement pass
 
-Line numbers cite the current tree at audit time. Shared-engine findings (cold wear multiplier, six-night cap) apply to the whole fleet and are reported per entity with the same location.
+Re-verified from current source (all **source-verified** unless noted):
+
+- Catalog row `corn_header_8row` (`src/farmbench/catalog/data/equipment.json:809-835`): T1, combine mount, 6.1 m, 8 kph, scope corn/corn_early/sorghum/sunflower, 2,200,000 / 1,155,000 / 49,500 c, 7-day lead - **committed-artifact**. Starting fleet condition 60 with 700,000 c resale.
+- CH-01: `COMBINE_SETTING_WINDOWS` at `src/farmbench/engine/machinery.ts:1615-1621`, consumed by `combineRotorLossPct` `:1636-1662` and `crackedGrainDockPct` `:1665-1681`.
+- CH-02: `applyCombineLoss` `src/farmbench/engine/machinery-system.ts:1449-1548`; `combineLossFromSettings` `src/farmbench/engine/harvest.ts:355-413` (lodging only from `input.lodgingPct`, `:397-404`).
+- CH-03: `applyStructureWeatherDamage` `src/farmbench/engine/infrastructure-assets.ts:1233-1289+` - structures and infrastructure assets, no machinery branch.
+- CH-04: `repairToolEntries` at `src/farmbench/tools/registry/machinery-repair.ts:44`; `repairStructureToolEntries` at `:588` (the report's 558 was inside the structure handler).
+- CH-05: `COLD_WEAR_MULTIPLIER = 4` (`src/farmbench/engine/machinery.ts:181`), used at `src/farmbench/engine/machinery-system.ts:450`.
+- CH-06: `src/farmbench/engine/machinery-system.ts:2574-2592` (no six-night cap); 8% ceiling `src/farmbench/engine/machinery.ts:1537-1541`.
+
+Not re-verifiable in this pass:
+
+- Economic viability and repeatability: no fixed-seed run; runtime not re-probed.
+- Dispatcher end-to-end success and harness-crash safety: source-traced only.
+
+Queries used: grep `COLD_WEAR_MULTIPLIER`, `COMBINE_SETTING_WINDOWS`, `applyCombineLoss`, `repairStructureToolEntries|repairToolEntries`, `coldExposureCount|applyMachineColdExposure`, `cultivator_depth`, `unload_grain`; reads of the catalog row, `machinery.ts`, `machinery-system.ts`, `harvest.ts`, `infrastructure-assets.ts` and `machinery-repair.ts`.
+
+Evidence-class summary: ~18 claims source-verified, catalog values committed-artifact, 0 runtime-probed, prior-audit items historical. Six findings: 5 confirmed, 1 corrected (CH-04 citation), 0 invalidated, 0 new.

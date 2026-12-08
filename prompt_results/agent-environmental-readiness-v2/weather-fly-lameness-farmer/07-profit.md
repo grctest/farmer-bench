@@ -11,7 +11,7 @@ through health and condition loss, or is it cosmetic?
 ## What is broken or missing
 
 - Hygiene spend has no fly/lameness payoff, so that part of the strategy is profit-neutral or negative. The footbath's side effect of materialising a programme can turn a helpful action into a net penalty for a previously unmanaged herd.
-- The dead `SHEAR_HEAT_RECOVERY_SHARE` means the published payoff of shearing does not match the model, so an agent optimizing against the docs is misled.
+- The dead `SHEAR_HEAT_RECOVERY_SHARE` is a duplicate authority: the live sheep recovery share is 0.5 in `SPECIES_HEAT_RECOVERY_SHARE` (`livestock-ration.ts:983-991`), so today's payoff matches the published number, but the two constants can drift and an agent reading only the shearing constant cannot see which one governs.
 
 ## How to fix
 

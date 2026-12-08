@@ -32,5 +32,9 @@ Does `capacityResourcesForState` reflect the live state's real slots?
 
 ## Verdict
 
-Functional. No caller was found treating `DEFAULT_CAPACITY_RESOURCES` as a phantom floor; the
-comment and code agree that it is a fallback only.
+Functional with one caveat. No caller was found treating `DEFAULT_CAPACITY_RESOURCES` as a
+phantom floor for crew or trucks, but the machine branch does apply `base.machines` (1) to a
+real state whose fleet is empty (`capacity.ts:374-377`), contradicting
+`lat.md/scheduler.md#Capacity`'s "never a phantom slot"; see NEW-01 in
+[findings-and-fixes.md](findings-and-fixes.md). The slot is not bindable (activation requires an
+owned machine), so this is a misleading readout rather than a minted slot.

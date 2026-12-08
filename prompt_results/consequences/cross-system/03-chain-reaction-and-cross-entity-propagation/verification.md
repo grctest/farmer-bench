@@ -40,3 +40,11 @@ Source-first review of `livestock-sale-gate.ts`, `livestock-movements.ts` (symbo
 - **Runtime not re-probed.** No seed-1/2/3, 730-day or `realism_v1` run; no dispatcher probe (none authorized).
 - No tests, lint, typecheck, `lat check`, full checks or providers were run.
 - Gate 10 is **Not verifiable**, not passed.
+
+## Enhancement pass
+- **Re-verified (source-verified)**: `livestock-sale-gate.ts#persistedZoneDistanceMiles` `:385-398` and blocks `:537-580`; `processorDeliveryAcceptance` `livestock-processing.ts:964-1024` with callers `markets.ts:1636` and `registry-livestock-depth.ts:654`, both preceded by `livestockSaleGate` (`markets.ts:1419`, `registry-livestock-depth.ts:517`); `livestockLotWithdrawalBlock` `livestock-sale-gate.ts:233-238`; `apiarySaleBlocked` `food-safety.ts:954-969` and honey outlets (`registry-livestock-sales.ts:464`, `apiary.ts:34`, `registry-apiary-harvest.ts:40`, `community.ts:399`); `recordDriftComplaintAtMagnitude` `community.ts:861-895`.
+- **Re-verified (committed-artifact)**: the four implementation-map documents are absent from `lat.md/`.
+- **Corrected**: F2's claimed bypass is not reachable because the sale gate runs first; downgraded to Low.
+- **Could not be re-probed**: runtime multi-season behaviour (no probe authorized).
+- **Queries used**: grep `processorDeliveryAcceptance` across `src/farmbench`; grep `livestockSaleGate` under `src/farmbench/tools`; grep `honey_extracted`; grep `persistedZoneDistanceMiles|distanceToInfectedPremisesMiles`; reads of `livestock-processing.ts:940-1029`, `livestock-sale-gate.ts:225-384`, `community.ts:360-429,840-896`, `markets.ts:1400-1679`, `registry-livestock-depth.ts:380-470,600-690`.
+- **Evidence-class summary**: source-verified for all re-checked claims; committed-artifact for the docs check; no runtime-probed claims. The original verdict stands.

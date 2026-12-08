@@ -9,7 +9,7 @@ showing the protected field earns more?
 | --- | --- | --- | --- |
 | Grade discount reaches lot/sale value | Yes | `src/farmbench/engine/crop-quality.ts:23`, `crop-completion-harvest.ts:1394-1409` | source-verified |
 | One-shot settlement (no double count) | Yes | harvest stamps lot grade once; Night shrink uses storability | source-verified |
-| Fixed-seed protected-vs-unprotected counterfactual harness | Not found | repo-wide | source-verified (absence) |
+| Fixed-seed protected-vs-unprotected counterfactual harness | Not found for this lens (generic lens harness exists at `src/farmbench/runner/lifecycle-drivers-environmental.ts:1611`; no potato-blight lens registered) | repo-wide | source-verified (absence) |
 | Runtime-probed economic comparison | Not run | fixed evidence setup | not re-probed |
 
 ## Per-stage trace

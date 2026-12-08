@@ -32,3 +32,10 @@ observability/recovery surface, not from a dead core loop.
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 farm", horizon 365 days. Runtime **not re-probed**.
+
+## Enhancement pass
+
+- Verdict: `Partially functional -> Partially functional` (unchanged).
+- Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new (NEW-01, Low: `get_drainage_status` hides untilled fields and its `tileInstalled:false` branch is unreachable).
+- TD-B was corrected: the livestock stock-water tool `manage_water` now lives at `tools/livestock/livestock.ts:180` (was cited as `:142`). TD-C, TD-A and TD-D reproduce unchanged.
+- Runtime not re-probed. Details in [verification.md](verification.md).

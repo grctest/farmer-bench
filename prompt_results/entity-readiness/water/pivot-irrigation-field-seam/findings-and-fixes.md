@@ -26,6 +26,11 @@ Ranked Critical / High / Medium / Low. Fixed setup: seed 42, current ruleset,
   uniformity for the same field.
 - **Negative regression:** servicing when `pivotUniformityPct >= 100` -> `ALREADY_CONTAINED`
   in both outlets; insufficient cash -> rejection in both.
+- **Re-verified:** `src/farmbench/tools/registry/field-work.ts:500-549` (free `service:true`
+  path restores 95, no ledger) and `src/farmbench/engine/water-operations.ts:58-70`, `:600-634`
+  (6,000¢ for +8, cap 100), reached from `src/farmbench/tools/registry/water-operations.ts:209-223`
+  (source-verified). Fix assessment: valid as written; unifying on the paid authority also
+  needs the free branch to reject `>= 100` and to charge only when it actually services.
 
 ## P7-2 - Paid pivot service starts from a fabricated 70% baseline
 
@@ -43,6 +48,9 @@ Ranked Critical / High / Medium / Low. Fixed setup: seed 42, current ruleset,
 - **Positive regression:** unmetered pivot + service -> uniformity in the maintained
   band (>= 85) or an explicit "inspect first" rejection.
 - **Negative regression:** metered pivot at 90% + service -> 95 (capped), still charged once.
+- **Re-verified:** `src/farmbench/engine/water-operations.ts:610` (fabricated 70 baseline),
+  `:627` (+8), `:59`/`:70` (cost/gain); `pivotUniformityFactor` returns 1 only at >= 85
+  (`src/farmbench/engine/water-rights.ts:883-901`) (source-verified).
 
 ## P7-3 - Budget view publishes raw well capacity without the drought cut
 
@@ -62,8 +70,46 @@ Ranked Critical / High / Medium / Low. Fixed setup: seed 42, current ruleset,
   capacity used by `wellCapacityMm` at the same severity.
 - **Negative regression:** no drought -> adjusted equals raw.
 
+## New findings (enhancement pass)
+
+## NEW-01 - `servicePivot` has no pivot-existence precondition
+
+- **Severity:** Medium (paid action with no machine; creates hidden state)
+- **Evidence class:** source-verified
+- **Symbol:** `src/farmbench/engine/water-operations.ts:600-634`; reached via
+  `tools/registry/water-operations.ts:209-223`
+- **Why it matters:** `servicePivot` checks only that the field exists and that cash covers
+  the 6,000¢ fee. On a field with no pivot (`pivotUniformityPct` undefined) it invents a 70%
+  baseline (`:610`) and persists `pivotUniformityPct: 78` (`:623-630`). That marker is what
+  `hasIrrigationSystem` (`engine/water-rights.ts:1114-1128`), automation asset gating
+  (`engine/automation-assets.ts:132`) and `get_field_status` read as "pivot present", so a
+  paid call on a dryland field creates an irrigation system that then owes winterisation
+  and can suffer a 65,000¢ burst. Contrast `setDrainageOutlet`, which rejects with
+  `NOT_FOUND` + `enablingTool: 'install_tile'` when the prerequisite is missing
+  (`engine/water-operations.ts:637-654`).
+- **Exact fix:** reject with a typed code and `enablingTool` (for example
+  `NO_IRRIGATION_SYSTEM` -> `install_machinery`/`inspect_pivot`) when the field has neither
+  `pivotUniformityPct` nor a pivot machine; never create the state from a service call.
+- **Positive regression:** service on a field without a pivot -> rejection, no cash posted,
+  `pivotUniformityPct` stays undefined.
+- **Negative regression:** a metered pivot at 80% -> charged once, becomes 88%.
+
 ## Summary
 - Critical: 0
 - High: 1 (P7-1)
 - Medium: 1 (P7-2)
 - Low: 1 (P7-3)
+
+(Enhancement pass adds 1 Medium: NEW-01.)
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| P7-1 | Confirmed (High) - `field-work.ts:500-549`; `water-operations.ts:58-70`, `:600-634` |
+| P7-2 | Confirmed (Medium) - `water-operations.ts:610`, `:627` |
+| P7-3 | Confirmed (Low) - `water-rights.ts:2061-2064` vs `:283-298` |
+| NEW-01 | New (Medium) - `servicePivot` without a pivot precondition |
+
+Totals: confirmed 3 · corrected 0 · invalidated 0 · superseded 0 · needs-runtime 0 · new 1.
+Runtime not re-probed.

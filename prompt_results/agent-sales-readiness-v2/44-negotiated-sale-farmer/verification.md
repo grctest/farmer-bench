@@ -38,3 +38,21 @@
 ## Commands/queries used
 
 Read-only file reads and scoped content searches under `src/farmbench` and `lat.md` (`seededReservationPriceCents`, `counterQuoteForRound`, `submitNegotiationOffer`, `negotiationAgreedPriceCents`, `negotiatedSalePriceWithinBand`, `settle_negotiated_sale`, `sellSpotLot`). No bash, no test runner, no model provider, no lat CLI.
+
+## Enhancement pass
+
+Re-verified against current source on 2026-12-08; runtime not re-probed.
+
+| Claim | Query / read | Result |
+|---|---|---|
+| Settlement clamp can override agreed price | read advanced-systems.ts:651-693; engine/markets.ts:924-949 | Reproduced (F44-1) |
+| Settled session keeps `accepted` | read advanced-systems.ts:671-679; engine/negotiation.ts:553-574 | Reproduced (F44-2) |
+| Band only checked at settlement | read engine/negotiation.ts:421-433, :493-551; advanced-systems.ts:621-636 | Reproduced; upgraded because accepted sessions cannot be reopened (F44-3, NEW-01) |
+| Ignored-price echo is value-dependent | read advanced-systems.ts:411-425, :495-541 | Reproduced at both sites (F44-4) |
+| Lot bound to negotiated subject | read advanced-systems.ts:601-625, :681-693 | Not bound; unit not reconciled (NEW-02) |
+
+Grep/read queries used: `seededReservationPriceCents`, `counterQuoteForRound`, `submitNegotiationOffer`, `negotiationAgreedPriceCents`, `negotiatedSalePriceWithinBand`, `reopenNegotiationSession`, `settle_negotiated_sale`, `sellSpotLot`, `withdrawn`.
+
+Evidence-class summary for this pass: source-verified for every re-checked claim; committed-artifact none newly relied on; runtime-probed none (no probe authorized).
+
+What could not be re-verified: dispatcher acceptance and cash delta for an open→offer→settle sequence, the 365-day outcome, and whether the band and the spot clamp actually disagree for a real catalog lot under a given seed.

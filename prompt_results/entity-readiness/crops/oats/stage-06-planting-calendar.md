@@ -38,5 +38,5 @@
 
 ## Gaps
 
-- **O-02:** The day-120 deadline is not printed by `get_crop_guide` (only sorghum gets `finalPlantingDay`), so the agent must know it from the guide's window or discover it by refusal.
+- ~~**O-02:** The day-120 deadline is not printed by `get_crop_guide` (only sorghum gets `finalPlantingDay`), so the agent must know it from the guide's window or discover it by refusal.~~ **Invalidated in the enhancement pass:** `cropGuide.finalPlantingDay` is populated for every crop (`observability.ts:1787`); only the secondary `window` object keeps the sorghum-only branch.
 - No oats-specific test confirms replant rebinds seed/labour/machine rather than producing a notice; the shared `replantFeasible` path is present (`timing-curves.ts:835`).

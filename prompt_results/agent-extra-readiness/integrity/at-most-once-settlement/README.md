@@ -4,7 +4,7 @@ Audit of one narrow integrity lens: a verified ecosystem-credit record is paid *
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (unchanged by the enhancement pass).
 
 - Technical result: the explicit settlement tool is registered, reachable, posts exactly one `cash`/`other_income` pair, and refuses a replay with `ALREADY_SETTLED`. Every Night settlement branch is also guarded by a persisted completion marker, so no double payment was found on any reachable path. However, the Night auto-settlement branches only run when a record reaches its contract end, and a one-season contract enrolled in year 0 ends in year 1, so **both Night paths are unreachable inside the 365-day horizon**. The dual-path probe cannot be exercised in one season.
 - Economic result: where settlement is reachable it credits once. The claimed in-season automatic settlement (`expireEcosystemRecordsForState` comment, `financial-lifecycle.ts`) is not delivered within the benchmark horizon; an agent that only relies on Night auto-settlement ends the season with unpaid verified credits (which stay in NAV but never become cash).
@@ -33,3 +33,5 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 | 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification: [verification.md](verification.md).
+
+Enhancement pass: 7 confirmed, 0 corrected, 0 invalidated, 1 new (Medium: a permanent settlement marker blocks later-year re-verified credits). The original seven findings all still reproduce against current source. Runtime not re-probed.

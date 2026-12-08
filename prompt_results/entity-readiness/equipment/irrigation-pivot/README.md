@@ -8,7 +8,11 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged).
+
+## Enhancement pass
+
+Re-verified against current source: 5 findings confirmed (IP-M1, IP-M2, IP-M3, IP-L1, IP-L2), 0 corrected, 0 invalidated, 0 new. Runtime not re-probed (no dispatcher probe authorised). Note: the top-finding IP-L2 summary above is stale; the canonical IP-L2 in `findings-and-fixes.md` is the advisory-only `waterStressFactor` drift.
 
 - **Technical support**: catalog identity, purchase with 28-day lead, `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE`, capability and field binding, soil/permit feasibility, water settlement, diesel and electricity posting, wear/service/breakdown, repair, field-level winterisation and burst-pipe consequence, resale/auction/NAV and invariants are all wired through live callers. Gaps are the field binding being optional until configured, the winterisation fee being charged at booking without a machine binding, and a cold-exposure cap that differs from the prompt.
 - **Economic viability**: **Not verifiable from source.** No 365-day run was performed; the 12,000,000 c purchase with a 28-day lead and no used/lease path makes the economics sensitive to the yield recovered, which cannot be established without a run.

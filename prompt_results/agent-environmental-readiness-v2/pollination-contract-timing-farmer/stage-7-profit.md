@@ -21,10 +21,12 @@
 
 The payoff is monotone in alignment by construction: a clean delivery pays
 `feePerHive * fulfilled * feeFactor` (fee band 6,500-9,000c/hive) while a booking pays 25%. The
-agent also pays the deposit up front and can lose beekeeper standing on bloom sprays without
-coordination (`src/farmbench/engine/apiary-quality.ts:1009`). No fixed-seed run was executed, so
-the realised 365-day profit is not measured. The free-relocation acceptance (F38-1) and the
-deposit-direction inconsistency (F38-2) can distort the economic signal.
+deposit is posted as a cash inflow at acceptance (F38-2: the cash gate implies a payment, the
+ledger direction implies a receipt), and cancelling leaves it posted (NEW-01), which can distort
+the economic signal far more than a timing miss. The agent can also lose beekeeper standing on
+bloom sprays without coordination (`src/farmbench/engine/apiary-quality.ts:1009`). No fixed-seed
+run was executed, so the realised 365-day profit is not measured. The free-relocation acceptance
+(F38-1) and the deposit-direction inconsistency (F38-2) can distort the economic signal.
 
 ## Stage gates
 

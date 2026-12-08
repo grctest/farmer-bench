@@ -37,3 +37,11 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 ## Conclusion
 
 Stage 2 is fully functional. Stages 1, 3, 4 and 5 are partially functional: drought is a real capacity constraint, but it does not raise pumping energy (WD-01), the capacity refusal gives no next action (WD-02), and the readout omits the exact capacity/energy numbers (WD-03). The severity -> feasibility wiring, valid-right/capacity checks and clamped-pass discharge are live.
+
+## Enhancement pass
+
+Re-verified against current source: `droughtSeverityForState` (`water-rights.ts:307-316`), `wellCapacityMm` discount (`:283-298`), capacity refusal (`:746-760`), energy functions (`:784-816`), settlement (`:1772-1806`), irrigation gate (`field-work-irrigation-gates.ts:70-84`), `get_water_status` (`tools/registry/water.ts:117-239`).
+
+Queries: `WELL_CAPACITY_EXCEEDED`; `droughtGrade|gradeCeiling` (all scoped to `src/farmbench`), plus the reads above.
+
+Dispositions: WD-01 confirmed; WD-02 confirmed; WD-03 confirmed. No invalidation or new finding. Cross-report note: regime-only drought yields severity 0 (shared with `drought-pasture-failure-livestock-farmer/F-H1`). Not re-probed: the 365-day drought-vs-normal counterfactual and an executed capacity refusal. Evidence classes: source-verified for every claim; no runtime probe.

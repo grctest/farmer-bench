@@ -33,11 +33,12 @@ or surfaced, and audit credit reaches an actual outcome.
   rework; `cleanAuditCreditCents` converts a clean audit into a real credit consumed by
   scoring.
 - **Ordinary completion logging:** `recordCompletedWorkOrder` is the operations-log backfill;
-  `withAutoRecordedWorkOrders` wraps scheduler completion. The prompt explicitly warns not to
-  assume these have a live caller — see M-37-C.
+  `withAutoRecordedWorkOrders` wraps scheduler completion. Callers confirmed in the
+  enhancement pass: `tools/registry/scheduler.ts:1118` and `engine/scheduler/index.ts:2343-2346`
+  (source-verified). M-37-C is invalidated.
 
 ## Assessment
 
-**Partially functional.** Audit credit reaches a real outcome, but whether ordinary work
-completion is auto-logged (vs. requiring manual filing) needs caller confirmation; see
-M-37-C.
+**Functional (source).** Audit credit reaches a real outcome and ordinary work completion is
+auto-logged by live scheduler callers (`scheduler.ts:1118`, `scheduler/index.ts:2345`);
+M-37-C was invalidated in the enhancement pass.

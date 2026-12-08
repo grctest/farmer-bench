@@ -7,6 +7,12 @@ re-probed** (no dispatcher probe was authorized).
 
 ## Overall verdict: Partially functional
 
+(original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+> **Enhancement pass:** all 10 findings re-derived from current source; confirmed 10,
+> corrected 0, invalidated 0, new 0. Runtime not re-probed. See
+> `findings-and-fixes.md#enhancement-pass-summary`.
+
 - **Technical support: Partially functional.** Registration, inspection, seeded
   Night failure, field-work blocking, cash repair, notices and NAV are all wired
   in current source. The `construct`-work-order restoration path is blocked by the

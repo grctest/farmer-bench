@@ -8,11 +8,22 @@ Source prompt: `prompts/environmental-prompts/09-nutrient-sufficiency-uptake-far
 
 ## Verdict
 
+Original verdict -> enhanced verdict: **PASS WITH FINDINGS -> PASS WITH FINDINGS**
+(no verdict change; the High finding was re-located to the live grid kernel).
+
 **PASS WITH FINDINGS.** The physiology loop is live in the scalar (`standard`)
 path: pools and pH gate daily quality, beta-shaped uptake draws real pools,
 fertilizer products feed the pool, and sufficiency rides the harvest quality
 product. One **High** data-integrity defect remains on the spatial (zoned/grid)
 path, plus Medium/Low gaps below.
+
+## Enhancement pass
+
+Re-verified 8 original findings against current source: 5 confirmed
+(N-02, N-04, N-06, N-07, N-08), 3 corrected (N-01 symbol/caller, N-03 severity
+Medium -> Low, N-05 scope), 0 invalidated, 1 new (NEW-01). Evidence is
+source-verified only; no runtime was re-probed. See `verification.md` and
+`findings-and-fixes.md`.
 
 ## Deliverables
 
@@ -28,7 +39,8 @@ path, plus Medium/Low gaps below.
 
 ## Severity tally
 
-Critical 0 · High 1 · Medium 3 · Low 3 · Info 1 (8 findings).
+Critical 0 · High 1 · Medium 3 · Low 4 · Info 1 (9 findings; original tally
+High 1 · Medium 3 · Low 3 · Info 1).
 
 ## Design docs read
 

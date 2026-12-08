@@ -65,3 +65,32 @@
 - The prompt's "salvage is age-based" documentation defect is **not reproduced**: current tool text
   says "no age adjustment" (`registry/perennial-blocks.ts:442`) and no such claim remains in
   `lat.md/crops.md`.
+
+## Enhancement pass
+
+Re-read the current tree under `src/farmbench` at every cited symbol using read/grep/glob only, with no project code executed: no `bun test`, no harness, no model provider, no dispatcher probe, no lat CLI.
+
+### Re-verified (source-verified)
+
+- CH-A (corrected Medium -> Low): grep `chillHours` finds only the profile definitions (`perennial-blocks.ts:88,104,120,136,157`); `get_perennial_profiles` (`registry/perennial-blocks.ts:468-512`) never exposes it.
+- CH-06: `structure-wear-night.ts:24-32`; `machinery.ts:521-533`; `scoring.ts:277-298,584-590`; `removeBlock:1206-1213,1236-1248`.
+- CH-B: `perennial-blocks.ts:443-448,1286`.
+- CH-C: `perennial-blocks.ts:863-870`.
+- CH-D: `perennial-blocks.ts:1360-1365`.
+- CH-E: `perennial-blocks.ts:575-583,911`.
+
+### What could not be verified
+
+- Actual dispatcher success, lot minting at a real seed, or multi-year behaviour at runtime: **runtime not re-probed** (fixed setup would be seed 42, current ruleset, "standard diversified farm", 365 days).
+- Whether `repair_structure` can target a `PERENNIAL-*` structure: re-read `machinery-repair.ts:446-499` - it only repairs a structure that carries `constructReady` plus a completed loader construct work order, which an establishment-created `PERENNIAL-*` structure never has, so the worn block cannot be repaired back; no runtime check was made.
+
+### Queries used
+
+grep: `chillHours`, `conditionPct`, `repair_structure|repairStructure`, `recordBlockDiseasePressure|recordBlockSkippedYear|isCatalogCropId`. Direct reads: `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `structure-wear-night.ts`, `machinery.ts`, `machinery-repair.ts`, `scoring.ts`, `invariants-extra.ts`, `catalog/schemas.ts`, `lat.md/crops.md`.
+
+### Evidence-class summary
+
+- source-verified: every re-verified finding.
+- committed-artifact: none.
+- runtime-probed: none.
+- historical: prior audit IDs (CH-01/CH-06) used only as cross-checks, not as status.

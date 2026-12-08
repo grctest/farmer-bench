@@ -27,3 +27,21 @@ Seed 42 · current ruleset · opening scenario "standard diversified farm" · ho
 ## Scope note
 
 `lat.md/` was not modified per the audit contract; no Lat CLI was run.
+
+## Enhancement pass
+
+Re-read every report document against the persona prompt and current source.
+No runtime was executed; no lat CLI, harness, model provider or test runner was
+invoked.
+
+- **Re-verified (source-verified):** F-83-1 (`labour-compliance.ts:172-189`),
+  F-83-2 (`labour-compliance.ts:406-433`; `payroll-night.ts:33-87`;
+  `systems.ts:204,216`), F-83-3 (`labour-compliance.ts:513-521`), F-83-4
+  (`lat.md/*.md` glob).
+- **Could not be re-verified without runtime:** injury-roll magnitudes,
+  year-boundary persistence and 365-day economics.
+- **Grep/read queries used:** `fall_harness|ppeHazardFactor|PPE_PROFILES`;
+  direct reads of `labour-compliance.ts:150-219`, `:270-468`, `:500-534`,
+  `payroll-night.ts:20-109`, `systems.ts:190-228`.
+- **Evidence-class summary:** all enhancement claims are source-verified; no
+  committed-artifact, runtime-probed or historical claim was added.

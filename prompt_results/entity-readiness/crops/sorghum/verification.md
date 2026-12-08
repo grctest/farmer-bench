@@ -37,3 +37,16 @@ Source-first audit. I read the prompt in full, then read `lat.md` design docs by
 - "`MULCH_BONUS_CROPS` in timing-curves and consumed at harvest" – confirmed (`timing-curves.ts:1145`).
 - "Grain handling resolves to correct crop profile" – confirmed (sorghum profile present in `catalog/data/grain-handling.json:115-129`).
 - The prompt's "no `WATER_STRESS_KY` entry" – **not** true in current source (SOR-01).
+
+## Enhancement pass
+
+Re-verified against the current tree (source-only; no runtime probe):
+
+- `SOR-01`: read `engine/yield.ts:180-300`; the explicit `sorghum: { overall: 0.65 }` entry, the crop mapping and the stage mapping all persist.
+- `SOR-02`: read `engine/markets.ts:225-325` and `catalog/data/crops/sorghum.json`; the fallback literal is still 500 versus the catalog 450.
+- `SOR-03`: grep `plantingRotationQuality|withPlantingHistoryQuality`; only the definitions and the internal `:680` call remain.
+- New: traced `engine/crop-zone-commit.ts:220-580` and `engine/crop-zones.ts:466-573`, `:985-1164`; zone harvest uses the generic grain ladder and `ZONE_SAFE_MOISTURE_PCT` 15.5 without the sorghum settlement (`NEW-01`).
+
+Queries used: grep for `WATER_STRESS_KY`, `waterStressCropIdFor`, `plantingRotationQuality`, `withPlantingHistoryQuality`, `ZONE_SAFE_MOISTURE_PCT`, `harvestZone`; reads of the files above.
+
+Evidence classes in this pass: source-verified for every disposition; committed-artifact for catalog rows; runtime-probed: none. Not re-verified: any numeric runtime outcome (yield, loss, cash) - runtime not re-probed.

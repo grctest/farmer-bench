@@ -34,3 +34,20 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 
 ## Result summary
 Overall: **Partially functional**. Findings: 0 Critical, 3 High, 3 Medium, 2 Low.
+
+## Enhancement pass
+- **Re-verified against current source**: every EW-P1 finding was re-derived from
+  `engine/ecosystem-markets.ts`, `engine/programs.ts`,
+  `tools/registry/{advanced-systems,programs}.ts`, `engine/scoring.ts`,
+  `engine/state/{advanced-systems-state,invariants-advanced-systems}.ts`,
+  `runner/dispatcher.ts` and `catalog/data/ecosystem-markets/programs.json`.
+- **Could not be re-verified**: runtime reachability and realized economics (no probe;
+  fixed setup seed 42, current ruleset, "standard diversified farm", 365 days).
+- **Queries used**: `ecosystem`, `programStackingAllowed`,
+  `ecosystemPendingClawbackCents|ecosystemCreditsNavCents|ecosystemNavCents`,
+  `permanence_years|contract_years`, `assertEcosystemMarkets|assertStateInvariants`,
+  plus direct reads of the cited ranges.
+- **Evidence-class summary**: source-verified - all re-checked and new findings;
+  committed-artifact - 0; runtime-probed - 0; historical - 0.
+- **Dispositions**: 8 confirmed, 0 corrected, 0 invalidated, 4 new (NEW-01..NEW-04).
+- **Enhanced counts**: 0 Critical, 3 High, 7 Medium, 2 Low (12 findings).

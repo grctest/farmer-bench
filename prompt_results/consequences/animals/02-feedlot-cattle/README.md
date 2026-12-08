@@ -24,7 +24,7 @@ runtime-probed (none), historical (prior-audit only).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
 
 - **Technical support: Partial.** Ration evaluation, bunk/water sizing, pen condition,
   manure accrual, disease/treatment/withdrawal, the authoritative sale gate and the
@@ -35,6 +35,15 @@ runtime-probed (none), historical (prior-audit only).
   ledger (`:180-243`). But no feedlot herd is seeded at opening, so a herd must be
   bought first, and the disposal-compounding seam does not match its documented
   opt-in contract.
+
+## Enhancement pass
+
+Re-verified the 2 findings against current source: 1 confirmed (F-01), 1 corrected
+(F-02, incomplete scope), 0 invalidated, 0 new. The verdict is unchanged. F-01 is the
+same shared disposal-compounding fix as `01-beef-cow-calf` and
+`03-dairy-cow-and-milk` F-01; the canonical owner is `finance/lifecycle-night.ts`, and
+the beef report carries the two additional settlement defects (NEW-01/NEW-02) in the
+same function.
 
 ## Coverage caveats
 

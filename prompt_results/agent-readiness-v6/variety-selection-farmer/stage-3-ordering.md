@@ -13,7 +13,7 @@ horizon 365 days. Runtime: not re-probed.
 | Exposed | pass | `inputsToolEntries` (`src/farmbench/tools/registry/inputs.ts`), `order_input` |
 | Reachable | pass | `M/A/E` phase/domain |
 | Executed | pass | `placeInputOrder` (`src/farmbench/engine/input-market.ts:...`) |
-| Effective | partial | order-side refuge is caller-attested and non-blocking |
+| Effective | partial | order-side refuge is enforced for base SKUs (`inputs.ts:327-344`, `input-market.ts:634-652`); variety-encoded SKUs are not matched (`specialty-contracts.ts:597-612`) |
 | Observable/recoverable | pass | `PARTIAL_FILL`, `STOCK_OUT`, `priceShockApplied`, `depositCents`, `cancel_input_order` |
 | Settled/durable | pass | scheduled `input_delivery` + prepaid ledger post once (`input-market.ts:906`, `:920`) |
 | Repeatable/economical | not verified | no run |
@@ -41,6 +41,7 @@ horizon 365 days. Runtime: not re-probed.
   unreachable from ordering, and a shortfall only appends a notice while the order still
   books and debits cash (`:944`-`:966`). Ordering cannot prove refuge compliance; only the
   planting gate can. See findings-and-fixes.md.
+- Correction (enhancement pass): the order path is not unguarded -- `refugeOrderGate` runs at `inputs.ts:327-344` and `input-market.ts:634-652` and blocks for base SKUs. The residual asymmetry is that a variety order encodes the product id as `<base>::<variety>` (`inputs.ts:248-250`) and `isApprovedSeedSku` normalizes only `corn_early` (`specialty-contracts.ts:597-612`), so `refugeRequirementForSeedProduct` skips variety-encoded SKUs; planting checks the base id `seed-<cropId>` (`registry-work-order-planting.ts:418`) and still blocks. The advisory `seedOrderRefugeCheck` at `:933` remains redundant and can never diverge from the strict gate if it is given `policy`/`state`/`productId`. See the VS-02 correction in findings-and-fixes.md.
 
 ## Fully functional aspects
 

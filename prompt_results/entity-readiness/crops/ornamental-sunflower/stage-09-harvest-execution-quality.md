@@ -33,7 +33,7 @@ Does a real cut mint an integer stem/bunch lot with a unique id, a persisted flo
 
 ## Source-verified specifics
 - The lot is count-based (`bunch`) and never carries grain moisture/test weight.
-- Grade is state-derived (hail/frost/heat/water/disease/delay), so a storm-damaged stem cannot be sold as grade A by label.
+- Grade is state-derived (hail/frost/water/disease/delay), so a storm-damaged stem cannot be sold as grade A by label. Heat is **not** currently part of it: `floweringHotDays` is never passed into `evaluateFlowerQuality` (NEW-01, shared with CF-NEW-01).
 
 ## Gaps
 - None material in the mint path; cold-chain link is stage 11.

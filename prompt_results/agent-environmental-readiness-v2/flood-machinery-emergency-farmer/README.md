@@ -6,7 +6,9 @@ Runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.** Floods are real catalog events that auto-open incidents; `respond_to_incident` posts
+**Partially functional -> Partially functional (unchanged).** Enhancement pass: confirmed 7, corrected 1, invalidated 0, new 1.
+
+Floods are real catalog events that auto-open incidents; `respond_to_incident` posts
 real costs and stamps flood protection; unmitigated incidents post recurring losses and escalate; and a Night
 flood exposure pass writes real condition/resale damage. The gaps are that damage is one-shot per event id,
 sandbag protection is consumed in a single night, and the "cold store" seam is only set by an unrelated
@@ -40,7 +42,7 @@ power-outage action, so cold-store flood loss is not reachable at opening.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 4 Medium, 2 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 4 Medium, 2 Low (original) -> 0 Critical, 2 High, 4 Medium, 3 Low after the enhancement pass.
 
 ## Verification
 

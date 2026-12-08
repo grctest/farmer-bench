@@ -35,3 +35,19 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source (read/grep only; no dispatcher probe, no runtime):
+
+- F104-N1: `generatorUsable` returns `true` when `automationAssets` is absent and when it has no `generator_auto_transfer` asset (`power-system.ts:143-151`). Confirmed. Fix assessed **Needs improvement**: `installGenerator` is also called from `tools/registry/infrastructure.ts:178-185`, which sets `autoTransfer: true` without creating the automation asset, so the proposed rule would disable a legitimately registered generator whenever any other automation asset exists.
+- F104-N2: `withoutCause` strips `cause` only when `remaining === 0` (`power-system.ts:350-381`). Confirmed; fix Valid as written.
+- M104-01: `reportGridOutage` normalizes `cause` against `knownCauses` (`power-system.ts:268-283`). Not reproducible.
+- M104-02: current code returns `true` without a live asset (inverse of F104-N1). Not reproducible as stated.
+- M104-03: notice ids use `nextCreditSequence(funds)` plus `uniqueNoticeId` (`finance-credit.ts:85,813,833,888,934`). Not reproducible.
+
+Could not verify: runtime outage/export economics, the full forced-liquidation NAV basis, and double-reporting of compound-disaster vs catalog `power_outage`.
+
+Queries used in this pass: `grep` for `installGenerator|generator_auto_transfer`, `nextCreditSequence|uniqueNoticeId`; reads of `engine/power-system.ts:90-209,250-475`, `tools/registry/finance-credit.ts` (notice id sites), `engine/automation-assets.ts:215-249` and `tools/registry/infrastructure.ts:160-194`.
+
+Evidence classes: source-verified only for the enhancement pass.

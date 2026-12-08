@@ -11,6 +11,7 @@ Severity: Critical / High / Medium / Low. Every finding has an exact location an
 - **Fix:** in `duplicateEquipmentAcquisition`, remove the `opened` early return (or only bypass it for the very first acquisition when no owned machine of that id exists). Apply the same check to `lease_machine`.
 - **Positive regression:** buy a second `chisel_plow_12ft` while one is owned -> `DUPLICATE_EQUIPMENT`.
 - **Negative regression:** buy a different equipment id while the plow is owned -> `OK`.
+- **Re-verified:** `duplicateEquipmentAcquisition` still returns false for starting-fleet ids (`machinery.ts:602-614`); call sites are now `machinery.ts:952` (buy) and `:1731` (lease), and `chisel_plow_12ft` is in `starting_fleet` (`equipment.json:1051`). Confirmed Medium; line numbers updated (source-verified).
 
 ## CP-02 — Cold-start/cold-exposure stage is not applicable to a tankless implement (Low)
 
@@ -21,6 +22,7 @@ Severity: Critical / High / Medium / Low. Every finding has an exact location an
 - **Fix:** either document that implements are exempt (already partly done in `get_machinery_status`) or set `winterExposureEligible` for stored implements if exposure is intended.
 - **Positive regression:** a plow with `winterExposureEligible` loses condition on a freezing night.
 - **Negative regression:** a tankless, non-eligible plow is unchanged.
+- **Re-verified:** the skip is still `if (machine.fuelTankL === undefined && machine.winterExposureEligible !== true) return machine;` (`machinery-system.ts:2557-2562`). Confirmed Low.
 
 ## CP-03 — Prompt drift: cold wear multiplier (Low)
 
@@ -31,6 +33,7 @@ Severity: Critical / High / Medium / Low. Every finding has an exact location an
 - **Fix:** correct the prompt/spec text, or adjust the constant if 2 is intended.
 - **Positive regression:** a freezing pass applies the documented multiplier.
 - **Negative regression:** a mild pass still uses 0.5.
+- **Re-verified:** `COLD_WEAR_MULTIPLIER = 4` at `machinery.ts:181`, consumed at `machinery-system.ts:450` and `inputs.ts:1005`. Confirmed Low; shared with the beet and bulk-milk-tank reports.
 
 ## CP-04 — No-till refusal omits the enabling tool (Low)
 
@@ -41,6 +44,7 @@ Severity: Critical / High / Medium / Low. Every finding has an exact location an
 - **Fix:** add `enablingTool: 'set_tillage_system'` to the data payload.
 - **Positive regression:** refusal payload contains the enabling tool.
 - **Negative regression:** other refusal codes are unchanged.
+- **Re-verified:** `TILLAGE_SYSTEM_CONFLICT` still returns `fieldId`, `tillageSystem`, `reason` with no `enablingTool` (`registry-work-orders.ts:531-540`). Confirmed Low.
 
 ## CP-05 — No hard six-night cold-exposure cap (Low)
 
@@ -51,3 +55,29 @@ Severity: Critical / High / Medium / Low. Every finding has an exact location an
 - **Fix:** add a `coldExposureCount >= 6` guard, or correct the prompt.
 - **Positive regression:** the seventh freezing night posts zero loss.
 - **Negative regression:** the first six nights are unchanged.
+- **Re-verified:** attenuation at `machinery-system.ts:2574-2582` with a 10% floor; no six-night guard. Confirmed Low; shared with the beet and bulk-milk-tank reports.
+
+## New findings (enhancement pass)
+
+## NEW-01 - Two different default speeds for a null catalog speed
+
+- **Severity:** Low
+- **Evidence:** source-verified
+- **File/symbol:** `src/farmbench/catalog/data/equipment.json` (chisel_plow_12ft, `working_speed_kph: null`); `src/farmbench/engine/machinery.ts#FALLBACK_TRAVEL_SPEED_KMH` (782); `src/farmbench/tools/registry-work-orders.ts#PUBLISHED_WORK_SPEED_KMH` (373).
+- **Why it matters:** the chisel plow publishes no working speed, so travel time uses 8 kph while the work-order planner builds field capacity from 6 kph (`registry-work-orders.ts:964-977`). The prompt's "travel at 8 kph" describes only one of the two seams, and the plow has no `acres_per_hour` to override the plan (equipment.json:312-313), so its planned rate silently depends on the 6 kph default.
+- **Fix:** publish `working_speed_kph` (or `acres_per_hour`) on the row, or collapse the two fallbacks into one named constant.
+- **Positive regression:** changing either fallback does not change the plow's planned rate or travel time.
+- **Negative regression:** a catalog speed still wins in both seams.
+
+## Enhancement pass summary
+
+- CP-01 - Confirmed (Medium); line numbers updated to `machinery.ts:602-614, 952, 1731`.
+- CP-02 - Confirmed (Low).
+- CP-03 - Confirmed (Low), shared cold-wear constant.
+- CP-04 - Confirmed (Low).
+- CP-05 - Confirmed (Low), shared cold-exposure cap.
+- NEW-01 - New (Low), dual 6/8 kph fallbacks.
+- Counts: confirmed 5, corrected 0, invalidated 0, new 1.
+- Shared-issue note: CP-03 and CP-05 have the same root cause as the beet and bulk-milk-tank
+  cold findings; fix the shared constants once.
+

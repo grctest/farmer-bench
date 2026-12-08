@@ -6,11 +6,17 @@ forecast to settled electricity revenue. Fixed setup: seed 42, current ruleset,
 
 ## Overall verdict
 
-**Partially functional.** Solar radiation is real, seeded, anchor-calibrated and
+**Partially functional -> Partially functional.** Solar radiation is real, seeded, anchor-calibrated and
 flows into metered kWh and settled cash. But the economic loop is loose:
 settlement reads a full 365-day season regardless of the current day, payback
 is a flat ratio that ignores metered output, and the agent's on-screen profit
 signal is a single-day solar reading.
+
+Enhancement pass: H1, H2 and L1 were re-confirmed against current source; M1 was
+corrected (the contracted floor is ~20% of the constant at the 50% export
+share, not 40%) and downgraded to Low; one new Low finding was added (the
+metered basis persisted by settlement is not shown in the status view). No
+runtime probe was run.
 
 ## Technical vs economic result
 
@@ -34,5 +40,6 @@ signal is a single-day solar reading.
 
 ## Findings summary
 
-2 High, 1 Medium, 1 Low. See [findings-and-fixes.md](findings-and-fixes.md);
-method in [verification.md](verification.md).
+2 High, 0 Medium, 3 Low. Dispositions: confirmed 3, corrected 1, invalidated 0,
+new 1. See [findings-and-fixes.md](findings-and-fixes.md); method in
+[verification.md](verification.md).

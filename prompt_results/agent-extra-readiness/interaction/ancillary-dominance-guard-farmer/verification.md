@@ -36,3 +36,29 @@
 ## Fixed setup
 
 Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified on the current tree, with no bash, no test run and no dispatcher probe.
+
+- Re-verified the record path: conditional owner-hour check (`finance.ts:2540-2552`), one cumulative phase counter (`2563-2589,2776-2785`), `OK` on capped calls and the inverted notice condition (`2649-2669,2758-2775`).
+- Re-verified the custom-job path: per-call phase cap with no accumulator, its own season ledger, unconditional but per-call owner-hour check (`custom-job-market.ts:379-415,462-525`).
+- Re-verified the helper semantics: `ancillaryDominanceGuard` returns only a boolean (`ancillary-income.ts:187-197`), and `PHASE_CAP_CENTS.night` is unreachable because both callers alias Night to Evening (`finance.ts:2560-2562`; `custom-job-market.ts:392`) (NEW-01).
+- Re-verified observation: only season headroom, only when offers exist (`observe-views.ts:1310-1331`).
+- Re-verified the three-strike path: capped calls return `OK`, which clears the failure count (`dispatcher.ts:1590-1600`).
+- Corrected ADG-M3's scope: the `accept_custom_job` path checks owner hours but also does not accumulate them per day, so one shared per-day budget is needed for both paths.
+- Could not verify: a seeded 365-day run, actual cap bypass magnitudes, or lockout behaviour at runtime. All claims remain `source-verified`.
+
+Queries used in this pass:
+
+- `read src/farmbench/tools/registry/finance.ts` (2500-2821)
+- `read src/farmbench/engine/custom-job-market.ts` (195-215, 330-547)
+- `read src/farmbench/engine/ancillary-income.ts`
+- `read src/farmbench/engine/observe-views.ts` (1270-1349)
+- `read src/farmbench/runner/dispatcher.ts` (1560-1629)
+- `grep phaseAncillaryCapCents(|cappedAncillaryIncomeCents(|ancillaryDominanceGuard( src`
+- `grep ancillaryIncomeCents( src`
+- `grep CUSTOM_JOB_OWNER_HOURS_AVAILABLE|OWNER_ANCILLARY_HOURS_AVAILABLE|customJobOwnerHours src/farmbench/**/*.ts`
+- `read lat.md/enterprise-economics.md`, `read lat.md/community-welfare.md`
+
+Evidence classes: all re-verified claims are `source-verified`; none is `runtime-probed` or `committed-artifact`.

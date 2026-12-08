@@ -1,6 +1,6 @@
 # Findings and fixes — noncrop-insurance-claim farmer
 
-Counts: **Critical 0 · High 1 · Medium 2 · Low 1**.
+Counts (after enhancement pass): **Critical 0 · High 1 · Medium 3 · Low 1**. Original counts were Critical 0 · High 1 · Medium 2 · Low 1.
 
 ---
 
@@ -12,6 +12,7 @@ Counts: **Critical 0 · High 1 · Medium 2 · Low 1**.
 - **Fix:** remove the unconditional asset fallback as a *loss* source; keep it only as an exposure cap for the incident/event branches. If a total-loss claim is intended, require an explicit incident record (or a zero-condition/destroyed asset state) with its own reference.
 - **Positive regression:** a claim backed by an incident posted against the asset pays a bounded indemnity.
 - **Negative regression:** `claim_non_crop_loss` with only `policyId` on an intact asset returns `NO_LOSS_RECORD` and posts nothing.
+- **Re-verified (enhancement pass):** the asset fallback is still at `src/farmbench/engine/non-crop-insurance.ts:659-664`, and the settled key is still `noncrop_claim_settled:<policy>:<reference>:<year>` (`:378-401`), so an intact asset can pay once per asset per year. The paid amount is also capped by `min(carriedCents, sumInsuredCents)` (`:140-149`), so the mint needs a nonzero carried value. (source-verified)
 
 ---
 
@@ -23,6 +24,8 @@ Counts: **Critical 0 · High 1 · Medium 2 · Low 1**.
 - **Fix:** derive `requiredCents` from the asset's replacement/book value × `COINSURANCE_REQUIRED_PCT`, apply `coinsurancePenaltyFactor(sumInsured, replacementValue)` in `claimPayoutCents`, and expose the factor in the status payload.
 - **Positive regression:** a bin carried at 50% of replacement with an 80% requirement recovers 0.5/0.8 = 62.5% of the loss.
 - **Negative regression:** carried at 80% or more recovers the full (deductible-adjusted) loss, never more than the event-bounded loss.
+- **Re-verified (enhancement pass):** enrollment still derives `requiredCents = sumInsured × 0.8` and caps `carriedCents` at `sumInsured` (`src/farmbench/tools/registry/insurance.ts:1062-1066`); the payout path still calls `coinsurancePayoutCents` (`non-crop-insurance.ts:83-97, 120-151`) while `coinsurancePenaltyFactor` is reached only by `nonCropPolicyStatus` (`:874-878`), which no tool calls. (source-verified)
+- **Improved fix:** apply the penalty in `claimPayoutCents` using the asset replacement value (not only at enrollment), so already-encoded policies are repaired: `maxRecovery = min(sumInsured, carried)` and `payoff = loss × penaltyFactor(sumInsured, replacement) × min(1, carried/sumInsured)`, then subtract the deductible once. Pass `replacementValueCents` from the export/incident evidence. Regression to guard: existing policies with `requiredCents = sumInsured × 0.8` must not be double-penalised, and a policy carried at/above 80% of replacement must pay exactly today's amount.
 
 ---
 
@@ -34,6 +37,7 @@ Counts: **Critical 0 · High 1 · Medium 2 · Low 1**.
 - **Fix:** when an incident/event reference is supplied, derive `lossDay` from that record (incident opened day, event start) and ignore the caller's value; only allow a caller loss day for an asset-only claim, and even then clamp it to the latest evidence date.
 - **Positive regression:** a loss 10 days ago with `lossDay` from the incident record pays.
 - **Negative regression:** a loss 40 days ago with `lossDay = today` is refused with `INSURANCE_CLAIM_LATE` / `CLAIM_DENIED`.
+- **Re-verified (enhancement pass):** `lossDay` is still caller-supplied (`src/farmbench/tools/registry/insurance.ts:1166`), `reportedDay` is still forced to `currentDay` (`:1221`), and `claimNoticeMet(lossDay, reportedDay, CLAIM_NOTICE_DAYS)` is still the gate (`:1264`; engine `non-crop-insurance.ts:103-117`). The caller `reportedDay` is validated then discarded (`:1167-1209`). (source-verified)
 
 ---
 
@@ -45,3 +49,26 @@ Counts: **Critical 0 · High 1 · Medium 2 · Low 1**.
 - **Fix:** return `nonCropPolicyStatus(...)` fields and pass `alreadySettled: isNonCropClaimSettled(...)` into the read-side payout.
 - **Positive regression:** a status read after a settled claim shows payout 0 and the consumed key.
 - **Negative regression:** the read tool still mutates nothing.
+- **Re-verified (enhancement pass):** the OK payload still omits `carriedCents`/`requiredCents`/penalty/renewal and calls `claimPayoutCents` without `alreadySettled` (`src/farmbench/tools/registry/insurance.ts:971-1022`); `nonCropPolicyStatus` still has no tool caller (`non-crop-insurance.ts:846-883`; only public re-exports at `public/engine.ts:633`, `public/engine-production.ts:22`). (source-verified)
+- **Improved fix:** `nonCropPolicyStatus` needs a `replacementValueCents`, but the only accessor (`insuredAssetValueCents`) is module-private (`non-crop-insurance.ts:574-595`). Export a read-only accessor (or accept the value as an argument derived by the tool) before wiring the helper; also pass `alreadySettled: isNonCropClaimSettled(funds, policyId, reference, yearIndex)` into the read-side payout and echo the consumed key. Regression to guard: the read stays side-effect free.
+
+---
+
+## NEW-01 (Medium) - Enrollment accepts terms that make a policy permanently unclaimable, and the lifecycle driver uses them
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/insurance.ts:1051-1066`; payout cap `src/farmbench/engine/non-crop-insurance.ts:140-149`; driver enrollment `src/farmbench/runner/lifecycle-drivers.ts:1081-1084`.
+- **Why it matters:** `sumInsuredCents` defaults to 0 and `carriedCents` defaults to 0 (capped at sum insured). `claimPayoutCents` caps recovery at `min(carriedCents, sumInsuredCents)`, so an enrollment that omits `carriedCents` pays nothing on every claim while a premium can still bill on the renewal day; the status read does not show carried/required, so the agent cannot see why. The shipped lifecycle driver enrolls with `sumInsuredCents: 500_000` and no `carriedCents`, producing exactly such a policy. A deductible at or above the sum insured and a renewal day in the past have the same silent effect (the past renewal day immediately marks the policy lapsed).
+- **Fix:** require `sumInsuredCents > 0`, default `carriedCents` to `sumInsuredCents` (or require it explicitly), require `0 <= deductibleCents < sumInsuredCents`, reject a `renewalDay` earlier than today (or treat it as next year), and surface carried/required/active in the status payload. Update the lifecycle driver to pass an explicit carried value.
+- **Positive regression:** the driver's enrollment produces a policy whose claim pays the deductible-adjusted loss.
+- **Negative regression:** an explicitly under-carried policy is still accepted but is disclosed in status and pays proportionally.
+
+## Enhancement pass summary
+
+- F68-1 Confirmed (High) - Re-verified.
+- F68-2 Confirmed (Medium) - Re-verified; fix improved to repair existing policies at payout.
+- F68-3 Confirmed (Medium) - Re-verified.
+- F68-4 Confirmed (Low) - Re-verified; fix improved (private accessor, settled key).
+- NEW-01 New (Medium) - enrollment terms can make a policy unclaimable; the lifecycle driver does it.
+- Fix dispositions: F68-1 Valid as written; F68-2 Needs improvement; F68-3 Valid as written (contingent on F68-1: with the asset fallback removed, only incident/event claims carry a loss day); F68-4 Needs improvement.
+- Collisions: F68-2 and NEW-01 both change what `claimPayoutCents` receives - apply them together. F68-4's status wiring depends on F68-2's penalty exposure. No collision with the other enh-090 reports.

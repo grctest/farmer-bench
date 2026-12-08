@@ -4,7 +4,11 @@ Index and verdict for the storage-physics and grading audit. Fixed setup: seed 4
 
 ## Overall verdict
 
-**Partially functional.** Storage physics and grade gates are real and run on Night ticks: wet holding ages, bin mixing and silo heating cost bushels, mycotoxin risk samples a lot at sale, flower grade decays monotonically, and sale price is `min(book value, grade-adjusted quote)`. Two gaps let value survive decay: the flower value haircut is non-cumulative and capped at 5% while the grade reaches cull (`SPL-01`), and wet-bin spoilage charges a flat one hour per Night regardless of accumulated wet hours (`SPL-02`).
+**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+
+> Enhancement pass: 3 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, malting/feed storage regrade keeps book value). Re-verified against current source on 2026-12-08; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+Storage physics and grade gates are real and run on Night ticks: wet holding ages, bin mixing and silo heating cost bushels, mycotoxin risk samples a lot at sale, flower grade decays monotonically, and sale price is `min(book value, grade-adjusted quote)`. Two gaps let value survive decay: the flower value haircut is non-cumulative and capped at 5% while the grade reaches cull (`SPL-01`), and wet-bin spoilage charges a flat one hour per Night regardless of accumulated wet hours (`SPL-02`).
 
 ## Technical vs economic result
 

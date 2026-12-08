@@ -49,3 +49,25 @@
 | committed-artifact | none relied on |
 | runtime-probed | none |
 | historical | prompt "current implementation notes" caveat that `duplicateActiveSensor` has no live caller - contradicted by info-economy.ts:329-342 |
+
+## Enhancement pass
+
+Re-verified against the current tree (source-verified, read-only):
+
+- `engine/info-sensors.ts` whole file: catalog `:34-95`, `activeSensors` `:156-169`,
+  `duplicateActiveSensor` `:171-182`, `sensorNoiseMultiplier` `:185-202`,
+  `sensorResidualCents` `:254-266`; `catalog/sensors.ts` + `catalog/data/sensors/sensors.json`
+  (yield_monitor 220,000¢, soil_moisture_probe 45,000¢, no market_terminal).
+- `tools/registry/info-economy.ts:269-447` (buy/get), `:625-651` (scouting kinds),
+  `:944-955` (trial noise); `tools/registry/info-records.ts:28-51`;
+  `engine/scoring.ts:234-240`, `:609`, `:693`, `:811`;
+  `engine/sensor-irrigation.ts:169`; `runner/tool-validation.ts:110`;
+  `tools/registry-types.ts:251-262`, `:274-351`.
+
+Could not re-verify: per-pass yield improvement/payback (needs a fixed-seed run; not authorised);
+whether `sensor_id` is literally listed in `buy_sensor`'s fallback (minified JSON exceeds the read
+tool's line truncation and the grep tool's record limit) - YM-04 is therefore narrowed to the
+certain `sensor` gap.
+
+Evidence classes: source-verified for all enhanced claims; committed-artifact none; runtime-probed
+none; historical none relied on. Enhancement counts: confirmed/corrected/invalidated/new = 5/1/0/0.

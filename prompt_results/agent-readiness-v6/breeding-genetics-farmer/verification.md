@@ -42,3 +42,39 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
 Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (read/grep only; no bash, no test run, no
+dispatcher, no model provider, no lat CLI):
+
+- BG-01 **corrected in scope**: `selectMatings` still has the `??` precedence at
+  `livestock-genetics.ts:322-326`, but the live handler passes
+  `inbreedingForPair` and ledger candidates have no `inbreedingPct`
+  (`registry-livestock-depth.ts:995-1002`, `livestock-genetics.ts:591-601`).
+  `resolveCalvingGenetics` (`:538-550`) remains affected and is called from
+  `livestock-cohorts.ts:1334` and `advanced-reproduction.ts:352`.
+- BG-02 **confirmed**: `livestock-genetics.ts:851` still returns base for
+  `herdEpd <= 0`.
+- BG-03 **confirmed**: `epdTotal` still mixes EPD units (`:739-750`); book value
+  consumer at `registry-livestock-depth.ts:166-170`.
+- BG-04 **confirmed**: `projectHerdStructure` ages before inserting
+  replacements (`:416-429`); `replacementPressureView` uses one herd age
+  (`:680-686`).
+- BG-16 (prior lead, not in the findings file) **confirmed resolved**:
+  `advancedReproductionAlerts` sets `enablingTool` at `advanced-reproduction.ts:522`.
+- NEW-01 **added**: `maxPairs` is unbounded in schema and `selectMatings`
+  throws `RangeError` on negative/non-integer values
+  (`registry-livestock-depth.ts:999`, `livestock-genetics.ts:308-311`), which
+  `classifyToolError` maps to `HARNESS_ERROR` (`tool-codes.ts:942-956`) and
+  `shouldExcludeFromRanking` excludes (`rankability.ts:71-90`).
+
+Grep/read queries used: `selectMatings|inbreedingForPair`; `inbreedingPct`;
+`resolveCalvingGenetics`; `dairyPeakYieldKgForHerd` / `geneticsBookValueAdjustment` /
+`projectHerdStructure` / `replacementPressureView` in `livestock-genetics.ts`;
+`advancedReproductionAlerts`; `nextGeneticsRecordSequence`; `HERD_MOVEMENT_CAP`;
+`maxPairs`; `classifyToolError`; `shouldExcludeFromRanking`; direct reads of
+`registry-livestock-depth.ts` (genetics slice) and `advanced-reproduction.ts` (alerts).
+
+Evidence classes: every enhancement-pass claim is **source-verified**; no runtime
+evidence was produced. Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new.

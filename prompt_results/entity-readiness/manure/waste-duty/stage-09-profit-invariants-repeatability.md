@@ -19,7 +19,9 @@ not reconciled, and no 365-day run was executed.
 ## Trace
 
 - The pollution rider is a one-time premium for a persistent cap; there is no
-  renewal or expiry. This is a design choice, not asserted as a defect.
+  renewal or expiry. The cap is also never consumed - it is deducted from every
+  penalty invocation - so one premium buys unbounded aggregate cover -> NEW-02
+  (Medium) in the enhancement pass.
 - `activate_pollution_rider` rejects a second purchase (`ALREADY_ACTIVE`) and
   requires cash >= premium.
 - Economic viability is **not established**: no fixed-seed 365-day run was

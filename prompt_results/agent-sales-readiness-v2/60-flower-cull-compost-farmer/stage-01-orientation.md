@@ -5,8 +5,8 @@ duties and food-safety blocks before routing?
 
 ## Gate verdict
 
-**Partially functional.** Lots, grades and food-safety status surface; cull counts and compost
-feedstock availability do not.
+**Partially functional.** Lots, grades, food-safety status and cull counts surface; compost
+feedstock availability does not.
 
 ## Evidence matrix
 
@@ -17,17 +17,18 @@ feedstock availability do not.
 | Cooling alerts | `flowerCoolingGate` | `src/farmbench/engine/observe-alerts.ts:2287` | source-verified |
 | Waste duties | `WASTE_DUTY_KINDS` readout | `src/farmbench/engine/waste-system.ts:92-104`, `:663` | source-verified |
 | Compost windrows | manure storage state | `src/farmbench/engine/manure-storage.ts:856-924` | source-verified |
-| Cull counts | not found as a dedicated readout | - | not found |
+| Cull counts | `cullBunches`/`cullSharePct` in `flowerEnterprise` observation and `get_flower_enterprise` | `src/farmbench/engine/flower-enterprise.ts:652-699`; `src/farmbench/engine/observe.ts:3231-3238`; `src/farmbench/tools/registry/diversification.ts:575-595` | source-verified |
+| Compost feedstock availability | not found as a readout | - | not found |
 
 ## What works
 
-- An agent can see flower lots, their grades, traceability and waste-duty status.
+- An agent can see flower lots, their grades, traceability, waste-duty status and cull counts.
 
 ## What is broken
 
-- No readout tells the agent how many cull bunches exist or whether compost will accept them, so
-  the routing decision is blind.
+- No readout tells the agent whether compost will accept flower cull or which feedstock sources are accepted, so
+  the compost routing decision is blind.
 
 ## Fix
 
-Add cull counts by lot and a compost-feedstock availability readout that names the accepted sources.
+Add compost-feedstock availability to the existing `flowerEnterprise` readout, naming the accepted sources.

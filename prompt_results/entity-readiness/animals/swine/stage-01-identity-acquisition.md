@@ -12,5 +12,5 @@
 
 ## Findings
 
-- SW-F03 (Low): `createLivestockSystem` does not exist under that name; herd creation is `buyLivestock`.
+- SW-F03 (Low, corrected): `createLivestockSystem` DOES exist at `src/farmbench/engine/livestock.ts:368` and is registered as the daily tick system at `src/farmbench/engine/systems.ts:194`. Herd creation is `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`) - the prompt cites the wrong owner, not a missing symbol.
 - SW-F04 (Medium): see housing - the three facility capacities all dwarf the 100-head species cap.

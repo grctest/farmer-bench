@@ -13,7 +13,7 @@ Covers section-3 stages 3 and 4. Evidence setup: seed `42`, current ruleset, "st
 - `wildlifeFieldFactor` (`wildlife.ts:506`) returns exactly 1 without a seam or planted stand (`:514`); with a seam it sums `pressure x damagePerAnimalDay x remainingEfficacy`, capped at 0.18 (`:517-531`).
 - Called at `src/farmbench/engine/agronomy.ts:1661` as the trailing `wildlifeFactor` of `fieldPestQuality` (`agronomy.ts:984`,`1025-1026`); `pestQ` enters `advanceStage` (`agronomy.ts:2026`), `dailyQualityProduct` (`src/farmbench/engine/phenology.ts:740-778`) and `cumulativeQuality`, which drives yield (`src/farmbench/engine/crop-zones.ts:1078`), grade (`src/farmbench/engine/crop-completion.ts:575-579`) and valuation. Damage reaches persisted yield/quality.
 - Second crow channel on sunflower: harvest bird loss `birdDamagePctForExposure` (`wildlife.ts:449`) with `nettingRemaining = 1 - wildlifeDamageRemainingForSpecies(field,'crow',...)` (`src/farmbench/engine/crop-completion-harvest.ts:1106-1122`), bounded by `BIRD_DAMAGE_MAX_PCT = 30`.
-- **Window mismatch:** `wildlifeVulnerableOnDay` (`wildlife.ts:488`) requires `day <= 260`, while the seasonal band runs to 300. Days 261-300 show crow pressure to scouting but cannot cause `wildlifeFieldFactor` damage (the harvest bird path is independent). See WLD-crow-M4.
+- **Window mismatch:** `wildlifeVulnerableOnDay` (`wildlife.ts:488`) requires `day <= 260`, while the seasonal band is positive through day 299. Days 261-299 (39 run days; the original text said 261-300) show crow pressure to scouting but cannot cause `wildlifeFieldFactor` damage (the harvest bird path is independent). See WLD-crow-M4.
 
 ## Evidence matrix
 

@@ -18,6 +18,12 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   - Positive: a caller builds a year path for a persisted drought regime and
     the totals differ from neutral.
   - Negative: removing it leaves no unused export warning.
+- **Re-verified:** `src/farmbench/engine/weather.ts:1640-1659` (source-verified); grep over
+  `src/farmbench` still finds only the definition (no caller).
+- **Improved fix:** the "delete its export from `public/engine.ts`" half is a wrong target -
+  `weatherYearFor` is not exported there (only `weatherYear` is,
+  `src/farmbench/public/engine.ts:898`, `src/farmbench/public/engine-production.ts:98`). Either
+  wire the helper into the climate outlook, or delete it locally.
 
 ## F19-2 - No regime control on the public tool surface
 
@@ -34,6 +40,8 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   - Positive: forcing `drought` changes subsequent `get_climate` and daily
     weather.
   - Negative: an unauthorized caller is rejected without state change.
+- **Re-verified:** `src/farmbench/tools/registry/advanced-systems.ts:2359-2390` (source-verified) -
+  `get_climate` is still the only climate tool entry (`:2565`); no force/reset action exists.
 
 ## F19-3 - Two regime-response authorities disagree
 
@@ -51,6 +59,10 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: both paths return the same daily record for a drought regime.
   - Negative: neutral is unchanged.
+- **Re-verified:** `src/farmbench/engine/weather.ts:1309-1354` (hard-coded drought `precipMm *= 0.35`,
+  `tMaxC += 2`), `:1059-1106` (catalog shape 0.7 / +1.5) and `:1871-1925`
+  (persisted path, scaled by `severity` 0.6-1.0) (source-verified). The persisted path's applied
+  drought precipitation is therefore 0.70-0.82x, versus 0.35x on the no-state path.
 
 ## F19-4 - Whiplash suppression cannot see heat/cool swings
 
@@ -66,6 +78,9 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: a heat,cool,heat sequence is suppressed.
   - Negative: a drought,drought sequence is untouched.
+- **Re-verified:** `src/farmbench/engine/calibrated-weather.ts:95-128` and
+  `src/farmbench/engine/weather.ts:1016-1030` (source-verified) - the whiplash test only inspects
+  wet/normal/dry labels, with `heat` mapped to `dry` and `cool` to `wet`.
 
 ## F19-5 - Double whiplash suppression on different inputs
 
@@ -83,6 +98,8 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   - Positive: a forced 3-year drought followed by wet yields the sequenced
     result once.
   - Negative: single neutral years are unchanged.
+- **Re-verified:** `src/farmbench/engine/weather.ts:1033-1056` (sequence pass) and `:1226-1241`
+  (history pass) (source-verified) - both suppression passes are still applied to different inputs.
 
 ## F19-6 - Variable band reuses the band draw to pick a kind
 
@@ -97,6 +114,14 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - **Regression scenarios:**
   - Positive: concrete kinds are uniformly distributed across many seeds.
   - Negative: disabling variable still yields `neutral` for the variable band.
+- **Correction (enhancement pass):** with the shipped catalog the `variable` band is the *last*
+  band (cumulative 0.86-0.90), so `Math.floor(draw * concrete.length)` is always 3: the variable
+  band always resolves to the last concrete kind (`cool`), not merely a non-uniform mix
+  (`src/farmbench/engine/weather.ts:988-1002`; `catalog/data/climate/regimes.json`).
+  Also, because `variable` is last there are no later bands to shift when it is disabled - the
+  early return only turns that 4% band into `neutral` (the catalog probabilities sum to 0.9, so
+  there is already a 10% neutral tail). The general-case ordering concern stands for a reordered
+  catalog.
 
 ## F19-7 - No outlook or decision support
 
@@ -112,3 +137,19 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   - Positive: `get_climate` reports the next three years consistent with
     advancing state.
   - Negative: the active regime payload is unchanged.
+- **Re-verified:** `src/farmbench/tools/registry/advanced-systems.ts:2369-2388` (source-verified) -
+  the payload still has no outlook/suitability field.
+
+---
+
+## Enhancement pass summary
+
+- F19-1: **Confirmed** - `weather.ts:1640-1659`, no caller; fix corrected (no public export to delete).
+- F19-2: **Confirmed** - `advanced-systems.ts:2359-2390`.
+- F19-3: **Confirmed** - `weather.ts:1309-1354` vs `:1059-1106`/`:1871-1925`.
+- F19-4: **Confirmed** - `calibrated-weather.ts:95-128`; `weather.ts:1016-1030`.
+- F19-5: **Confirmed** - `weather.ts:1033-1056`; `:1226-1241`.
+- F19-6: **Corrected** - the variable band is degenerate (always `cool`), not just non-uniform;
+  no later bands exist to shift with the shipped catalog.
+- F19-7: **Confirmed** - `advanced-systems.ts:2369-2388`.
+- Counts: confirmed 6, corrected 1, invalidated 0, new 0. Verdict unchanged: Partially functional.

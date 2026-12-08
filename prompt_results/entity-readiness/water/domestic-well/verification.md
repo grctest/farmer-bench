@@ -34,3 +34,26 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-verified, read-only):
+
+- `engine/water-rights.ts`: `ensureFieldWater` `:177-213` (default right `:139-151`, default well
+  `:154-163`, `DEFAULT_WELL_FLOW_LPM` `:82`); `acquireWaterRight` `:222-274`; `wellCapacityMm`
+  `:283-298`; `checkIrrigationFeasibility` `:640-771` (burst `:655`, no right `:678`, saturated
+  `:690`, wilting `:702`, acreage `:719`, volume `:734`, capacity `:750`); `irrigationEnergy*`
+  `:785-816`; stage weights `:819-849`; burst gate `:1093-1107`; setback `:1363-1399`;
+  settlement `:1632-1947` (setback `:1735`, energy `:1930-1946`); `frostGuardActiveOn` `:1959`.
+- `catalog/water.ts` whole file (loader/dup guard `:10-33`, source math `:41-152`).
+- `tools/registry/water.ts:120-638` (`buy_water_right` `:246-443`, `set_field_setbacks` `:521-636`,
+  `get_water_status` sources `:152-171`); `tools/registry/field-work-irrigation-gates.ts:32-143`;
+  `tools/registry/community.ts:1863` (`waterSetbackGate`, not the prompt's `:1775`);
+  `tools/registry/observability.ts:597`; `tools/registry/water-operations.ts:321`.
+- `engine/scenario.ts:694-701`; `engine/scoring.ts:218`, `:243-249`, `:609`, `:798-820`.
+
+Could not re-verify: terminal state/harness faults and entity profitability over a fixed-seed
+365-day run (requires a dispatcher run, not authorised); exact runtime drought severity.
+
+Evidence classes: source-verified for all enhanced claims; committed-artifact none; runtime-probed
+none; historical none. Enhancement counts: confirmed/corrected/invalidated/new = 9/0/0/0.

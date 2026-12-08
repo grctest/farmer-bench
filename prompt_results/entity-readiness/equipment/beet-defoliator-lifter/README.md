@@ -11,6 +11,8 @@
 
 The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/service/breakdown, repair, resale/auction/NAV and invariant paths are wired end to end for `beet_defoliator_lifter`. The gaps are documented below: they are mostly partial mechanics and prompt drift rather than a broken core loop. A seeded 365-day run was not performed, so profitability and repeatability remain Not verifiable.
 
+**Enhancement pass:** original verdict -> enhanced verdict: **Partially functional -> Partially functional** (no change). All five findings were re-derived from current source: two confirmed, three corrected in severity/scope (BL3-01 and BL3-02 drop Medium -> Low; BL3-03 gains the second planner fallback). Counts: 2 confirmed / 3 corrected / 0 invalidated / 0 new. Runtime not re-probed.
+
 ## Stage matrix
 
 | Stage | Verdict | One-line basis |
@@ -31,9 +33,9 @@ The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/
 
 ## Top findings
 
-1. BL3-01 Medium - Sugar beet is not hard-gated on a co-op contract (src/farmbench/engine/market-sale-paths.ts (655-657))
-2. BL3-02 Medium - Full-store preflight covers bushel lots only, not root crops (src/farmbench/engine/crop-completion-harvest.ts (451-485 BIN_FULL preflight))
-3. BL3-03 Low - Catalog working speed is null; 8 kph is a fallback, not a rating (src/farmbench/catalog/data/equipment.json (beet_defoliator_lifter))
+1. BL3-01 Low - Sugar beet is not hard-gated on a co-op contract (src/farmbench/engine/timing-curves.ts (1041-1091); the 0.8x fallback is documented intent)
+2. BL3-02 Low - Full-store preflight covers bushel lots only; root lots leave the field unassigned, but storage assignment is capacity-gated (src/farmbench/engine/crop-completion-harvest.ts (451-485); src/farmbench/tools/registry/storage.ts (259-311))
+3. BL3-03 Low - Catalog working speed is null; travel falls back to 8 kph while the planner falls back to 6 kph (src/farmbench/catalog/data/equipment.json (beet_defoliator_lifter); src/farmbench/engine/machinery.ts#FALLBACK_TRAVEL_SPEED_KMH; src/farmbench/tools/registry-work-orders.ts#PUBLISHED_WORK_SPEED_KMH)
 4. BL3-04 Low - Cold-season wear multiplier is 4, not the documented 2 (src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER (line 181))
 5. BL3-05 Low - Cold exposure has no hard six-night annual cap (src/farmbench/engine/machinery-system.ts#applyMachineColdExposure (2534))
 

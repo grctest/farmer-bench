@@ -8,7 +8,9 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+
+Enhancement pass: 6 findings re-verified plus 1 new (6 confirmed / 0 corrected / 0 invalidated / 1 new). BG-01's NAV arithmetic reproduces (`digesterNavDeltaCents()` = +200,000 vs an actual build NAV change of -1,000,000), as do the manual-only settlement, the overstated cash readout, the constant-gated observation slice, the species-blind head gate and the masked duplicate-build code. The new finding is the orphaned decommission payable left behind by `retire_enterprise`. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
 
 The digester is a real gated capital asset: `build_digester` enforces the 100-head gate, posts 2,000,000¢ capital and a 10% decommission liability, creates a NAV-bearing structure; `settle_biogas_revenue` pays a flat annual amount with a once-per-year guard and books a real digestate inventory lot with a matching production cost; `apply_digestate` moves that lot into soil nutrients. The loop is wired. It is not fully functional because the advertised `navDeltaCents` does not describe the actual NAV change and has no `computeNav` caller, settlement is manual with no deadline, the `energyExport` observation slice is gated on a constant, and a few readouts overstate cash.
 

@@ -36,11 +36,20 @@ Verification method and limits: [verification.md](verification.md).
 
 ## Headline verdict
 
-**Partially ready.** The dome is catalogued, has a published return interval
-and a live seeded trigger, and its per-day pollination loss reaches flowering
-yield. But the live trigger is a **single 32 °C day** (`HEAT_DOME_REQUIRED_HOT_DAYS = 1`)
-rather than the declared 35 °C × 5 July days, the event **re-arms every
-qualifying night** without de-duplication, its `tMaxUpliftC` is never applied to
-weather, and the observation surface can report `armed: false` while the engine
-has the dome enabled. A planner can therefore neither trust the outlook nor
-meaningfully steer around a multi-day event.
+**Partially ready -> Partially ready (unchanged).** The dome is catalogued, has
+a published return interval and a live seeded trigger, and its per-day
+pollination loss reaches flowering yield. But the live trigger is a **single
+32 °C day** (`HEAT_DOME_REQUIRED_HOT_DAYS = 1`) rather than the declared
+35 °C × 5 July days, the event **re-arms every qualifying night** without
+de-duplication, its `tMaxUpliftC` is never applied to weather, and the
+observation surface can report `armed: false` while the engine has the dome
+enabled. A planner can therefore neither trust the outlook nor meaningfully
+steer around a multi-day event.
+
+## Enhancement pass
+
+Re-verified against current source: 8 confirmed, 2 corrected (H-06 scope,
+H-10 citation/tolerance), 0 invalidated, 2 new (NEW-01 staged-warning gap,
+NEW-02 `get_extreme_outlook` field mixing). The verdict is unchanged: every
+original defect still reproduces, and the documented five-hot-day gate in
+`lat.md/events-markets.md` strengthens H-01.

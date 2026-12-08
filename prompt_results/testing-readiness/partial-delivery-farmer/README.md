@@ -6,7 +6,7 @@ buyer whose standing should forbid the sale.
 
 ## Overall verdict
 
-**Partially functional.** Fractional head is rejected and value conservation is
+**Partially functional -> Partially functional.** Fractional head is rejected and value conservation is
 enforced by a hard invariant, and a rejected call leaves the session state
 untouched. Blacklist refusal is present on crop/direct/spot/elevator paths but is
 **not** invoked on the livestock auction/cull sale, which prices from buyer
@@ -28,6 +28,16 @@ buyer's (low) standing-derived price rather than a premium.
 
 Runtime was **not re-probed** (fixed setup seed 42, current ruleset, "standard
 diversified farm", 365 days; no simulation or provider run).
+
+## Enhancement pass
+
+Re-verified all three findings against current source: F19-1, F19-2 and F19-3
+are confirmed at their cited symbols (registry-livestock.ts:2759,
+livestock-value.ts:147-149, tool-codes.ts:942-955, livestock-value.ts:61,
+apiary-quality.ts:497). No new finding. F19-1's fix was improved to block
+before pricing and to cover the parallel `cull_livestock` outlet; F19-3's fix
+was narrowed to the canonical `getBuyerStanding` owner. Counts: 3 confirmed /
+0 corrected / 0 invalidated / 0 new.
 
 ## Index
 

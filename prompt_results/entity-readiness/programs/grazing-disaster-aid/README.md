@@ -19,10 +19,19 @@ source-first, with no runtime probe.
   resolved). The shared recovery cap is keyed on a caller-chosen `fieldId`, so it can be
   bypassed; pasture evidence is a caller-supplied document string rather than a state
   pasture record; any listed event (e.g. a heat wave) qualifies with no forage-loss
-  measure; and the 45-day lag is truncated at year end.
+  measure; the 45-day lag is truncated at year end; and the 30-day notice is checked
+  against a caller-supplied `reportedDay` (NEW-01).
 - **Economic result**: pays `acres × 6,000 c` from the grazing pool, capped by a shared
   per-event cap. Insurance settlement is not reduced by aid already paid, so a later
-  indemnity can push total recovery above the shared cap.
+  indemnity can push total recovery above the shared cap; when insurance settles first,
+  its cents are double-counted in the aid bucket (NEW-02).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe): verdict unchanged
+(Partially functional -> Partially functional). Counts: **6 confirmed, 1 corrected,
+0 invalidated, 2 new**. See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
 ## Stage documents
 
@@ -36,8 +45,8 @@ source-first, with no runtime probe.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 1 High,
-4 Medium, 2 Low**.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
+5 Medium, 2 Low** (enhanced; originally 0 Critical, 1 High, 4 Medium, 2 Low).
 
 ## Verification
 

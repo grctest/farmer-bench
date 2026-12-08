@@ -25,9 +25,9 @@ withdrawal fields (`foundation.ts:826`). The guard reports load, honey, condemns
 days (`bees.ts:64`).
 
 The mite alert, however, fires whenever `miteLevel > MITE_HEALTH_DEBIT_THRESHOLD / 5` (0.1) with no
-season gate; severity jumps to `high` above 0.25 or in a >=70% brood season
-(`src/farmbench/engine/bees.ts:883`). In deep winter it still raises a warning, which can push an
-agent into an off-season treatment that starts a 56-day withdrawal (F39-1).
+season gate; severity jumps to `high` above 0.25, or when the season factor is >= 0.7 and the load
+is above 0.2 (`src/farmbench/engine/bees.ts:883-897`). In deep winter it still raises a warning,
+which can push an agent into an off-season treatment that starts a 56-day withdrawal (F39-1).
 
 ## Stage gates
 

@@ -38,3 +38,28 @@
 - committed-artifact: 0 used.
 - runtime-probed: 0.
 - historical: dated prompt leads only.
+
+## Enhancement pass
+
+Re-verified against current source (all **source-verified**; runtime not re-probed):
+
+- **R-01:** strict-only refusal `field-history.ts:190-198`; default `advisory`
+  `registry-work-orders.ts:127-143`; strict gate `registry-work-order-planting.ts:1415-1441`.
+  Confirmed at Medium; the prompt's "(High) R-01 never refuses" lead is stale.
+- **R-06:** handler `field-work.ts:1785-1801` omits `amend`; engine precondition
+  `crop-plan.ts:332-334`; revision/supersedes `:352-357`. Confirmed.
+- **R-07:** `rotationDiversityIndex` called only at `field-history.ts:227` by
+  `rotationDiversityAdvisory`; no caller of the advisory. Confirmed.
+- **R-08:** `withPlantingHistoryQuality` (`field-history.ts:669`) and
+  `rotationPenaltyForZone` (`crop-zones.ts:1239`) have definitions only; live call
+  `zonedRotationPenaltyFactor` at `agronomy.ts:2035`. Confirmed.
+- **R-09:** live call is `agronomy.ts:2035`; `1507` is stale (also in the prompt's current
+  implementation notes). Confirmed.
+- **R-02:** `crop-completion-harvest.ts:603-608` passes `{ fieldHistory, cropId }` to
+  `harvestedYield`; harvest field/history changes applied at `:1526`. Not reproducible.
+
+Could not re-verify: runtime planting/harvest behaviour, seeded profit, second-season
+repeatability (no dispatcher probe authorized).
+
+Evidence-class summary for this pass: source-verified for every re-checked claim;
+committed-artifact 0; runtime-probed 0; historical = dated prompt leads.

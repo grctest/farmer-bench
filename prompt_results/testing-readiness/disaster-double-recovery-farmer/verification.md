@@ -32,3 +32,43 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 | Response advisory | source-verified |
 | Recovery ceiling hole (H1) | source-verified |
 | Runtime behaviour | not re-probed |
+
+## Enhancement pass
+
+Re-verified the material claims in both findings and all five stages:
+
+- Single damage application: loss factors are pure helpers consumed by agronomy/harvest,
+  never by claim handlers (`timing-curves.ts:248,699-717,720`; `agronomy.ts:840,1804-1821`;
+  `crop-completion-harvest.ts:139`) - confirmed, with the stage-1 consumer map corrected
+  (`lodgingLossFactor` is advisory-only, `timing-curves.ts:736-742`).
+- Aid prerequisites: `evaluateDisasterAid` (`disaster-aid.ts:355-512`) checks event on the
+  loss day, 30-day notice, known/missing documents, filing agreement, positive acreage
+  bounded by the farm, and a filing; the registry verifies filing hints and writes the
+  payment/marker (`tools/registry/disaster-aid.ts:120-320`) - confirmed.
+- Recovery attribution: `insuredRecoveryCentsForEvent` (`disaster-aid.ts:165-191`) counts
+  only `settledYear === yearIndex` policies; `disasterRecoveryPaidCents` (`:194-211`) adds
+  the aid marker; `insuranceSettlementNight` (`insurance-night.ts:131-377`) never reads the
+  marker - confirmed (H1/M1).
+- Event loss bound: `eventLossCents` (`events-breadth.ts:128-149`) rejects bad exposure,
+  clamps the compound factor to `[1,2]` and magnitude to 1; `compoundEventFactor`
+  (`events.ts:1442-1448`) caps at 2 - confirmed.
+- Response advisory: `scoreEventResponse` (`events.ts:1376-1393`) is pure; the handler
+  returns it as data with no ledger post (`tools/registry/emergency-response.ts:47-117`) -
+  confirmed.
+
+What could not be verified: the dollar magnitude of over-recovery and whether an agent can
+actually reach the ordering hole in a live run (source arithmetic only; no dispatcher probe).
+
+Queries used: reads of `engine/disaster-aid.ts:1-512`,
+`engine/finance/insurance-night.ts:1-377`, `engine/events-breadth.ts:100-154`,
+`engine/events.ts:1365-1448`, `engine/timing-curves.ts:240-284,688-754`,
+`engine/agronomy.ts:115-154,828-845,1770-1829`,
+`tools/registry/disaster-aid.ts:40-324`,
+`tools/registry/emergency-response.ts:40-119`, `engine/non-crop-insurance.ts:635-659`,
+`engine/insurance-engine.ts` (indemnity symbols); `grep disasterRecoveryPaidCents|
+disaster_recovery|insuredRecoveryCentsForEvent` over `prompt_results` (found DA-1 in
+backdated-event-ordering-probe).
+
+Evidence-class summary: source-verified for all findings; no committed-artifact or
+runtime-probed claims. Runtime not re-probed (seed 42, current ruleset, "standard diversified
+farm", 365 days if it had been run).

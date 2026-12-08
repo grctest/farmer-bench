@@ -12,7 +12,7 @@ plant path for it.
 - **Runtime behaviour: not re-probed.** No probe/tests/lint/typecheck/lat CLI.
 
 ## Overall verdict
-**Partially functional.**
+**Partially functional -> Partially functional** (enhancement pass re-verified the verdict; no finding was invalidated and a new High issue was added).
 
 The block model is real and well-bounded: profile facts are present
 (`PERENNIAL_PROFILES.apple`, `src/farmbench/engine/perennial-blocks.ts:86`),
@@ -37,12 +37,16 @@ Prompt-vs-source drift: the prompt says no disease state exists and
 `recordBlockDiseasePressure` exists (`perennial-blocks.ts:702`), and removal
 writes a history row carrying disease pressure (`:1225`).
 
+## Enhancement pass
+Re-derived from current source on 2026-12-08. Dispositions: **2 confirmed, 1 corrected, 0 invalidated, 6 new** (see `findings-and-fixes.md`). New High: the block's `PERENNIAL-<fieldId>` structure can be sold while the block stays live, after which removal throws on a zero-amount ledger posting. Runtime not re-probed.
+
 ## Technical-support result
-Fully functional for establishment, care, factor, harvest, sale and removal.
+Fully functional -> **Partially functional** for establishment, care, factor, harvest, sale and removal: the block structure is sellable out from under a live block and removal then throws (`NEW-01`), and removal bypasses the lien guard (`NEW-02`).
 
 ## Economic result
 Partially functional: correct but not realisable within the default horizon for a
-new block; NAV/salvage are sound.
+new block; NAV/salvage are sound. A 730-day run also cannot bear fruit (first harvest year 3,
+day 1096+), so both default horizons end before any apple revenue.
 
 ## Files
 `gate-01..gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

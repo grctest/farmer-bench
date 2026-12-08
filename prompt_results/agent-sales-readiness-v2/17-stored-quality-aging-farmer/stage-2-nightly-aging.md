@@ -30,4 +30,4 @@ is written at harvest only for wet barley and for the specialty/oilseed overlay 
 
 ## Verdict: Functional for recorded lots, gap for ordinary grain
 
-See finding F17-1 (storage-clock coverage) and F17-5 (two writers, one intent).
+See finding F17-1 (storage-clock coverage) and F17-4 (two writers, one intent).

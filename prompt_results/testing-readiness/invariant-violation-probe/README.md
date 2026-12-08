@@ -4,7 +4,11 @@ Index and verdict for the fail-fast invariant audit. Fixed evidence setup: seed 
 
 ## Overall verdict
 
-**Partially functional.** The hub gate is real and broadly wired: `assertStateInvariants` is called from the tick, the dispatcher after each mutating call, the facade on start/restore, and persistence on snapshot read/write. Most per-domain validators exist and are structural. Two scheduler coverage gaps and three taxonomy/ledger-strength gaps remain, listed in `findings-and-fixes.md`.
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional.) The hub gate is real and broadly wired: `assertStateInvariants` is called from the tick, the dispatcher after each mutating call, the facade on start/restore, and persistence on snapshot read/write. Most per-domain validators exist and are structural. Two scheduler coverage gaps and three taxonomy/ledger-strength gaps remain, listed in `findings-and-fixes.md`.
+
+## Enhancement pass
+
+Re-verified against current source: 4 confirmed, 1 corrected, 0 invalidated, 1 new (`NEW-01`). The verdict is unchanged. `INV-03` is corrected: `assertDomainCapabilities` is unreachable for well-typed state and its proposed `TypeError` alternative would not change the harness classification. `INV-04`'s scope is extended (account totals are not reconciled against postings) and `INV-05`'s fix needs an explicit harness-fault decision. Runtime not re-probed.
 
 ## Technical vs economic result
 

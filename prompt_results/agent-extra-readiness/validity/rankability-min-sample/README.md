@@ -19,6 +19,14 @@
 | 7 Strong-claim check | [stage-7-strong-claim-check.md](./stage-7-strong-claim-check.md) | Hard only via CLI/V10 |
 | 8 Evidence and settlement | [stage-8-evidence-settlement.md](./stage-8-evidence-settlement.md) | Annotated, not blocked |
 
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Counts: 5 confirmed,
+0 corrected, 0 invalidated, 1 new. Verdict:
+`Partially functional -> Partially functional` (unchanged). New: V10 has two
+authorities - `--collect` can be publishable with no ranked evidence while
+`publish` always injects V10 (NEW-01, Medium).
+
 See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
 
 Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days (audit brief). Runtime not re-probed.

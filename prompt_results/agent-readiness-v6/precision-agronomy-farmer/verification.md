@@ -30,3 +30,18 @@
 
 ## Fixed setup
 seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified (source-verified):
+
+- F08-01: `strip-trials.ts:33-35`, `:226-231`, `:251-257`, `:196`, `:39-46`; variety validation `info-economy.ts:848-887`. The decision path is unreachable for 1- and 2-year trials and the empty-trial `nextResultYearIndex` is one year late.
+- F08-02: `sensorNoiseMultiplier`/`subscriptionNoiseMultiplier` consumers are `info-economy.ts:568,642,946-952`, `observe.ts:3036` and `sensor-irrigation.ts:187`; no settlement or sale path consumes them.
+- F08-L2: `sprayDriftDecision` is exported from both `application-constraints.ts:43` and `community.ts:787`.
+- `NO_MANAGEMENT_ZONES` (`imagery.ts:292-302`) does name `enablingTool: 'soil_test'` with `samplingMode: 'precision_grid'`, so the stage-ground-truth expectation holds (the original verification said it was unchecked).
+
+Could not be re-verified: information-spend profitability, trial runtime settlement, and any 365-day outcome - no dispatcher probe or model provider was run.
+
+Queries used: `sensorNoiseMultiplier|subscriptionNoiseMultiplier|publishedSensorNoiseMultiplier`, `export function sprayDriftDecision`, `STRIP_TRIAL_MIN_YEARS`, `NO_MANAGEMENT_ZONES`.
+
+Evidence-class summary: source-verified 3 confirmed; committed-artifact 0; runtime-probed 0; historical 0.

@@ -18,6 +18,17 @@ Entity: grain storage / reconditioning → sale settlement.
 No dispatcher probe was run (the brief forbids running the harness), so every claim below is
 source-derived, not runtime-probed.
 
+## Enhancement pass
+
+- **Verdict:** original verdict Partially functional -> enhanced verdict Partially functional
+  (unchanged; the core findings reproduce at current source).
+- **Counts:** 4 confirmed / 1 corrected / 0 invalidated / 1 new.
+- F17-1 stays High but its scope was corrected ("never age" -> never enters the storage-days
+  ladder; the market pass still shrinks and can regrade ordinary grain) and its fix now covers
+  a quantity-writer collision. NEW-01 records the double shrink on storability-carrying
+  grain/oilseed lots. See [findings-and-fixes.md](findings-and-fixes.md) and
+  [verification.md](verification.md).
+
 ## Stage documents
 
 | Stage | File | Result |

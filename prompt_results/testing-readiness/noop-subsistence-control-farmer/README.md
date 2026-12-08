@@ -27,6 +27,16 @@ the driver never calls `reflect`.
   describes the scripted driver, not the no-op, and is not a profitability
   claim for it.
 
+## Enhancement pass
+
+Re-verified against current source (`dispatcher-scripted.ts`, `run.ts`,
+`clock.ts`, `phase-advance.ts`, `dispatcher.ts`, `README.md`): 2 confirmed,
+1 corrected, 0 invalidated, 1 new (Low). The persistence gap and missing
+bankruptcy outcome still hold; F-10-01 was corrected for the current result
+shape (optional provenance labels) and its fix needs the terminal state/score
+to reuse `persistScoredRun`. NEW-01 notes the control never exercises
+multi-day sleep. See [findings-and-fixes.md](findings-and-fixes.md).
+
 ## Documents
 
 - [stage-clock-and-tick.md](stage-clock-and-tick.md)

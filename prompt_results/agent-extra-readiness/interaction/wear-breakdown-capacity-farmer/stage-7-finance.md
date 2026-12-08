@@ -33,6 +33,8 @@ records.
 
 ## Notes
 
-Breakdown itself posts no cost; the priced event is the repair. That is a
-timing choice, not a notice-only dead end, because the out-of-service state
-forces a repair before the slot returns.
+Breakdown itself posts no cost; the priced event is the repair. The
+out-of-service state does **not** force a repair before the slot returns: the
+Night pass clears `outOfService` at `readyTick` with no ledger posting
+(`completeReadyRepairs`, machinery-system.ts:1034-1055), so `repair_machine` is
+an optional paid condition fix rather than a precondition for the slot.

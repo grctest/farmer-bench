@@ -12,7 +12,7 @@ mutate breeding state.
 | Exposed | Pass | `manage_livestock` `genetics`/`mating_plan` actions in `manageLivestockDepth` |
 | Reachable | Pass | livestock domain; no cash cost for a plan |
 | Executed | Pass (source) | `selectMatings` ranks pairs (`src/farmbench/engine/livestock-genetics.ts:298-356`) |
-| Effective | Partial | inbreeding estimate can be shadowed by an individual's value (BG-01) |
+| Effective | Pass (source) for the live path; BG-01 latent in the exported helper | `matingRecommendations` always supplies `inbreedingForPair` and ledger candidates carry no individual coefficient (`registry-livestock-depth.ts:995-1002`); the calving/ET path is affected by BG-01 |
 | Observable | Pass | recommendations include `selectionIndex`, `expectedProgeny`, `inbreedingPct`, `accepted`, `reasons` |
 | Settled/durable | Pass (source) | read-only; does not mutate breeding state |
 | Repeatable | Pass | deterministic sort by accepted, index, ids |
@@ -39,5 +39,12 @@ mutate breeding state.
 inbreedingCoefficient(...)` uses an **individual's** coefficient as the **pair's**
 offspring estimate, and `??` treats a recorded `0` as present, so a 0% sire forces the
 pair estimate to 0 even when the dam or the pedigree says otherwise (BG-01).
+
+Enhancement-pass re-verification: the live `mating_plan` path is protected because the
+handler passes `inbreedingForPair: pedigreeInbreedingPct(...)` and the candidates built
+from the ledger carry no `inbreedingPct` (`registry-livestock-depth.ts:995-1002`,
+`livestock-genetics.ts:591-601`). The defect remains live in the calving/embryo-transfer
+path via `resolveCalvingGenetics` (`livestock-genetics.ts:538-550`,
+`advanced-reproduction.ts:352`), so BG-01 stays open at Medium with corrected scope.
 
 Verdict: **partially functional**. Runtime: not re-probed.

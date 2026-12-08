@@ -31,3 +31,12 @@ grep "applyDeliveryWindowMisses\(" src/farmbench
 | committed-artifact | none |
 | runtime-probed | 0 |
 | historical | V30-02 (re-derived not reproducible) |
+
+## Enhancement pass
+
+- Re-verified in current source (no runtime probe): P30-01 at `src/farmbench/tools/registry/logistics.ts:847-851`; P30-02 against the `lat.md/` directory listing; prior leads V30-02 (invalidated - `get_elevator_matrix` exists at `logistics.ts:796-930`) and V30-01 (`elevatorSettlementWithReputation` `elevator.ts:1357`).
+- NEW-01: caller `moisturePct` handling at `logistics.ts:835-839` and `:882-885`.
+- Also spot-checked for this pass: `rankHaulDestinations` (`logistics.ts:442-536`), `destinationRealizedPriceCents` (`elevator.ts:1307-1337`), `buildSettlementTicket` (`elevator.ts:916-1015`), `applyDeliveryWindowMisses` (`market-system.ts:889`, called `:439`), and registrations `haul_load`/`schedule_delivery`/`settle_elevator` (`logistics.ts:939,1262,1370`) plus `sell_spot` (`markets-tool-sell-spot.ts:126`).
+- Could not re-verify: seed-42 365-day profitability, queue timing under real multi-party bookings, minified fallback schema rows - runtime not re-probed.
+- Queries/reads used: `getElevatorMatrix` (`logistics.ts:796-930`), `rankHaulDestinations` (`:442-536`), `unifiedReceivingQueue` (`:557-583`), `destinationRealizedPriceCents`/`buildSettlementTicket`/`elevatorSettlementWithReputation` (`elevator.ts`), grep for `name: '(schedule_delivery|settle_elevator|haul_load|sell_spot)'` and `applyDeliveryWindowMisses\(`, plus the `lat.md` directory listing.
+- Evidence-class summary: source-verified - P30-01, P30-02, NEW-01; historical - V30-02; runtime-probed - 0; committed-artifact - 0.

@@ -21,4 +21,4 @@
 
 ## Verdict
 
-Fully functional: both outlets price from the engine register and enforce the same gate.
+**Corrected (enhancement pass): Fully functional -> Partially functional.** Both outlets ignore caller prices and enforce the same gate, but they do **not** both price from the register: `sell_direct` caps the payable price at the lot's book value (`src/farmbench/engine/market-sale-paths.ts:687-690` via `src/farmbench/tools/registry/market-channels.ts:1054-1055`, `:1100-1135`). At `graded-carcass` ≈ 463 ¢/kg raw, book/kg ≈ 1,406 ¢ against the 3,000 ¢ register. See NEW-01 in `findings-and-fixes.md`.

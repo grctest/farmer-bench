@@ -38,3 +38,16 @@ Seed 42, `realism_v1`, "standard diversified farm", 365 days, detail `individual
 ## Verdict
 
 **Partially functional.** Mineral balancing, deficiency derivation, copper consequence and withdrawal gates work in source; the attribution-cap outcome is tier-dependent. Economics **not established**.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no dispatcher probe, no `bun test`, no lat CLI):
+
+- MN-01 confirmed: `applyCopperPoisoning` herd path appends a group treatment (`livestock-nutrition.ts:786-814`) while the individual path stamps at most 100 (`:816-881`); `saleGateForHerd` returns `WITHDRAWAL_ACTIVE`/`COHORT_MIXED_WITHDRAWAL` (`livestock-cohorts.ts:1885-1909`) or `WITHDRAWAL_BLOCKED` (`:1912-1920`); the gate exposes `attributionCapped`/`attributionCapHead` (`livestock-sale-gate.ts:316-318,414-415`). The flag is set (`livestock-nutrition.ts:802-804,872-874`) and never cleared.
+- MN-02 confirmed at `registry-livestock-followups.ts:822-864`, alias at `:1535`.
+- MN-03 confirmed at `livestock-nutrition.ts:241-250` (dedupe + slice, no allowed-set validation).
+- NEW-01: `deaths` from flock head (`livestock-nutrition.ts:772`) is subtracted from `head` (`:798`, `:868`) while at most `markCount` individuals are marked dead (`:829-842`); constants at `:94` and `:111`.
+
+Queries/reads used: `grep copperAttributionCapped`, `grep COPPER_POISONING_MORTALITY_SHARE|COPPER_DOSING_PER_HEAD_CAP|COPPER_TOXICITY_WITHDRAWAL_DAYS|ATTRIBUTION_CAP_HEAD`, and direct reads of `livestock-nutrition.ts` 180-320 and 500-899, `livestock-cohorts.ts` 720-800 and 1860-1928, `livestock-sale-gate.ts` 280-644, `registry-livestock-followups.ts` 610-879 and 1505-1548.
+
+Evidence-class summary: source-verified for all re-checks and the new finding; no committed-artifact, runtime-probed or historical claim was added. What could not be re-verified: per-head SEIR progression and the actual gate outcome under each detail tier without a dispatcher probe.

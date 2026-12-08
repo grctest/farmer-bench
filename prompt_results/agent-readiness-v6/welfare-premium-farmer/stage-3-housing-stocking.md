@@ -10,7 +10,7 @@ headroom, fences/water, 21-day paddock rest, residual limits, density pressure a
 | Exposed | Pass | `get_herd_guide` (`src/farmbench/tools/registry/housing.ts:978`), `create_housing` (`:990`), `move_herd` (`:1003`), `assign_pasture` (`:1144`), plus rotation/graze entries (`housingToolEntries`). |
 | Reachable | Pass | Standard cash/machinery gates. |
 | Executed | Pass | Handlers mutate housing/pasture state. |
-| Effective | Pass | `checkHousingCapacity` and `HOUSING_GUIDE_MATRIX` feed `herdWelfare` housing/space scores (`livestock-welfare.ts:101-120`); grazing helpers drive stock pressure (`src/farmbench/engine/housing-grazing.ts`). |
+| Effective | Partial | `HOUSING_GUIDE_MATRIX` feeds `herdWelfare`'s housing score (`livestock-welfare.ts:112-120`), but `checkHousingCapacity` gates only move/assignment tools and the space score uses the species cap, not the assigned housing capacity (`livestock-welfare.ts:101-110`; NEW-01); grazing helpers drive stock pressure (`src/farmbench/engine/housing-grazing.ts`). |
 | Observable | Pass | Overstocked/confined issues in the welfare report (`livestock-welfare.ts:110-122`). |
 | Settled | Pass | Housing persisted on state. |
 | Repeatable | Pass | Deterministic. |

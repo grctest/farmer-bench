@@ -33,6 +33,17 @@
 - `grep "noticeYearIndex"` (whole tree) → written at lease-engine.ts:1449, read nowhere
 - `grep "name: '(give_lease_notice|terminate_lease|request_rent_renegotiation|get_lease_status|...)'"`
 
+## Enhancement pass
+
+Re-verified on the enhancement pass (source-only; no dispatcher probe, no model provider, no `bun test`, no lat CLI):
+
+- **Re-verified:** F-80-1 at `src/farmbench/engine/lease-engine.ts:1407-1411` (year segment ignored), `:1433-1435` (entries cleared at renewal), `:1449` (`noticeYearIndex` written); `give_lease_notice` at `src/farmbench/tools/registry/leases.ts:1819-1830` (clock day authoritative, key includes yearIndex, prior entries replaced); `leaseRenewsAutomatically` at `lease-engine.ts:678-680`.
+- **Re-verified:** F-80-2 at `leases.ts:1210-1214` (`ignoredArgs` from presence) and `:1250-1291` (all three inputs used to price via `grazingLeaseCents`, `parcel-transfers.ts:228`).
+- **Re-verified:** F-80-3 by glob - the four prompt-cited lat docs are absent; `tool-catalog.md`, `tool-plumbing.md`, `tools.md` exist.
+- **Could not verify:** runtime renewal behaviour across a year boundary (no probe authorized).
+- **Grep/read queries used:** `noticeYearIndex|lease_notice:|renewLeasesOnNoticeDay|leaseNoticeStatus`; `grazingLeaseCents|clampAnimalUnitMonths|clampLeaseRentPerAcreCents|clampGrazingRatePerAumCents`; `glob lat.md/{agent-readiness,remediation-state,code-quality-improvements,navigation}.md`; reads of `lease-engine.ts:680-715,1380-1489`, `leases.ts:180-239,1180-1329,1400-1459,1780-1879`, `lat.md/land-water.md`.
+- **Evidence classes:** source-verified for all re-checks; no committed-artifact or runtime-probed claim added; historical prompt notes treated as leads only.
+
 ## Scope note
 
 `lat.md/` was not modified (the audit contract forbids it). The Lat post-task checklist in `AGENTS.md` was therefore not applied; no `lat check` was run because the Lat CLI is out of scope for this audit.

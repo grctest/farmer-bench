@@ -55,7 +55,7 @@ with `crew = 1` on an owner-only farm, `crewHours = windowHours * fatigue` (the 
 multiplier.
 
 **Verdict: functional** for assignment economics; the "owner fatigue accrues through
-`updateWorkerDay`" premise is false (OWN-02).
+`updateWorkerDay`" premise is false (OWN-01).
 
 ## Stage 3 — Skills, certifications and training exemption
 
@@ -89,7 +89,7 @@ because the owner is not a worker record (which is the intended exemption).
 
 The 12 h cap is enforced at activation and in some direct actions, not in
 `operatorQualifiedForOperation`. The projection is coarse: a fixed `HOURS_PER_ORDER_PHASE_TICK = 2`
-per bound order (`labor.ts:481`) rather than the order's actual acres/hours (OWN-04).
+per bound order (`labor.ts:481`) rather than the order's actual acres/hours (OWN-02).
 
 **Verdict: functional** for the cap and fatigue-scaled capacity; **partial** for projection
 accuracy. Night persists owner wellbeing (day-end state) through `advanceOwnerWellbeingTick`.

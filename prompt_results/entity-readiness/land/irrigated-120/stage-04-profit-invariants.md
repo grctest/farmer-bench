@@ -31,9 +31,14 @@ For an owned `irrigated_120` at 680,000¢/acre × 120 ac = 81,600,000¢ list pri
 - Second-season persistence of soil/history/zones/tenure is structurally
   supported: state lives on `FieldState`/`LandParcelState` and is validated by
   invariants across the year boundary.
-- `assertStateInvariants` has no known failure specific to this entity, but a
-  365-day fixed-seed run was **not** executed, so terminal-state reachability is
-  not proven here.
+- `assertStateInvariants` **does** have a known failure on this entity's
+  financed path: `buy_land` credits `term_loan` without a `TermLoanState`
+  (`leases.ts:875-883`), so `invariants.ts:1158-1164` throws at the next sweep
+  (IRR-F01). A cash-only 365-day fixed-seed run was **not** executed, so
+  terminal-state reachability is not proven here.
+- Correction in the enhancement pass: the earlier "no known failure specific to
+  this entity" line contradicted IRR-F01 and is superseded by the paragraph
+  above.
 
 ## Verdict
 

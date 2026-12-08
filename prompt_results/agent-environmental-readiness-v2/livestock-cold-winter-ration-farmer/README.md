@@ -4,7 +4,9 @@ Audit of whether cold winters and wind-chill (feed demand, bedding, housing, res
 
 ## Verdict
 
-**Partially ready.** Cold uplifts, winter rations, bedding multipliers, wind-chill danger and reserve coverage are implemented and consumed by the night tick. The largest gap is that confined housing silently assumes heated water, so the frozen-water and ice-breaking labour the winter model is meant to price never fire for the common housed case. Mid-season cold snaps also miss the feed uplift because it is gated to the non-growing season.
+**Partially ready -> Partially ready (unchanged).** Cold uplifts, winter rations, bedding multipliers, wind-chill danger and reserve coverage are implemented and consumed by the night tick. The largest remaining gaps are the season-gated cold uplift (a mid-season cold snap misses the feed uplift but still carries thermal mortality) and the bedding-window / never-bedded inconsistencies. The confined-housing heated-water default is a latent helper bug, not a live capability gap: the live water path already uses the real heater state (`livestock-tick-helpers.ts:206-215`, `livestock-reserves.ts:321-323,789`, `effectiveWaterHeated` at `livestock-husbandry.ts:728-738`), and `winterRationForHousing`'s water outputs are consumed nowhere.
+
+> Enhancement pass: confirmed 3, corrected 1 (H1 High -> Low), invalidated 2, new 1. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Documents
 

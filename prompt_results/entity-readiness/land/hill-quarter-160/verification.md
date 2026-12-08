@@ -62,6 +62,45 @@ Direct reads: `lat.md/land-water.md`, `parcels.json`, `land-auctions/auctions.js
 `observability.ts`, `tile-drainage.ts`, `soil.ts`, `field-history.ts`,
 `field-zones.ts`, `state/invariants.ts`.
 
+## Enhancement pass
+
+Re-derived every finding from current source; runtime still not re-probed.
+
+- HQ-01 confirmed: `leases.ts:860-885,893-905,1153-1167`;
+  `invariants.ts:1158-1166`. The dispatcher (`dispatcher.ts:1518-1534`)
+  rejects the financed buy, so the post-sale debt case is currently
+  unreachable; the blocked purchase is real.
+- HQ-02 confirmed: `scenario.ts:83`, `parcel-transfers.ts:17,63-82`,
+  `leases.ts:816-859`, `parcels.json:30-38`; 20% of 55,488,000 = 11,097,600 >
+  10,000,000.
+- HQ-03 corrected: `lease-engine.ts:1391-1495` - a miss renews, sets
+  `renewalDay` via `missedNoticeRecurrenceDay` and emits `LEASE_RENEWAL`; a
+  timely notice terminates. Rent carries no miss penalty. Medium -> Low.
+- HQ-04 confirmed: `land-auctions.ts:509-511,522-530,555-562`;
+  `auctions.json:64-75`; `parcels.json:62-72`. Same root cause as
+  river-bottom-80 RB-04.
+- HQ-05 confirmed: `lease-engine.ts:768-791`, `land-auctions.ts:300-316`,
+  `auctions.json:4-15`.
+- HQ-06 confirmed: `scoring.ts:252` is not exported.
+- HQ-07 confirmed: `leases.ts:1080-1085,1121`; `parcel-transfers.ts:94-136`;
+  the purchase basis at `leases.ts:888-892` is not read at sale;
+  `tax.ts:1086-1116` / `finance-tax.ts:47-78` use the ledger land credit.
+- NEW-01 found: `bidCents` is a total for sale lots and per-acre rent for
+  rent lots (`land-auctions.ts:307-330,346-372,453,509`), with the catalog
+  `reserve_price_cents` carrying the same split meaning.
+- Could not verify: any 365-day profit, live neighbour bids for seed 42, or
+  whether the opening purchase is intentionally deferred.
+- Queries used this pass: grep tool for `mortgageBalanceCents`, `termLoans`,
+  `landBasisKey`, `recordPurchaseBasis`, `postLandSaleGain`, `landSaleGainCents`,
+  `bidCents`, `SOIL_QUALITY_CENTS_PER_ACRE`, `leaseRenewsAutomatically`,
+  `leaseRenewalTerms`, `renewLeasesOnNoticeDay`, `missedNoticeRecurrenceDay`,
+  `leaseAuctionReserveCentsPerAcre`; reads of `parcel-transfers.ts`, `leases.ts`,
+  `land-auctions.ts`, `lease-engine.ts`, `tax.ts`, `finance-tax.ts`,
+  `invariants.ts`, `scoring.ts`, `parcels.json`, `auctions.json`.
+- Evidence-class summary of this pass: source-verified 8 (6 confirmed, 1
+  corrected, 1 new); runtime-probed 0; committed-artifact 2 catalogs;
+  historical 0.
+
 ## Notes
 
 - Docs read: non-test Markdown directly under `lat.md/`, root `README.md` and

@@ -4,9 +4,13 @@ Persona: stockmanship technician. Fixed setup: seed 42, current ruleset, opening
 
 ## Overall verdict
 
-**Partially functional**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
 The routine-procedure tech tree is exposed, reachable, executed, effective and settled for the five dispatched actions (`dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`). It is not fully functional because complication follow-up is write-only (no reader), one published procedure (`pen_cleaning`) has no tool handler, and handler/engine species codes and record-ID prefixes drift.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-only; runtime not re-probed): 2 confirmed (RP-02, RP-03), 1 corrected (RP-04 scope: `husbandry_task task=pen_cleaning` works; the `manage_livestock` action and its alert are dead ends), 0 invalidated, 1 new (NEW-01, year-blind procedure recency window). See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).
 
 ## Technical vs economic result
 
@@ -30,4 +34,4 @@ The routine-procedure tech tree is exposed, reachable, executed, effective and s
 
 ## Finding counts
 
-- Critical 0, High 0, Medium 2, Low 1.
+- Critical 0, High 0, Medium 3 (RP-02, RP-04, NEW-01), Low 1 (RP-03).

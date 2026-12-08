@@ -9,7 +9,7 @@
 | Exposed | Pass | source-verified |
 | Reachable | Pass | source-verified |
 | Executed | Pass | source-verified |
-| Effective | Partial — Night auto lay-up is free | source-verified |
+| Effective | Pass — Night auto lay-up posts the 8,500¢ cost | source-verified |
 | Observable & recoverable | Pass | source-verified |
 | Settled & durable | Pass | source-verified |
 | Repeatable & economical | Not re-probed | — |
@@ -26,8 +26,8 @@
 
 ## Trace
 
-Freezing season → Night lay-up stamps protection (no ledger) → activation gated → cold exposure for unprotected machines → `unlay_machine` clears the stamp for a fee.
+Freezing season → Night lay-up (`applyMachineLayUp`, `machinery-system.ts:2404`) posts 8,500¢ per machine (`:2457-2474`) and stamps protection → activation gated → cold exposure for unprotected machines → `unlay_machine` (`machinery-logistics.ts:1629`) clears the stamp for a fee.
 
 ## Specifics and gaps
 
-- Prompt attributes the 8,500¢ to `applyMachineLayUp`; only the tool posts it (same gap as the baler).
+- Corrected in the enhancement pass: the earlier claim that Night auto lay-up is free was wrong — `applyMachineLayUp` posts the same `MACHINE_LAY_UP_COST_CENTS` ledger line as the tool (`machinery-system.ts:2457-2474`, source-verified). The 8,500¢ is therefore charged by both paths, not only by `lay_up_machine`.

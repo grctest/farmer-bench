@@ -1,28 +1,42 @@
 # Findings and fixes
 
-Ranked by severity. Counts: Critical 0, High 0, Medium 1, Low 2.
+Ranked by severity. Counts: Critical 0, High 0, Medium 0, Low 3
+(enhanced; originally Medium 1, Low 2).
 Evidence classes: source-verified unless stated. Runtime: not re-probed.
 
 ---
 
-## F03-1: Empty fleet falls back to a stale session snapshot (Medium)
+## F03-1 (Medium -> Low): Empty fleet falls back to the published machine floor
 
 - Evidence class: source-verified
 - File/symbol: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
-  (lines 374-377), `src/farmbench/runner/dispatcher.ts#createSession` (lines 395-404)
+  (lines 374-377), `src/farmbench/runner/dispatcher.ts#createSession` (lines 380, 436)
 - Why: `machines` is `state.machinery.machines.length > 0 ? serviceable.length -
-  grounded : base.machines`. The dispatcher passes the resources computed once at
-  session creation as `base` (`dispatcher.ts:404`), so after the agent sells or
-  loses the last machine the empty fleet returns the old, larger count. That is
-  a phantom slot, contradicting `lat.md/scheduler.md#Capacity`
-  ("never a phantom slot").
-- Exact fix: when the state has a machinery array but no owned machines, fall
-  back to `DEFAULT_CAPACITY_RESOURCES.machines` (the published floor) or 0, not
-  to the caller's base. Keep `base` only for callers with no state at all, e.g.
-  `machines: state.machinery.machines.length > 0 ? ... : (state.machinery === undefined ? base.machines : DEFAULT_CAPACITY_RESOURCES.machines)`.
+  grounded : base.machines`. The dispatcher stores the caller-supplied
+  `capacityResources` (default `DEFAULT_CAPACITY_RESOURCES`, `machines: 1`) on the
+  session (`dispatcher.ts:380`, `:436`) and passes it as `base`
+  (`dispatcher.ts:1440-1443`), so after the agent sells or loses the last machine
+  the empty fleet returns the published floor of 1 machine slot. That is a
+  phantom slot, contradicting `lat.md/scheduler.md#Capacity` ("never a phantom
+  slot"), although the same section also calls `DEFAULT_CAPACITY_RESOURCES` a
+  "machine floor".
+- Correction: the original "stale session snapshot ... old, larger count" claim
+  is wrong. `createSession` does not compute or snapshot owned machines:
+  `dispatcher.ts:395-398` calls `phaseCapacity` only for its validation side
+  effect, and every live caller passes `undefined` for `capacityResources`
+  (`runner/play.ts:115`, `runner/scripted.ts:263`,
+  `runner/dispatcher-scripted.ts:74`, `season/attempt.ts:450`), so `base` is the
+  constant floor (1), never the fleet size at session start. Re-graded Medium ->
+  Low because the phantom slot is a single documented floor, not a stale fleet
+  count.
+- Exact fix (improved): if the intent is truly no phantom machine slot, return 0
+  for a state that has a machinery array but no owned machines:
+  `machines: state.machinery.machines.length > 0 ? serviceable.length - grounded : (state.machinery === undefined ? base.machines : 0)`.
+  Alternatively document the machine floor explicitly and close the doc
+  conflict.
 - Positive regression: buy 3 machines, then sell all 3; `get_action_capacity`
-  reports at most the published floor, not 3.
-- Negative regression: a caller with no state still gets
+  reports 0 machine hours, not 1.
+- Negative regression: a caller with no machinery state still gets
   `DEFAULT_CAPACITY_RESOURCES.machines`.
 
 ---
@@ -43,6 +57,8 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
   documented floor.
 - Negative regression: a farm with 2 hands and 1 truck reports 3 crew and 1
   truck (unchanged).
+- Re-verified: `capacity.ts:78-82`, `:372`, `:381` (source-verified) - `crew` and
+  `trucks` are still overwritten unconditionally; only `machines` reads `base`.
 
 ---
 
@@ -60,3 +76,20 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
   is unchanged.
 - Negative regression: invalid resource input is still rejected where it
   matters (the scheduler/tool path).
+- Re-verified: `dispatcher.ts:395-398` (source-verified) - the `phaseCapacity`
+  return value is still discarded; only its RangeError validation side effect is
+  observed.
+
+---
+
+## Enhancement pass summary
+
+- F03-1: Corrected (Medium -> Low) - the empty-fleet fallback returns the
+  published constant floor (1), not a stale snapshot of the owned fleet; the
+  improved fix targets the real phantom slot.
+- F03-2: Confirmed - `crew`/`trucks` defaults are still dead for derived calls.
+- F03-3: Confirmed - the session-creation `phaseCapacity` call is still
+  result-discarding.
+- Invalidated: none. New findings: none (the surrounding capacity derivation was
+  re-read; no additional defect met the evidence standard).
+- Counts: confirmed 2, corrected 1, invalidated 0, new 0.

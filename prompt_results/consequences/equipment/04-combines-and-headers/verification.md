@@ -40,3 +40,33 @@ standard, pragmatist, 365 days (730 stored-lot). **Not re-probed.**
 ## Explicit non-re-probed
 
 No tests, lint, typecheck, `lat check`, full checks, providers or dispatcher probe.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (runtime not re-probed; recorded
+identity seed 42 / standard / "standard diversified farm" / 365 days was not
+executed):
+
+- **FB-EQ04-01 invalidated** - settlement applies base rotor loss for an overdue
+  combine even without settings (`crop-completion-harvest.ts:802-816`), reduces
+  the lot (`:846-850`, `:1319`), stamps `combineLossApplied: true` (`:1324`),
+  appends it (`:1552-1557`) and notifies (`:1595-1610`); `machinery-system.ts:1521`
+  then skips it. The cited guard exists (`:1466-1472`) but is downstream-dead.
+- **FB-EQ04-02 invalidated** - `mismatchOverride` writes `headerMismatch: true`
+  (`registry-work-order-harvest.ts:405-441`, `:507`), the capability gate allows
+  binding when acknowledged (`machine-capability.ts:838`, `:911`), and the
+  mismatch is priced (`harvest.ts:843-844`). The branch is reachable by design.
+- **FB-EQ04-03 invalidated** - `rockPresent` is derived from
+  `(field.stoneLoad ?? 0) > 0` at `crop-completion-harvest.ts:863`, with stone
+  damage probability at `:268` and the trap suppression at `harvest.ts:517-528`.
+
+Could not re-verify: buyer refusal across all grain outlets, shared hauling
+starvation when the tank fills, runtime at seeds 1/2/3.
+
+Queries used: `rockPresent|rockIngestionOutcome|stoneDamageProbability|isStoneSensitiveCrop`,
+`headerMismatchAtOrder|headerMismatchOutcome|effectHeaderMismatch|headerMismatch`,
+`mismatchAcknowledged|acknowledgeHeaderMismatch|headerMismatchAcknowledged`,
+`function applyCombineLoss|calibrationDays === undefined|combineSettings === undefined|COMBINE_SETTINGS_LOSS`.
+
+Evidence classes: all enhancement claims source-verified with file:line; runtime
+stays not re-probed.

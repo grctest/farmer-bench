@@ -29,5 +29,5 @@
   (`finance.ts:2247-2325`).
 - Parity: both outlets build their ticket with the same `buildSettlementTicket` and both apply the
   shared `assertLotSaleable`/`neighbourSaleBlock` moisture-grade truth. The co-op path additionally
-  applies the channel premium from the catalog, not from a caller (see finding COOP-M2 for the
+  applies the channel premium from the catalog, not from a caller (see finding COOP-M1 for the
   booking bypass).

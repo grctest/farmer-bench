@@ -25,7 +25,9 @@ Colostrum, minerals, shelter and neonatal mortality.
   plus the dam-disease neonatal leg (livestock-tick.ts:1256).
 - **Persisted state/invariants:** herd colostrum seam; `assertLivestock`.
 - **Observation/alert:** colostrum status; copper withdrawal alerts.
-- **Ledger/NAV:** colostrum is a herd reserve, valued through NAV.
+- **Ledger/NAV:** none - colostrum is a herd reserve with no cash posting and no
+  NAV valuation (no scoring/valuation caller references it; the missing cost leg
+  is CN-D in the colostrum-neonatal report).
 - **Source symbol:** `src/farmbench/engine/livestock-nutrition.ts#COLOSTRUM_WINDOW_DAYS`,
   `#colostrumStatus`, `#giveColostrum`, `#colostrumMortalityInputs`.
 - **Evidence class:** source-verified.

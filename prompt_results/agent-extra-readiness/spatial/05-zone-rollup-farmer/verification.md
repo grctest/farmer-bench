@@ -34,3 +34,21 @@
 
 seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm",
 horizon 365 days. The prompt suggested `--seed 1`; no probe was run under either seed.
+
+## Enhancement pass
+
+Re-verified against the current tree (read/grep/glob only; runtime not re-probed).
+
+- Confirmed: ZR-01 (`qDayForCell` still has no caller and its equal-weight default differs from
+  `DEFAULT_SENSITIVITIES`), ZR-02 (`lastStats` is still a module-global with no world scope).
+- New: NEW-01 - `rollupZoneScalars` normalizes per-operation progress over participating
+  zones only, so a small worked zone can report 100% for the field.
+- Not re-verified: numeric equality of `qDay` between a seeded run and its replay.
+
+Queries used: `qDayForCell|qDayRollup|rollupZoneScalars|zoneCropValues|cachedZoneMean|lastGridTickStats`
+over `src/`; `DEFAULT_SENSITIVITIES|closeDayCell` over `engine/spatial`; `zoneCropValues|gridQualityFactorFor|sprayDeposit`
+over `engine`; plus reads of `field-zones.ts:240-568`, `spatial/grid-tick.ts:240-1010`,
+`realism/zone-nav.ts` and `engine/scoring.ts` (cropAssetValues).
+
+Evidence summary: source-verified 3 (2 confirmed + 1 new), committed-artifact 0,
+runtime-probed 0, historical 0.

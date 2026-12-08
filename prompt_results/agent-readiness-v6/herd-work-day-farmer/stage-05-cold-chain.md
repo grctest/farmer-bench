@@ -9,7 +9,7 @@ Whether fridge warming without power reaches vaccine efficacy, whether vaccinati
 | Exposed | Verified | No `manage_fridge` action exists; the fridge is read via `manage_herd_work action=status` and warmed by the Night pass (`engine/herd-work.ts:584-597`). |
 | Reachable | Verified | `advanceHerdWorkNight` runs from `createLaborSystem` (`engine/labor-system.ts:513`) for every farm. |
 | Executed | Verified (symbol) | `checkVaccineFridge` raises temperature when `!powerAvailable` and counts excursions (`:559-581`). |
-| Effective | Partial | `vaccineEfficacy = max(0, 1 - excursions*0.1)` (`engine/vaccine-efficacy.ts:6-9`) is read by `herd-health-programme.ts:333` and the status tool, but **not** by the Night disease roll (HW-03). |
+| Effective | Partial | `vaccineEfficacy = max(0, 1 - excursions*0.1)` (`engine/vaccine-efficacy.ts:6-9`) gates recorded vaccinations in `herd-health-programme.ts:333-355` and is read by the status tool; the optional direct parameter of `advanceHerdDisease` is unwired (`livestock-tick.ts:1102-1132`) but coverage still reaches disease via stored vaccination efficacy (`livestock-disease.ts:97-123`) - HW-03 re-graded Low. |
 | Observable | Verified | `status` returns temperature, excursions and efficacy; `herdwork:fridge` high alert (`:632-641`). |
 | Settled | Verified | Fridge state persisted in `herdWork`.
 | Repeatable | Partial | Power restoration stops new excursions, but `fridgeExcursions` is monotonic and there is no repair/reset action, so efficacy never recovers (HW-04). |
@@ -29,4 +29,4 @@ Whether fridge warming without power reaches vaccine efficacy, whether vaccinati
 
 ## Verdict
 
-Partially functional. Temperature follows power and is visible, but the efficacy signal is disconnected from the infection path and cannot be recovered in-run.
+Partially functional. Temperature follows power and is visible, and efficacy reaches disease coverage through recorded vaccinations; the remaining defect is that the fridge penalty cannot be recovered in-run (HW-04).

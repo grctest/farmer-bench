@@ -9,7 +9,7 @@ Does each hazard fire in sequence, and are active campaigns visible?
   per-year id, duration in ticks, severity band and `campaignId`
   (`src/farmbench/engine/events.ts:866-907`).
 - Duplicate ids are skipped (`events.ts:876`), so replay does not double-post.
-- `get_compound_disaster_status` recomputes `activeStages` from the clock
+- `get_disaster_campaign` recomputes `activeStages` from the clock
   (`src/farmbench/tools/registry/events.ts:205-220`), so the agent sees which
   stages are live.
 

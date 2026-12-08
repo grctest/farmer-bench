@@ -49,3 +49,29 @@ call or hash is recorded. The `audit-brief.md` cited by the task was absent from
 - No runtime execution of any tool, Night pass, sale or replay.
 - 730-day continuation and seeds 2/3 were not run.
 - Economic magnitudes (prices, discounts, fuel) are read from source constants, not observed.
+
+## Enhancement pass
+
+Re-verified against current source with grep/read only; no runtime was executed.
+
+- `grainStorageRiskReadout` still calls `mycotoxinRiskIndex(moisturePct, grainTemperatureC,
+  hours)` without profile/DON/equilibrium context (`drying.ts:1369`); the sale gate's
+  `ownMycotoxinRiskIndexForCoStorage` passes the catalog profile, `lotBinTemperatureC(lot)` and
+  `donRiskPct` (`drying.ts:1148-1158`), and `effectiveGradeForLot` adds the co-storage uplift
+  before the threshold (`drying.ts:1055-1063`).
+- The readout now applies `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER` (`drying.ts:1381`) through
+  the `preSaleStorageRiskView` callback (`drying.ts:1422-1433`, `observability.ts:340-346`);
+  `wetBinSpoilageBu` is still called without the bin-prep multiplier (`drying.ts:1376`).
+- Call sites re-checked: `advanceHoneyStorage` (`bees-winter-storage.ts:108`; definition
+  `apiary-quality.ts:310`), `dairyTankTick`/`tankDumpNotice` (`livestock-tick.ts:613,1523`;
+  definitions `dairy-operations.ts:525,557`), `advancePostharvestNight`/`advanceForageNight`
+  (`labor-system.ts:501-502`; definitions `postharvest.ts:676`, `forage.ts:680`).
+- Outlet gates re-checked: `bushelOnlyLotBlock` callers (`drying.ts:463`, `elevator.ts:468`,
+  `markets.ts:778`, `market-system.ts:1388`, `observe-alerts.ts:2325`), `sharedOutletLotBlock`
+  callers (`community.ts:294,423`, `tools/registry/insurance.ts:99`, `water-rights.ts:409`),
+  `fishLienSaleGuard` (`lender.ts:834`, used at `crop-animal-expansion.ts:674`).
+- Queries used: `grainStorageRiskReadout|ownMycotoxinRiskIndexForCoStorage|effectiveGradeForLot|SAMPLE_GRADE_MYCOTOXIN_THRESHOLD|preSaleStorageRiskView`;
+  `advanceHoneyStorage|dairyTankTick|tankDumpNotice|advancePostharvestNight|advanceForageNight|advanceStoredCropQuality`;
+  `sharedOutletLotBlock`; `fishLienSaleGuard`; `wetHoldingHours`.
+- Evidence classes: source-verified only. Runtime-probed: none. Historical: none used for a
+  disposition. 730-day and seed 2/3 runs remain not re-probed.

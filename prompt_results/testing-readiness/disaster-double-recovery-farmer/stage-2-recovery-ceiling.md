@@ -11,7 +11,7 @@ Requirement: the sum of indemnity and aid must not exceed the documented loss bo
 | Executed | Aid computes `remainingRecovery = cap - priorRecovery` (`disaster-aid.ts:468-469`) | source-verified |
 | Effective | **One-directional.** Aid counts prior insurance, but insurance never counts prior aid | source-verified |
 | Observable | `CLAIM_DENIED` with `recoveryCapCents`/`priorRecoveryCents` on aid; no equivalent on insurance | source-verified |
-| Settled/durable | Aid writes `disaster_recovery:` funds (`disaster-aid.ts:156-162`); insurance writes `settledCents` (`insurance-night.ts:340-344`) | source-verified |
+| Settled/durable | `disasterRecoveryKey` builds the marker (`disaster-aid.ts:156-162`); the claim handler writes it plus the pool balance (`tools/registry/disaster-aid.ts:273-285`); insurance writes `settledCents` (`insurance-night.ts:340-344`) | source-verified |
 | Repeatable/economical | See ordering hole below | source-verified |
 
 ## Trace

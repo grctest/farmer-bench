@@ -36,3 +36,23 @@ Static verification by reading `lat.md` design docs and the cited source symbols
 - Whether notice truncation actually occurs in a busy year (array/priority behavior not observed).
 - Whether any breed tool path omits `tMaxC` (only the synchronised-AI path was confirmed).
 - Whether the `thermalFactor` cancellation is compensated elsewhere (e.g. `discipline.gainMultiplier` already includes the same relief); the divergence is certain, the net sign depends on inputs.
+
+## Enhancement pass
+
+Re-verified against current source, no runtime:
+
+- H1: the divide/multiply round trip is still at `livestock-tick.ts:872-906`; it is an exact algebraic no-op for gain/yield, and shelter still reaches gain through `heatFactorForHerd` in `livestock-husbandry.ts:228-249`. Regraded High -> Medium.
+- M1: early return still applies `heatFactor` (`livestock-husbandry.ts:274-279`) and the unmanaged-layer baseline still multiplies it again (`livestock-tick.ts:836-839,876-883`). Confirmed.
+- M2: `mitigateThermalLoad` still ignores airflow (`livestock-ration.ts:1065-1094`), but airflow enters `thermalFactor` and the tick scales thermal health/mortality by `1/thermalFactor` (`livestock-tick.ts:261-289`) and mortality rate by `thermalLoadMultiplier` (`:888-905`), so ventilation is not intake-only. Regraded Medium -> Low and the fix retargeted.
+- M3: both fertility models still coexist (`livestock-ration.ts:890-902,568-569`; `livestock-breeding.ts:353-382`). Confirmed.
+- L1: early return on zero health penalty still at `livestock-ration.ts:1072`. Confirmed.
+- L2: `HEAT_STRESS_TEMP_C = 32` (`safety-system.ts:70`) versus `mortalityOnsetC = 35` (`livestock-ration.ts:848`). Confirmed.
+- NEW-01: shelter relief compounds via `mitigateThermalLoad` (`livestock-ration.ts:1080-1092`), `1/thermalFactor` scaling (`livestock-tick.ts:261-289`) and `thermalLoadMultiplier` (`:888-905`).
+- NEW-02: `heatFactorForHerd` uses only `relief.applied` and the species share, never `relief.heatFactor` (`livestock-ration.ts:1035-1047`).
+- Stage 4 correction: windbreak cold factor is 0.6, not 0.45 (`livestock-ration.ts:1200-1206`).
+
+Could not be verified: magnitude of profit difference between mitigated and unmitigated herds under one seed (runtime not re-probed).
+
+Grep queries used: `thiConceptionPenalty|gestationLossProbability`, `HEAT_STRESS_TEMP_C`, `ventilationAirflowHours`, `thermalBandsForDay|thermalMortality|thermalHealthPenalty`, `waterFreezeFraction|iceBreaking|frozenWater` (scoped to `src/farmbench`).
+
+Evidence class summary: source-verified 8 findings (4 confirmed, 2 corrected, 2 new); runtime-probed none.

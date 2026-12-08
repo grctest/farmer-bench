@@ -13,7 +13,7 @@ Does the agent see winter pressure versus supply: cold forecast, wind-chill, her
 
 - There is no single "winter pressure vs supply" summary: the agent must combine weather, coverage days, bedding age and housing headroom from separate fields.
 - Bedding freshness is reported with two different windows across surfaces (see [04-bedding.md](04-bedding.md)), so the orientation read can say "dry" while the husbandry path says "stale".
-- Confined housing implicitly assumes heated water before any tool is called (`grazing.ts:559`), so the orientation view can understate winter water risk.
+- Confined housing implicitly assumes heated water inside `winterRationForHousing` (`grazing.ts:559`). Correction from the enhancement pass: the orientation/frozen-water views do not rely on that helper - they read the real heater state (`livestock-tick-helpers.ts:206-215`; `livestock-reserves.ts:321-323,789`; `effectiveWaterHeated` at `livestock-husbandry.ts:728-738`) - and the helper's water outputs are unconsumed. The orientation view does not understate winter water risk today.
 
 ## Evidence
 

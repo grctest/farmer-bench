@@ -34,3 +34,22 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days - not re-probed.
+
+## Enhancement pass
+
+Re-derived every material claim from current source with read/grep only (no bash, no runtime).
+
+Re-verified:
+- V8 trusts `waived`: `src/farmbench/validity/gates.ts:906-927`; no calibration verifier in `production-verifiers.ts:98-113`; `publish-gate.ts:62-80`.
+- Review scope predicate: `src/farmbench/validity/calibration.ts:1578-1611` (band/source exact match `:1585-1586`, optional version `:1587-1592`, optional range `:1593-1604`, expiry `:1605-1607`).
+- Pinned review date and its default consumers: `calibration.ts:1567, 1412, 1581, 1660, 1682, 1689`.
+- Acceptance gate and script exit path: `calibration.ts:1409-1462`; `scripts/calibration-report.ts:1306-1310, 1351-1359, 1442-1447`.
+- Band evaluation: `calibration.ts:1291-1363`; `CALIBRATION_BANDS` at `:397-1231`.
+
+Queries used: `deviationReviewFor|CALIBRATION_REVIEW_AS_OF|CALIBRATION_REVIEW_SOURCE_VERSION`, `calibrationAcceptanceGate|evaluateCalibrationBands`, `evaluateCalibration|waived`, `assertSameAdapterEntry`-style caller checks for the verifier set (read of `production-verifiers.ts`).
+
+Corrected: none. Superseded: F-04-04 duplicates F-04-01's root cause and fix.
+
+Could not re-verify: current band dispositions at HEAD (release command not authorized); runtime not re-probed.
+
+Evidence classes: source-verified 6 (F-04-01..06); committed-artifact 0; runtime-probed 0; historical 0.

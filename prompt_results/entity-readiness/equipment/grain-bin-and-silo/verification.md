@@ -48,3 +48,30 @@
 - committed-artifact: none used.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-verified in current source (runtime not re-probed; seed 42, current ruleset,
+"standard diversified farm", 365 days):
+
+- `scenario.ts:119-168` (no silo structure; hopper has no asset link) and
+  `:195-201` (bare `grain_bin`/`silo` assets).
+- `infrastructure-assets.ts:1172-1200` (`failedStorageSpoilageFactor`, .25 step,
+  2x cap) and `:811-873` (`buildGrainBinStructure` links its asset).
+- `market-system.ts:455-596` (Night shrink, 25 C heating constant, heating
+  notice/loss), `storage-logistics.ts:91-112` (persisted `grainTemperatureC`),
+  `:1048-1112` (risk list, event proposal), `:840-855,1138` (haul aliases).
+- `registry storage.ts:1894-1905` (scoped `STRUCTURE_FAILED` refusal).
+- New: `storage-logistics.ts:1048-1073` has no caller; the Night predicate is
+  inline at `market-system.ts:550-558` (NEW-01).
+
+Could not verify: dispatcher success, exact opening due days (160/210),
+repair cash/idempotency preconditions, invariants line by line, any 365-day
+economic outcome (runtime not re-probed).
+
+Queries used: `siloHeatingRiskLots`, `SILO_HEATING_EVENT_PROPOSAL`,
+`grainTemperatureC`, `failedStorageSpoilageFactor`, `grainHaulLoads`,
+`grain_bin_hopper`, `silo`.
+
+Evidence classes: source-verified (all re-checked claims and NEW-01);
+committed-artifact none; runtime-probed none; historical none.

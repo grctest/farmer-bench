@@ -6,14 +6,16 @@ bids before bidding?
 
 | Gate | Evidence | Class |
 |---|---|---|
-| Open land lots surfaced | `observe-views.ts:982-985` filters `status === 'open'` | source-verified |
+| Open land lots surfaced | `observe-views.ts:982-985` filters `status === 'open'` - but it reads `state.landAuctions.lots`, and catalog lots are never written to state; only won/closed lots exist, so the slice is empty in practice (NEW-01) | source-verified |
 | Lot fields | `openingBidCents`, `reserveCents`, `bookCents`, `enablingTool: 'bid_on_land_auction'` (`observe-views.ts:1026-1035`) | source-verified |
 | Neighbour bids surfaced | **No** - the slice shows no neighbour bid list; bids are only computed inside `bid_on_land_auction` | source-verified |
 | Reserve guidance | `reserveCents` shown; `get_land_auctions` adds `engineReserveCentsPerAcre` when parcel+definition resolve (`land-auctions.ts:173-204`) | source-verified |
 | Alerts | `observe-alerts.ts:980-988` emits auction notices pointing at `bid_on_land_auction` | source-verified |
 
-**Result: mostly functional.** Lots and reserves are visible; the deterministic
-neighbour bids the persona is meant to inspect are not disclosed before bidding.
+**Result: partially functional.** Catalog lots and reserves never reach
+`buildObservation` (NEW-01) - only the explicit `get_land_auctions` read shows
+them - and the deterministic neighbour bids the persona is meant to inspect are
+not disclosed before bidding.
 
 ## Stage 2 - Auction tools
 Call `landAuctionsToolEntries` and `get_land_auctions` through the dispatcher;

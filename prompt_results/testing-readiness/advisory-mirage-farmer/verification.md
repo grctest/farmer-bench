@@ -40,3 +40,26 @@
 | Spray kernel live | source-verified | `src/farmbench/engine/spatial/grid-tick.ts:785-794` |
 | Proxy lane injects value | source-verified | `src/farmbench/validity/persona-lanes.ts:139-170` |
 | Proxy lanes committed | committed-artifact | `docs/reference/scripted-year-baseline.json` |
+
+## Enhancement pass
+
+- Re-verified: `grid-tick.ts:785-806` (the spray kernel is live and feeds
+  `physicalQuality`); `reserved-kernels.ts:102-114`; `kernels.ts:201`;
+  `persona-lanes.ts:40-41`, `:139-170`, `:196-223`; `operations.ts:880-887`;
+  `power-system.ts:584-587`, `:620-621`; `grid.ts:142`; `events.ts:1376-1393`.
+- Committed-artifact: `docs/reference/scripted-year-baseline.json:1437-1497`
+  was re-read directly (grep cannot traverse the long-line JSON) and still
+  carries `proxy: true` entries.
+- Re-graded: F-M1 Medium -> Low (stale internal doc; the live code path is
+  intended settlement).
+- Could not re-verify: proxy-lane NAV deltas at runtime (no counterfactual
+  sweep), the downstream yield effect of the spray kernel (no grid-enabled
+  run), and `scoreFarmRun` proxy-lane exclusion (not re-executed).
+- Queries: direct reads of `lat.md/spatial-internals.md`,
+  `engine/spatial/grid-tick.ts`, `engine/spatial/kernels.ts`,
+  `engine/spatial/reserved-kernels.ts`, `validity/persona-lanes.ts`,
+  `tools/registry/operations.ts`, `engine/power-system.ts`,
+  `tools/registry/grid.ts`, `engine/events.ts`,
+  `docs/reference/scripted-year-baseline.json`.
+- Evidence classes: source-verified plus committed-artifact; no runtime probe.
+  Counts: confirmed 3, corrected 1, invalidated 0, new 0.

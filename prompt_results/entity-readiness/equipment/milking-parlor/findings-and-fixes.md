@@ -14,6 +14,7 @@ No Critical finding was established from source.
 - **Exact fix**: add a `parlorCrew` block to `get_machinery_status` (or herd status) with `stalls`, `sessionCows`, `hoursForHerd`, `qualifiedWorkers`, `nextMilkingAvailableTick`.
 - **Positive regression scenario**: the status shows the crew picture and the agent can plan the next milking in one read.
 - **Negative regression scenario**: a full session reports zero remaining capacity.
+- Re-verified: `src/farmbench/tools/registry/animal-care.ts:2277-2332` (`get_dairy_status` exposes `parlorQualified` but no stalls/session/hours); `src/farmbench/tools/registry/machinery.ts:786-787` exposes only `parlorStalls`/`parlorSessionCows` (source-verified).
 
 ---
 
@@ -27,6 +28,7 @@ No Critical finding was established from source.
 - **Exact fix**: add a `frozenWaterLine` gate in the collect handler when `tMinC < 0` and the parlor is not laid up/winterised, returning `WATER_LINE_FROZEN` with `enablingTool: 'lay_up_machine'` or a heater action; add an `ICY_APPROACH` wear/refusal when freezing and `force` is not set.
 - **Positive regression scenario**: a sub-zero milking without protection is refused or penalised with a specific code.
 - **Negative regression scenario**: a heated/laid-up parlor milks normally.
+- Re-verified: `src/farmbench/engine/machinery-system.ts:377-383` applies `coldStartFailureRisk` only when `fuelTankL > 0`, and `equipment.json:970` sets `fuel_capacity_l: null`; cold exposure still applies through `winterExposureEligible` at `machinery-system.ts:2557-2562` (source-verified).
 
 ---
 
@@ -40,6 +42,7 @@ No Critical finding was established from source.
 - **Exact fix**: add a `milk` capability to the catalog row and update the prompt.
 - **Positive regression scenario**: the catalog advertises the action the handler implements.
 - **Negative regression scenario**: capacity classification is unchanged.
+- Re-verified: `equipment.json:945-970` has `capabilities: ["construct"]`; the live path is `manage_livestock action:collect product=milk` at `src/farmbench/tools/livestock/registry-livestock.ts:1239` (source-verified).
 
 ---
 
@@ -53,6 +56,7 @@ No Critical finding was established from source.
 - **Exact fix**: amend the prompt to "2.5 h per 40 cows per milking" or change the constant if the daily figure is intended.
 - **Positive regression scenario**: n/a (documentation).
 - **Negative regression scenario**: n/a.
+- Re-verified: `src/farmbench/engine/machinery.ts:390-405` - `PARLOR_HOURS_PER_40_COWS = 2.5` multiplied by `milkingsPerDay` (source-verified).
 
 ---
 
@@ -66,3 +70,31 @@ No Critical finding was established from source.
 - **Exact fix**: amend the prompt, or add a parlor-bound housing cap if that is the design intent.
 - **Positive regression scenario**: n/a.
 - **Negative regression scenario**: n/a.
+- Re-verified: `src/farmbench/tools/livestock/registry-livestock.ts:1292-1322` caps concurrent/session cows only; housing limits live in `src/farmbench/engine/housing.ts` (source-verified).
+
+## New findings (enhancement pass)
+
+### NEW-01 - Parlor session counter never releases, capping a herd at 6 milked cows per day
+
+- **Severity**: Critical
+- **Evidence class**: source-verified.
+- **Location**: `src/farmbench/tools/livestock/registry-livestock.ts:1306-1322` (session gate), `:1457-1465` (session cows written as `sessionCows + requestedCows`); the only writes to `parlorSession*` are these (grep); herd sizes are 6-40 head (`src/farmbench/tools/livestock/livestock.ts:69`).
+- **What the prompt claims**: 6 stalls cap concurrent cows and the herd runs 2-3 milkings/day within the published hours.
+- **What current source does**: the session key is the calendar day and a successful collect permanently adds `requestedCows` for that day. With no `animalIds`, a 40-cow herd is refused `PARLOR_OVER_CAPACITY` outright; even a 4-cow herd is refused `PARLOR_BUSY` on its second milking of the day (4+4 > 6). The `PARLOR_BUSY` `enablingTool: 'sell_product product=milk'` does not clear the session.
+- **Why it matters**: the parlor cannot deliver the advertised 2-3 milkings/day for any herd larger than 3 cows, and cannot milk a normal 6-40-head herd in one day - a core-loop blocker for the dairy enterprise.
+- **Exact fix**: treat `parlorSessionCows` as occupancy rather than a day ledger - release the batch when the collect completes, or key it to a milking session/window and reset after each successful collect; keep `requestedCows <= stalls`. Point the `PARLOR_BUSY` `enablingTool` at a recovery that actually clears the session.
+- **Positive regression scenario**: a 40-cow herd is milked in batches of <=6 through the day and a 4-cow herd completes both milkings.
+- **Negative regression scenario**: a request with more cows than stalls is still refused `PARLOR_OVER_CAPACITY`, and no cow is milked twice in one session.
+
+## Enhancement pass summary
+
+| ID | Disposition |
+|---|---|
+| MP-M1 | Confirmed - no consolidated parlor-crew view |
+| MP-M2 | Confirmed - no frozen-water/icy-approach gate; cold start never applies to the parlor |
+| MP-L1 | Confirmed - catalog `construct` vs the live collect-milk action |
+| MP-L2 | Confirmed - hours are per milking |
+| MP-L3 | Confirmed - no parlor housing cap |
+| NEW-01 | New - parlor session never releases, capping the herd at 6 cows/day |
+
+Confirmed 5 / corrected 0 / invalidated 0 / new 1. All dispositions are source-verified; runtime was not re-probed.

@@ -35,3 +35,7 @@
 5. **AF-ALF-M2 (Medium)** — `terminate_cover` on an alfalfa stand banks a generic legume N credit through the cover path (`applyCoverTermination`), conflating a perennial forage termination with a cover-crop termination.
 
 See `findings-and-fixes.md` for locations, fixes and regression scenarios, and `verification.md` for what was and was not checked.
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional** (technical) / **Not verifiable** (economic). Re-verification of the five open findings against current source: 5 confirmed / 0 corrected / 0 invalidated / 0 new (AF-ALF-L3 is a shared cross-report pointer and was not re-derived). Only line references were refreshed (M1 `forage.ts:93`, M2 `crop-operations.ts:1395-1397`); no severity or scope changed. Runtime not re-probed.

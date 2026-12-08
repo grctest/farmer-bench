@@ -6,6 +6,8 @@ Audit of the shared weekly contractor crew-day pool and cancellation-penalty con
 
 The shared pool is genuinely bounded for same-year bookings: `bookContractor` receives every booking's drawdown through `contractorContext`/`bookedCrewDaysForWeek` and refuses requests larger than the physically free crew-days. Cancellation forfeiture is one uniform 25% rate for all enterprises. The remaining defects are a cross-year drawdown mismatch (next-year bookings are reconciled against the current year's pool) and two low-severity consistency/drift issues.
 
+Enhancement pass: `Partially functional` -> `Partially functional` (unchanged). Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new. The new finding (NEW-01, Medium) shows a multi-week future-window booking is validated only against its first week's pool, so later weeks it draws from can still be oversubscribed in the same year. SRC-M1's fix is valid but needs a wider caller sweep (`contractorContext` is also used by the market view and horizon hint).
+
 ## Technical vs economic result
 
 - **Technical:** pool arithmetic, physical-free cap and 25% forfeiture are source-verified in `contractor-capacity.ts` and `coop-system.ts`.

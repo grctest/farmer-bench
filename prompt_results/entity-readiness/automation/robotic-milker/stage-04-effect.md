@@ -13,3 +13,5 @@
 ## Findings
 
 None new. The stamp is indirect but real: it prevents a yield penalty rather than producing milk. Claiming the automation creates milk would be the finding; current source explicitly does not.
+
+Enhancement pass: "scoped dairy herds" means scoped by `asset.linkedId` only - the rule's `herdId` is not propagated to the effect (`automation.ts:194-199`, `automation-effects.ts:262-272`), so an unlinked milker stamps every dairy herd (NEW-01). The stamp also resets the `lastMilkDay` proxy used by bulk-tank spoilage settlement (NEW-02). See [findings-and-fixes.md](findings-and-fixes.md).

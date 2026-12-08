@@ -44,7 +44,7 @@ Does weather actually make or break corn - GDD in Celsius, cold-soil planting, p
 - Schema/registration/availability: read tools phase `*`; work tools as in stage 1; all through `TOOL_REGISTRY` (`registry.ts:586`) and `availableToolsForState` (`registry.ts:747`).
 - Handler: weather is generated in `dailyWeather` (`weather.ts:369`) and field-localised by `fieldWeather` (`weather.ts:843`); agronomy consumes it in `createAgronomySystem` (`agronomy.ts`).
 - Engine mutation: stand `dailyQuality`/`cumulativeQuality`, `gddAccrued`, `stage`, `floweringHotDays`, `hailDamagePct`, `frostDamagePct`, `waterStressKyStage`, `etDeficitFactor`; soil water and temperature.
-- Scheduler/Night: GDD accrues on the tick while trafficable and thermally open (`agronomy.ts`); heat hot-days increment at Night (`agronomy.ts:1802`).
+- Scheduler/Night: GDD accrues on the tick from the thermal gate (soil temperature and weather) regardless of field trafficability - `quarterlyCropGdd` has no trafficability input (`agronomy.ts:1126-1134`, call at `:1321-1336`); trafficability gates work orders and the soil/water settle (`agronomy.ts:1412`). Heat hot-days increment at Night (`agronomy.ts:1802`). The same gap is reported as F-08 in the corn-early audit.
 - Observation: field status stand block (`observability.ts:640-720`).
 - Ledger/NAV: none directly; growing crop value reads the stand.
 - Invariants: bounded 0..1 quality channels are clamped in `phenology.ts`/`agronomy.ts` to avoid `RangeError`.

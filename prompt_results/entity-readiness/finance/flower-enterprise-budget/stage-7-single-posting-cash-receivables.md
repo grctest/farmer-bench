@@ -21,6 +21,8 @@ The florist settlement posts revenue exactly once per crop/day, synchronizes cas
 
 The partial-sale branch mutates the leftover lots to `cull` without any ledger or quality transition beyond the grade stamp (`flower-enterprise.ts:380-402`). That is a state change with no compensating value, and it is not idempotency-protected beyond the once key.
 
+Enhancement note: the lien row above does not cover the florist settlement - `settleFloristDemand` (`engine/flower-enterprise.ts:259-461`) and its tool handler have no `lienSaleGuard`, unlike the other flower outlets (NEW-02 in `findings-and-fixes.md`).
+
 ## Verdict
 
 **Partially functional.** Cash posts once, but the inventory side effect is destructive.

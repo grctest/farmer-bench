@@ -21,7 +21,7 @@ Can a fixed-seed year reconcile, do hours/condition/service persist, do guards f
 | Claim | Exact file:line or symbol | Evidence class | Verdict |
 |-------|--------------------------|----------------|---------|
 | Scoring machinery | `src/farmbench/engine/scoring.ts:574-577` | source-verified | Confirmed |
-| Invariants | `src/farmbench/engine/state/invariants.ts:1449-1456` | source-verified | Confirmed |
+| Invariants | `src/farmbench/engine/state/invariants.ts:1449-1458` | source-verified | Confirmed |
 | Lease settlement | `src/farmbench/engine/finance/obligations-night.ts:425-493` | source-verified | Recurring |
 | Fuel posting | `src/farmbench/engine/machinery.ts:1243-1273` | source-verified | Integer cents |
 | Maintenance | `machinery.ts:267-273` | source-verified | 2% + 12,000 |
@@ -36,7 +36,7 @@ New 300 hp tractor at 16,000,000¢:
 - Service per 100 h: 2% × 16,000,000 + 12,000 = 332,000¢.
 - Immediate liquidation: 12,000,000¢ gross minus 3% and 15,000¢ ≈ 11,625,000¢ net.
 
-Used unit at 8,400,000¢ mints at condition 58 with a full-condition basis of the new price; after the 2,000 h factor and 0.75 haircut its realistic resale is roughly 4.6M¢, a ~45% paper loss. These are arithmetic facts, not a profitability result.
+Used unit at 8,400,000¢ mints at condition 58 with a full-condition basis of the new price (16,000,000¢): 16,000,000 × 0.58 = 9,280,000¢, then the 2,000 h wear (0.4) and age (0.1) factors → 4,640,000¢, then the 0.75 haircut → **~3,480,000¢**, a **~59% paper loss** on acquisition (corrected in the enhancement pass; the earlier ~4.6M¢ / ~45% figure stopped before the haircut). These are arithmetic facts, not a profitability result.
 
 ## Full trace
 

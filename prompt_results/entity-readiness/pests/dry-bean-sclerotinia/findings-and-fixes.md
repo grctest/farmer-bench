@@ -1,8 +1,12 @@
 # Findings and fixes - dry bean sclerotinia
 
-Severity counts: Critical 0, High 0, Medium 2, Low 3. All findings are
+Severity counts (original): Critical 0, High 0, Medium 2, Low 3. All findings are
 **source-verified** with the fixed setup (seed 42, current ruleset, standard
 diversified farm, 365 days); runtime was not re-probed.
+
+Severity counts after the enhancement pass: Critical 0, High 0, Medium 2,
+Low 3 (S-04 invalidated as already fixed, NEW-01 added; see
+[Enhancement pass summary](#enhancement-pass-summary)).
 
 ---
 
@@ -28,6 +32,12 @@ diversified farm, 365 days); runtime was not re-probed.
   the head-rot alert clears.
 - **Negative regression scenario:** keep continuous wetness; assert the
   harvest pressure remains high and the settled loss is unchanged.
+- **Re-verified:** `agronomy.ts:1973-1975`, `crop-zones.ts:1534-1545`,
+  `crop-completion-harvest.ts:1049-1052`, `observe-alerts.ts:1263-1266`
+  (source-verified). The merge still copies only defined keys, and the tick
+  still omits both fields when infection pressure is zero.
+- **Fix assessment:** valid as written. Decay at the write site so harvest, the
+  head-rot alert and the spray-window pressure all read the same decayed value.
 
 ---
 
@@ -49,6 +59,15 @@ diversified farm, 365 days); runtime was not re-probed.
   assert exactly one ledger debit of `3_200 * acres` tagged to the order.
 - **Negative regression scenario:** replay settlement; assert no second debit,
   and assert a non-sclerotinia spray is not charged this profile's price.
+- **Re-verified:** `agronomy.ts:770-812`, `pests.ts:304-312`
+  (source-verified). A fungicide pass is a `spray` work order
+  (`engine/scheduler/work-orders.ts:70-100`), and `weedCompletionCharges`
+  iterates only `operation === 'weed'` orders, so the profile's 3,200¢/acre cost
+  is still never debited for it.
+- **Fix assessment:** valid as written. Collides with `gray-leaf-spot/GLS-L4`
+  and the stage-5 findings of the fusarium and potato-late-blight reports - the
+  same root cause (profile treatment cost is advisory only). Fix once in a
+  shared spray-charge authority instead of per entity.
 
 ---
 
@@ -71,10 +90,17 @@ diversified farm, 365 days); runtime was not re-probed.
 - **Negative regression scenario:** change the dry-bean window in a test; assert
   sunflower behavior is either unchanged (if aliased deliberately) or fails
   loudly.
+- **Re-verified:** `crop-completion-harvest.ts:1029-1053`,
+  `pests.ts:1237-1282` (source-verified). `CROP_SPRAY_WINDOWS` is typed and
+  keyed by `'dry_bean' | 'barley' | 'potato'`, so `cropSprayWindowFor('sunflower')`
+  returns `undefined`: sunflower gets no spray-window alert at all while its
+  harvest still uses the dry-bean window.
+- **Fix assessment:** valid; prefer the explicit `sunflower` rule since the
+  harvest path already treats sunflower as a host.
 
 ---
 
-## S-04 - Harvest pest economics is skipped at mature stage
+## [INVALIDATED] S-04 - Harvest pest economics is skipped at mature stage
 
 - **Severity:** Low
 - **Evidence class:** source-verified
@@ -93,6 +119,12 @@ diversified farm, 365 days); runtime was not re-probed.
   `profileId: 'dry_bean_sclerotinia'`.
 - **Negative regression scenario:** harvest a clean stand; assert no pest
   economics record is fabricated.
+- **Invalidation:** already fixed. `crop-completion-harvest.ts:1235-1244` now
+  passes `field.cropQuality.settledPestProfileId` into `profileForCropState`,
+  and `pests.ts:539-543` returns that persisted profile before applying the
+  stage gate; `agronomy.ts:2059-2073` stamps it every Night during
+  flowering/grain_fill. An infected dry-bean stand therefore does produce the
+  pest-economics record.
 
 ---
 
@@ -112,3 +144,49 @@ diversified farm, 365 days); runtime was not re-probed.
   below the full-pressure value.
 - **Negative regression scenario:** supply 12+ wetness hours; assert the result
   equals the infection pressure (unchanged).
+- **Re-verified:** `pests.ts:569-590` (fallback at `:581-588`)
+  (source-verified). Note the live tick writes `infectionPressure` and
+  `leafWetnessHours` together (`agronomy.ts:1973-1974`), so the full-wetness
+  fallback mainly affects legacy or hand-authored state; Low stands.
+- **Fix assessment:** valid as written.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 - Sunflower sclerotinia pressure is never published to the agent
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **Exact location:** `src/farmbench/tools/registry/observability.ts:658-667`
+  and `:2818-2830` (readout gated on `cropStand.cropId === 'dry_bean'`);
+  settlement for both hosts at
+  `src/farmbench/engine/crop-completion-harvest.ts:1029-1052`.
+- **Why it matters:** `dry_bean_sclerotinia` is a shared-host profile
+  (`cropIds: ['dry_bean','sunflower']`, `pests.ts:493`) and both crops settle
+  the same pressure, but the field-status and spray-stop readouts publish
+  `sclerotiniaPressure` only for dry bean. A sunflower agent cannot see the
+  number that will price its lot or judge head-rot risk.
+- **Exact fix:** derive the gate from the profile's hosts
+  (`PEST_PROFILES['dry_bean_sclerotinia'].cropIds.includes(cropId)`) in both
+  readouts instead of hard-coding `'dry_bean'`.
+- **Positive regression scenario:** `get_field_status` on a sunflower stand
+  with infection pressure returns a non-null `sclerotiniaPressure`.
+- **Negative regression scenario:** a corn field still returns no
+  `sclerotiniaPressure` key.
+
+---
+
+## Enhancement pass summary
+
+| Finding | Disposition | Basis |
+|---|---|---|
+| S-01 | Confirmed (Medium) | `agronomy.ts:1973-1975`, `crop-zones.ts:1534-1545` |
+| S-02 | Confirmed (Medium) | `agronomy.ts:770-812`; sprays are `operation: 'spray'` |
+| S-03 | Confirmed (Low) | `pests.ts:1237-1282`; no sunflower window rule |
+| S-04 | Invalidated | persisted profile threaded at `crop-completion-harvest.ts:1240-1242` |
+| S-05 | Confirmed (Low) | `pests.ts:569-590` |
+| NEW-01 | New (Low) | sunflower pressure readout missing |
+
+Counts: confirmed 4, corrected 0, invalidated 1, new 1 (superseded 0,
+needs-runtime 0). Runtime was not re-probed.

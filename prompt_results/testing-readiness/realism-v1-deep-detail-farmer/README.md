@@ -5,7 +5,11 @@ zone commits, and individual-detail livestock.
 
 ## Verdict
 
-**Partially functional** (source-verified, runtime not re-probed).
+**Partially functional** -> **Partially functional** (enhanced verdict unchanged; source-verified, runtime not re-probed).
+
+### Enhancement pass
+
+Re-verified against current source: 4 confirmed, 0 corrected, 0 invalidated, 0 new. RVF-01 still reproduces (`run-config.ts:243` hardcodes `individual`; `resolveLivestockDetail` has no caller; `facade.ts:154-156` forwards the option), RVF-02/03/04 still reproduce. Only line drift found: the `ANIMAL_PAGE_LIMIT` citation in the livestock stage moved from `foundation.ts:259,1027` to `:288,1056`.
 
 The grid, zone-commit, coverage-mask and individual-livestock machinery is
 implemented with documented caps and a canonical tick-order guard. However, the

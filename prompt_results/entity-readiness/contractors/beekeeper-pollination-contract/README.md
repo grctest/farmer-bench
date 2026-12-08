@@ -1,6 +1,6 @@
 # Beekeeper pollination contract — FarmBench entity audit
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional** (re-verified; unchanged).
 
 The pollination-contract service is real and wired end to end for the core
 loop: the neighbour apiary is a modelled counterparty, `manage_bees` exposes
@@ -8,8 +8,20 @@ loop: the neighbour apiary is a modelled counterparty, `manage_bees` exposes
 contract reserves living colonies, briefs them onto the contracted field
 through apiary seams, changes the flowering pollination factor, settles in the
 Night pass, and moves beekeeper standing. The weak points are the economics
-(quoted per-hive fee is not the settled amount) and cancellation (deposit is
-silently forfeited while the tool reports no fee).
+(quoted per-hive fee is not the settled amount) and cancellation (the 25%
+booking advance is neither reversed nor disclosed, the payload reports no fee,
+and accept/cancel repeats).
+
+## Enhancement pass
+
+Verdict: Partially functional -> Partially functional (no re-grade warranted;
+the core loop still runs, the settlement/cancellation defects persist).
+Findings: confirmed 5, corrected 1, invalidated 0, new 2. BK-3 was re-graded
+Medium -> Critical (canonical F100-03: repeatable accept/cancel cash gain).
+Runtime not re-probed (seed 42, current ruleset, "standard diversified farm",
+365 days; no dispatcher probe authorized). Every claim below is
+source-verified against the current tree; the original finding IDs and text
+are preserved in [findings-and-fixes.md](findings-and-fixes.md).
 
 - **Technical result:** Partially functional. Core loop present; settlement
   pricing and cancellation bookkeeping are incomplete.
@@ -44,8 +56,8 @@ forbidden by the brief).
 
 ## Finding counts
 
-Critical 0 · High 1 · Medium 1 · Low 4. See
-[findings-and-fixes.md](findings-and-fixes.md).
+Original: Critical 0 · High 1 · Medium 1 · Low 4. Enhanced: Critical 1 · High 1
+· Medium 2 · Low 4. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Design context read
 

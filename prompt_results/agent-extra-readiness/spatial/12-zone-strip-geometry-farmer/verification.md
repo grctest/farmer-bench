@@ -38,3 +38,23 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
 Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified in place against current `src/farmbench` (no bash, no bun, no dispatcher).
+
+- **Re-verified (source-verified):** strip apportionment and largest-remainder allocation
+  (`grid-tick.ts:356-407`); zero-row zone `[]`; live callers (`grid-tick.ts:908`,
+  `tools/registry/grid.ts:67`); zone index cache (`grid-tick.ts:900-931`); cell addressing
+  (`grid-tick.ts:918-926`, `grid.ts:295-355`); checksum refresh without chunk subset
+  (`grid-tick.ts:495-503`); `qDayRollup` acre weighting (`spatial-nutrients-spray-health.ts:1198-1222`);
+  `zoneMean` (`layers.ts:189-211`); rollup-cache callers (`parallel/rollup-cache.ts:133-180`).
+- **Could not be re-verified:** the 70/30 printed strip rows and the prompt's unit tests
+  (runtime not re-probed).
+- **Read/grep queries used:** `grep zoneStripsForField`, `grep zoneMean(|cachedZoneMean`,
+  `grep cachedFieldRollup`, `grep qDayForCell`, plus direct reads of `grid-tick.ts:346-420,
+  480-519, 870-1008`, `layers.ts:180-229`, `spatial-nutrients-spray-health.ts:1196-1235`,
+  `spatial/grid.ts:280-369`, `spatial/parallel/rollup-cache.ts`, `tools/registry/grid.ts:60-131`,
+  `lat.md/spatial-realism.md`, `lat.md/spatial-internals.md`, `lat.md/engine-support.md`.
+- **Evidence classes:** source-verified for every claim in this pass; committed-artifact,
+  runtime-probed and historical: none.

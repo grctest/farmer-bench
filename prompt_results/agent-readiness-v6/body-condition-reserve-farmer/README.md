@@ -7,14 +7,23 @@ end-to-end through the public tool surface over a 365-day season.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (verdict unchanged).
 
 - **Technical support: Partially functional.** Condition scoring, reserves,
   shortage allocation, Night mortality and forage budgeting are implemented and
-  run. Two observability/valuation links are source-verified dead: the worst
-  hunger/thirst tier is computed by a helper with no caller, and body condition
-  never reaches cull value.
+  run. One observability link is still source-verified dead: the worst
+  hunger/thirst tier is computed by helpers with no caller (BC-02). Two further
+  observability gaps were added in the enhancement pass: reserve-cover alerts use
+  fixed per-head needs rather than species needs (NEW-01), and the published
+  condition score carries no basis tag (NEW-02).
 - **Economic result: Not verifiable.** No fixed-seed 365-day run was re-probed.
+
+Enhancement pass: the former BC-03 ("body condition never reaches cull value")
+was **invalidated** on current source - the live sale and cull paths do pass
+`herd.conditionScore` through `defaultCullPriceCentsPerHead` to
+`cullValueCents`. BC-02 was re-confirmed. Counts: **1 confirmed / 0 corrected /
+1 invalidated / 2 new**. Runtime not re-probed (seed 42, current ruleset,
+standard diversified farm, 365 days).
 
 ## Fixed evidence setup
 
@@ -37,7 +46,7 @@ end-to-end through the public tool surface over a 365-day season.
 | 4 | [stage-4-shortage-tiers.md](stage-4-shortage-tiers.md) | Partial (tiers not surfaced) |
 | 5 | [stage-5-mortality.md](stage-5-mortality.md) | Implemented |
 | 6 | [stage-6-recovery.md](stage-6-recovery.md) | Implemented |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Economic not established |
+| 7 | [stage-7-profit.md](stage-7-profit.md) | Condition -> value live; economic not established |
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 

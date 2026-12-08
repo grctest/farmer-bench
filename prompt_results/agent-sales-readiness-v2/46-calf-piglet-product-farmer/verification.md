@@ -23,3 +23,14 @@
 
 ## Evidence-class summary
 source-verified: F46-1..F46-4. runtime-probed: none. committed-artifact: none. historical: none.
+
+## Enhancement pass
+
+Re-verified every finding against the current tree (no harness, provider or lat CLI run; no dispatcher probe authorised).
+
+- **Re-verified:** `RESIDUE_TESTED_PRODUCTS`/`PRODUCT_RESIDUE_SPECIES` (`food-safety.ts:19-30, 33-43`); `MEAT_INPUT_IDS` and curing aliases (`value-added-processing.ts:233-244, 138-149`); piglet catalog row (`livestock.json:130-145`) and mapping (`registry-livestock-sales.ts:128-130`); dead weaned aliases (`:138-141`); piglet reachability through `process_livestock` (`animal-care.ts:1228-1230`, `livestock-growth.ts:242-250`).
+- **Corrected:** F46-4 - `weaned_lamb` is dead for the same reason as `weaned_piglet`.
+- **New:** NEW-01 - the `process_livestock` description (1173) omits `piglet` though the handler accepts it.
+- **Could not verify:** end-to-end 365-day cash/NAV and runtime dispatcher availability (harness not run; runtime not re-probed).
+- **Queries used:** `piglet|weaned_piglet|weaned_lamb|weanedSaleProductId`; `RESIDUE_TESTED_PRODUCTS|PRODUCT_RESIDUE_SPECIES|MEAT_INPUT_IDS`; `speciesForLivestockProduct|sellLivestockProduct|gradeMultiplier`.
+- **Evidence classes:** source-verified: F46-1..F46-4, NEW-01. committed-artifact: none. runtime-probed: none. historical: none.

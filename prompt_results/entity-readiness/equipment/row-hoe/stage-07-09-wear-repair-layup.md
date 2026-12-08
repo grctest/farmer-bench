@@ -54,13 +54,19 @@ Weed resistance is persisted on the field (`:1632-1641,1688,1707`).
 | Non-row / large-weed penalty path | crop-operations.ts:1673-1690; application-constraints.ts:923-939 | source-verified |
 | Herbicide-resistance stamp persisted | crop-operations.ts:1632-1641 | source-verified |
 
-**Gaps (RH-01/RH-02/RH-03).**
-- A closed canopy is not refused: it only scales efficacy (0.75/0.6) and adds 0.06 injury
-  (`application-constraints.ts:1054-1075`).
-- Row spacing below 0.3 m only adds 0.04 injury (`:1060-1074`) and is read only from zone
-  metadata (`crop-operations.ts:1617-1619`); misaligned rows are not modelled.
-- A hoe on a non-row crop is rejected by `weedToolDecision`
-  (`application-constraints.ts:923-930`) but only at completion, where the order has already
-  run and books higher seedbank + 0.15 `sprayDamage` (`crop-operations.ts:1673-1690`).
-  I could not verify an activation-time gate.
-Stage result: **partially functional**.
+**Gaps (enhancement pass, 2026-12-08).**
+- RH-01 is **invalidated**: activation refuses a closed-canopy hoe pass with `CANOPY_CLOSED`
+  (`src/farmbench/tools/registry-work-order-activation.ts:888-905`). The 0.75/0.6 efficacy
+  and 0.06 injury (`application-constraints.ts:1054-1075`) remain only as the completion
+  path for an order activated earlier.
+- RH-02 remains, **narrowed**: row spacing below 0.3 m is now refused at activation with
+  `ROW_SPACING_MISMATCH` (`registry-work-order-activation.ts:872-887`), but spacing is still
+  read only from zone metadata (`:873-875`; `crop-operations.ts:1617-1619`) and there is no
+  hoe-width fit check; the 0.04 injury path still covers marginal cases
+  (`application-constraints.ts:1060-1074`).
+- RH-03 is **invalidated**: a hoe on a non-row crop is refused at activation with
+  `HOE_NON_ROW_CROP` before the order runs (`registry-work-order-activation.ts:845-871`);
+  the completion penalty (`crop-operations.ts:1673-1690`) is no longer the first line of
+  defence.
+
+Stage result: **partially functional** (RH-02 remains; RH-05 is tracked in stage 8).

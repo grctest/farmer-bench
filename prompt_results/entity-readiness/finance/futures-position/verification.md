@@ -43,3 +43,22 @@
 ## Verdict
 
 **Partially functional.** Technical support is partial (observability and default-memory gaps); economic result is not established.
+
+## Enhancement pass
+
+Re-verified against current source (runtime not re-probed; setup unchanged: seed 42, current ruleset, standard diversified farm, 365 days):
+
+- FUT-01 margin-call observability: `tools/registry/quotes.ts:691-698` (always `close_position`), `engine/observe-alerts.ts:583-592` (expiry only), `:3322` (no `MARGIN_CALL`/`MARGIN_LIQUIDATION` map entry), notice at `engine/market-system.ts:1263-1274` - reproduced.
+- FUT-02 no default memory on liquidation: `engine/market-system.ts:1278-1314`; `engine/reputation.ts:266-278` - reproduced.
+- FUT-03 hypothetical initial margin: `tools/registry/quotes.ts:675-689` - reproduced.
+- FUT-04 silent price aliases: `tools/registry/markets.ts:1056-1186`; `engine/markets.ts:156-168` - reproduced.
+- NEW-01 year-boundary cure window: `engine/market-system.ts:1242-1259` - deadline is `day + 3` without rolling, and any year change is treated as overdue.
+- NEW-02 position id reuse: `tools/registry/markets.ts:1135`, `:1204-1206`; `engine/market-system.ts:1296-1299`, `:1840-1848` - sequence is the live array length.
+
+Resolved open question: `accounts_payable` **is** counted in NAV - `outstandingObligationsCents` includes `accountBalanceCents(state.ledger, 'accounts_payable')` (`engine/scoring.ts:1274-1304`) and feeds the `obligations` bucket (`:624-625`), so an unpaid futures loss lowers NAV once.
+
+What could not be re-verified: a seed-42 365-day run and terminal state, and economic profitability (no probe authorized).
+
+Queries used: `grep` for `MARGIN`, `positions`, `accounts_payable|payable`, `buyerStandingBlock`, `recordDefaultReputation`; direct reads of `tools/registry/quotes.ts:645-701`, `tools/registry/markets.ts:1050-1300`, `engine/market-system.ts:1050-1320`, `:1340-1352`, `:1710-1850`, `engine/observe-alerts.ts:575-614`, `:3275-3364`, `engine/scoring.ts:605-664`, `:1260-1370`, `engine/buyer-standing.ts:60-164`.
+
+Evidence-class summary (enhancement): source-verified - all findings; committed-artifact - none; runtime-probed - none; historical - prompt notes FUT-01..03, rechecked in source.

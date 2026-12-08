@@ -5,7 +5,7 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.**
+Partially functional -> **Partially functional** (unchanged after re-verification).
 
 - Technical support: **Partially functional.** Lines build with capital and NAV, process real lots with capacity/trim/premium, age and spoil nightly, and are observable. The main defect is sale-gate outlet parity: a spoiled graded lot is gated only on `sell_direct` and the community outlet, not on `sell_spot`, the elevator, or `sell_product`'s crop redirect. The premium is also recognised as income at processing time rather than at sale.
 - Economic result: **Not verifiable.** No dispatcher probe was run.
@@ -31,4 +31,15 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Finding counts
 
-Critical 0 - High 1 - Medium 2 - Low 2.
+Original: Critical 0 - High 1 - Medium 2 - Low 2.
+
+## Enhancement pass
+
+Re-derived from current source (no runtime probe). Original 5 findings: 3 confirmed, 1 corrected, 1 invalidated. New: 1 (NEW-01 Medium labour unit).
+
+- Confirmed: PH-A (High), PH-C (Medium), PH-E (Low).
+- Corrected: PH-B (Medium -> Low; constants are already distinct, residual readout gap).
+- Invalidated: PH-D (status now reports graded-lot age/shelf life/spoiled/enabling tool).
+- New: NEW-01 (Medium) - labour rate documented per minute but divided by 60, shared with the freezing-line report.
+
+Enhanced counts (active): Critical 0 - High 1 - Medium 2 - Low 2 (5 findings; PH-D retained as invalidated).

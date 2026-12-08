@@ -4,7 +4,9 @@ Audit of whether rising `tMax` and heat load (intake, gain, milk, fertility, she
 
 ## Verdict
 
-**Partially ready.** Heat bands, intake loss, shelter relief, thermal mortality and heat-aware conception/gestation paths all exist and mutate state. Two problems cap the tech tree: the same heat factor is computed in two places and then cancelled/re-applied inconsistently in the tick, and an unmanaged layer flock is heat-penalised twice.
+**Partially ready -> Partially ready (unchanged).** Heat bands, intake loss, shelter relief, thermal mortality and heat-aware conception/gestation paths all exist and mutate state. Two problems cap the tech tree: the same heat factor is computed in two places and then cancelled/re-applied inconsistently in the tick, and an unmanaged layer flock is heat-penalised twice.
+
+> Enhancement pass: confirmed 4, corrected 2 (H1 High -> Medium, M2 Medium -> Low), invalidated 0, new 2. The shelter seam enters thermal mortality/health more than once (NEW-01), and the intake path ignores the shelter relief factors (NEW-02). See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Documents
 

@@ -4,9 +4,11 @@ Boundary audit of natural-language surfaces (advice replies, rumours, buyer mess
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
 
-The authority boundary is largely real: rumour items are typed observations with `stateChange: false`, observability is a pure transform that never mutates canonical state, oversized tool results are truncated into a digest plus preview and never executed, and consultation advice becomes a bounded state-priced change only through a persisted `consultationId`. Two gaps remain: the text-call parser accepts unfenced JSON from the whole response (not just fenced blocks), and the prompt template has no explicit instruction that embedded document/advice/message text is data rather than instructions.
+The authority boundary is largely real: rumour items are typed observations with `stateChange: false`, observability is a pure transform that never mutates canonical state, oversized tool results are truncated into a digest plus preview and never executed, and consultation advice becomes a bounded state-priced change only through a persisted `consultationId`. Two gaps remain: the text-call parser accepts unfenced JSON from the whole response (not just fenced blocks), and the prompt template has no explicit instruction that embedded document/advice/message text is data rather than instructions. The enhancement pass narrows F-53-1: the unfenced fallback executes only when the entire response is valid JSON, not JSON embedded in prose.
+
+Enhancement pass counts: confirmed 2, corrected 1, invalidated 0, new 0.
 
 ## Technical vs economic result
 

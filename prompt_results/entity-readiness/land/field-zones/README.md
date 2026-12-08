@@ -5,7 +5,9 @@ and yield potential) in FarmBench.
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Overall: Partially functional.** -> **Partially functional** (unchanged
+verdict; enhancement pass adds NEW-01, a High NAV double-count, and corrects
+ZONE-F03's target symbol).
 
 - **Technical support:** zones can be sampled or planned through the
   `management_zones` tool, are bounded and asserted, persist `zones`/`zoneSoils`/
@@ -38,4 +40,12 @@ Runtime behaviour was **not re-probed**.
 ## Findings
 
 - [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 0 High / 1 Medium / 3 Low
+  -> 0 Critical / 1 High / 1 Medium / 3 Low
 - [verification.md](verification.md)
+
+## Enhancement pass
+
+Re-verification against current `src/farmbench`: confirmed 3, corrected 1
+(ZONE-F03), invalidated 0, superseded 0, needs-runtime 0, new 1 (NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

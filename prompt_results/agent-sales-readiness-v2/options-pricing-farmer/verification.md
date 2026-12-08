@@ -36,3 +36,12 @@
 ## Overall verdict
 
 **Partially functional.** Premium, time value, marking, routing and caller-price rejection are real. Short-option risk is the weak seam: margin ignores the liability, there is no liquidation, and settlement can overdraw cash. The full-season economic result is **not verified**.
+
+## Enhancement pass
+
+- Re-verified from current source: premium/time/mark/margin/settlement helpers (src/farmbench/engine/options.ts:48-330, :337-520), `open_option`/`settle_option` routes (src/farmbench/tools/registry/advanced-systems.ts:699-1037), Night mark and margin passes (src/farmbench/engine/market-system.ts:1852-1947), finance-lifecycle settlement and second margin pass (src/farmbench/engine/financial-lifecycle.ts:77-208), system order (src/farmbench/engine/systems.ts:207-229), option contract read (src/farmbench/tools/registry/quotes.ts:208-272), register rows (src/farmbench/catalog/provisional.ts:387-404; src/farmbench/catalog/source-register.ts:632-663) and the scripted option scenario (src/farmbench/runner/scripted.ts:1134-1150).
+- New: NEW-01 (duplicate caller positionId) and NEW-02 (silently ignored `volatilityPct`/`exercise` on open_option), both source-verified.
+- Fix improved: F11-03 - remove only the second margin loop, not the whole lifecycle call.
+- Could not verify: any 365-day short-option cash/NAV outcome (no dispatcher probe; runtime not re-probed), and whether a real run reaches the margin-call path.
+- Queries used: grep for `optionPremiumTotalCents`, `coinsurancePenaltyFactor` (for the shared-margin check), `positionId`, `options-average-premium-pct|options-average-margin-pct`; reads of the listed source and stage files.
+- Evidence-class summary: source-verified for all re-checked and new claims; committed-artifact for the scripted scenario; runtime-probed none.

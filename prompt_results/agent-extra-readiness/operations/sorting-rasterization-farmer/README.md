@@ -7,7 +7,10 @@ Narrow lens: deterministic work-order sorting, preemption, and the two bounded c
 - Design docs: `lat.md/scheduler.md`, `lat.md/spatial-internals.md`
 - Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher probe authorized; bash not used for this audit).
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Partially functional** -> **Partially functional** (unchanged)
+
+### Enhancement pass
+Re-verified every finding against current source: 6 confirmed, 0 corrected, 0 invalidated, 2 new (both Low). The original verdict stands; the two new findings are rasterization edge cases (overlapping zone column slices; a persisted polygon freezing later masks), not loop blockers. Counts: 6/0/0/2.
 
 The core machinery is real and wired: `sortWorkOrders` is deterministic and dispatched from the live scheduler; `preemptForHigherPriority` is reached from `preemptQueuedOrder` and releases bindings; `rasterizeOrderCoverage` recomputes the mask from total progress; both caps are enforced in `advanceWorkOrder` with a caller-fed fallback note. The gaps are observability and boundary semantics, not a dead loop.
 

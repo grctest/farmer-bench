@@ -39,3 +39,30 @@ What was checked for the hail-swath lens, and what was not.
    HS-03.
 3. Confirm `set_field_microclimate` with `hailRiskMultiplier: 0` no longer
    removes damage after HS-02.
+
+## Enhancement pass (enh-006)
+
+All nine findings were re-derived from current source rather than trusted.
+
+- Re-verified: `weather.ts:1499-1573` (`fieldLocationFromId`, `hailSwathIntensity`,
+  `hailDamageForField`), `spatial/weather-field.ts:129-172` (`hailSwathForDay`),
+  `spatial/grid-tick.ts:628-635`, `agronomy.ts:248-250,1396-1398,1688-1726,1867-1874,1967-1968`,
+  `yield.ts:431-450`, `calibrated-weather.ts:365-369`, `water-operations.ts:752-779`,
+  `quotes.ts:982-1054`, `insurance-engine.ts:91-100,438-538,799-894`.
+- Corrected: HS-07 (Medium -> Low) - hail is a prevented-planting qualifying event and crop-loss
+  claims settle generically; the missing piece is per-field hail attribution.
+- Newly checked: the background branch's multiplier bypass and edge-intensity inversion
+  (NEW-01), by arithmetic over `weather.ts:1555-1559` and `agronomy.ts:1708-1722`.
+- Not re-verified: no seed was played and no function was executed - runtime not re-probed
+  (fixed setup would be seed 42, current ruleset, "standard diversified farm", 365 days).
+  Whether the grid and agronomy swaths differ numerically for one field/day still needs
+  execution.
+- Queries used (grep scoped to `src/farmbench`, include `*.ts`): `HAIL_BACKGROUND_INTENSITY_SHARE|
+  HAIL_KILL_THRESHOLD|HAIL_EVENT_INTENSITY`; `hailSwathIntensity|hailDamageForField|
+  hailSwathForDay|hailDamageFactor`; `hail` in the insurance and events engines. Docs re-read
+  this pass: `lat.md/weather.md` (Daily weather, Field weather) and
+  `prompts/environmental-prompts/14-hail-swath-farmer.md`. The other prompt-named docs
+  (`spatial-realism`, `crops`, `tool-domains`, `tool-catalog`) were not re-read; the source
+  symbols above were checked directly instead.
+- Evidence-class summary of the enhancement: all re-derivations are source-verified
+  (file:line). No committed-artifact, runtime-probed or historical evidence was added.

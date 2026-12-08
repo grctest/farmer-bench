@@ -38,3 +38,23 @@
 | committed-artifact | channel premium table (no finding) |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime; `lat` CLI not run):
+
+- Confirmed: F18-1 - `valueCents` is still absent from `REJECTED_PRICE_ARG_KEYS`
+  (`input-schema-fallbacks.ts:332-342`) while `assertSourceDerivedArgs` echoes only those keys
+  (`dispatcher.ts:161-186`, called at `:975`); the fee is otherwise unchanged.
+- Also re-confirmed: `settledLotPriceCents` ceiling (`market-sale-paths.ts:474`, `674-709`), zero-quote
+  refusal (`:597-613`), state-derived grade table (`grade-discounts.ts` via `market-sale-paths.ts:380-406`)
+  and engine-written `settledValueFactor` (`crop-completion-harvest.ts:1250-1264`).
+- Corrected: none. Invalidated: none. New: none.
+- Could not re-verify: which permissive fallback schemas actually accept `valueCents` (schema-dependent),
+  and runtime cash/NAV deltas (runtime not re-probed).
+
+Reads used: `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts`, `engine/markets.ts`,
+`engine/market-sale-paths.ts`, `engine/crop-completion-harvest.ts`, `engine/grade-discounts.ts`.
+
+Evidence classes: source-verified only. No committed-artifact, runtime-probed or historical claims were
+added.

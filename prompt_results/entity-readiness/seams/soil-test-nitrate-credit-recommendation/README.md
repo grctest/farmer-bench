@@ -10,7 +10,9 @@ same measured nitrogen is counted once.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially
+functional -> Partially functional; all five findings re-verified, one new
+latent Low finding added.)
 
 - Technical support: **Partially functional.** The test is state-derived (no
   caller nitrate), the credit settles once per test, and the recommendation is
@@ -36,4 +38,11 @@ same measured nitrogen is counted once.
 
 ## Finding counts
 
-Critical 0 · High 1 · Medium 2 · Low 2 (see [findings-and-fixes.md](findings-and-fixes.md)).
+Critical 0 · High 1 · Medium 2 · Low 3 (see [findings-and-fixes.md](findings-and-fixes.md)).
+
+## Enhancement pass
+
+Every finding was re-derived from current source. Counts: 5 confirmed /
+0 corrected / 0 invalidated / 0 superseded / 1 new (NEW-01, Low: the
+`soil_test` handler applies the nitrate credit to the soil outside the one-shot
+settlement marker). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).

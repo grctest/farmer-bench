@@ -40,6 +40,12 @@ Gate legend used in every stage doc: Pass / Partial / Fail / Not verified. "Not 
 4. **GH-M3 (Medium)** - Scouting and beneficial releases consume no owner/worker hours and create no work order; they are direct state mutations with a cooldown/duplicate gate only.
 5. **GH-M4 (Medium)** - No bench/transplant capacity limit exists in the climate seam; capacity is enforced only by the separate transplant subsystem.
 
+## Enhancement pass
+
+Verdict unchanged (Partially functional; economic viability not verifiable). Re-verified: 7
+confirmed (GH-H1, GH-M1, GH-M2, GH-M3, GH-M4, GH-L1, GH-L2), 0 corrected, 0 invalidated, 0 new.
+No runtime probe was performed.
+
 ## Files written
 
 - `README.md`

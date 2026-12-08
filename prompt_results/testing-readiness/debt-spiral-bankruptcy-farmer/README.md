@@ -4,7 +4,14 @@ Audit of the insolvency path: over-leverage, missed payments, covenants, distres
 
 ## Overall verdict
 
-**Partially functional.** Credit, covenant, distress and terminal scoring gates are implemented and share one bankruptcy authority, but insolvency-day accrual uses the holding NAV while the glossary names forced liquidation as the insolvency authority (DB-1), and the payable wall drops past-due items (DB-2). Runtime **not re-probed**.
+**Partially functional.** Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (re-verified; one new Medium, no verdict change). Credit, covenant, distress and terminal scoring gates are implemented and share one bankruptcy authority, but insolvency-day accrual uses the holding NAV while the glossary names forced liquidation as the insolvency authority (DB-1), and the payable wall drops past-due items (DB-2). Runtime **not re-probed**.
+
+## Enhancement pass
+
+Re-derived the two findings and the credit/distress path against source. Counts:
+confirmed 2 (DB-1, DB-2), corrected 0, invalidated 0, new 1 (NEW-01: the emergency
+micro-credit distress gate rejects distressed farms and admits healthy ones, the inverse
+of its documented contract). DB-1's scope was extended to the covenant NAV input.
 
 ## Technical vs economic result
 

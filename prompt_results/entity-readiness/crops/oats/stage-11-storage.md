@@ -43,5 +43,5 @@
 
 ## Gaps
 
-- **O-04:** "High airflow required" is a `handling_notes` string; aeration is a generic player action with no oats-specific required-hours gate. The mould coefficient is the only oats-specific consequence. **Low/Medium.**
+- **O-04 (corrected):** the oats `handling_notes` say hull protection is limited and mould risk is high when warm (`grain-handling.json:91`; the "high airflow required" note belongs to `winter_wheat` at `:69`). Aeration is a generic player action with no oats-specific required-hours gate; the mould coefficient is the only oats-specific consequence. **Low.**
 - Drying dry-matter conservation and heat-damage-only-above-temperature are implemented in `estimateDrying`/`dryGrainLot`, but no oats-specific runtime check was performed.

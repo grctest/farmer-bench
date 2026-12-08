@@ -15,7 +15,7 @@ Question: do drowned stands trigger a real replant or abandonment settlement?
 ## What is broken or missing for an AI agent
 
 - `applyReplantFieldCompletion` (`src/farmbench/engine/water-operations.ts:752`) and its wrapper `replantFieldWorkOrderAlias` (`water-operations.ts:769`) have no production caller and no registered tool. The only reference chain is internal: the alias calls the completion, and nothing calls the alias. Drowned-stand replant therefore never reaches this field-level settlement path; only the playbook's generic asset effect runs.
-- The completion function keys off the first failed stand in field order (`state.fields.find(...)`), not the requested field's own state, so even a future caller could act on the wrong field.
+- The completion function keys off the first failed stand in field order (`state.fields.find(...)`), not the requested field's own state, so even a future caller could act on the wrong field. [Enhancement pass: CORRECTED - it returns the state unchanged when the first failed stand is not the requested field (`water-operations.ts:757-760`, `:774-779`), so it refuses rather than acting on the wrong field; the defect is that only the first failed field is addressable. `plant_field` with `replant: true` remains a live replant path (`registry-work-order-planting.ts:757-796`).]
 
 ## How to fix
 

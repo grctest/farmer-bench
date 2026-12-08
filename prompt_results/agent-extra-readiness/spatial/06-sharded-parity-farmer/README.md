@@ -9,10 +9,19 @@ the lat CLI were not run).
 
 ## Overall verdict
 
-**Partially functional.** The harness does run both implementations at shard counts
+**Partially functional** -> **Partially functional** (unchanged after re-verification).
+The harness does run both implementations at shard counts
 1, 2, 4 and 8, publishes per-count digests on the `grid_night_close` sample and feeds a
 release gate. But it exercises only a one-layer synthetic input, and the live tick's parity
 notice feeds a shape that does not match the kernel's contract.
+
+### Enhancement pass
+
+Re-verified against current source: 3 confirmed, 0 corrected, 0 invalidated, 2 new
+(`NEW-01`, `NEW-02`, both Low). No severity changed; the verdict stands. Runtime not
+re-probed (seed 42, current ruleset, "standard diversified farm", 365 days setup recorded,
+no dispatcher probe authorized). See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
 ## Technical result
 

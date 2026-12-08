@@ -40,3 +40,17 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
 
 source-verified: all findings. committed-artifact: none. runtime-probed: none.
 historical: none relied on.
+
+## Enhancement pass
+
+Re-read `engine/land-enterprises.ts` end to end and re-checked each cited symbol against current source (no tests, harness, model provider or lat CLI run; runtime not re-probed).
+
+- F-01 confirmed: `paymentDueDay` is written at `land-enterprises.ts:218` and published at `:104`, but a grep over `src/farmbench` finds no reader.
+- F-02 confirmed: the existing-use guard at `:196-204` reads `state.fields`, while `swept.fields` is computed at `:178`.
+- F-03 confirmed: `scoring.ts:604` prices owned land at market value (`:1223-1233`); the `landEnterpriseReceivable` bucket (`:698`) is excluded from NAV `total` (`:700-722`). Whether easement acres should be marked down remains an intent question.
+- NEW-01: `advanceLandEnterpriseNight` (`:492-530`) caps the breach clawback at cash and still marks the duty breached, so the remainder can never be collected.
+- Could not verify: any runtime cash/NAV figure, or the intent behind the land-value treatment (no dispatcher probe authorized).
+
+Queries / reads used in this pass: read of `engine/land-enterprises.ts:1-719`; grep of `paymentDueDay`, `landEnterprise|landMarketValueCents|landEnterpriseNavBucket` in `engine/scoring.ts`, and `croppingAcresForLandEnterprise|croppingAcresZoneIds` across `src/farmbench`; read of `engine/scoring.ts:590-769,1215-1264`.
+
+Evidence-class summary for the enhancement pass: source-verified for every disposition; committed-artifact none; runtime-probed none; historical none.

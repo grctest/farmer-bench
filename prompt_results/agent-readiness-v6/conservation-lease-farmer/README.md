@@ -8,6 +8,15 @@ accepting clawbacks. Source-first from `src/farmbench`.
 
 **Partially functional.**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional.**
+
+### Enhancement pass
+
+Re-verified against current source (same fixed setup; runtime not re-probed):
+**7 confirmed, 0 corrected, 0 invalidated, 2 new** (NEW-01 High, NEW-02 Medium).
+The verdict is unchanged: the core loop works but the NAV bucket still does not
+reconcile, and the new late-enrollment payment finding adds an economic exploit.
+
 - Technical support: enrollment, payment posting, duty acknowledgement,
   breach detection, termination, expiry sweep and Night callers are live.
   But the NAV bucket is exposed without being reconciled into NAV total, a

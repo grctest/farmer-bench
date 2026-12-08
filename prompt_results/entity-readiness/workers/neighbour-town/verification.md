@@ -41,3 +41,30 @@
 ## Findings summary
 
 Critical 0 · High 0 · Medium 2 · Low 2.
+
+## Enhancement pass
+
+Re-verified against current source (no run, no dispatcher, no lat CLI):
+
+- NT-01 confirmed: `recordNeighbourComplaint` (`src/farmbench/engine/community.ts:625-642`) writes only
+  the row; Night (`:1370-1468`), wildlife/security (`:1294-1297`, `:1149-1152`), bees
+  (`bees.ts:1801-1811`) and livestock (`livestock-husbandry.ts:1732-1736`) bypass the mirror in
+  `src/farmbench/tools/registry/community.ts:157-169`.
+- NT-02 corrected: donated standing is still neutralized (`src/farmbench/engine/scoring.ts:432-446`),
+  but non-donation standing is priced at 400 cents/point (`:424-447`) and `share_equipment` credits
+  +5 standing to any neighbour (`src/farmbench/tools/registry/community.ts:1240-1245`), so
+  "no priced consequence" was too broad.
+- NT-03 confirmed: `TOWN_DONATION_MAX_DISTANCE_KM` (`src/farmbench/engine/community.ts:104`) is reused
+  for `food_bank`/`coop` drift radii while town uses literal 3 (`:652-661`).
+- NT-04 corrected: `src/farmbench/engine/observe-views.ts:1626-1638` already exposes per-neighbour
+  standing; only band and `waterBody` are missing from the tail.
+
+Could not re-verify: runtime noise/trespass draws, second season, 365-day terminal state, town
+profitability. Runtime not re-probed.
+
+Queries used: grep `mirrorNeighbourStanding|recordCommunityReputation`, `recordNeighbourComplaint|recordComplaint(`,
+`TOWN_DONATION_MAX_DISTANCE_KM|DRIFT_KIND_MAX_DISTANCE_KM`, `distanceToWaterM`, `communityEquipmentLoans`;
+direct reads of the cited files.
+
+Evidence-class summary: source-verified for all material claims above; committed-artifact 0;
+runtime-probed 0; historical 0.

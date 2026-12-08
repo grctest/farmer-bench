@@ -29,7 +29,11 @@ before harvest?
 - **It is moisture/delay driven, not dryness driven.** The agent cannot see a
   "dry spell → shatter risk" projection; the loss is only realized at harvest
   from the current moisture and delay. Late-season dryness affects it only
-  indirectly through drydown (F-04).
+  indirectly through drydown (F-04). [Enhancement pass: PARTIALLY STALE - canola
+  and dry-bean shatter alerts with enabling tools now exist
+  (`observe-alerts.ts:1325-1357`) and those crops have exposure curves
+  (`crop-quality.ts:2070-2099`); corn/small grains still rely on the generic
+  curve. F-04 regraded Medium -> Low.]
 - The generic curve applies the same coefficients to every non-soybean crop,
   ignoring species differences in shatter (small grains vs corn vs canola).
 

@@ -39,3 +39,19 @@ All checks below are **source-derived** (static reading of the current tree). No
 - No runtime check of NAV (`computeNav`) response to water-stressed lots; the F11-1 conclusion is from the missing settlement wiring, not a measured NAV delta.
 - No zone/grid `realism_v1` water drift was exercised.
 - No tests, lint, typecheck, `lat check` or provider calls were run, per the contract.
+
+## Enhancement pass
+
+Re-verified from current source (no bash, no runtime; read/grep/glob only). Every original V-row was re-checked at the cited symbol; no V-row was invalidated.
+
+- `water-rights.ts`: `normalizeWater` `:119-136`; `ensureFieldWater` `:177-213` (expiry `:199-204`); `wellCapacityMm` `:283-298`; `droughtSeverityForState` `:307-316`; `ignoredWaterOutletArgs` `:340-350`; `droughtLotGradeCeiling` `:359-367` (condemned at `:364`); `droughtOutletLotBlock` `:403-443` (`dockFactor` `:430`, `payableMultiplier` `:438`); `resolveDroughtOutlets` `:527-583`; `checkIrrigationFeasibility` `:640-771`; `applyBurstFromField` `:1093-1107`; `hasIrrigationSystem` `:1114-1128`; `applyWinteriseCompletion` `:1139-1161`; `WATER_CALLER_INPUT_HANDLING` `:1452-1459`; `resolveIrrigationCallerInputs` `:1549-1564`; `applyIrrigateCompletion` `:1594-1947`.
+- `markets-tool-sell-spot.ts:862-876`; `water.ts:176`; `community.ts:1473,1554`.
+- `water-operations.ts:600-634` (`servicePivot`), `:56-79` (`winteriseTargetFieldId`), `:576-596` (trough ring), `:1005-1041` (`waterOpsAlerts`), `:892-903` (`clearBurstWithSpillContainment`).
+- `agronomy-charges.ts:11-88`; `agronomy.ts:2123-2136`, `:2157-2180`; `infrastructure.ts:623-647`, `:986-1055`; `water.ts:445-517` (`test_well`).
+- New this pass: `registry-work-orders.ts:2179-2274` (`createIrrigateWorkOrder` accepts caller `uniformityPct` and `growthStage` into effect data); `water-rights.ts:1724-1763` (settlement prefers those effect values over persisted `field.pivotUniformityPct`/`field.cropStand.stage`) - NEW-01.
+- `field-work.ts:485-553` (`inspect_pivot` writes a caller metered uniformity into the field with no pivot-existence gate) - F11-2 scope correction.
+- No other writer of `WellCapacityState.condition` exists (grep of `wells:` writers: `water-rights.ts:185,238,266`, `water-operations.ts:178`, `water.ts:184,502`; only `water.ts:493` changes condition) - F11-5 stands.
+
+Could not re-verify: seeded cold-snap/burst timing, runtime NAV deltas, zone/grid `realism_v1` drift, neighbour-water quantities - require a run or probe (runtime not re-probed; no dispatcher probe authorized).
+
+Evidence-class summary for this pass: source-verified 6 findings (5 confirmed, 1 scope-corrected) + 1 new finding (NEW-01 High); runtime-probed none; committed-artifact none; historical none.

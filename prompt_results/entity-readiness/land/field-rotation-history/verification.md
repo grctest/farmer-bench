@@ -64,3 +64,39 @@ marked **not re-probed**; this is a source-only audit.
 source-verified: all findings and table rows. committed-artifact: none relied on.
 runtime-probed: none. historical: prompt caveats F-04/F-06, both superseded by
 current source.
+
+## Enhancement pass
+
+Re-verified every finding against current source; no finding was invalidated.
+
+- Re-verified (source-verified): F-01 `field-history.ts:202,223` (no production
+  consumer; only the `lifecycle-drivers-environmental.ts:1746` label); F-02
+  `field-history.ts:644,669` (test-only callers, and `initialQuality` has no
+  consumer at all); F-03 `field-history.ts:408,444` (no caller outside the
+  module; live path `crop-zones.ts:1219` + `crop-zone-commit.ts:502`); F-04
+  `field-history.ts:282,314,497` (store helpers unwired, matching
+  `lat.md/land-water.md:57`); F-05 `observability.ts:1077-1083` plus a tools-wide
+  grep for `zoneHistories`/`penaltyFactor` (none); F-06 `field-history.ts:174-180`
+  arithmetic with `cover_mix: 0` at `crop-quality.ts:1658`.
+- New: NEW-01 - same-year second crop (cover termination then cash harvest, or
+  any double-crop) produces two `fieldHistory` rows with the same `yearIndex`;
+  `invariants-extra.ts:1975` rejects that as invalid. The dispatcher converts it
+  to `VALIDATION_ERROR` (`dispatcher.ts:1519-1534`) while the scheduler/tick
+  asserts (`scheduler/index.ts:1460`, `tick.ts:116-118`) propagate it.
+- Could not verify: any runtime rejection or crash (no dispatcher probe
+  authorized); the actual frequency of the two-crop-per-year sequence in a
+  fixed-seed 365-day run.
+- Grep/read queries used in this pass: grep tool for `rotationDiversityIndex`,
+  `rotationDiversityAdvisory`, `plantingRotationQuality`,
+  `withPlantingHistoryQuality`, `zonedRotationPenaltyFactor`,
+  `rotationAcceptance`, `rotationPenaltyForZone*`,
+  `withFieldAndZoneHistory*`, `withZonedHistory`,
+  `mergeZonedStoreToFieldHistory`, `withHarvestHistoryOncePerCropYear`,
+  `withFieldHistoryOncePerCropYear`, `initialQuality`,
+  `assertHistoryAndGradedLots`, `assertStateInvariants`, `appendZoneHistory`;
+  targeted reads of `field-history.ts`, `invariants-extra.ts`,
+  `crop-completion-harvest.ts`, `crop-operations.ts`, `crop-completion.ts`,
+  `crop-zones.ts`, `crop-zone-commit.ts`, `dispatcher.ts`, `tick.ts`,
+  `scheduler/index.ts`, `perennial-blocks.ts`.
+- Evidence-class summary of this pass: source-verified 7 (6 confirmed + 1 new);
+  runtime-probed 0 (not re-probed); committed-artifact 0; historical 0.

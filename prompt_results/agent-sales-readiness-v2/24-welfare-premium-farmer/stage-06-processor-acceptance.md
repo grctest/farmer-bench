@@ -15,10 +15,11 @@ Check `processorDeliveryAcceptance`; does a low score reject or reprice a load?
 ## Trace
 
 A low score is a hard rejection at the processor outlet (reasons include the welfare floor),
-and transport settlement applies the welfare multiplier again. The acceptance
-`priceMultiplier` itself is discarded at the markets outlet, so the weight penalty never prices
-there.
+and transport settlement applies the welfare multiplier once. The acceptance `priceMultiplier`
+itself is discarded at the markets outlet; its weight-penalty component is unreachable when a
+load is accepted (under/over-weight is refused) and its welfare component is already paid by
+`processorTransportSettlement`, so applying it would double-count welfare (F24-1, Low).
 
 ## Verdict
 
-Partially functional (F24-1).
+Partially functional (F24-1, Low).

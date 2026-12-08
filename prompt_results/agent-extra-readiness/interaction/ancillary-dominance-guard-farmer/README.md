@@ -29,3 +29,7 @@ See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verific
 ## Fixed evidence setup
 
 Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was run in this environment; runtime is **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source with no runtime probe: 5 confirmed, 1 corrected (ADG-M3 scope widened to both ancillary paths), 0 invalidated, 1 new (the published `night` phase cap is unreachable). Verdict unchanged: **Partially functional.** See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).

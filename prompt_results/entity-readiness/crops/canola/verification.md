@@ -38,3 +38,24 @@ Recorded probe context for a future authorised run: seed `farmbench`, ruleset `s
 
 - The prompt's "Resolved" list (water-stress diagnostics live, caller-controlled sale pricing fixed, `MULCH_BONUS_CROPS` consumed at harvest, grain handling resolves the correct profile) was checked against current source and is consistent; none were re-reported as open.
 - The two canola-specific fixes present in source were confirmed: the 0.65 final stand is applied to yield and published as the emergence target (`crop-completion.ts:1003-1032`), and canola is the sole crop excluded from the legume +2% quality credit (`crop-quality.ts:624-636`, `field-history.ts:61-72`).
+
+## Enhancement pass
+
+Source-only re-verification of the existing findings; no runtime probe (probe context if ever authorised: seed 42, current ruleset, opening "standard diversified farm", horizon 365 days). Runtime not re-probed.
+
+Re-verified (source-verified):
+
+- CAN-01: `crop-zone-commit.ts:488-500` passes no `moisturePct`/`combineLossPct`/`testWeight`; `crop-zones.ts:1071-1092` defaults them (`combineLossPct ?? 0`, `testWeight ?? 54 + 6*quality`, `moisturePct ?? null`); `crop-zone-commit.ts` never imports `settleCropNutrientsAtHarvest`; `scheduler/index.ts:2459-2484` skips the whole-field completion on zoned D/E orders.
+- CAN-02: lot id at `crop-zones.ts:1131` still has no year; `invariants.ts:1270-1273` asserts unique inventory ids and `:1404-1408` throws.
+- CAN-03: default test weight `crop-zones.ts:1089-1091`; hard `< 54` floor at `:1120`; `units.ts:36` canola 50; whole-field oilseed branch `crop-quality.ts:2714-2728`.
+- CAN-04: `canolaShatterPct` at `crop-quality.ts:2079-2090`; consumers `crop-completion-harvest.ts:1123-1127` **and** `observe-alerts.ts:55,1328`; still absent from `crop-zone-commit.ts`.
+- CAN-05: `markets.ts:323-327` fallback 1,800 vs catalog 1,050 (`canola.json:64-68`).
+- CAN-06: `siloHeatingRiskLots` defined at `storage-logistics.ts:1048-1073`, referenced elsewhere only in a doc comment at `:1102`; no production caller.
+
+Corrected: CAN-04's consumer list (one additional observation consumer; the zoned-path gap stands).
+
+Could not be settled from source: whether the 60 bu/ac ceiling is reachable in a run; hive economics; the unsigned specialty-contract fallback noted above.
+
+Grep/read queries used: `harvestZone`, `applyZoneDECommit`, `settleCropNutrientsAtHarvest`, `canolaShatterPct`, `siloHeatingRiskLots`, `siloHeatingRisk`, `DEFAULT_PRICE_PROFILES`, `testWeight`, `combineLossPct`, `moisturePct`, `assertUnique`, `BUSHEL_WEIGHT_POUNDS`.
+
+Evidence-class summary: source-verified for every re-checked finding; committed-artifact for catalog JSON; runtime-probed: none; historical: none used for status.

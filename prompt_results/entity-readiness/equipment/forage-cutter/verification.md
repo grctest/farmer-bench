@@ -40,3 +40,30 @@
 
 ## Design docs read
 `lat.md/machinery-labor.md`, `lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`.
+
+## Enhancement pass
+
+Re-verified in current source (runtime not re-probed; seed 42, current ruleset,
+"standard diversified farm", 365 days):
+
+- Catalog row `equipment.json:716-747` (5.5 ac/h, scope `[alfalfa, cover_mix]`,
+  1,200,000/630,000/27,000¢, 7-day lead, null tank).
+- `forage.ts:476-566` (`beginForageCut`), `:1208-1220` (cut window),
+  `:1234-1325` (mow/rake/bale completion and storage block).
+- Cold wear: `machinery.ts:181` (`COLD_WEAR_MULTIPLIER = 4`) and
+  `machinery-system.ts:449-451` (4 vs 0.5).
+- Lay-up/cold exposure: `machinery-system.ts:2404-2405`, `:2534-2610`,
+  `:2574-2582`.
+- Calibration kinds: `machinery-logistics.ts:92-105`.
+- New: `scheduler/index.ts:2393-2448` (completion ordering, bale-block requeue)
+  with `forage.ts:1234-1245` (silent mow refusal).
+
+Could not verify: dispatcher success, a full 365-day forage season,
+second-season persistence, profitability (runtime not re-probed).
+
+Queries used: `applyForageWorkOrderCompletion`, `beginForageCut`,
+`COLD_WEAR_MULTIPLIER`, `MACHINE_LAY_UP_COST_CENTS`, `calibrationKindsForMachine`,
+`forage_cutter`.
+
+Evidence classes: source-verified (all re-checked claims and NEW-01);
+runtime-probed none; committed-artifact none; historical none.

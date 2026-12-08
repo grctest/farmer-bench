@@ -31,3 +31,18 @@ seed `1` (repeats 2, 3); ruleset `standard`; opening scenario "standard diversif
 
 ## Evidence-class summary
 source-verified: majority. committed-artifact: catalog/lat.md facts. runtime-probed: none. historical: none relied upon.
+
+## Enhancement pass
+
+Re-verified in current source (read/grep only, no bun/harness/provider/lat CLI, no dispatcher probe):
+
+- `field-history.ts:694-698`, `:711-722`, `:750-782`, `:788-792` - unharvested markers are pumpkin/dry_bean; sugar beet has only a plow-obligation marker; `withPlantingHistoryQuality` (`:669`) has no caller.
+- `tools/registry/storage.ts:150`, `:173-179`, `:1810-1818`, `:1856-1858` - `protect_clamp` cost, wrong `enablingTool`, and the real dispatch owner.
+- `crop-quality.ts:266-273`, `:297-309`, `:1540-1577`; `crop-completion-harvest.ts:1254-1266`, `:1356-1360`; `market-sale-paths.ts:413`, `:646-647`, `:682-690`; `markets.ts:802-803` - value factor is applied once at harvest and bounded at Night; sale caps at the grade-adjusted quote; the `stateDerivedValueFactor` branch reads a lot field no writer persists.
+- `registry-work-order-harvest.ts:260-265`; `scheduler/index.ts:1055-1091`; `crop-zone-commit.ts:488-500`; `crop-zones.ts:991-1092`; `scenario.ts:724-745`; `run-config.ts:89-93` - zoned harvest is the default and bypasses the whole-field lift settlement (NEW-01).
+
+Resolved by this pass: SB-03's "single authority above 1" question (answer: capped at the
+grade-adjusted quote; the above-1 branch is dormant). Still not verifiable from source: dispatcher
+success of public calls, the feed-diversion settlement for a frozen lot. Evidence classes for this
+pass: source-verified; runtime-probed none; historical none.
+

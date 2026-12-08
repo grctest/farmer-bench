@@ -29,7 +29,7 @@ Goal: reconcile labour, training, payroll, workers' comp, PPE, fatigue losses an
 ## Findings
 
 - **FL-03 (Low):** the peak-hiring helpers (`isPeakHirePhase`, `seasonalCrewDemand`, `hireSurgeMultiplier`, `labour-management.ts:105-619`) are phase-generic, not flower-blend-specific; there is no bloom-peak coupling to the flower flowering window. Advisory only.
-- **FL-04 (Low):** no flower heat branch exists in the flower grade path (AUD-02 still open); heat exposure does not specifically alter cutting labour or grade for this persona.
+- **FL-04 (Low, corrected):** the flower heat grade branch does exist (`timing-curves.ts:682-695`; `crop-zones.ts:1507-1509`; `flower-quality.ts:55-78`), so AUD-02 is stale; only a heat effect on cutting labour is missing.
 
 ## Economic result
 

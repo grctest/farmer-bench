@@ -7,7 +7,9 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+
+Enhancement pass: 10 findings re-verified (10 confirmed / 0 corrected / 0 invalidated / 0 new). SUF-01's zoned-harvest mechanism, SUF-02's non-unique lot id and SUF-05's grain test-weight default all reproduce; the SUF-02 and SUF-05 line ranges were refreshed. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
 
 The sunflower entity is a real catalog entity and the whole-field loop is wired end to end: a 6.7/38 C, 1,200 C-day catalog row at 22,000 seeds/ac in pounds; the 28-32 lb/bu oilseed profile; flowering pollination through a live hive-density factor; Sclerotinia pressure shared with dry bean; the 0.8x contract fallback and the oil programme; Night storage rot with the oilseed self-heating gate; and pound-denominated sale settlement. But the default opening is zoned and the zoned harvest path is a reduced model that bypasses moisture, grade, shatter, bird damage and nutrient settlement, and zoned harvest lot ids are not year-unique.
 

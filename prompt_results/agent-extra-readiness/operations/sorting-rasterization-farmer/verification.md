@@ -27,3 +27,13 @@
 
 ## Evidence summary
 All findings are source-verified with file:line. No finding relies on runtime output. The only impossibility claimed (1 m cell cap at >24.7 acres) follows from exact unit arithmetic, not from a dispatcher path.
+
+## Enhancement pass
+
+Re-verified every finding against the current tree (no runtime probe; bash not used).
+
+- **Re-verified:** FB-05-01 (`observe.ts:1371-1409`; only consumer `tools/registry/scheduler.ts:1138`), FB-05-02 (`work-orders.ts:957`; 24.7105 ac), FB-05-03 (`:619`, `:931`, `:1264-1270`), FB-05-04 (`:883-885`, no reader in `src/`), FB-05-05 (`:1459-1466`), FB-05-06 (`scheduler/index.ts:1490-1511`). All six still hold.
+- **New:** NEW-01 (overlapping column slices, `work-orders.ts:966-980`) and NEW-02 (persisted polygon freezes masks, `:1211-1232`).
+- **Could not re-verify:** that a 365-day run actually crosses the run/cell caps and that the fallback effect reaches the agent; runtime not re-probed.
+- **Queries used:** `MAX_COVERAGE_COLS` over `src/` and `lat.md/`; `workOrderCoverageView|doneRuns|committedZones` over `src/farmbench`; `preemptQueuedOrder|preemptForHigherPriority|sortWorkOrders`; `advanceWorkOrder\(`; `polygonCoverageMaskingEnabled|coverageGeometryFromFieldEnabled`; `actualLoadT`; reads of `work-orders.ts`, `scheduler/index.ts:1020-1099,1120-1169,1470-1529`, `observe.ts:1330-1409`, `tools/registry/scheduler.ts:1100-1170`, `lat.md/scheduler.md`, `lat.md/spatial-internals.md`.
+- **Evidence classes:** 6 original + 2 new findings source-verified; 0 runtime-probed; 0 historical.

@@ -23,4 +23,4 @@ The caller controls only `fieldId`, `sourceId`, `years` (≤10), `acres` (ignore
 
 - **WA-02 (High):** the replacement zeroes usage.
 - **WA-09 (Low):** `acres` is accepted then ignored.
-- **WA-06 (Low):** expiry off-by-one.
+- **WA-06 (Low -> Medium):** expiry off-by-one.

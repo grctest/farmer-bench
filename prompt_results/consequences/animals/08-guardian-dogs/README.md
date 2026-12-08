@@ -32,6 +32,12 @@ config or `lat.md/` were modified.
   protected herd. Costs and deterrence are real and persisted; the economic value is entirely
   avoided-loss.
 
+Verdict after enhancement pass: **Partially functional -> Partially functional (unchanged)**.
+Enhancement pass: 5 confirmed · 0 corrected · 0 invalidated · 2 new. The new findings are the
+hidden prerequisite that a dog's own predation seam must exist before a walk counts (NEW-01,
+Medium) and the single `GUARDIAN_WALK_STALE` code hiding water/yard/health prerequisites
+(NEW-02, Low). G1 is re-verified at High.
+
 ## Coverage caveats
 - Neighbour/premises predation spread is not modelled (reported as a gap).
 - No live probe: exact nightly kill frequencies, bite rates and 730-day carry-over outcomes are

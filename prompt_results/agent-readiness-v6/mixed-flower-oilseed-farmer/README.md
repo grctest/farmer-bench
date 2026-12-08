@@ -2,9 +2,10 @@
 
 **Prompt:** `prompts/scenario-prompts/95-mixed-flower-oilseed-farmer.md`
 **Output dir:** `prompt_results/agent-readiness-v6/mixed-flower-oilseed-farmer/`
-**Overall verdict:** Partially functional
+**Overall verdict:** Partially functional (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
 **Technical result:** Separation is mostly implemented: distinct flower crop ids exist alongside oilseed `sunflower`, flower lots use the `FL-` prefix (disjoint from oilseed `L-`), and channel routing keeps bunches out of `oil_crush` and pounds out of `florist_direct`/`flower_cull`. Gaps remain in pre-season crop planning for the flower block and in NAV visibility.
 **Economic result:** Not verifiable. No fixed-seed probe was authorized; flower variety/price provenance is `estimate`/`low`.
+**Enhancement pass:** re-verified MX-01..MX-06 against current source (all confirmed); no new defect unique to this report. Counts: confirmed 6 / corrected 0 / invalidated 0 / new 0. Runtime not re-probed.
 
 ## Fixed evidence setup
 | Item | Value |
@@ -30,4 +31,5 @@
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Finding counts
-Critical 0 · High 0 · Medium 2 · Low 4
+- Original: Critical 0 · High 0 · Medium 2 · Low 4
+- Enhanced: unchanged (no new findings; all six confirmed)

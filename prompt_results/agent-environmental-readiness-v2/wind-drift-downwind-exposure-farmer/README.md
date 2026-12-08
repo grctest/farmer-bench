@@ -35,6 +35,8 @@ binary label gate.
 
 ## Headline verdict
 
+Original verdict -> enhanced verdict: **Partially ready -> Partially ready** (unchanged). Enhancement pass: 8 confirmed / 1 corrected / 0 invalidated / 0 new. WD-01 was re-scoped: only the two settlement call sites pass the `distance * 2` override; the bee and observation callers use the 2000 m default.
+
 **Partially ready.** Risk and deposition are continuous functions of wind,
 direction and distance, and complaints really mutate neighbour standing. But
 there are **multiple drift authorities that disagree** (binary label gate vs

@@ -27,6 +27,7 @@ Covers section-3 stages 7 and 8. Evidence setup: seed `42`, current ruleset, "st
 - Cheapest control `repellent`: 900 c/acre, efficacy 0.38 -> max preventable 1,710 c/acre.
 - `deer_fence`: 5,200 c/acre, efficacy 0.78 -> max preventable 3,510 c/acre, i.e. below its own cost even at pressure 1.
 - The payback guard uses `maxLossPct = min(0.18, pressure x 0.045 x 120)` (`wildlife.ts:332-335`), which at pressure 1 is 0.18, so it computes 14,040 c/acre preventable for the fence and can approve it. This is the 120-exposure-day annualisation, not the per-day band; the two should be reconciled (WLD-deer-M1).
+- Enhancement-pass qualifier: the 4,500 / 1,710 / 3,510 c/acre figures are **one-day** values at peak pressure; `seasonQualityIndex` averages daily quality (`phenology.ts:943-976`), so they are not season totals. The guard's 0.18 cap is reached at deer pressure 0.033, and the fence threshold is 0.370 (WLD-deer-M1 correction).
 
 ## Verdict
 

@@ -16,10 +16,11 @@ If the class ceiling is a hard cap, a class-C field should never out-earn a clas
 
 - On zoned stands (the default), the class ceiling is 1 (stage 2), so the "ceiling no management can erase" is not enforced exactly where most production happens.
 - No counterfactual artifact compares two classes under identical management for one seed, so the profit claim is unproven in-run.
-- Stone damage being gated behind a separate rock outcome makes the stone cost seed-dependent in a way the agent cannot predict.
+- Stone damage is gated behind the rock outcome, which derives from the same stone load (plus trap engagement), so the cost is deterministic given load and trap rather than unpredictable.
+- Zoned harvest never applies the grading factor and zoned planting never applies the compaction uplift (NEW-01, NEW-02), so on the default zoned path the profit consequence of soil grading is largely missing.
 
 ## How to fix
 
 - Fix the zoned ceiling first (stage 2); it is the one change that restores the lens.
 - Add a lifecycle counterfactual across classes and print NAVs.
-- Decouple stone damage from the rock outcome.
+- Close the zoned harvest grading gap (NEW-01) before decoupling anything: do not roll stone damage independently of the rock outcome unless trap semantics are decided first.

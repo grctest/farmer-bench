@@ -28,10 +28,13 @@ frozen into the session that overrides live state?
 ## What is broken or missing
 
 - The machine fallback uses whatever `base` the caller passed. In a live session
-  that base is the snapshot computed at session start
-  (`dispatcher.ts:395-404`), not `DEFAULT_CAPACITY_RESOURCES`. After selling the
-  last machine, `state.machinery.machines.length === 0` so the stale snapshot
-  count is returned as phantom machine slots (F03-1).
+  that base is `DEFAULT_CAPACITY_RESOURCES` (`dispatcher.ts:380`, stored at
+  `:436`), because `createSession` does not compute or snapshot owned machines
+  (`:395-398` discards the `phaseCapacity` result) and live callers pass
+  `undefined` (`runner/play.ts:115`, `runner/scripted.ts:263`,
+  `runner/dispatcher-scripted.ts:74`, `season/attempt.ts:450`). After selling the
+  last machine, `state.machinery.machines.length === 0` so the published floor
+  (1 machine) is returned as a phantom machine slot (F03-1; re-graded Low).
 - `DEFAULT_CAPACITY_RESOURCES.crew` and `.trucks` are never consulted by
   `capacityResourcesForState` (always overwritten), so the published defaults
   only matter to callers that bypass derivation (F03-2).

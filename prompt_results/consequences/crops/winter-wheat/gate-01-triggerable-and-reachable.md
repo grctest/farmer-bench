@@ -22,4 +22,6 @@ Gate verdict: **Pass / Partial**
 Planting in Aug–Oct and harvesting the next summer are reachable in a 730-day run. The un-met
 vernalization case is reachable (warm autumn), and the harvest tool explicitly reports the
 multi-year requirement. The **unharvested** case is reachable but, as Gate 5 shows, once the single
-year-1 window passes the stand can never be harvested.
+year-1 window passes the stand can never be harvested. [Enhanced: the year-1 window applies to the
+whole-field harvest path only; zoned fields (the default) take `createZonedHarvestWorkOrder`
+(`registry-work-order-harvest.ts:260-265`) and are not window-checked at all.]

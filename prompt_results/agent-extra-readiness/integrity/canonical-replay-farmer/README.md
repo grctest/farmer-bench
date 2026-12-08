@@ -4,7 +4,9 @@ Audit lens: **canonical hashes, sealed manifests and replay frames stay bit-iden
 
 ## Overall verdict
 
-**Partially functional.** Canonical hashing is a single deterministic serialization and the manifest verifier does check domain validity plus hash, catalog and provenance. But there are two different "state hash" definitions in the codebase, and the replay-resume equality check compares one against the other, so it can never report equality for a persisted target. Replay frames are a presentation timeline with no frame digests bound to the manifest.
+**Partially functional -> Partially functional.** Canonical hashing is a single deterministic serialization and the manifest verifier does check domain validity plus hash, catalog and provenance. But there are two different "state hash" definitions in the codebase, and the replay-resume equality check compares one against the other, so it can never report equality for a persisted target. Replay frames carry stored digests but none is bound to the manifest.
+
+Enhancement pass: 1 confirmed, 2 corrected (scope), 0 invalidated, 3 new. The new findings are in the replay-resume path: `--until-day` before the newest snapshot compares different ticks, rejected `end_phase` envelopes are ignored (a bankrupt resume spins to the 100000 cap), and the strict verdict ignores the grid checksum. Runtime not re-probed.
 
 ## Technical vs economic result
 

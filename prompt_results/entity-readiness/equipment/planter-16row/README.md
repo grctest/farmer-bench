@@ -7,9 +7,11 @@
 
 ## Overall verdict
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+**Original verdict -> enhanced verdict:** Partially functional (technical support), Not verifiable (economic viability) -> **Partially functional** (technical support), **Not verifiable** (economic viability) - unchanged.
 
 The T2 planter shares the (functional) plant-to-stand machinery of the 8-row planter, with a real T2 qualification gate and a 21-day lead that is horizon-checked. The 12.2 m / 9 ac/h capacity drives acres, and the missing no-till effect on `no_till_coulter` plus the unregistered `clean_implement` seam are the same defects as the 8-row unit. Because it is not in the starting fleet, the NEW-CAL-DEBT issue does not apply: a bought unit is stamped at purchase.
+
+**Enhancement pass:** 5 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01 `calibration_kit` is a no-op, NEW-02 unclearable `TYRES_UNCALIBRATED`; both shared with the 8-row planter). See `findings-and-fixes.md`.
 
 ## Stage matrix
 

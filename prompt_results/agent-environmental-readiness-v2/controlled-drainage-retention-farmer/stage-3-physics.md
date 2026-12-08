@@ -33,3 +33,9 @@ change the daily water balance on the very next tick?
 Fully functional. Management (condition, blowout, blocked, controlled) changes
 the coefficient, which changes drainage mm, which changes soil water on the
 same tick. The retention factor is genuinely consumed.
+
+Enhancement note: the coefficient composes the controlled-outlet factor without a
+current day (`outletControlFactor(field)` in `tile-drainage.ts:8-18`), so retention
+there is always the day-0 35%, not the growing 35-60% the field weather tick applies
+(`agronomy-field-weather.ts:308-311`). Physics still changes the water balance; the
+age-dependent part of management does not reach this consumer. See NEW-01.

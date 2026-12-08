@@ -42,4 +42,12 @@ Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification:
 | Critical | 0 |
 | High | 0 |
 | Medium | 0 |
-| Low | 3 |
+| Low | 4 |
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Fully functional -> Fully functional**. Every finding
+and stage claim was re-derived from current source; no dispatcher probe is authorized, so
+runtime remains **not re-probed**. Counts: **3 confirmed / 0 corrected / 0 invalidated / 1 new**
+(NEW-01, Low: an empty machine fleet still reports one machine slot). The original three Low
+findings stand; the summary table now counts four Low findings.

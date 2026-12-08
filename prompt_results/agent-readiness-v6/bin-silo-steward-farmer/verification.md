@@ -35,3 +35,18 @@ residue (F-42-2).
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon
 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source (source-verified):
+
+- Aeration exchange rate is caller-forwarded while fan cost is a constant: `tools/registry/storage.ts:1239-1240`; engine bound and formula `engine/drying.ts:1737-1739, 1756-1764`.
+- `binPrepSpoilageMultiplier` parameter type omits `capacity` and casts for it: `engine/storage-logistics.ts:666-696` (`:679`); Night caller `engine/market-system.ts:471-480, 518-528`.
+- `transferGrainLot` is unit-naive: `engine/storage-logistics.ts:912-934`; root-lot public path normalizes in cwt: `tools/registry/storage.ts:440-479, 2394-2429`.
+- `storedQuantityInStructure` sums raw quantities: `engine/storage-logistics.ts:762-771`; consumers `tools/registry/storage.ts:570, 920, 1443, 1462`, `tools/registry/machinery-logistics.ts:662-669`, `engine/crop-completion-harvest.ts:464-471`; oilseed-in-bu-structure case `engine/market-system.ts:545-546`.
+
+Could not re-verify: a 365-day run, dispatcher probe, or any runtime behaviour. Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
+
+Queries/reads used: direct reads of `storage.ts` (440-490, 530-680, 900-970, 1220-1290, 1430-1490, 2390-2430), `drying.ts:1705-1839`, `storage-logistics.ts:130-175, 215-315, 655-710, 745-825, 855-960`, `market-system.ts:430-550`, `machinery-logistics.ts:645-684`, `crop-completion-harvest.ts:450-484`; `grep "binPrepSpoilageMultiplier\("`, `grep "storedQuantityInStructure"`, `grep "function storageAirForDay"`.
+
+Evidence-class summary: all corrected and new claims are source-verified; none is runtime-probed.

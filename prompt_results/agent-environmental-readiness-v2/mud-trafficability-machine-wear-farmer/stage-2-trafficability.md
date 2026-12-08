@@ -12,7 +12,7 @@ Fieldwork must genuinely be blocked when soil is saturated or frozen.
 | WFPS ceiling | `0.75` | `src/farmbench/engine/soil.ts:410,413-415` |
 | Field write | `!floodActive && (soilTrafficable || field.trafficOverride)` | `src/farmbench/engine/agronomy.ts:1412-1416` |
 | Tile reopen | Drainage can reopen a field | `src/farmbench/engine/agronomy.ts:1402-1411` |
-| Shipped realism note | Wet threshold rarely reached; blocks are freeze-driven | `lat.md/weather.md:63` |
+| Shipped realism note | Wet threshold rarely reached; blocks are freeze-driven | `lat.md/weather.md:63` - note the doc's "~95%" figure is stale; code uses 0.85 PAW / 0.75 WFPS |
 | Evidence class | source-verified | |
 
 ## Per-stage trace

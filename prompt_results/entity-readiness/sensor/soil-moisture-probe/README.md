@@ -3,7 +3,7 @@
 Entity: `soil_moisture_probe` catalog row → one purchased, field-bound `SensorState` whose published
 0.62 noise band should narrow irrigation advice and feed a once-only zone-water/energy settlement.
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** (Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.)
 
 - Technical support: **Partially functional.** Catalog→purchase→install→advice→work-order→zone
   settlement is a real, live chain. The maintenance/durability half is not: sensor drift and
@@ -27,4 +27,12 @@ Stage documents:
 
 Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-Finding counts: **2 High, 3 Medium, 2 Low** (0 Critical).
+Finding counts: **2 High, 4 Medium, 2 Low** (0 Critical).
+
+## Enhancement pass
+
+Re-verified against current source: 5 findings confirmed (SMP-01..SMP-05), 2 corrected
+(SMP-06 narrowed to the `sensor` alias; SMP-07 prompt line 74 -> 75), 0 invalidated, 1 new
+(NEW-01: lifetime-expired sensors permanently consume the `MAX_SENSORS` budget, same root
+cause as `yield-monitor/YM-01`). Counts: confirmed/corrected/invalidated/new = 5/2/0/1.
+Runtime not re-probed.

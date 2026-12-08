@@ -5,6 +5,9 @@ source-only pass. Evidence setup: seed 42, current ruleset, opening `standard`, 
 
 Summary: **Critical 0 · High 0 · Medium 1 · Low 3**.
 
+Enhancement pass (source-first re-verification, no runtime probe): 3 confirmed, 1 corrected,
+0 invalidated, 0 new. Counts unchanged.
+
 ---
 
 ## OPE-01 (Low) `operator` role is paid from the `machinery` band key
@@ -21,6 +24,9 @@ Summary: **Critical 0 · High 0 · Medium 1 · Low 3**.
 - **Regression scenarios:**
   - *Positive:* hiring an operator with a wage of 2500 succeeds and is paid from `machinery`.
   - *Negative:* a wage of 3500 returns `WAGE_OUT_OF_BAND` for operator.
+- **Re-verified (enhancement pass):** `engine/labour-management.ts:139-145`,
+  `catalog/data/labour/labour.json:4-8`, `tools/registry/labor.ts:440-452,478-484` -
+  source-verified; unchanged.
 
 ## OPE-02 (Medium) Daily-cap gate passes trivially when `lastProgressHours` is absent
 
@@ -40,6 +46,12 @@ Summary: **Critical 0 · High 0 · Medium 1 · Low 3**.
 - **Regression scenarios:**
   - *Positive:* an operator already at 11.5 h on a 12 h cap is refused a new 2 h order.
   - *Negative:* an operator at 1 h is accepted.
+- **Re-verified (enhancement pass):** `engine/scheduler/index.ts:312-320`;
+  `workerWithinDailyShiftCap` at `engine/labor.ts:509-542`; `HOURS_PER_ORDER_PHASE_TICK` at
+  `engine/labor.ts:481` and its charge at `engine/labor-system.ts:577-581` - source-verified;
+  unchanged. The prompt's post-remediation note claims OPE-02 resolved via `assign_task` passing a
+  real overtime flag; that concerns overtime *pay*, not this binding gate, which still evaluates
+  with `lastProgressHours ?? 0`.
 
 ## OPE-03 (Low) Cold-start / calibration gates only partially traced
 
@@ -53,6 +65,14 @@ Summary: **Critical 0 · High 0 · Medium 1 · Low 3**.
 - **Regression scenarios:**
   - *Positive:* a cold machine's first job of the day shows extra upset/wear.
   - *Negative:* a warm, calibrated machine has no cold-start penalty.
+- **Re-verified (enhancement pass) - corrected:** the cold-start half is a live pre-bind gate:
+  `scheduler/machine-capability.ts:266-284` returns `COLD_START_REFUSED` when
+  `winterDiesel !== true` and `coldStartFailureRisk(...) > 0`, and overdue service returns
+  `DUE_SERVICE` (`:246-256`). Calibration is *not* a pre-bind gate: it appears only as the
+  `calibration_check` work-order operation (`scheduler/work-orders.ts:380`) and as alert hints
+  such as `SPRAYER_UNCALIBRATED -> calibrate_equipment` (`observe-alerts.ts:3276-3280`). The
+  original "partially traced" status is therefore closed: cold start is enforced, calibration is
+  advisory. Severity stays Low (an observability/documentation gap, not a broken gate).
 
 ## OPE-04 (Low) Stale wage numbers and private Night helpers in citations
 
@@ -66,3 +86,21 @@ Summary: **Critical 0 · High 0 · Medium 1 · Low 3**.
 - **Regression scenarios:**
   - *Positive:* a symbol/wage-doc check finds current band values and resolvable symbols.
   - *Negative:* a removed symbol is still reported.
+- **Re-verified (enhancement pass):** per-role bands are `catalog/data/labour/labour.json:3-24`
+  (field 1500-2600, livestock 1600-2800, logistics 1700-3000, machinery 1800-3200); the Night
+  helpers remain unexported with line drift: `rollInjury` `labor-system.ts:212`, `rollWorkerIllness`
+  `:283`, `runNightDomainPasses` `:487` - source-verified; unchanged in substance.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| OPE-01 | Low | Confirmed |
+| OPE-02 | Medium | Confirmed - prompt's "resolved" note does not cover this gate |
+| OPE-03 | Low | Corrected - gap closed: cold start enforced, calibration advisory |
+| OPE-04 | Low | Confirmed - minor line drift |
+
+Counts: confirmed 3, corrected 1, invalidated 0, new 0. No runtime probe was authorized; every
+disposition is source-verified.

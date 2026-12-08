@@ -15,6 +15,16 @@ legacy capacity helper that disagrees with the live path.
 - Economic result: a delegate cannot post an over-limit purchase, and duties
   consume real crew hours.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Fully functional -> Fully functional**
+(unchanged after re-verification against current source).
+
+Counts: confirmed 1, corrected 0, invalidated 0, new 0. F1 (Low) is confirmed;
+its fix was improved because the helper is exported public API and the proposed
+one-line delegation does not match its signature. See `findings-and-fixes.md`
+and `verification.md`.
+
 ## Index
 
 | Document | Covers |

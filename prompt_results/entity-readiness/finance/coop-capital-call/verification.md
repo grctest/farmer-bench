@@ -32,3 +32,19 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: prompt implementation notes; COOP-01/02 reproduced, COOP-03/04 clarified, COOP-06 stale.
+
+## Enhancement pass
+
+Re-derived every COOP finding from current source. Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; **runtime not re-probed** (no bun test, harness, provider or lat CLI was run).
+
+- COOP-01 confirmed: `coop-system.ts:114-140` guards only the applications key; `registry/finance.ts:2091-2107` guards only the scheduled item.
+- COOP-02 confirmed: `coop-system.ts:353` captures `coop` before the loop; `:440-447` reuses it per item while `:413-429` posts both ledger debits.
+- COOP-03 confirmed: cap night still increments to 4 and reschedules (`:364`, `:388-405`); `lending-night.ts:128-130` order lets `settleOverdueCoopCalls` default it the same Night.
+- COOP-04 corrected: `pay_coop_call` (`registry/finance.ts:2244-2325`) repays the marker; the NAV omission remains.
+- COOP-05 confirmed: `registry/finance.ts:1960-1966` ignores `dueDay`.
+- COOP-06 confirmed: `registry/finance.ts:988-1004` publishes the deferral exposure.
+- NEW-01 (Medium): the debt key is year-scoped (`coop-system.ts:185-187`, `:233-238`; read at `:316` and `registry/finance.ts:2262`), so a default not repaid before rollover is stranded.
+
+Not settled from source: runtime settlement of two same-day calls (the stale-`coop` defect is a data-flow proof), whether the member scheduling tool is intended, and the full 365-day season. Queries used: `COOP_CAPITAL_CALL|COOP_CALL_DEFERRAL|scheduleEngineCoopCapitalCall|settleDueCoopCapitalCalls|settleOverdueCoopCalls|applyCoopCallDefault|coopCallDebtKey|coop_capital_call|schedule_coop_capital_call|pay_coop_call`; direct reads of `coop-system.ts`, `engine/coop.ts`, `registry/finance.ts`, `lending-night.ts`, `state/invariants.ts`.
+
+Evidence-class summary for the enhancement pass: source-verified 7 dispositions (5 confirmed, 1 corrected, 1 new); committed-artifact 0; runtime-probed 0; historical 0.

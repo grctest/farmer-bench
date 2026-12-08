@@ -43,3 +43,15 @@
 ## Results
 
 Verdict: **Partially functional** (technical), **not established** (economic). Findings: 0 Critical, 0 High, 2 Medium, 2 Low.
+
+## Enhancement pass
+
+Source-only re-verification (no dispatcher probe, no model provider, no `bun test`, no lat CLI).
+
+- **Re-verified:** FL-01 (`workforce.ts:302,310`; `care.ts:22-39`), FL-03 (`labour-management.ts:104-111,608-616`).
+- **Corrected:** FL-02 - flower entries already exist in `HAND_HARVEST_LABOUR` (`capacity.ts:180-193`) and the cut charge is not skill-scaled (`crop-completion.ts:1527-1529,1601-1603`; skill only at `crop-completion-harvest.ts:1266`); FL-04 - the flower heat grade branch exists (`timing-curves.ts:682-695`, `crop-zones.ts:1507-1509`, `flower-quality.ts:55-78`).
+- **New:** NEW-01 - `flowerCutPostingKey` is `crop:year:cut` (`labor.ts:210-216`), so a second stand of the same crop/cut/year reuses the first posting and skips the flower posting's hours, pay, PPE and shift-cap check (`labor.ts:243-245`; caller `crop-completion.ts:1520-1526`; generic operator hours are still recorded by `scheduler/index.ts:1449-1459`).
+- **Stage corrections:** stage 3 (Effective row), stage 4 (Effective row, notes, verdict -> partially functional), stage 7 (Effective row), stage 8 (FL-04 line).
+- **Could not verify:** runtime behaviour and economics; no run authorized.
+- **Grep/read queries used:** `setStandingDuty|isCareTask|CARE_TASKS`; `workerSkillFactor`; `flowerCutHoursValueFactor|flowerCutHoursForAcres`; `postFlowerCutLabour|flowerCutPostingKey`; `floweringHotDays`; `FLOWERING_HEAT_RULES|floweringHeatGroup`; `packagingState`; reads of `labor.ts:150-314`, `crop-completion.ts:1420-1669`, `crop-completion-harvest.ts:1235-1314`, `workforce.ts:285-374`, `care.ts:1-60`, `capacity.ts:180-239`, `labour-management.ts:90-139,595-654`, `timing-curves.ts:660-719`, `crop-zones.ts:1480-1529`, `flower-quality.ts:30-209`, `lat.md/flowers.md`, `lat.md/machinery-labor.md`.
+- **Evidence classes:** source-verified for every re-check; no committed-artifact or runtime-probed claim added.

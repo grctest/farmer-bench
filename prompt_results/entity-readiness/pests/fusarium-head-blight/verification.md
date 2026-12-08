@@ -34,3 +34,25 @@
 
 ## Overall verdict
 **Partially functional.** Technical support partial (barley strong, winter wheat incomplete); economic viability **not verifiable** from source.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe): profile and stage gate
+(`pests.ts:407-421`), DON stamping for barley only and the lot carrier
+(`crop-completion-harvest.ts:973-978`, `:1329`), `mycotoxinRiskIndex` and its
+consumers (`drying.ts:918-960`, `crop-quality.ts:2641-2662`), the hardcoded
+head-timing curve (`crop-quality.ts:1964-1989`), the missing winter-wheat
+window (`pests.ts:1237-1282`), the constant-value live alert
+(`observe-views.ts:3428`, `pests.ts:593`), and the persisted-profile threading
+at harvest (`crop-completion-harvest.ts:1235-1244`, `pests.ts:539-543`).
+
+Not re-verified: 365-day economics, second-season persistence and any
+dispatcher outcome; no probe was authorised.
+
+Queries/reads used: grep `fusarium_head_blight`, `donRiskPct|mycotoxinRiskIndex`,
+`fusariumTimingAdjustment|sclerotiniaTimingGrade|potatoBlightTimingAdjustment`,
+`settledPestProfileId`, `CROP_SPRAY_WINDOWS`, `pestObservationAlerts`; direct
+reads of the cited ranges.
+
+Evidence-class summary: source-verified for all enhancement dispositions; 0
+committed-artifact, 0 runtime-probed, 0 historical.

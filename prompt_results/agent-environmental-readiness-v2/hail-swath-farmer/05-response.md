@@ -25,6 +25,10 @@ severity driving the decision?
   others return unchanged.
 - **Insurance is not hail-specific.** There is no documented hail claim path
   keyed to `hail`; losses go through the generic event-loss pricing.
+  [Enhancement-pass correction: `hail` is one of the `PREVENTED_PLANTING_EVENT_IDS`
+  (`insurance-engine.ts:92-100`) and a generic crop-loss claim path exists
+  (`reportCropLossNotice`, `:799-845`). The real gap is hail attribution and
+  per-field loss, not the absence of any claim route - see corrected HS-07.]
 
 ## Fix
 

@@ -33,3 +33,26 @@
 ## Fixed setup
 
 Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe; `bun test`, harness, model provider and lat CLI were not run):
+
+- SOLO-A: **confirmed**. `schedulableCrewSlots` still returns `Math.max(1, effectiveCrew - 1)`
+  (`capacity.ts:635-648`) while `crewSlotsAfterReserves` returns `0` at zero crew hours
+  (`:620-628`); public exports at `public/engine.ts:797` and `public/engine-operations.ts:142`,
+  no internal dispatch caller.
+- SOLO-B: **corrected**. The zero-machine fallback remains (`capacity.ts:374-377`, `:78-82`),
+  but the comment at `:321-324` now explicitly documents `base` as a no-machine fallback, so
+  only the "undocumented intent" part was stale.
+- SOLO-C: **confirmed**. `lat.md/` does not contain `agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md` or `navigation.md`; archived copies are under
+  `latest_plans/archive/`.
+
+Grep/read queries used in this pass: `schedulableCrewSlots` over `src/farmbench` and
+`public/engine.ts`; direct reads of `engine/scheduler/capacity.ts:60-110`, `:320-390`,
+`:600-680`; directory read of `lat.md/`; globs for `latest_plans/**/*{agent-readiness,
+remediation-state,code-quality-improvements,navigation}*`.
+
+Could not re-verify: the full multi-day fatigue cascade and a complete solo season (need a
+runtime probe). Evidence classes: all enhancement claims are **source-verified**.

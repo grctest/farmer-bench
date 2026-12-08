@@ -4,10 +4,14 @@ Narrow-strategy audit of FarmBench for an AI agent that plants, tends, harvests,
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged).
 
-- **Technical support:** The crop path is the most developed in the engine: work-order lifecycle (`engine/scheduler/work-orders.ts`), scheduler (`engine/scheduler/index.ts`), harvest/drying/storage (`engine/harvest.ts`, `engine/drying.ts`, `engine/storage-logistics.ts`), and catalog-derived settlement (`engine/market-sale-paths.ts#settledLotPriceCents`). `scheduleHaulBooking` is correctly a helper used by `sell_spot`, not a registered tool. No core-loop defect was proven in this bounded source pass, but the full proposal→activation→completion→settlement chain was not executed.
+- **Technical support:** The crop path is the most developed in the engine: work-order lifecycle (`engine/scheduler/work-orders.ts`), scheduler (`engine/scheduler/index.ts`), harvest/drying/storage (`engine/harvest.ts`, `engine/drying.ts`, `engine/storage-logistics.ts`), and catalog-derived settlement (`engine/market-sale-paths.ts#settledLotPriceCents`). `scheduleHaulBooking` is correctly a helper used by `sell_spot`, not a registered tool. No core-loop defect was proven in this bounded source pass, but the full proposal→activation→completion→settlement chain was not executed; the enhancement pass added one High zoned-harvest settlement gap (NEW-01).
 - **Economic viability:** **Not verifiable.** No fixed-seed crops-only margin exists (historically CRO-01); zoning/VRI still requires `realism_v1` (CRO-03). Runtime is **not re-probed**.
+
+## Enhancement pass
+
+Re-verified both original Low findings against current source: 2 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, High: zoned grain harvest bypasses moisture/dockage/quality settlement and reuses a non-year-unique lot id). Verdict unchanged; details in `findings-and-fixes.md` and `verification.md`.
 
 ## Index
 

@@ -43,3 +43,28 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: prior ids (TD-01/02/04) re-derived from source before accepting as resolved.
+
+## Enhancement pass
+
+Re-verified every finding against current source (read/grep only; no runtime probe).
+
+- Confirmed: TD-C (`infrastructure.ts:1004-1007`; `crop-interventions.ts:215-216`),
+  TD-A (`field-work.ts:1397-1406`, keys echoed at `:1472`), TD-D
+  (`tile-drainage.ts:724-788`; `automation.ts:305-328`).
+- Corrected: TD-B - the finding is true but `manage_water` moved to
+  `tools/livestock/livestock.ts:180` (cited `:142`); `get_drainage_status` still returns
+  `enablingTool: 'manage_water'` on the healthy path (`infrastructure.ts:954-958`).
+- Invalidated: none.
+- New: NEW-01 (Low) - the `tileInstalled: false` row in `get_drainage_status` is
+  unreachable because of the `drainage !== undefined` filter (`infrastructure.ts:910-916`).
+- Fix review: TD-B, TD-C and TD-D fixes valid as written; TD-A's fix is valid but the
+  claim "unknown args already fail schema validation" was not confirmed, and exposing a
+  validated custom design is a cleaner alternative given `validateTileSystem`.
+- Could not re-verify: yield recovered from drainage over a season, mm-level compounding
+  and seeded blowout frequency (runtime quantities; no run).
+
+Queries used: reads of `engine/tile-drainage.ts`, `engine/automation.ts`,
+`engine/crop-interventions.ts`, `tools/registry/{field-work,infrastructure}.ts`;
+grep for `lastTileInspectionDay`, `manage_water`, `install_tile`.
+
+Evidence-class summary of the enhancement pass: all re-verified claims are **source-verified**.

@@ -31,6 +31,13 @@ Ranked by severity.
 - Negative regression scenario: if a journal is added, a crash after intent-write but
   before postings must replay the pass once (not zero, not twice); assert posting count
   equals the uninterrupted run.
+- Re-verified: still true. WAL + `synchronous = FULL` at `run-store.ts:291-311`
+  (`:308-309`); the single phase-commit transaction is
+  `run-store.ts:1178-1211`; `migrations.ts` has no per-Night-pass intent table
+  (its tables are run metadata, snapshots, ledger/events, tasks, memory, day
+  logs and provider requests); `runReplayResume` resumes from the newest
+  snapshot and re-runs `end_phase` to the target tick
+  (`cli/commands/replay.ts:189-287`). (source-verified)
 
 ---
 
@@ -50,6 +57,10 @@ Ranked by severity.
   either the old complete file or the new complete file, never a truncated one.
 - Negative regression scenario: normal write still returns and the destination contains
   the new bytes.
+- Re-verified: still true. `writeFileAtomic` (`atomic-write.ts:14-40`) fsyncs the
+  temp handle (`:23`) then renames (`:26`); `writeFileAtomicExclusive`
+  (`:47-86`) fsyncs (`:56`) then links (`:60`). Neither fsyncs the parent
+  directory after the rename/link. (source-verified)
 
 ---
 
@@ -68,3 +79,17 @@ Ranked by severity.
 - Positive regression scenario: link resolution finds the section.
 - Negative regression scenario: a stale link is reported by the doc checker rather than
   silently ignored.
+- Re-verified: still true. `lat.md/remediation-state.md` is absent from `lat.md/`
+  (glob of `lat.md/*.md`); the current owner is `lat.md/persistence.md:27`
+  (`## Canonical state and persistence`), and `lat.md/provenance-integrity.md:17`
+  has `## Snapshot integrity`. (source-verified)
+
+## Enhancement pass summary
+
+- Confirmed: MED-1, LOW-1, LOW-2.
+- Corrected: none.
+- Invalidated: none.
+- New: none - no additional defect was found in the durability path without a
+  runtime probe.
+- Evidence classes: all source-verified; runtime not re-probed (seed 42,
+  current ruleset, "standard diversified farm", 365 days).

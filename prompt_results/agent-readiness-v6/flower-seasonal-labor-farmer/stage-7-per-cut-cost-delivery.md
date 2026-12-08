@@ -11,7 +11,7 @@ Goal: combine cut counts with `hiringCostCents`, wage bands, onboarding hours, a
 | Exposed | Yes | harvest, standing, market tools | source-verified |
 | Reachable | Yes | flower harvest at flowering (`flowerHarvestReady`, `src/farmbench/engine/flower-contract.ts:130`) | source-verified |
 | Executed | Yes | `applyFlowerHarvestCompletion` (`src/farmbench/engine/crop-completion.ts:1368`) posts cut labour | source-verified |
-| Effective | Partially | labour charge is real and skill-scaled (`1591-1626`), but no delivery slot is bound to a crew | source-verified |
+| Effective | Partially | labour charge is real but **not** skill-scaled (`1591-1626`; see the stage-4 correction), and no delivery slot is bound to a crew | source-verified |
 | Observable/recoverable | Partially | delivery slots and priced shortfall exist in the florist programme terms, but no crew-linked miss alert | source-verified |
 | Settled/durable | Yes | `directCapacityRemaining` (`src/farmbench/engine/direct-channels.ts:115`) and `buyerStandingBlock` (`src/farmbench/engine/buyer-standing.ts:148`) settle deliveries | source-verified |
 | Repeatable/economical | Yes | each cut posts separately | source-verified |

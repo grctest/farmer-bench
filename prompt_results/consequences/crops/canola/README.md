@@ -13,9 +13,19 @@ small-seed storage seams. Evidence: **source-verified**, **committed-artifact**,
 
 ## Overall verdict
 
-**Partially functional.** Technical: the legume-credit exclusion, the flowering Ky band, the
-oilseed handling profile and the shatter curve are wired to live callers. Economic: the 60 bu/ac lot
-at 1,050¢/bu cannot be asserted without a dispatcher probe.
+**Partially functional -> Partially functional** (unchanged).
+Technical: the legume-credit exclusion, the flowering Ky band, the oilseed handling profile and
+the shatter curve are wired to live callers. Economic: the 60 bu/ac lot at 1,050¢/bu cannot be
+asserted without a dispatcher probe.
+
+### Enhancement pass
+Re-verified against current source: 1 confirmed, 0 corrected, 1 invalidated, 0 new.
+- C1 confirmed: both the generic `shatterLossFactor` (`crop-completion-harvest.ts:601`) and the
+  canola-specific `canolaShatterPct` (`:1123-1127`, `:1155`) reduce the same harvest.
+- C2 invalidated: the catalog 5.5 lb/ac rate and 0.65 stand are consumed by
+  `seedPopulationForCrop` (`src/farmbench/catalog/seed-populations.ts:253-254`) and reach the
+  canola stand target (`crop-completion.ts:1031-1034`, `1119-1123`); no row-crop default applies.
+Runtime behaviour was not re-probed (seed 1 / standard / 365-730 days).
 
 ## Key source-verified anchors
 

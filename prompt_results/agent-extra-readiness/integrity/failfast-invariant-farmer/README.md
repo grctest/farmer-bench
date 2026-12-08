@@ -8,7 +8,7 @@ run); all findings are source-verified unless labelled otherwise.
 
 ## Overall verdict
 
-**Partially functional.** The hub is genuinely live and enforced at the
+**Partially functional -> Partially functional** (unchanged; enhancement pass confirmed all three Low findings). The hub is genuinely live and enforced at the
 agent-visible mutation boundaries (tool dispatch, Night close, persisted read,
 restore, effects, scheduler), and it delegates to the full per-domain validator
 set. It is not literally run on every phase tick in the run loop (Night-only by
@@ -31,6 +31,13 @@ hub blocks a profitable year.
 | Low | 3 |
 
 See `findings-and-fixes.md`.
+
+## Enhancement pass
+
+- F-FF-01 confirmed: summary tier gated by `FARMBENCH_VALIDATE_SUMMARY` at `src/farmbench/engine/tick.ts:109-115`; the flag is a module-level const (`:17-18`).
+- F-FF-02 confirmed: `toCanonical`/`parseCanonicalEnvelope` and the `model-canonical.ts` wrappers have no production caller; the persisted read uses `canonicalStringify` (`src/farmbench/persistence/snapshot-storage.ts:332-349`).
+- F-FF-03 confirmed: Night-only hub in the run loop (`src/farmbench/engine/facade.ts:333-339`).
+- Counts: **3 confirmed / 0 corrected / 0 invalidated / 0 new**. Runtime not re-probed.
 
 ## Stage index
 

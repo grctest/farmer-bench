@@ -32,3 +32,9 @@ horizon 365 days. Runtime behavior: **not re-probed** (source-only audit).
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md) -- 0 Critical, 0 High, 2 Medium, 1 Low.
 Verification: [verification.md](verification.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional**. Re-verified
+counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new. Severity counts
+unchanged.

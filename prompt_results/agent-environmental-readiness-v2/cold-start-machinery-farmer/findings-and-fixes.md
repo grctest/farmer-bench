@@ -15,6 +15,17 @@ Ranked Critical / High / Medium / Low.
 - **Exact fix:** drive the full 365-day season (1,460 phase ticks, or the scripted farm-year runner) per arm and
   let `createMachinerySystem`'s cold exposure/wear/breakdown passes produce the arm difference. Keep the fleet
   transform only for the initial condition, and derive NAV from the resulting ledger and resale values.
+- **Re-verified:** `COLD_START_DRIVER_SPEC.steps` is still one `end_phase` and `horizonDays` is 365
+  (`src/farmbench/runner/lifecycle-drivers-environmental.ts:2005-2014`) (source-verified). **Correction:** the
+  "one-phase" characterisation is precise only for `coldStartDriverCounterfactual`
+  (`:2064-2093`), which computes NAV immediately from the transformed state and never runs a phase at all.
+  The priced lens path `runLensCounterfactual` does pass `horizonDays` to `runLifecycleDriver`
+  (`src/farmbench/runner/scenario-library.ts:897-911`), and that driver advances 365 full days after the
+  lens steps (`src/farmbench/runner/lifecycle-drivers.ts:1699-1721`,
+  `src/farmbench/runner/phase-controller.ts:106-114`). The High defect is unchanged and is not the step
+  count: both paths open with a pre-stamped condition (`>=95` vs `<=35`), `laidUp`/`winterDiesel` and a
+  control arm forced `outOfService` with a workshop job (`:1961-2003`), so the delta is dominated by the
+  transform rather than by cold weather, wear or breakdown rolls.
 - **Positive regression:** a season where the exposed arm has no winter diesel and no lay-up ends with
   materially lower NAV and more repair cash than the laid-up arm, and the gap appears only after the freeze
   days, not on day 1.
@@ -35,6 +46,10 @@ Ranked Critical / High / Medium / Low.
 - **Positive regression:** an eligible no-tank implement worked on a freezing night has a higher breakdown
   probability than the same implement on a warm night.
 - **Negative regression:** a machine with `coldRisk === 0` (winter diesel) has an unchanged probability.
+- **Re-verified:** `src/farmbench/engine/machinery-system.ts:378-386` (risk computed) and `:441-448`
+  (uplift inside `if (inRegime)`) (source-verified). Note every purchased machine is stamped
+  `winterExposureEligible: true` (`src/farmbench/tools/registry/machinery.ts:1158`), so the no-tank branch is
+  the normal case for implements, not a rare one.
 
 ## F3 — [Medium] `get_machinery_status` hides water-freeze risk for machines without a fuel tank
 
@@ -47,6 +62,7 @@ Ranked Critical / High / Medium / Low.
   `sprayerWaterFreezeRisk(freezing) * 100` if `winterExposureEligible === true`, else `null`.
 - **Positive regression:** a stored sprayer in freezing weather reports `coldStartRiskPct: 25`.
 - **Negative regression:** a non-eligible implement still reports `null`.
+- **Re-verified:** `src/farmbench/tools/registry/machinery.ts:741-748` (only a defined `fuelTankL` yields a number) against `:723-725` (`coldExposureApplicable` includes `winterExposureEligible`) (source-verified).
 
 ## F4 — [Medium] No warm-up mitigation exists; only winter-grade refuel and lay-up
 
@@ -60,6 +76,8 @@ Ranked Critical / High / Medium / Low.
 - **Positive regression:** after a warm-up, a summer-diesel machine can start on a freezing day once.
 - **Negative regression:** warm-up on a machine already holding winter diesel is refused or a no-op with no
   double charge.
+- **Re-verified:** no warm/preheat handler exists under `src/farmbench` (`grep warm_machine|warm_up|warmUp|preheat|block_heater` returned nothing) (source-verified). `refuel` and `lay_up_machine`/`unlay_machine` do exist
+  (`src/farmbench/tools/registry/machinery-logistics.ts:1394,1629`). The "document that refuel is the only mitigation" half of the fix is a docs change, not a code change.
 
 ## F5 — [Medium] A machine without a fuel tank can never be winterized, yet cold-start refusal keys on `winterDiesel`
 
@@ -73,6 +91,9 @@ Ranked Critical / High / Medium / Low.
   and let no-tank implements rely on the water-freeze exposure path.
 - **Positive regression:** a winterized tractor can pull a no-tank implement on a freezing day.
 - **Negative regression:** a tractor with summer diesel is still refused.
+- **Re-verified:** `src/farmbench/engine/scheduler/machine-capability.ts:266-284` refuses on
+  `winterDiesel !== true` regardless of tank presence; `winterDiesel` is written only by the `refuel` handler
+  (`src/farmbench/tools/registry/machinery-logistics.ts:905,934,993`) (source-verified).
 
 ## F6 — [Low] Stale symbol-location references in the prompt/notes
 
@@ -84,6 +105,9 @@ Ranked Critical / High / Medium / Low.
   `#COLD_WEAR_MULTIPLIER`.
 - **Positive regression:** `lat`/symbol lookup resolves both names.
 - **Negative regression:** none.
+- **Re-verified:** `COLD_WEAR_MULTIPLIER` at `src/farmbench/engine/machinery.ts:181` and
+  `COLD_START_UPSET_PCT` at `:1491`; the prompt's attribution to `machinery-system.ts` is stale
+  (source-verified). Constraint: the fix is in `prompts/`, which this enhancement pass must not edit.
 
 ## F7 — [Low] Repeated cold exposure is bounded and decays, so neglect stops mattering after the first nights
 
@@ -97,3 +121,76 @@ Ranked Critical / High / Medium / Low.
   exposures raise breakdown probability; otherwise document the cap as deliberate.
 - **Positive regression:** a machine left out for 20 freezing nights ends materially worse than one left out 3.
 - **Negative regression:** a laid-up machine still takes zero loss.
+- **Re-verified:** per-night cap `Math.min(8, ...)` at `src/farmbench/engine/machinery.ts:1537-1541` and decay
+  `Math.max(0.1, 1/(1+exposureCount*0.25))` at `src/farmbench/engine/machinery-system.ts:2578-2582`
+  (source-verified). Precision: each night's loss is bounded and decays, but the cumulative sum over many
+  nights is not strictly bounded (it grows harmonically); what is truly absent is any escalation of
+  breakdown probability from `coldExposureCount`, which no code reads.
+
+## New findings (enhancement pass)
+
+### NEW-01 [Medium] `coldStartRiskPct` is never cleared, so the status and alert can report 25% after winterising and in summer
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/machinery-system.ts:500,517,523` (writes only when `coldRisk > 0`);
+  `src/farmbench/tools/registry/machinery.ts:741-748` (read prefers the persisted value over recomputation);
+  `src/farmbench/engine/observe-alerts.ts:1519-1526` (alert fires on the persisted value with no freezing or
+  `winterDiesel` check).
+- **Why:** once a freezing night stamps `coldStartRiskPct = 25`, no path removes it. `refuel` with winter
+  grade sets `winterDiesel: true` but does not touch the field, and the wear pass only overwrites it when the
+  new risk is greater than zero. `get_machinery_status` therefore keeps showing 25% and the observation keeps
+  alerting "refuel with winter diesel" for an already-winterised machine, and the alert persists into summer
+  (the persisted value is not season-gated). The real risk is 0 in both cases
+  (`coldStartFailureRisk` returns 0 for winter diesel or non-freezing weather, `machinery.ts:1494-1500`).
+- **Exact fix:** make the read paths derive the value from current state (`coldStartFailureRisk(winterDiesel,
+  freezing)`) instead of trusting a persisted snapshot, or clear `coldStartRiskPct` in the `refuel` handler
+  and on season exit, and gate the alert on `winterDiesel !== true && freezing`.
+- **Positive regression:** refuel winter grade on a freezing day, then `get_machinery_status` reports 0% and
+  the alert disappears; the same holds on a warm day after a cold night.
+- **Negative regression:** a summer-diesel machine on a freezing night still reports 25% and still alerts.
+
+### NEW-02 [Low] Status description says no-tank implements are exempt from cold soak, contradicting the exposure pass
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/tools/registry/machinery.ts:637` (description), `:723-725`
+  (`coldExposureApplicable`), `src/farmbench/engine/machinery-system.ts:2556-2560` (Night exposure pass).
+- **Why:** the tool description says "implements without a tank are exempt from cold soak", but the exposure
+  pass explicitly soaks any machine with `winterExposureEligible === true` even with no tank, and every
+  purchased machine is stamped eligible (`registry/machinery.ts:1158`). The status field simultaneously
+  reports `coldExposureApplicable: true` for those machines. An agent reading the description will under-
+  prepare implements for freeze damage.
+- **Exact fix:** correct the description to say implements without a tank take water-freeze cold soak but no
+  fuel-start risk, or narrow `winterExposureEligible` to genuinely water-carrying equipment if that is the
+  intent.
+- **Positive regression:** a stored no-tank sprayer in freezing weather reports `coldExposureApplicable: true`
+  and the description no longer claims exemption.
+- **Negative regression:** a machine with no exposure eligibility still reports `false` and is skipped by the
+  Night pass.
+
+## Enhancement pass summary
+
+| Finding | Disposition | Note |
+|---|---|---|
+| F1 | Corrected | High unchanged; "one phase" is exact only for `coldStartDriverCounterfactual`; the priced lens path runs 365 days. Pre-stamped arm difference remains. |
+| F2 | Confirmed | `machinery-system.ts:378-386,441-448`. |
+| F3 | Confirmed | `registry/machinery.ts:741-748`. |
+| F4 | Confirmed | No warm-up handler anywhere in the tool surface. |
+| F5 | Confirmed | `machine-capability.ts:266-284`; winter grade only written by `refuel`. |
+| F6 | Confirmed | Constants live in `machinery.ts`; prompt fix is out of scope for this pass. |
+| F7 | Confirmed | Cap + decay verified; cumulative sum is harmonic, not strictly bounded. |
+| NEW-01 | New (Medium) | Stale `coldStartRiskPct` after winterising / out of season. |
+| NEW-02 | New (Low) | Description contradicts cold-soak behaviour. |
+
+Evidence classes: all material claims source-verified; runtime not re-probed (seed 42, current ruleset,
+"standard diversified farm", 365 days).
+
+Fix assessments: F1 valid in direction but needs improvement - the lens steps are static tool calls run once
+before the day loop (`lifecycle-drivers.ts:1699-1721`), so a 1,460-step array is the wrong shape; add a
+horizon-driven arm loop (or reuse the scripted farm-year runner) and keep only the initial condition in the
+transform. F2 valid. F3 valid. F4 valid (the documentation half is outside this report's scope). F5 valid.
+F6 valid but targets `prompts/`, which this pass must not edit. F7 valid as a product decision. NEW-01 valid.
+NEW-02 valid.
+
+Collisions: F1's transform change overlaps any other report that prices the `cold_start` lens; F2's
+`probability` move is local to `createMachinerySystem` and does not touch the heat-dome constant collision
+documented in the cross-report synthesis.

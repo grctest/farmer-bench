@@ -3,7 +3,7 @@
 Lens: the live `closeDayCell` kernel closes `q_day` with product-of-quality sensitivities and a
 zero-GDD thermal fallback, not the diagnostic helper.
 
-- **Overall verdict: Partially functional.** The Night close is real: `closeNightChunks` calls
+- **Overall verdict: Partially functional (original verdict -> enhanced verdict: Partially functional, unchanged).** The Night close is real: `closeNightChunks` calls
   `closeDayCell` with `DEFAULT_SENSITIVITIES` (product form, weights summing to 1), zeroes the
   accumulators and clears dirty bits, and the closed `q_day` reaches harvest settlement and NAV.
   The zero-GDD fallback is implemented through the unweighted thermal sum/count. The gap is
@@ -34,3 +34,10 @@ were not executed under this audit's no-runtime constraint.
 | 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Partially functional |
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Evidence log: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **5 confirmed, 0 corrected,
+0 invalidated, 1 new** (NEW-01: `lastNightClosed` is not persisted across a fresh-process
+resume). F11-05's fix was improved to prefer documentation over a denominator-changing
+recompute. The overall verdict is unchanged.

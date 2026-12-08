@@ -20,5 +20,9 @@ Prompt: `prompts/testing_prompts/40-forged-raster-and-tool-ref-farmer.md`. Fixed
 | [stage-3-advisory-kernel.md](stage-3-advisory-kernel.md) | Advisory kernel | Not functional |
 | [stage-4-unknown-reference.md](stage-4-unknown-reference.md) | Unknown reference | Fully functional |
 | [stage-5-no-duplicate-validation.md](stage-5-no-duplicate-validation.md) | No duplicate validation | Fully functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | 1 High, 1 Low |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | 1 Medium, 1 Low |
 | [verification.md](verification.md) | What was and was not verified | — |
+
+## Enhancement pass
+
+Verdict unchanged (Partially functional). Re-verified against current source: H1 confirmed live at `grid-tick.ts:785-794` but re-graded High -> Medium (the live wiring is documented as intended in `lat.md/crops.md:21` and `authority-map.ts`; the outlier is `lat.md/spatial-internals.md:13`); L1 confirmed. One new Low (stale authority-map line reference). Counts: confirmed 1, corrected 1, invalidated 0, new 1. Runtime not re-probed.

@@ -35,3 +35,16 @@
 - committed-artifact: none used.
 - runtime-probed: none.
 - historical: prior F25-01 used as a lead; the visibility defect no longer reproduces.
+
+## Enhancement pass
+
+Re-verified both findings and the specialty delivery path against current source; runtime was **not re-probed**.
+
+- **Confirmed:** F25-01 (`observe-alerts.ts:553-571` now scans signed specialty contracts; `markets-specialty.ts:102-126` helper still uncalled) and F25-02 (four `lat.md/` files still absent).
+- **Invalidated:** none.
+- **New:** NEW-01 - signing schedules `SPEC-DELIVERY-<contractId>` (`markets-specialty.ts:518-536`) but settlement cleans only `SPEC-DELIV-` ids (`:1842-1852`), so the item leaks; it is inert for misses because it has no quantity (`market-system.ts:893-897`).
+- **Could not re-verify:** full handler internals, delivery-window miss settlement at Night, 365-day profitability, and outlet parity (runtime not re-probed).
+
+Queries/reads used: `grep specialtyContractDelivery|SPEC-DELIVERY` across `src/farmbench`; `grep settledLotIds|scheduled` in `markets-specialty.ts`; `grep applyDeliveryWindowMisses` in `market-system.ts`; direct reads of `observe-alerts.ts:520-600`, `markets-specialty.ts:85-130,372-620,1820-1899`.
+
+Evidence-class summary: source-verified for both confirmed findings and NEW-01; committed-artifact none; runtime-probed none; historical unchanged.

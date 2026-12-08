@@ -44,4 +44,4 @@ production. Hunting leases must not impose the conservation restriction.
 - Residual: code paths that gate only on `field.enterpriseUse !== undefined`
   (`registry-work-order-planting.ts:594`, `animal-enterprises.ts:341`,
   `perennial-blocks.ts:348`) do not see a partial enrollment. That is finding
-  L6.
+  L5.

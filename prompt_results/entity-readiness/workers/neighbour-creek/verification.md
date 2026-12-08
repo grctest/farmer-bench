@@ -47,3 +47,20 @@
 ## Findings summary
 
 Critical 0 · High 0 · Medium 3 · Low 2.
+
+## Enhancement pass
+
+Re-verified against current source (no run, no dispatcher, no lat CLI):
+
+- `recordNeighbourComplaint` (`src/farmbench/engine/community.ts:625-642`) still writes only the neighbour row; the Night driver (`:1370-1468`), the drift chain (`:861-896`) and two more callers (`src/farmbench/engine/bees.ts:1801-1811`, `src/farmbench/engine/livestock-husbandry.ts:1732-1736`) never mirror `neighbour:<id>`. `get_reputation`'s neighbour branch masks it (`src/farmbench/tools/registry/community.ts:421-447`); the observation graph does not (`src/farmbench/engine/observe-views.ts:3699-3708`).
+- `waterSetbackGate` (`src/farmbench/engine/community.ts:704-740`) still has exactly one caller, `get_drift_risk` (`src/farmbench/tools/registry/community.ts:1863`); irrigation stays at a 10 m / >20 mm check (`src/farmbench/engine/water-rights.ts:1382-1389`) and manure at 30 m (`src/farmbench/engine/manure-application.ts:560-564`, check `:666-683`).
+- Spray standing pricing is still opt-in: only `--spray-standing-pricing` sets it (`src/farmbench/cli/args.ts:153`; `src/farmbench/engine/run-config.ts:274-276`, `:344-347`). `DEFAULT_RUN_CONFIG` does not exist; NC-03's fix symbol was corrected.
+- Donation (`DONATION_COUNTERPARTY_KINDS`) and trade (`TRADE_COUNTERPARTY_KINDS`) still reject `water_body`; `share_equipment` still accepts any kind and grants +5 standing at lend (`src/farmbench/tools/registry/community.ts:1240-1245`), with no due-day enforcement on return (`:1322-1339`).
+- The two multiplier pairs remain divergent: `communityTermsMultiplier` (0.95 at 100) vs `reputationTermsMultiplier` (1.1 at 100) (`src/farmbench/engine/community.ts:142-153`; `src/farmbench/engine/reputation.ts:109-117`).
+- Catalog identity and the 0.4 km / south / `water_body: true` row: `src/farmbench/catalog/data/community/neighbours.json:40-49`. Reputation key is seeded at opening (`src/farmbench/engine/scenario.ts:806-810`).
+
+Could not re-verify: runtime behaviour, 365-day terminal state, second-season persistence, and whether a seeded run actually files a drift complaint. Runtime not re-probed.
+
+Queries used: grep `mirrorNeighbourStanding|recordCommunityReputation`, `neighbourReputationKey|neighbour:`, `recordNeighbourComplaint|recordComplaint(`, `waterSetbackGate`, `fieldWaterSetbackCheck`, `distanceToWaterM`, `sprayStandingPricingEnabled`, `communityTermsMultiplier|reputationTermsMultiplier`, `nearestSensitiveNeighbour`; direct reads of the cited files.
+
+Evidence-class summary: source-verified for every claim above; committed-artifact 0, runtime-probed 0, historical 0.

@@ -8,5 +8,8 @@
 | Evidence class | source-verified (repair idempotency) / partially verified (cleanout) |
 
 Assessment: repair and fuel recovery are the shared machinery paths (once-keyed).
-Trailer cleanout is the named recovery for a carryover block. I did not verify the
-cleanout fee is charged exactly once.
+Trailer cleanout is the named recovery for a carryover block, but it is not a
+registered tool (`clean_trailer_bed` exists only as a constant,
+`crop-haul.ts:41`) and `recordTrailerBedCleanout` has no caller; the engine
+helper itself is once-keyed (`crop-haul.ts:252`), yet unreachable. Recovery for a
+carryover block is therefore not actually available.

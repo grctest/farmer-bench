@@ -39,3 +39,33 @@ baseline, standard, pragmatist, 365 days (730 for year boundary).
 
 No tests, lint, typecheck, `lat check`, full checks, providers or dispatcher
 probe were run.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (runtime not re-probed; recorded
+identity seed 42 / standard / "standard diversified farm" / 365 days was not
+executed):
+
+- **FB-EQ02-01 invalidated** - `seedLotContaminationShare` and `seedLotExitGate`
+  now exist (`crop-completion.ts:281-338`); the establishment factor consumes the
+  share (`:256`) and is called at `:852` and `crop-zone-commit.ts:267`.
+- **FB-EQ02-02 confirmed** - same root cause as FB-EQ01-01:
+  `machinery-system.ts:2614`, `:2657`, `:2684`; `machinery.ts:267-273`.
+- **FB-EQ02-03 confirmed** - guard `machinery-system.ts:1194-1205` exempts
+  `plant`; planter notice at `:1264-1277`.
+- **NEW-01 added (Medium)** - no writer stamps `SeedLotState.contamination`
+  (`foundation-seams.ts:185-209` is the only type reference; grep finds only the
+  three reader lines in `crop-completion.ts`), and `seedLotExitGate` has no
+  caller outside its definition.
+
+Could not re-verify: thin/failed/contaminated crop-lot refusal at every outlet,
+duplicate plant-completion seed consumption, and any runtime seed effect at seeds
+1/2/3.
+
+Queries used: `seedLotExitGate|SeedLotContamination|seedLotContaminationShare`,
+`seedLotEstablishmentFactor|seedLotExitGate\(`, `seedLotPlantingEligibility`,
+`seedLot[^\n]*contamination|contamination[^\n]*seedLot`, `sharePct`,
+`SeedLotContaminationState`, `seedLot:`.
+
+Evidence classes: all enhancement claims source-verified with file:line; runtime
+stays not re-probed.

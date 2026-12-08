@@ -20,7 +20,7 @@
 |---|---|---|---|
 | Repair downtime from persisted damage | src/farmbench/engine/machinery.ts#repairDowntimeDays (994) | source-verified | Confirmed |
 | Header repair is `repair_machine` in repairToolEntries | src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries (43) | source-verified | Confirmed |
-| repairStructureToolEntries is structure-only | src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (558) | source-verified | Drift (Low) |
+| repairStructureToolEntries is structure-only | src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (588) | source-verified | Drift (Low) |
 | Parts/labour debited once | repair_machine handler; ledger | source-verified | Confirmed |
 | Second claim in a tick fails safely | src/farmbench/engine/machinery.ts#repairCompletionKey (2410), #applyIdempotentRepair (2445) | source-verified | Confirmed |
 

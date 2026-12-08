@@ -11,6 +11,11 @@ Prompt: `prompts/testing_prompts/38-disaster-double-recovery-farmer.md`. Fixed s
 - **Technical result.** Damage is applied once in the yield/quality pipeline, disaster aid checks its own event/notice/document/acre prerequisites, event loss is bounded, and the response score is advisory (no cash). Recovery attribution is implemented: `disasterRecoveryPaidCents` counts both disaster payments and settled crop-insurance indemnity for the same event/field/year.
 - **Economic result.** The recovery ceiling is one-directional. Aid checks prior insurance, but year-end insurance settlement never checks prior aid. Because aid can settle before day 365, an agent can collect aid up to the cap and then collect the full crop indemnity, exceeding the documented loss bound.
 
+Enhancement pass: `Partially functional` -> `Partially functional` (unchanged; H1 re-confirmed
+at current source). Counts: 1 confirmed, 1 corrected, 0 invalidated, 0 new. H1's root cause is
+the same as `DA-1` in `testing-readiness/backdated-event-ordering-probe`; M1's scope now
+includes the status-row field-key mismatch.
+
 ## Stage index
 
 | File | Recovery path | Verdict |

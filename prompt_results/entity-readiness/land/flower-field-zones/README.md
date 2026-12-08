@@ -21,7 +21,8 @@ therefore reports what is actually present.
 
 ## Overall verdict
 
-- **Partially functional**
+- **Partially functional** -> **Partially functional** (enhancement pass adds
+  NEW-01, a Medium repeat-cut history-reset defect; F-01-F-04 confirmed).
 - **Technical support:** flower identity, per-zone cut counter, bunch units,
   no-bushel-fallback on the lot, per-zone grade snapshot, flower-cutter crew
   binding and per-zone rollup are present. Gaps: zone flower lot ids omit the
@@ -43,4 +44,11 @@ therefore reports what is actually present.
 
 ## Finding counts
 
-Critical 0 · High 1 · Medium 1 · Low 2
+Critical 0 · High 1 · Medium 1 · Low 2 -> Critical 0 · High 1 · Medium 2 · Low 2
+
+## Enhancement pass
+
+Re-verification against current `src/farmbench`: confirmed 4, corrected 0,
+invalidated 0, superseded 0, needs-runtime 0, new 1 (NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

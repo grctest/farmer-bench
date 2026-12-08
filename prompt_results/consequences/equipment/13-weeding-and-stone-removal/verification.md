@@ -33,3 +33,19 @@ All checks source-derived; runtime not re-probed.
 - Whether a zone-based stone order and a completion-path stone order can both decrement the same field in one pass (needs a runtime probe).
 - Implement purchase pricing and tractor-compatibility rejection beyond the catalog.
 - No tests, lint, typecheck, `lat check` or providers were run.
+
+## Enhancement pass
+
+Re-verified against current source (source-verified evidence class only; runtime not re-probed):
+
+- F13-1: `crop-operations.ts:1922-1945` (stone pick reads only load + trample) vs `:1947-1986` (mulch reads saturation/temperature and adds compaction). Confirmed. The fix was improved to avoid a second condition/wear write, which would double count the machinery tick (`scheduler/index.ts:2384-2387`).
+- F13-2: `weedSeedReturnShare`/`weedSeedBankEntryAfterControl` at `application-constraints.ts:1759,1774,1784`; grep over `src/farmbench` finds no other caller. Confirmed.
+- F13-3: `weedPassTimingOutcome` (`application-constraints.ts:1053`) is booked into `sprayDamage` at `crop-operations.ts:1699-1706`, but `observe-views.ts:2148-2161` already projects `hoeInjuryRisk`; the projection omits `operatorSkill` and the failed-tool injury at `crop-operations.ts:1673-1690` has no notice. Corrected scope, same Low severity.
+- F13-4: `initialStoneLoadForTexture` is called only at `scenario.ts:713`; `stoneLoad` writes exist only at `scenario.ts:713`, `zone-commit.ts:162` and `crop-operations.ts:1926,1935`. Confirmed.
+- NEW-01: `fieldForParcel` (`land-auctions.ts:51-70`) creates fields without `stoneLoad`; `stoneLoad` is optional with no default (`field-state.ts:184`); consumers coalesce to 0 (`crop-completion-harvest.ts:268,692`).
+- NEW-02: zoned weed/stone/mulch effects (`zone-commit.ts:129-165`) diverge from the completion path (`crop-operations.ts:1609-1709,1922-1986`) because `scheduler/index.ts:2389-2398` skips whole-field completion for zoned C-owned ops.
+- Gate 6's citation of `weedManagementAlerts` was corrected from `observe-alerts.ts:1404` (a potato/pumpkin handling-risk alert) to its definition at `observe-alerts.ts:2107`.
+
+Queries used: `grep stone_pick crop-operations.ts`; `grep weedSeedReturnShare|weedSeedBankEntryAfterControl|... application-constraints.ts`; `grep stoneLoad src/farmbench/engine`; `grep weedSeedBankEntryAfterControl src`; reads of `crop-operations.ts:1590-1729,1910-1999`, `zone-commit.ts:1-180`, `crop-completion-harvest.ts:255-329,680-724`, `observe-views.ts:2125-2179`, `observe-alerts.ts:1380-1419,2095-2154`, `soil-grading.ts:225-399`, `application-constraints.ts:895-1005,1040-1109,1735-1814`, `land-auctions.ts:40-160,300-429`, `field-state.ts:160-204`.
+
+Evidence-class summary: all enhancement-pass claims are source-verified; none are runtime-probed (no probe authorized), committed-artifact or historical. Not re-verified: multi-season seedbank trajectories, zone/completion interaction at runtime, and auction-field stone behaviour under an actual run.

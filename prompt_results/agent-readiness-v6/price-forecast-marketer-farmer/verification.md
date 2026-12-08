@@ -43,3 +43,28 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365
 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified all five original findings against current source (no runtime probe; setup unchanged).
+
+What was re-verified:
+
+- PFM-01: `info-economy.ts:1190-1214` and `marketing-plan.ts:345-358`. Confirmed.
+- PFM-02: `info-advice.ts:122-135`, `marketing-plan.ts:490`, `weather.ts:369-373` and
+  `weather.ts:585-598`. Confirmed but corrected: the frost branch is also regime-blind.
+- PFM-03: `info-value.ts:150-154` and `weather.ts:1783-1829`. Confirmed.
+- PFM-04: `marketing-plan.ts:256-328`. Confirmed.
+- PFM-05: `marketing-plan.ts:58-81`, `126-129`. Confirmed.
+
+What could not be re-verified: persona profitability and dispatcher acceptance (require a fixed-seed
+365-day run that was not authorized).
+
+Queries used in this pass: `dailyWeather|weatherForStateRead|weatherAdviceGround`,
+`createForecastSubmission|targetYearIndex|targetDay`, `horizonDays`, `cachedPriceResolver`,
+`forecastIntervalCoverageAllVariables`, `marketRhythmAlerts|fridgeExcursions`, plus direct reads of
+`marketing-plan.ts`, `market-rhythm.ts`, `info-advice.ts`, `info-value.ts`, `info-economy.ts` and
+`weather.ts`.
+
+Evidence-class summary for this pass: 6 findings source-verified (4 confirmed, 1 corrected,
+1 new); 0 committed-artifact; 0 runtime-probed; 0 historical used as proof.

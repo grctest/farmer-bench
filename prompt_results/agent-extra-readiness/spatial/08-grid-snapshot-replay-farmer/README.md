@@ -8,10 +8,22 @@ the lat CLI were not run).
 
 ## Overall verdict
 
-**Partially functional.** Commit, persisted read, checksum validation and a seeded replay
+**Partially functional** -> **Partially functional** (unchanged after re-verification).
+Commit, persisted read, checksum validation and a seeded replay
 resume that compares state hashes are all real. But the persisted record stores the full base
-rasters *and* per-layer deltas, so the delta encoding adds bytes instead of saving them, and
-the resume path never applies or validates those deltas.
+rasters *and* per-layer deltas, so the delta encoding adds bytes instead of saving them, the
+resume path never applies or validates those deltas, and the resume comparison cannot actually
+advance (see NEW-01).
+
+### Enhancement pass
+
+Re-verified against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new
+(`NEW-01`, Medium). No severity changed. Two material claims were corrected: the resume
+report never advances phases (its target is always the newest snapshot), and state-hash
+equality does not by itself cover the session grid world. Runtime not re-probed (seed 42,
+current ruleset, "standard diversified farm", 365 days recorded; no dispatcher probe
+authorized). See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
 ## Technical result
 
@@ -20,16 +32,21 @@ the resume path never applies or validates those deltas.
   `persistGridSnapshots` (`persistence/snapshot-storage.ts:103-105`).
 - `readLatestGridSnapshots` binds to the newest `state_snapshot`, orders by `field_id`, and
   rejects a `record_hash` mismatch (`persistence/grid-snapshots.ts:86-114`).
-- `replay --resume` restores the session, advances to the target tick, and compares the
-  resumed state hash with the uninterrupted snapshot hash (`cli/commands/replay.ts:203-274`).
+- `replay --resume` restores the session and compares the resumed state hash with the
+  uninterrupted snapshot hash (`cli/commands/replay.ts:203-274`) - but it does not advance:
+  `resumeAt` is the newest snapshot and `run.state` is that same snapshot, so the
+  `end_phase` loop runs zero phases; `--until-day` can only select an earlier snapshot,
+  which then makes `equal` false by construction (NEW-01).
 - `get_grid_status` exposes snapshot id, per-layer dirty chunk ids and live grid telemetry
   (`tools/registry/grid.ts`).
 
 ## Economic result
 
 Replay fidelity protects a run's evidence, not its profit. A bad restore could silently
-change harvest quality and therefore NAV, but the current base-raster restore plus state-hash
-comparison catches that at the run level.
+change harvest quality and therefore NAV, but the current base-raster restore does not
+directly guard the grid: `stateHash` covers `FarmState` only, while the rasters live in
+`session.gridWorld`, and the reported grid checksums are not asserted. A wrong grid is caught
+only indirectly, if it perturbs state before the compared tick.
 
 ## Documents
 

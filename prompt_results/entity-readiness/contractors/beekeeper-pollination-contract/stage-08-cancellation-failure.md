@@ -22,8 +22,11 @@
 - **Scheduler / Night:** cancelled contract never settles.
 - **Persisted state / invariants:** contract disappears; apiary seams valid.
 - **Observation / alert:** `CONTRACT_CANCELLED` payload names the colony IDs.
-- **Ledger / NAV:** deposit remains as a cash outflow and `custom_work` credit;
-  NAV effect not reversed.
+- **Ledger / NAV:** the 25% posting remains: `cash` debit and `custom_work`
+  credit (`registry-apiary-contracts.ts:490-509`). Corrected in the enhancement
+  pass: a `cash` debit increases the cash asset (`ledger.ts:371-373`), so this is
+  an advance received, not a cash outflow, and it is not reversed on cancel.
+  Canonical F100-03.
 - **Source symbols:** `manageApiaryContracts`, `POLLINATION_BOOKING_FEE_SHARE`.
 - **Evidence class:** source-verified; runtime not re-probed.
 

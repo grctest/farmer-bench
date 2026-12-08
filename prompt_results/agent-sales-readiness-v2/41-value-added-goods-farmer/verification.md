@@ -37,3 +37,23 @@
 ## Commands/queries used
 
 Read-only file reads and content searches over `src/farmbench` and `lat.md`. No bash, no test runner, no model provider, no lat CLI (per brief). Symbol searches were scoped to `src/farmbench` with `*.ts` include filters.
+
+## Enhancement pass
+
+Re-verified against current source on 2026-12-08; runtime not re-probed.
+
+| Claim | Query / read | Result |
+|---|---|---|
+| `finishedGoodPriceCentsPerKg` callers | content search for the symbol under `src/farmbench` | Four call sites / three files: markets.ts:159, :853; market-channels.ts:461; value-added-processing.ts:172 |
+| Pending-expiry `deadlineDay` | read observe-alerts.ts:1961-2026 | `deadlineDay` still day-of-year arithmetic (:2016), `daysToExpiry` absolute (:1973) |
+| Finished-good sale gate coverage | content search `finishedGoodSaleGate`, `EXPIRED_PRODUCT` | Five gate callers (markets.ts:203, market-channels.ts:810, markets-specialty.ts:967, community.ts:451, market-system.ts:1476) |
+| `sell_direct` finished-good settlement | read market-channels.ts:1052-1161; engine/markets.ts:782-949 | No processed_* market quote exists in a normal run -> `spotQuoteForLot` refuses -> `INVALID_SALE` (F41-3) |
+| Test scaffolding for the direct outlet | read tests/unit/tools/wave-a-value-added.test.ts:60-68, :165-172 | Test injects `processed_cheese` price; direct outlet pays book value, not register |
+| `sell_product` lot choice | read markets.ts:145-251, :838-886 | First matching lot in append order; no `lotId`; `sell_direct` does accept `lotId` (market-channels.ts:538-573) |
+| Rejection disclosures | read markets.ts:166-169, :203-214, :865-867 | `enablingTool` dropped on standing, contract-review and gate rejections |
+
+Grep/read queries used: `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate`, `EXPIRED_PRODUCT`, `processed_`, `pricesCents`, `marketBasePrices`, `deadlineDay`, `consumeInventoryQuantity`.
+
+Evidence-class summary for this pass: source-verified for all corrected/new claims; committed-artifact for the test that injects the processed market price; runtime-probed none (no probe authorized).
+
+What could not be re-verified: the realised cash delta of a direct finished-good sale (would require a dispatcher probe) and the 365-day terminal outcome.

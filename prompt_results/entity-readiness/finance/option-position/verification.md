@@ -29,3 +29,20 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none relied upon.
+
+## Enhancement pass
+
+Re-verified from current source (runtime still not re-probed; fixed setup unchanged):
+
+- OP-F1 reproduced: caller expiry read at `advanced-systems.ts:735-745`, ordering-only validation at `options.ts:206-234`, short premium credited at `advanced-systems.ts:813-829`, no reversal on expiry (`options.ts:431-443,473-498`).
+- OP-F2 reproduced: `get_options` (`advanced-systems.ts:186-251`) publishes no maintenance margin, call amount or next expiry; both Night margin-call paths still exist (`financial-lifecycle.ts:155-200`, `market-system.ts:1888-1929`).
+- OP-F3 reproduced: `floorPriceCentsPerUnit` stored at `options.ts:257-259`; only `structuredMarketingPayoffCents` (`:522-535`) reads a floor, from its argument.
+- OP-F4 reproduced: `financial-lifecycle.ts:81-85` (and `:166-168`) use truthiness fallback to strike.
+- OP-F5 reproduced: no reputation/default write in the option settlement or registry paths.
+- New: caller `positionId` collision (NEW-01) and long-exercise realized P&L omission (NEW-02), both source-verified.
+
+Queries used in this pass: `grep` for `floorPriceCentsPerUnit`, `recordDefaultReputation|adjustReputation`, `optionSettlementCashFlowCents|settleOptionPosition|shouldExerciseOption`, `optionMarginCallCents`; reads of `engine/options.ts`, `engine/financial-lifecycle.ts`, `engine/market-system.ts`, `tools/registry/advanced-systems.ts`, `lat.md/enterprise-economics.md` and the option test snippets (context only).
+
+What could not be re-verified: the live exploit magnitude on a dispatcher (not authorized), seed-42 option economics, second-year persistence and whether `close_position` accepts option ids. Those stay not re-probed.
+
+Enhancement evidence classes: source-verified for every original and new finding; no committed-artifact or runtime-probed claim was added.

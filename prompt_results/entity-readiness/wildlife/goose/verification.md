@@ -41,3 +41,13 @@
 | committed-artifact | 2 |
 | runtime-probed | 0 |
 | historical | prompt premise (0.4 cap, 0.25 baseline, active days 0-45) |
+
+## Enhancement pass
+
+- **Re-verified:** every finding's cited symbol and number against the current tree (no dispatcher probe; runtime still not re-probed).
+- **Direct reads:** `src/farmbench/engine/wildlife.ts` (whole file), `src/farmbench/tools/registry/wildlife.ts` (whole file), `src/farmbench/engine/pests.ts:1000-1059`, `src/farmbench/engine/agronomy.ts:960-1071,1600-1689`, `src/farmbench/engine/phenology.ts:690-778,930-976`, `src/farmbench/engine/community.ts:1060-1111,1250-1315,1415-1474`, `src/farmbench/engine/state/invariants-extra.ts:510-551`, `src/farmbench/engine/state/field-state.ts:200-239`, `src/farmbench/tools/registry.ts:260-399,440-619,735-789,905-943`, `src/farmbench/tools/input-schema-fallbacks.ts:80-121`.
+- **Grep queries:** `wildlifeFieldFactor|fieldPestQuality`; `cumulativeQuality`; `record_wildlife_observation`; `REQUIRED_TOOL_ARGS|requiredToolArgs|required.*alternative`; `scout_field|scoutingOwnerHours|ownerHoursError`; `wildlife` in `lat.md/`.
+- **Re-derived arithmetic:** `wildlifeExposureDaysForSpecies('goose') = min(120, 150) = 120`; band/window overlap = 120 positive days (31-150); `economicThresholdForSpecies('goose', bird_netting) = 0.270`, with `repellent` 0.132; one-day peak preventable share = 2,100 c/acre.
+- **Evidence-class summary:** all re-checked claims remain source-verified; committed-artifact claims unchanged; runtime-probed 0; historical prompt premises unchanged. Source arithmetic cannot prove dispatcher success or a working 365-day season.
+- **Could not verify:** dispatcher success, a full 365-day fixed-seed run, second-season persistence or netting profitability - no probe was authorized; runtime not re-probed.
+- **Stale references:** no finding line range had moved.

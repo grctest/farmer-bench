@@ -32,4 +32,4 @@ Goal: automatic fixed/grazing installments vs public `settle_crop_share`, exactl
 
 ## Result
 
-Settlement itself posts once and rejects caller-forged economics. Two accounting defects remain: NAV omits pending flex/crop-share rent (T-01) and the payable wall reports the scheduled nominal rather than the engine settlement (T-02).
+Settlement itself posts once and rejects caller-forged economics. Two accounting defects remain: NAV omits pending flex/crop-share rent (T-01) and the payable wall reports the scheduled nominal rather than the engine settlement (T-02). Enhancement pass: **NEW-01** adds a rent-timing leak - installments whose day passed before the lease was signed are never collected (a lease signed after day 215 pays no rent until next year), and `contractedLeaseRentCents` treats them as paid.

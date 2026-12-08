@@ -24,3 +24,7 @@ Index for the advisory-versus-authority test of herd-structure projections and m
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+
+## Enhancement pass
+
+Verdict unchanged (Fully functional for the tested property, with one Medium finding). Re-verified against current source: GPF-1 confirmed at `livestock-genetics.ts:322-326` (the tool supplies `inbreedingForPair` at `registry-livestock-depth.ts:1000-1001`), with an improved fix because the proposed `Math.max(...) ?? ...` leaves the ancestor coefficient unreachable. GPF-2 was invalidated: `registry-livestock-depth.ts:970-972` publishes `replacementTargetForHerd` fields, not `ReplacementPressureView.projectedHead`, and `replacementPressureView` has no caller in `src/farmbench`. No new findings. Counts: confirmed 1, corrected 0, invalidated 1, new 0.

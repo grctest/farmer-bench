@@ -4,7 +4,7 @@ Source-only audit of the single `freezing` value-added processing line. Fixed ev
 
 ## Verdict
 
-**Partially functional.**
+Partially functional -> **Partially functional** (unchanged after re-verification).
 
 - **Technical support: solid.** One registry entry, capital-posted NAV structure with an idempotence guard, real batch minting at 0.97 yield, Night spoilage at 180 days (exercisable within a season), gate parity at every outlet, NAV/persistence durability.
 - **Economic result: strongly positive at the register, not runtime-probed.** `sell_product` pays 1,500 ¢/kg against a processing cost of ~483 ¢/kg raw plus raw value, giving a very large margin. `sell_direct` is capped at book value (~518 ¢/kg at an illustrative raw value), and the processing tool redirects freezing output to `sell_direct`.
@@ -37,3 +37,9 @@ Source-only audit of the single `freezing` value-added processing line. Fixed ev
 ## Findings summary
 
 [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 6 Low (11 findings). Method and limits: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-derived from current source (no runtime probe). Original 11 findings: 11 confirmed, 0 corrected, 0 invalidated. New: 3 (NEW-01 Low labour unit, NEW-02 Medium alert outlet, NEW-03 Low status readout).
+
+Enhanced counts: Critical 0 - High 2 - Medium 4 - Low 8 (14 findings).

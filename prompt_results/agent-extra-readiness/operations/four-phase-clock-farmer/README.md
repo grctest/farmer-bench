@@ -47,4 +47,12 @@ Findings: [findings-and-fixes.md](findings-and-fixes.md). Verification detail:
 | Critical | 0 |
 | High | 0 |
 | Medium | 1 |
-| Low | 2 |
+| Low | 3 |
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**. All
+three findings were re-derived from current source; no dispatcher probe is authorized, so
+runtime remains **not re-probed**. Counts: **3 confirmed / 0 corrected / 0 invalidated / 1 new**
+(NEW-01, Low: the attempt-horizon guard is bypassable with `wake_in_days`, and the sleep clamp
+floors a clamped request at one day).

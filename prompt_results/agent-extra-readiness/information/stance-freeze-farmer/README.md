@@ -4,7 +4,9 @@ Audit of the narrow lens: **a prompt-only stance/conduct label changes fairness 
 
 ## Overall verdict
 
-**Partially functional.** The stance label is genuinely prompt-only and cannot reach tool payloads or settlement. However, the stance harness is not actually stance-driven: `runPersona` never passes a persona's stance into the session or prompt, and the separability report has no production caller that supplies it to the V1 fairness gate. The gate *can* consume it (`evaluateFairness`), but nothing in the production evidence path computes or supplies it.
+**Partially functional** (unchanged by the enhancement pass). The stance label is genuinely prompt-only and cannot reach tool payloads or settlement. However, the stance harness is not actually stance-driven: `runPersona` never passes a persona's stance into the session or prompt, and the separability report has no production caller that supplies it to the V1 fairness gate. The gate *can* consume it (`evaluateFairness`), but nothing in the production evidence path computes or supplies it.
+
+Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 0 new. All four findings still reproduce; fixes were refined (the persona harness is scripted, so stance must be exercised on the model-driven path, and the prompt hash already binds an applied stance). Runtime not re-probed.
 
 ## Technical vs economic result
 

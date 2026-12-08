@@ -7,6 +7,11 @@
 
 **Fixed evidence setup:** seed `42`, current ruleset, opening scenario `standard diversified farm`, horizon `365` days. Runtime behaviour is **not re-probed**; all findings are source-verified (or marked otherwise).
 
+## Enhancement pass
+- Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). The receipt -> advance -> pledge -> payoff -> release loop is still wired, but a new High finding shows several sale outlets settle pledged lots without the lien guard, so the "hard sale guard" is not yet universal.
+- Findings: 5 original (4 confirmed, 1 corrected, 0 invalidated, 0 superseded) + 3 new = 8.
+- Counts after enhancement: **0 Critical / 1 High / 3 Medium / 4 Low**.
+
 ## Documents
 - [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
 - [stage-2-eligibility-and-advance.md](stage-2-eligibility-and-advance.md)
@@ -15,5 +20,5 @@
 - [stage-5-payoff-and-release.md](stage-5-payoff-and-release.md)
 - [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md)
 - [stage-7-settlement-nav-and-failure-modes.md](stage-7-settlement-nav-and-failure-modes.md)
-- [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 0 High / 2 Medium / 3 Low
+- [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical / 1 High / 3 Medium / 4 Low (after the enhancement pass)
 - [verification.md](verification.md)

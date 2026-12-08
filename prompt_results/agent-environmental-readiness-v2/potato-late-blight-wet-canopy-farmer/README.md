@@ -7,10 +7,17 @@ is broken, and how to fix it.
 
 ## Overall verdict: Partially functional
 
+Enhancement pass: original verdict `Partially functional` -> enhanced verdict
+`Partially functional` (unchanged; the intervention feedback gap is still
+source-verified). Counts after re-verification: confirmed 4, corrected 1,
+invalidated 0, new 2.
+
 The pressure → quality → grade chain is live and source-verified. The weakest
 links are (a) intervention does not change persisted blight pressure, only the
 harvest timing multiplier, and (b) there is no paired fixed-seed counterfactual
-harness to prove the profit claim.
+for this lens (the generic lens harness at
+`runner/lifecycle-drivers-environmental.ts:1611` has no potato-blight entry) to
+prove the profit claim.
 
 - Technical result: pressure is computed nightly from seeded weather and
   rotation memory, persisted on the field, applied to stand quality, re-read at
@@ -33,7 +40,7 @@ harness to prove the profit claim.
 ## Findings
 
 See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0,
-High 1, Medium 2, Low 2.
+High 1, Medium 3, Low 3 (after the enhancement pass).
 
 ## Evidence setup
 

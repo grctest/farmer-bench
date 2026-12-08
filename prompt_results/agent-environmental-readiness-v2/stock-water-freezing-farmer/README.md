@@ -30,3 +30,9 @@ tick, and the trough heater mutates both the ops seam and herd water quality. Bu
 the agent-facing control loop has dead ends: ice-breaking charges without thawing,
 `thaw` cannot clear a stock-water outage, rotation cannot see a forecast freeze,
 and no proactive frozen-water alert fires before intake drops.
+
+Original verdict -> enhanced verdict: **Partial -> Partial** (unchanged).
+
+### Enhancement pass
+
+Re-verified against current source: 12 findings confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Medium: the trough check drops `clear`/`frozenFraction` from its result and is silent when ice-breaking cannot be paid). No runtime probe; runtime not re-probed.

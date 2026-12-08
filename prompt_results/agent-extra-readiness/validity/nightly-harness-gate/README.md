@@ -36,6 +36,13 @@ drivers only, and never compares its artifact to a committed baseline.
 
 Not assessed. No 365-day season executed. **Runtime: not re-probed.**
 
+## Enhancement pass
+
+Verdict `Partially functional -> Partially functional` (unchanged). Counts: 3
+confirmed, 1 corrected, 0 invalidated, 0 new. NHG-04 was corrected:
+`evaluateNightly` compares `blocked`/`baselinePass` as well as counts; the
+`seedSetHash` gap remains.
+
 ## Evidence setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days (shared brief). Source-verified

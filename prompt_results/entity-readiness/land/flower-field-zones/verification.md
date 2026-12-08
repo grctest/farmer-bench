@@ -56,3 +56,33 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon
 
 source-verified: all findings. committed-artifact: none. runtime-probed: none.
 historical: the prompt's "no flower support" premise and caveats F-07/F-08.
+
+## Enhancement pass
+
+All four findings re-derived from current source; runtime still not re-probed.
+
+- F-01 confirmed: `crop-zones.ts:1046-1047,1131`, `phenology.ts:314` (year-
+  normalized cycle), `invariants.ts:1270-1273`. Fix improved: the year alone is
+  not unique after a same-year replant; add the day or a persisted sequence.
+- F-02 confirmed: `crop-zones.ts:136-152,155-171` still have no
+  `cut_flowers`/`sunflower_flowers` rows; fallback at `:504-505`.
+- F-03 confirmed: `crop-zones.ts:1165-1204` advances only the targeted zone.
+- F-04 confirmed: `crop-zones.ts:544` still defaults to `'bu'`; live commit
+  supplies the catalog unit (`crop-zone-commit.ts:370-377`).
+- NEW-01: repeat-cut zone rows (one per cut) fill the four-slot
+  `priorCropHistory` (`crop-zones.ts:1168-1173,1219-1236`) and the mirror keeps
+  only the first row per crop-year, replacing the zone series
+  (`field-history.ts:593-628`); the `hasHistoryRecordForCropYear` guard that
+  exists for exactly this purpose (`field-history.ts:37-53`) is not used on the
+  zone path.
+- Could not verify: per-zone weather without averaging, the queued zone-cut
+  activation path, and any per-zone flower margin (no probe).
+- Queries used this pass: grep tool for `appendZoneHistory`,
+  `hasHistoryRecordForCropYear`, `withFieldZoneHistories`,
+  `zoneHistoryContributionsFromZones`, `flowerCutCycleForYear`,
+  `assertFlowerCutRolloverReplay`, `ZONE_GDD_TARGETS`, `ZONE_GDD_BASE_C`,
+  `priorCropHistory`, `yieldUnit`; reads of `crop-zones.ts`,
+  `crop-zone-commit.ts`, `field-history.ts`, `phenology.ts`,
+  `crop-valuation.ts`, `invariants.ts`.
+- Evidence-class summary of this pass: source-verified 5 (4 confirmed + 1 new);
+  runtime-probed 0; committed-artifact 0; historical 0.

@@ -36,3 +36,12 @@ bun run dev -- --seed 1
 # log floweringHotDays and tMaxC per day; compare harvested yield of
 # an early vs late planting of the same crop
 ```
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` with read/grep only (no bash, no runtime):
+
+- Queries: grep `floweringHeatGroup|FLOWERING_HEAT_RULES|floweringHeatFactor|floweringHeatYieldFactor`, `HEAT_DOME_REQUIRED_HOT_DAYS|heatDomeTriggerC|HEAT_DOME_TRIGGER_TEMP_C`, `shatterLossFactor`, `shatter`; reads of `agronomy.ts:1770-1839,1890-1959,1995-2039`, `crop-zones.ts:1470-1514`, `timing-curves.ts:260-309,620-739`, `crop-completion-harvest.ts:570-619`, `calibrated-weather.ts:315-362`.
+- Re-verified: F-01, F-03, F-05, F-06; F-02 mechanism confirmed, seed reachability not runtime-probed; F-04 corrected (crop-specific canola/dry-bean shatter curves and alerts now exist).
+- Could not be re-verified dynamically: whether seed 1 crosses the flowering heat threshold (F-02) and the magnitude of heat/shatter losses; runtime not re-probed (fixed setup if mentioned: seed 42, current ruleset, "standard diversified farm", 365 days - the report's seed 1 scenario was not re-run).
+- Evidence classes: all enhancement-pass claims are source-verified with file:line; none are runtime-probed.

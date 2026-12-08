@@ -3,11 +3,11 @@
 Ranked Critical / High / Medium / Low. Evidence classes: source-verified,
 committed-artifact, runtime-probed, historical. No runtime probe was run.
 
-Counts: Critical 0, High 0, Medium 1, Low 1.
+Counts: Critical 0, High 0, Medium 1, Low 1. Enhancement pass: unchanged (1 confirmed, 1 corrected, 0 new).
 
 ---
 
-## F-ID-01 — Hub uniqueness sweep omits extended id collections that mint from `array.length + 1`
+## F-ID-01 (Medium, scope corrected) — Hub uniqueness sweep omits extended id collections that mint from `array.length + 1`
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -34,6 +34,25 @@ Counts: Critical 0, High 0, Medium 1, Low 1.
   only caught if the relevant per-domain validator happens to assert
   uniqueness. The prompt explicitly targets cross-pivot recycled ids, distinct
   from the already-fixed same-tick notice base.
+- **Re-verified:** `src/farmbench/engine/state/invariants.ts:1253-1340`
+  (sweep list unchanged) and `:1404-1408` (`assertUnique` message)
+  (source-verified); every listed minting site still matches the current tree.
+- **Corrected scope (enhancement):** additional `length + 1` id minting sites
+  not in the original list: `src/farmbench/engine/compliance.ts:920`
+  (`VIOL-<year>-<day>-<violations.length + 1>`),
+  `src/farmbench/engine/nutrient-timing.ts:578`
+  (mixing-pad spill record from `spills.length + 1`),
+  `src/farmbench/engine/operations-log.ts:225-230` (`LOG-...` suffix seeded from
+  `log.length + 1`, though it loops until free within the log).
+  `src/farmbench/engine/effects.ts:171` also mints `NOTICE-...` from
+  `notices.length + 1`, but notices are swept, so a collision there fails loudly
+  rather than persisting (source-verified by grep `\.length \+ 1`).
+- **Cross-collection note:** the sweep is also per collection, not across
+  collections (stage 6). A generic `{name, ids}` registry proposed below should
+  assert both within-collection and cross-collection uniqueness, since
+  multi-collection resolvers such as `resolveCollateralValueCents`
+  (`src/farmbench/engine/lender.ts:709-743`) accept a bare id and search
+  machines, structures and lots in order.
 - **Exact fix:** add a generic uniqueness assertion over every id-bearing
   extended collection (or a registry of `{name, ids}` accessors) to
   `assertUniqueIds`, and replace `array.length + 1` minting with
@@ -62,9 +81,28 @@ Counts: Critical 0, High 0, Medium 1, Low 1.
   caller-supplied list. The pond id base is `POND-<year>-<ponds.length + 1>`, so
   it is safe against structures and ponds but not against any other collection
   (including notices) that might already hold the same string.
+- **Re-verified:** `src/farmbench/core/ids.ts:134-143` (`uniqueId`),
+  `:198-203` (`uniqueNoticeId`), `src/farmbench/engine/animal-enterprises.ts:1176-1180`
+  (pond id against `[...state.structures, ...ponds]`) (source-verified).
+- **Improved fix:** `nextSequenceAfter(prefix, taken, highWater)` only avoids
+  recycling when a persisted high-water is supplied (`ids.ts:226-242`); there is
+  no pond high-water field in `extendedSystems` today, so the fix also needs a
+  persisted `pondHighWater` (written with the pond, like
+  `apiaryColonyHighWater`). Without it, pruning every pond reuses `POND-...-1`.
+  Regression: create two ponds, remove both, create a third - its id must differ
+  from the first two.
 - **Exact fix:** rename to `uniqueAgainst` (or call `uniqueId` directly) and use
   `nextSequenceAfter('POND', ponds, pondHighWater)` for the pond id; if pond ids
   share a namespace with notices, pass the union of the relevant lists.
 - **Positive regression:** a pond created after a pond removal gets a new id.
 - **Negative regression:** forcing the base to equal an existing notice id must
   yield a suffixed id or be rejected.
+
+## Enhancement pass summary
+
+| Finding | Original | Disposition |
+| --- | --- | --- |
+| F-ID-01 | Medium | Corrected (extra minting sites; cross-collection note added to the fix) |
+| F-ID-02 | Low | Confirmed; fix improved (needs a persisted pond high-water) |
+
+Counts: 1 confirmed / 1 corrected / 0 invalidated / 0 new. No separate NEW finding was raised because the remaining observations (cross-collection sweep, notice-path callers) are already documented in stage 6 and folded into F-ID-01/F-ID-02. Runtime not re-probed.

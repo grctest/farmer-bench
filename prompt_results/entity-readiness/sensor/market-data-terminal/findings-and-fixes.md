@@ -28,6 +28,8 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: 40 expired terminals/devices then one purchase -> succeeds.
   - Negative: 40 active devices then one purchase -> `LIMIT_REACHED`.
+- Re-verified: the `MAX_SENSORS` check counts `(info.sensors ?? []).length` without the expiry filter (`info-economy.ts:343-349`), while expiry is only inspected by `activeSensors` (`info-sensors.ts:156-169`) (source-verified).
+- Fix collision: WST-13/RG-11 fix the un-expiring `state.sensors` mirror; this one fixes the `info.sensors` budget. Land both in the shared sensor owner with one expiry predicate.
 
 ## MT-02 - `state.sensors` never expires
 
@@ -40,6 +42,8 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: after 1825 days the terminal's NAV contribution is 0.
   - Negative: the day after purchase it is still 12000.
+- Re-verified: `toSensorState` `info-records.ts:39-50` (`active: true`), `sensorCapitalCents` `scoring.ts:234-240` (line moved from `231-239`) (source-verified).
+- Fix collision: same root cause as WST-13 and RG-11; one fix in the shared sensor owner.
 
 ## MT-03 - Fragile residual remap
 
@@ -53,6 +57,7 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: a second `imagery`-kind device cannot inherit the terminal's 12000 residual.
   - Negative: the terminal still scores 12000.
+- Re-verified: `info-records.ts:34-35` maps `market_terminal` to public kind `imagery`; `sensorResidualCents` maps `imagery` back to `market_terminal` (`info-sensors.ts:254-266`, line `261`) (source-verified). The fix is valid: key residual off `sensor.sensorId` (persisted at `info-records.ts:41`).
 
 ## MT-04 - Alias drift
 
@@ -64,6 +69,8 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: `buy_sensor({ sensor_id: 'market_terminal' })` succeeds.
   - Negative: `buy_sensor({ sensorId: 'nope' })` returns `UNKNOWN_ID`.
+- Re-verified: `info-economy.ts:281` reads `sensor`, `sensor_id` or `sensorId`; `TOOL_ARG_ALIASES` (`registry-types.ts:274-351`) has no `sensor`/`sensor_id` key (source-verified).
+- Fix collision: same alias gap as WST-15 and RG-14; fix the alias table once.
 
 ## MT-05 - Price-topic-only benefit
 
@@ -77,6 +84,7 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: a `basis` read with a terminal shows `marketSensorMultiplier < 1`.
   - Negative: a `weather` read is unaffected by the terminal.
+- Re-verified: `info-advice.ts:543-548` applies `weatherSensorMultiplier` for weather and `marketSensorMultiplier` only when `topic === 'price'`, otherwise 1 (source-verified).
 
 ## MT-06 - `quantity > 1` bypass
 
@@ -88,6 +96,8 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: `quantity: 2` with a terminal already installed -> `DUPLICATE_SENSOR`.
   - Negative: a first `quantity: 1` still succeeds.
+- Re-verified: one duplicate guard (`info-economy.ts:329-342`) then the `Array.from({length: quantity})` install loop (`:367-374`); `sensorNoiseMultiplier` dedupes (`info-sensors.ts:196-199`), `moistureNoiseMultiplier` does not (`sensor-irrigation.ts:162-193`) (source-verified).
+- Fix collision: same root cause as WST-14 and RG-12; one fix, one test.
 
 ## MT-07 - Missing from realism catalog
 
@@ -100,6 +110,7 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: every engine sensor id exists in the realism catalog with the same price.
   - Negative: an unknown id is still rejected.
+- Re-verified: `src/farmbench/catalog/data/sensors/sensors.json` contains only `soil_moisture_probe`, `farm_weather_station` and `yield_monitor`; it also disagrees on prices (e.g. weather station 180000 vs 65000 in `SENSOR_CATALOG`, `info-sensors.ts:72-82`). `loadSensorCatalog` has no consumer in `src/farmbench` (only `api-manifest.json:704`) (source-verified).
 
 ## MT-08 - Stale `buildDayPrompt` reference
 
@@ -112,3 +123,20 @@ farm-wide, feeds price-advice noise, and is NAV-neutral.
 - Regression scenarios:
   - Positive: a doc grep for `buildDayPrompt` + sensor returns no claim.
   - Negative: `get_sensors` still returns the catalogue.
+- Re-verified: `buildDayPrompt` is defined at `providers/prompt.ts:492` and the file contains no sensor reference; the sensor view reaches the agent through `get_sensors`/`get_advice` (source-verified).
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| MT-01 | **Confirmed** - `info-economy.ts:343-349`, `info-sensors.ts:156-169`. |
+| MT-02 | **Confirmed** - `scoring.ts:234-240` (line range corrected); same root cause as WST-13/RG-11. |
+| MT-03 | **Confirmed** - `info-records.ts:34-35`, `info-sensors.ts:261`. |
+| MT-04 | **Confirmed** - same alias gap as WST-15/RG-14. |
+| MT-05 | **Confirmed** - `info-advice.ts:543-548`. |
+| MT-06 | **Confirmed** - same root cause as WST-14/RG-12. |
+| MT-07 | **Confirmed** - catalog also disagrees on prices; `loadSensorCatalog` has no engine consumer. |
+| MT-08 | **Confirmed** - `providers/prompt.ts:492` has no sensor reference. |
+
+Counts: confirmed 8 · corrected 0 · invalidated 0 · new 0. Runtime not re-probed; all dispositions
+are source-verified.

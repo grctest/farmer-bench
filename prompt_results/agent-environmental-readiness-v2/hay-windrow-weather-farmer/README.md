@@ -11,6 +11,15 @@ Cut moisture is weather-derived, the Night pass really cures windrows and spoils
 - Technical result: the forage stream is real and settles feed, inventory and losses.
 - Economic result: spoilage, combustion and emergency feed post real cash/loss; the season-level delta was not re-probed.
 
+## Enhancement pass (enh-006)
+
+Verdict: **Partially functional -> Partially functional** (unchanged). All four
+findings were re-derived in current source and hold. Two new Low findings were
+added: Night spoilage pro-rates the inventory lot value with no ledger loss
+posting (unlike combustion), and no `forageAlerts` entry carries an
+`enablingTool`. Counts: 4 confirmed, 0 corrected, 0 invalidated, 2 new. Runtime
+not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+
 ## Stage documents
 
 1. [Orientation](stage-1-orientation.md)

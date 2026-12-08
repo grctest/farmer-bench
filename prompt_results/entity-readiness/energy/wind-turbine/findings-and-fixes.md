@@ -24,6 +24,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 
 **Negative regression:** `gridUp:true` → 8,000¢ posted once, meter zeroed, second call `NO_POWER_EXPORT`.
 
+Re-verified: `power-system.ts:624`; `powerAvailable` 215-224 (source-verified). Same canonical issue as PE-01/EN-SOL-01.
+
 ---
 
 ## EN-WIN-02
@@ -45,6 +47,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 **Positive regression:** Revenue is non-decreasing across condition factors 0, 0.001, 0.01, 1.
 
 **Negative regression:** A strong wind year still earns `contractedKwh × 8` above the floor.
+
+Re-verified: `diversified-enterprises.ts:820-828` (source-verified). 1 acre wind at zero generation pays a 64,000¢ floor; a tiny positive generation pays ≈32,000¢ or 0.
 
 ---
 
@@ -68,6 +72,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 
 **Negative regression:** Empty field still converts.
 
+Re-verified: `diversified-enterprises.ts:583-592` (source-verified); other builders already use `FIELD_OCCUPIED` (`perennial-blocks.ts:353`, `transplants.ts:385`).
+
 ---
 
 ## EN-WIN-04
@@ -89,6 +95,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 **Positive regression:** Status before settlement shows regime kind and applied wind multiplier.
 
 **Negative regression:** After settlement, `lastSettledWindMultiplier` still equals the clamp of the computed resource multiplier.
+
+Re-verified: `get_power_status` (`operations.ts:858-889`) has no wind fields; `energySiteStatus` (`diversification.ts:477-505`) exposes only today's `windMs` and the post-settlement `lastSettledWindMultiplier` (source-verified). See NEW-01 for the split regime authority behind the applied multiplier.
 
 ---
 
@@ -112,6 +120,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 
 **Negative regression:** Settled site → no alert.
 
+Re-verified: `settleEnergyContracts` has no caller outside `tools/registry/diversification.ts`; no energy/export deadline in `observe-alerts.ts` (source-verified).
+
 ---
 
 ## EN-WIN-06
@@ -133,6 +143,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 **Positive regression:** Helper equals `computeNav(after) − computeNav(before)`.
 
 **Negative regression:** Condition damage lowers both consistently.
+
+Re-verified: `energyNavDeltaCentsPerAcre` (`diversified-enterprises.ts:384-400`) (source-verified). 1 acre wind: 840,000 + 160,000 − 1,400,000 − 140,000 = −540,000¢ versus a real NAV change of −700,000¢.
 
 ---
 
@@ -156,6 +168,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 
 **Negative regression:** A normal settled state passes.
 
+Re-verified: `invariants-extra.ts:350-363` (source-verified); `assertDiversifiedState` 284-287 bounds `lastSettledWindMultiplier` but no `PowerState` meter field.
+
 ---
 
 ## EN-WIN-08
@@ -177,6 +191,8 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 **Positive regression:** Empty farm → no slice.
 
 **Negative regression:** Metered farm → slice with the correct quote.
+
+Re-verified: `observe-views.ts:1267-1277`; `digesterNavDeltaCents()` constant 200,000 (`diversified-enterprises.ts:927-933`); `profit-opportunities.ts:941-945` (source-verified).
 
 ---
 
@@ -200,6 +216,10 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 
 **Negative regression:** Zero-condition site credits nothing; payable discharged once.
 
+Re-verified: `diversification.ts:699-772` (energy, no proceeds) versus `:773-865` (digester, proceeds at `:780-819`) (source-verified).
+
+**Improved fix:** Do not copy `diversifiedDisposalProceedsCents` unchanged - it double-applies condition (`diversified-enterprises.ts:419-431` times `machinery.ts:521-533`; canonical write-up in solar-array NEW-01). Use `structure.resaleValueCents` directly. Otherwise a half-condition site would credit 15% of capital instead of 30%.
+
 ---
 
 ## EN-WIN-10
@@ -221,3 +241,47 @@ Source-verified unless noted. No runtime confirmation. Findings EN-WIN-01, -02, 
 **Positive regression:** Partial conversion leaves the rest plantable (or is refused).
 
 **Negative regression:** Full-field conversion unchanged.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01
+
+**Title:** Two regime-weather authorities disagree: the legacy path omits the heat wind multiplier, and the persisted path rescales the published multipliers by regime severity.
+
+**Severity:** Medium.
+
+**Evidence class:** source-verified.
+
+**Exact location:** `src/farmbench/engine/weather.ts#applyClimateRegime` (1309-1354; heat branch 1337-1343 has no `windMs` line), `#applyClimateRegimeState` (1871-1925; `appliedWind = 1 + ((regime.windMultiplier ?? 1) − 1) × severity` at 1889), `#REGIME_SOLAR_WIND` (2028-2040; heat wind 0.9), `#resolveWeatherForDay` (1952-1977; path chosen by `state.climate?.regime === undefined`), regime severity roll 0.6-1.0 (1168-1172).
+
+**What current source actually does:** When `state.climate.regime` is absent, `applyClimateRegime` applies hardcoded exact multipliers but never applies the heat wind factor (0.9). When a regime is persisted, `applyClimateRegimeState` applies the table values scaled by severity, so a heat regime at severity 0.8 yields 0.92, not the published 0.9, and a drought yields 1.04, not 1.05. The same wind input therefore produces different generation depending on whether a climate record exists.
+
+**Why it matters:** The published multiplier table is not the authority for what runs, and the agent cannot predict the season multiplier from status. This is the mechanism behind the WI-02 observability caveat (EN-WIN-04).
+
+**Fix:** Collapse both callers onto one authority: always call `applyClimateRegimeState` with a kind-derived default regime record when none is persisted, and publish the resolved `solarMultiplier`/`windMultiplier` (and severity) in `get_enterprise_status.energyWeather` or `get_power_status`. Add a table test that each kind produces its published nominal multiplier at severity 1 on both paths.
+
+**Positive regression scenario:** With no persisted regime and resolved kind `heat`, `windMs` equals `dailyWeather.windMs × 0.9` (currently ×1).
+
+**Negative regression scenario:** A `neutral` regime leaves `windMs` unchanged on both paths, and a persisted wet regime at severity 1 still applies 1.2.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| EN-WIN-01 | High | Confirmed - `power-system.ts:624`, `powerAvailable` 215-224 |
+| EN-WIN-02 | Medium | Confirmed - `diversified-enterprises.ts:820-828` |
+| EN-WIN-03 | Medium | Confirmed - `diversified-enterprises.ts:583-592` |
+| EN-WIN-04 | Medium | Confirmed - regime multiplier not disclosed (`operations.ts:858-889`, `diversification.ts:477-505`); see NEW-01 |
+| EN-WIN-05 | Medium | Confirmed - no Night caller; no deadline alert |
+| EN-WIN-06 | Low | Confirmed - `energyNavDeltaCentsPerAcre` 384-400 |
+| EN-WIN-07 | Low | Confirmed - `invariants-extra.ts:350-363` |
+| EN-WIN-08 | Low | Confirmed - `observe-views.ts:1267-1277`, `profit-opportunities.ts:941-945` |
+| EN-WIN-09 | Medium | Confirmed - `diversification.ts:699-772` vs `:773-865`; fix improved |
+| EN-WIN-10 | Medium | Confirmed - quote 186-190 vs field write 660-668 |
+| NEW-01 | Medium | New - split regime authority (legacy vs persisted path) |
+
+Counts: 10 confirmed / 0 corrected / 0 invalidated / 1 new. Fix assessments: EN-WIN-09 needs improvement (the shared proceeds helper double-applies condition); all others are valid as written, but EN-WIN-01 is the same canonical fix as PE-01/EN-SOL-01 and must land once in `power-system.ts`. No runtime probe was performed; all dispositions are source-verified.

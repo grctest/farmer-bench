@@ -7,9 +7,16 @@ current ruleset, opening scenario "standard diversified farm", horizon 365 days.
 
 ## Overall verdict
 
-**Fully functional.** The cell → zone → field → NAV chain is live and acreage-weighted. One
+**Fully functional -> Fully functional (re-verified).** The cell → zone → field → NAV chain is live and acreage-weighted. One
 published helper (`qDayForCell`) has no live caller and one observability global is not
 session-scoped; neither breaks the rollup.
+
+## Enhancement pass
+
+Re-verified against current source: 2 confirmed, 0 corrected, 0 invalidated, 1 new finding
+(NEW-01: the per-operation progress rollup is normalized over participating zones only, so a
+small worked zone can report 100%). See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 ## Technical result
 

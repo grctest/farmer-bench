@@ -11,7 +11,11 @@ tool-boundary and seed-disclosure checks that can fail a release?
 
 ## Overall verdict
 
-**Partially functional.** The tool-boundary measurement is now live and
+**Partially functional -> Partially functional** (unchanged; all three original findings re-confirmed, one Low added).
+
+> **Enhancement pass:** 3 original findings re-verified: 3 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Low). The measured boundary and V9 verifier chain still hold; the secret scan is still unfed on the release path and V12 is still non-mandatory.
+
+The tool-boundary measurement is now live and
 fail-closed: `capabilityEnforcementReport` derives `declaredToolsOnly` from
 `measureToolBoundary` over the real registry and ignores any supplied boolean,
 V9 requires an independent verifier, and the release path supplies one via

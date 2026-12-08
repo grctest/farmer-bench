@@ -48,3 +48,37 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (read/grep only, no runtime):
+
+- `src/farmbench/engine/work-windows.ts` in full: constants `:13-18`, `workWindowForDay`
+  `:94-121`, `enableWorkWindows` `:127-141`, `advanceWorkWindowNight` `:148-186`,
+  `assessWorkWindow` `:189-297`, `workWindowGate` `:304-329`,
+  `workWindowOperationForOrder`/`workWindowGateForOrder` `:331-354`, `workWindowAlerts`
+  `:374-408`.
+- Consumers: `src/farmbench/engine/scheduler/index.ts:564-594` (observed conditions),
+  `:607-619` (dispatch gate), `:1636-1670` and `:1740-1770` (resume), `src/farmbench/engine/scheduler/carry-over.ts:640-697`,
+  `src/farmbench/engine/labor-system.ts:505-509` (Night cache), `:543-547` (night-work gate),
+  `src/farmbench/tools/registry/work-windows.ts:42-59`,
+  `src/farmbench/tools/registry-work-orders.ts:653-669`,
+  `src/farmbench/tools/registry/field-work.ts:170-202`,
+  `src/farmbench/engine/observe-views.ts:3417-3418`.
+- RNG streams: `src/farmbench/core/rng.ts:96-104` (`uniform`), `:307-322`
+  (`bernoulli` uses the `${stream}/bernoulli` sub-stream, so smoke and lightning are
+  independent draws - checked and not a defect).
+- Event bump: `src/farmbench/engine/events.ts:995-1010`.
+- Design docs: `lat.md/weather.md` (Work windows), `lat.md/environmental-systems.md` via
+  scoped grep.
+
+Queries used (grep tool, scoped to `src/farmbench` or `lat.md`): `workWindowGateForOrder`,
+`enableWorkWindows`, `strictResumeObservedEnabled`, `workWindowForDay`, `smokeIndex`,
+`restartResume`-adjacent reads of `carry-over.ts:620-709`, `workWindow|smoke|lightning` in
+`lat.md/weather.md`.
+
+What could not be re-verified: the realized 365-day P&L difference and the exact annual share of
+smoke-closed days under a fixed seed (runtime not re-probed; no dispatcher probe authorized).
+
+Evidence-class summary: all material enhancement claims source-verified with file:line; no
+committed-artifact, runtime-probed or historical claims added.

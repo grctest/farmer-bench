@@ -15,9 +15,9 @@ Trace `WELFARE_MINIMUM_STANDARD`; is falling below it enforced on delivery?
 
 ## Trace
 
-Below 50 the processor gate rejects the load and the health path flags a welfare cull reason.
-The direct product sale applies the sub-50 discount but does not refuse, so "minimum standard"
-is a hard gate at delivery, not at every outlet.
+Below 50 the processor gate rejects the load and the pickup outcome flags a welfare refusal
+risk. The direct product sale applies the sub-50 discount but does not refuse, so "minimum
+standard" is a hard gate at delivery outlets, not at every outlet.
 
 ## Verdict
 

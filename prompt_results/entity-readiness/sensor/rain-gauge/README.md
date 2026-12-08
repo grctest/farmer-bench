@@ -27,3 +27,11 @@ Stage documents:
 Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
 Finding counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+Counts: confirmed 6 · corrected 0 · invalidated 0 · new 0 (RG-10..RG-15 re-derived from current
+source). RG-11/RG-12/RG-14 share root causes with WST-13/WST-14/WST-15 and MT-02/MT-06/MT-04 - fix
+once in the shared sensor owner.

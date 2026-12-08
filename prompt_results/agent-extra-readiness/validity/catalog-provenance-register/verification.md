@@ -47,3 +47,20 @@
 | No catalog-to-register coverage check | source-verified (exhaustive rg + call-site reads) |
 | Untagged constant not blocked | source-verified (negative-space argument) |
 | Season report provenance drift check | source-verified (`reports.ts:331`) |
+
+## Enhancement pass
+
+Re-derived every material claim from current source with read/grep only (no bash, no runtime).
+
+Re-verified:
+- `buildCatalogBundle` register checks: `src/farmbench/catalog/loader.ts:339-348`; provenance hash `:329-335`; bundle hash `:401-436`.
+- `assertProvisionalCoverage`: `provisional.ts:965-975`; sole non-test caller `scripts/calibration-report.ts:1264`.
+- Dead register-evidence assertions: `source-register.ts:1742, 1784` (zero callers).
+- Season report provenance: `reports.ts:198, 316-335`; season CLI passes no validity: `season/cli.ts:275`.
+- Observation opt-in: `tools/registry/observe.ts:322-346`.
+
+Corrected: none. New: NEW-01 - `evidenceStatusFor` maps an unknown constant to `'provisional'` (`evidence-status.ts:50-52`).
+
+Could not re-verify: any runtime catalog build or 365-day season (no dispatcher probe authorized); runtime not re-probed.
+
+Evidence classes: source-verified 6 (CPR-01..05, NEW-01); committed-artifact 0; runtime-probed 0; historical 0.

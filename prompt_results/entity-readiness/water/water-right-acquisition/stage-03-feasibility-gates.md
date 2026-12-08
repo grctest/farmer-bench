@@ -7,6 +7,7 @@
 | Gate | Condition | Code | Symbol (file:line) | Evidence |
 |---|---|---|---|---|
 | Parcel capability | `irrigation_pivot`/`home_yard` | → `NO_WATER_RIGHT` if unsupported | `engine/water-rights.ts:108`, `:196` | source-verified |
+| Purchased right | an existing right short-circuits the capability check | (bypasses gate; NEW-01) | `engine/water-rights.ts:194-198`; `tools/registry/water.ts:252-274` | source-verified |
 | Free legacy | supported parcel, no right → synthesized 25 ML/3,000 LPM | (bypasses gate) | `engine/water-rights.ts:139`, `:154`, `:197` | source-verified |
 | Burst | live stamp | `PIPE_BURST_ACTIVE` (+ tool) | `engine/water-rights.ts:655`, `:1093` | source-verified |
 | No right | undefined resolution | `NO_WATER_RIGHT` | `engine/water-rights.ts:678` | source-verified |

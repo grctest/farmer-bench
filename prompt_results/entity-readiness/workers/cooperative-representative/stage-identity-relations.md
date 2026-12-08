@@ -29,4 +29,4 @@
   (`reputation.ts:38-40,483-491`), so `get_reputation` exposes the co-op key from opening.
 - `COOP_PREMIUM_MIN_NEIGHBOUR_STANDING = 65` is exported and reported but the eligibility test is the
   band comparison, not the constant (`registry/community.ts:127,665-667,836`). The two agree today
-  (friendly starts at 65) but the constant is not the authority - see finding COOP-L2.
+  (friendly starts at 65) but the constant is not the authority - see finding COOP-L1.

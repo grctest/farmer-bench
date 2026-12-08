@@ -14,9 +14,18 @@ Evidence labels used below: `source-verified`, `committed-artifact`, `runtime-pr
 
 ## Overall verdict
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**
+(no change; every finding was re-verified in current source).
+
 **Partially functional.**
 
 The Night shrink path is live and the lot value/ledger/NAV chain is coherent, but the staged-grain control loop is incomplete: there is no staged-lot cover state or covering tool, the uncovered and vermin multipliers are unconditional, a staged wet lot bypasses wet-bin spoilage, and wet-bin loss is priced for one hour per Night rather than the elapsed hours. The covered counterfactual therefore cannot be run.
+
+## Enhancement pass
+
+Re-verified all 5 original findings against current source: 5 confirmed, 0 corrected,
+0 invalidated, 0 new. Evidence is source-verified only; no runtime was re-probed.
+See `verification.md` and `findings-and-fixes.md`.
 
 ## Technical vs economic result
 

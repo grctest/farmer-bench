@@ -22,6 +22,6 @@ Starter purchase -> feed/water/bedding/vet/chores -> daily egg dozens -> graded 
 
 - Economic viability: **not established** from source. Egg reference price 320c/dozen is low-confidence, and the layer registration trap (LH-F01) can dominate a season's economics.
 - Repeatability risk: molt memory (`moltCount`), batch ages and the 540-day calibrated horizon exceed a 365-day run, so a second season is where the age decline and spent-hen cull become decisive; this needs a fixed-seed multi-year probe to confirm.
-- Technical support is substantial but not complete: LH-F01 (High), LH-F02, LH-F03, LH-F04a and LH-F10 materially change what a layer season can earn.
+- Technical support is substantial but not complete: LH-F01 (High), LH-F03, LH-F04a, LH-F08b, LH-F10 and NEW-01 materially change what a layer season can earn. (Enhancement pass: LH-F02 was invalidated - heat already reduces egg units through `effectiveYieldMultiplier`.)
 
 Suggested probe (requires operator authorisation): fixed seed 1, `realism_v1`, layers-only opening, 365 days, collect/sell daily, register at day 1, compare eggs and NAV with and without registration.

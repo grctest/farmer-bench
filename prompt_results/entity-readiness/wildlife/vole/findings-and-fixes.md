@@ -3,6 +3,9 @@
 Ranked Critical / High / Medium / Low. None are runtime-probed; all are source-derived.
 Counts: Critical 0, High 1, Medium 2, Low 6.
 
+Enhancement pass (source-first re-verification, no runtime probe): 8 confirmed, 1 corrected,
+0 invalidated, 1 new. Enhanced counts: Critical 0, High 1, Medium 2, Low 7 (10 total).
+
 ---
 
 ## WLD-VOLE-03 - Payback economics saturate the preventable-loss term (High)
@@ -30,6 +33,16 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
   `netBenefitCentsPerAcre` within 20% of the season-integrated quality loss avoided.
 - **Negative regression:** a field at the threshold must not report a 0.18 loss when
   its measured season quality loss is under 0.02.
+- **Re-verified (enhancement pass):** `src/farmbench/engine/wildlife.ts:322-339` (threshold),
+  `:366-377` (max-loss term), `:506-532` (damage path) - source-verified. Scope extended: the
+  saturation is not vole-specific. Every profile's
+  `damagePerAnimalDay * wildlifeExposureDaysForSpecies` is at least 3.0 (crow 0.025*120 = 3.0,
+  rabbit 0.035*90 = 3.15, goose 3.6, deer 5.4, vole 6.0), so the `min(MAX_WILDLIFE_DAMAGE_SHARE, ...)`
+  cap binds for all five species at pressure <= 0.06. The threshold is therefore
+  species-independent for a given control; only cost and efficacy differentiate.
+- **Fix assessment:** Valid as written. Option (a) is preferred; option (b) would change the
+  persisted quality path and must be regression-tested against the seasonal averaging in
+  `engine/phenology.ts:943-976`.
 
 ---
 
@@ -51,6 +64,12 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
   `seamActive:false` and no activation.
 - **Negative regression:** scout a planted host-crop field in season; seam is created
   and `damageModelActivated:true`.
+- **Re-verified (enhancement pass):** `tools/registry/wildlife.ts:47,101-102` and
+  `engine/wildlife.ts:777-782` - source-verified. Additional precision: the scouting fee is
+  still charged on this path - `tools/registry/wildlife.ts:74-86` posts the ledger entry even
+  though `recordWildlifeObservation` returned unchanged state - so the agent pays for a scout
+  that writes no seam.
+- **Fix assessment:** Valid as written.
 
 ---
 
@@ -72,6 +91,10 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
 - **Positive regression:** stale sighting -> install with enforcement returns a
   specific "scout first" rejection and status omits exact-pressure recommendations.
 - **Negative regression:** fresh sighting -> payback uses the observed values.
+- **Re-verified (enhancement pass):** `engine/wildlife.ts:672-676,684-686` and
+  `tools/registry/wildlife.ts:184-188,236-245` - source-verified; unchanged.
+- **Fix assessment:** Valid as written. Prefer the "scout first" rejection over feeding the
+  noised value, since the noised value is still model truth in disguise.
 
 ---
 
@@ -90,6 +113,10 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
   `scout_wildlife: [['fieldId','field_id']]`, `get_wildlife_status: [['fieldId','field_id']]`.
 - **Positive regression:** empty install -> `VALIDATION_ERROR` with paths for both args.
 - **Negative regression:** well-formed install still dispatches to the handler.
+- **Re-verified (enhancement pass):** `REQUIRED_TOOL_ARGS` now lives at
+  `src/farmbench/tools/registry.ts:446-560`, and no wildlife tool appears in it
+  (source-verified). The wildlife registry entries are `tools/registry/wildlife.ts:27-266`.
+  The original `:276-390` range is a stale reference; the finding itself is unchanged.
 
 ---
 
@@ -106,6 +133,10 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
 - **Positive regression:** schema-fallback parity test sees every crossfix key map to a
   registered tool.
 - **Negative regression:** the three real wildlife tools keep their alias keys.
+- **Re-verified (enhancement pass):** `input-schema-fallbacks.ts:108` still lists
+  `record_wildlife_observation`, and no registered tool has that name
+  (`tools/registry/wildlife.ts:27-266` exposes only `scout_wildlife`,
+  `install_wildlife_control`, `get_wildlife_status`) - source-verified. Low stands.
 
 ---
 
@@ -121,6 +152,8 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
   and `tools/registry.ts`.
 - **Positive regression:** doc-link/lat check resolves the named file to a tool registry.
 - **Negative regression:** no behavior change expected.
+- **Re-verified (enhancement pass):** the comment is still at `engine/wildlife.ts:172` and
+  still names `tool-codes.ts` - source-verified; unchanged.
 
 ---
 
@@ -138,6 +171,8 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
   `:150-154` argues for 0.18).
 - **Positive regression:** prompt constants match `grep` of the module.
 - **Negative regression:** n/a (doc-only).
+- **Re-verified (enhancement pass):** prompt `wildlife-04-vole.md:42-44` vs
+  `engine/wildlife.ts:142,148,154,223-228` - source-verified; the drift is unchanged.
 
 ---
 
@@ -156,6 +191,8 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
 - **Positive regression:** a profile invariant test asserts the seasonal band overlaps
   the vulnerable window.
 - **Negative regression:** rabbit (peak 60, spread 110, vulnerable 0-90) still passes.
+- **Re-verified (enhancement pass):** `WILDLIFE_PROFILES.vole` `:65-74` (`vulnerableToDay` 365)
+  and the band `:224-228` (zero from day 150) - source-verified; unchanged.
 
 ---
 
@@ -171,3 +208,58 @@ Counts: Critical 0, High 1, Medium 2, Low 6.
   when pressure is high and no control is active) and `controlsAtCap`/`nextExpiryDay`.
 - **Positive regression:** stale status returns `enablingTool: 'scout_wildlife'`.
 - **Negative regression:** fresh status with an active control returns no install hint.
+- **Re-verified (enhancement pass):** `tools/registry/wildlife.ts:189-262` returns no
+  `enablingTool` field; the alert path does publish one (`engine/wildlife.ts:836-844`) -
+  source-verified. Low stands.
+
+---
+
+## New findings (enhancement pass)
+
+### NEW-01 (Low) Crossfix advertises install/scout argument aliases the handlers ignore
+
+- **Severity:** Low (localized schema/handler drift; silent no-op)
+- **Evidence class:** source-verified.
+- **Exact location:** `src/farmbench/tools/input-schema-fallbacks.ts:107-120`
+  (`CROSSFIX_HANDLER_ARG_KEYS`), merged into `TOOL_ARG_KEYS_BY_NAME` at `:287-315`;
+  `src/farmbench/tools/registry/wildlife.ts:140` (install reads only `advisoryOnly`),
+  `:44-46,103-105` (scout hardcodes noise 1).
+- **Why it matters:** `install_wildlife_control`'s provider schema admits `enforcePayback`,
+  `enforce_payback`, `advisoryOnly` and `advisory_only` (via `schemaWithExtraArgs` ->
+  `fallbackArgKeysFor`), but the handler reads only `input['advisoryOnly']`. A caller that sends
+  `enforcePayback:false` expecting advisory-only research still gets enforcement and a
+  `BELOW_ECONOMIC_THRESHOLD` refusal. Likewise `scout_wildlife` admits
+  `noiseMultiplier`/`noise_multiplier`, but the handler hardcodes `noiseMultiplier = 1` and only
+  echoes the camelCase spelling in `ignoredArgs`.
+- **Why the original missed it:** WLD-VOLE-04 checked the required-argument side of the schema
+  and WLD-VOLE-02 the pressure source; neither checked that admitted optional aliases are honoured.
+- **Exact fix:** either read every install spelling
+  (`input['advisoryOnly'] ?? input['advisory_only'] ?? (input['enforcePayback'] === false ||
+  input['enforce_payback'] === false ? true : undefined)`) and both scout spellings, or remove the
+  unread aliases from `CROSSFIX_HANDLER_ARG_KEYS`. The deer report proposes the same fix for the
+  shared crossfix table, so apply it once centrally.
+- **Positive regression:** `install_wildlife_control` with `enforcePayback:false` records the
+  control and returns `economicPaybackAdvisoryOnly:true`; `noise_multiplier:2` is echoed in
+  `ignoredArgs`.
+- **Negative regression:** a well-formed install without aliases still enforces payback by
+  default, and a scout still returns the seeded noisy estimate.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| WLD-VOLE-03 | High | Corrected - confirmed, scope extended to all five species |
+| WLD-VOLE-01 | Medium | Confirmed |
+| WLD-VOLE-02 | Medium | Confirmed |
+| WLD-VOLE-04 | Low | Confirmed - stale line range refreshed |
+| WLD-VOLE-05 | Low | Confirmed |
+| WLD-VOLE-06 | Low | Confirmed |
+| WLD-VOLE-07 | Low | Confirmed |
+| WLD-VOLE-08 | Low | Confirmed |
+| WLD-VOLE-09 | Low | Confirmed |
+| NEW-01 | - | New Low |
+
+Counts: confirmed 8, corrected 1, invalidated 0, new 1. No runtime probe was authorized; every
+disposition is source-verified.

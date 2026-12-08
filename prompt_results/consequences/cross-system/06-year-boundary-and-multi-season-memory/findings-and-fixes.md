@@ -36,3 +36,16 @@ Per-entity audits in `prompt_results/consequences/{animals,crops}/` are historic
 - **Negative regression:** tillage on a 0.8 field → `deepCompaction` drops by the bounded
   tillage relief and the alert reports the new value; no double application of the annual
   persistence and the tillage relief in the same year.
+
+Re-verified: `soil-grading.ts:158-215`, `observe-alerts.ts:2418-2452` (source-verified). The
+alert's data block additionally asserts `basis: 'persisted-state'` and `settlementInput: true`
+(`observe-alerts.ts:2445-2446`) for the unpersisted carried factor; the only writer of
+`FieldState.deepCompaction` remains tillage (`crop-operations.ts:1821-1829,1861,1906`).
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| F-01 | Confirmed (Low) |
+
+Counts: 1 confirmed, 0 corrected, 0 invalidated, 0 new.

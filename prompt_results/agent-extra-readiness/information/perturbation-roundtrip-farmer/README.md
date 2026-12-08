@@ -6,6 +6,8 @@ Audit of the narrow lens: **under renamed-tool/label perturbation, translated ca
 
 **Partially functional.** The tool-name round trip is sound: `perturbedToolName` appends a stable suffix, `canonicalToolName` strips it, and `translatePerturbedCall` runs before dispatch. The canonical-state parity *verifier* is not live in production, and the `units` profile is not a symmetric round trip (display converts every area key to hectares, translation reverses only `area_hectares`/`areaHectares`).
 
+- Enhanced verdict: Partially functional -> **Partially functional** (unchanged). Enhancement pass: 4 confirmed, 1 corrected, 0 invalidated, 0 new. F-12-02's scope now includes `runner/play.ts` and its fix was flagged as double-conversion-prone; F-12-01 and F-12-04 fixes were flagged as incomplete.
+
 ## Technical vs economic result
 
 - Technical: name translation **passes**; argument-unit round trip **partially passes**; verifier **fails liveness**.

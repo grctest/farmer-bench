@@ -43,13 +43,16 @@ not re-probed. This is the central stage of the entity.
   burstPipeOutcome at water-rights.ts:998).
 
 ## Weaknesses (see findings)
-- **FW-03 (Medium):** `advanceWaterOpsNight` treats an arm with no `cropId` as a
+- **FW-03 (Low, corrected):** `advanceWaterOpsNight` treats an arm with no `cropId` as a
   protected tender crop (`protectedCropFor`, water-operations.ts:442-443:
   `arm.cropId === undefined || FROST_TENDER_CROPS.includes(arm.cropId)`). `armFrostProtection`
   neither validates the crop against the field's actual stand nor calls
   `frostProtectionEligibility` (water-rights.ts:1316), and `forecastMinC` on the arm is
-  advisory only - the Night re-derives temperature from the seed. An agent can arm on a
-  bare field, or omit `cropId`, and still receive a 0.70/0.85 survival guard.
+  advisory only - the Night re-derives temperature from the seed. However, the live tool
+  `manage_water_ops action=frost` ignores caller crop labels and validates the field's real
+  stand and forecast before arming (tools/registry/water-operations.ts:104-152), so an agent
+  cannot arm a bare field through the public surface; the lenient default is engine-level
+  defense-in-depth for direct callers or legacy arms.
 - **FW-02 (Low):** agronomy.ts:1824-1828 inlines `guardOrdinal === year*365+day-1`
   instead of calling `frostGuardActiveOn`, contradicting that predicate's own contract
   (water-rights.ts:1954-1958 "Agronomy and water passes should both call this").
@@ -59,5 +62,4 @@ not re-probed. This is the central stage of the entity.
   registry-work-orders.ts:682.
 
 ## Stage verdict: **Partially functional**
-Core burst money path is fully functional; the frost-protection input surface is
-partially validated (caller-controlled crop label).
+Core burst money path is fully functional; the frost-protection engine surface retains a defense-in-depth gap (the public tool validates).

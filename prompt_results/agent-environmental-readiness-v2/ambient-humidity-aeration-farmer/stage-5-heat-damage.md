@@ -20,7 +20,9 @@ Does `heatDamageShare` dock grade at settlement?
   (`drying.ts:1517-1522`).
 - Effective air temperature comes from persisted dryer state, not a caller label
   (`drying.ts:1494-1502`, `infrastructure.ts:99-109`).
-- Dry beans use the 35 C ceiling (`drying.ts:1476-1486`, `1530-1539`).
+- The engine defines a 35 C dry-bean ceiling (`drying.ts:1476-1486`, `1530-1539`), but the live
+  `manage_storage` path uses the generic 60 C `heatDamageShare` and never passes the crop/drying
+  options, so beans are not actually held to 35 C through the tool. See NEW-01.
 - Settlement docks value and forces `heat_damaged` (`storage.ts:968-981`).
 
 ## What works
@@ -30,7 +32,9 @@ residual dock across a later safe re-dry (`drying.ts:538-565`).
 
 ## What is broken or missing
 
-None found.
+The dry-bean 35 C ceiling is not enforced through the live tool path: heat is priced with the
+generic 60 C onset and the tool reports `maxDryingAirTempC: 60` even for beans. See NEW-01. The
+generic path (all other crops) is functional.
 
 ## Source symbols
 

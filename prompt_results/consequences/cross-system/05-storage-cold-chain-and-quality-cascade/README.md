@@ -46,6 +46,19 @@ was run.
   shown as low-risk in the observation while the sale gate grades it `sample`, so the
   economic signal an operator sees before selling can disagree with the settlement.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (no severity change warranted).
+
+Counts: 0 confirmed, 2 corrected, 0 invalidated, 1 new.
+
+- F-01 corrected (scope): the readout also omits the co-storage contagion uplift, and the
+  storage tool feeds ambient air temperature rather than the lot's bin temperature.
+- F-02 corrected: the storage-sensitive multiplier is now applied (`drying.ts:1381`); the
+  bin-prep multiplier and the Night branch dispatch are still missing.
+- NEW-01: a third mycotoxin formula in the dockage/inspection readout
+  (`observe-views-slices.ts:318`) pins 20 C and omits the catalog profile.
+
 ## Coverage caveats
 
 - No storage profile, grade, shelf life or hold code was invented; only symbols present in

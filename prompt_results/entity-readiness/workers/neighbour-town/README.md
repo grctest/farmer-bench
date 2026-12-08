@@ -11,6 +11,13 @@ Evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 - **Technical support:** the donation outlet is complete end to end — eligibility derived from catalog kind, owner authorization, phase window, daily cap, replay guard, food-safety gate, durable receipt and mirrored standing. The Night complaint path has the same reputation-mirror gap as other neighbours.
 - **Economic result:** donation standing is deliberately neutralized in NAV, and a town cannot trade, so Milltown standing changes almost no priced variable. Donation economics are a bounded non-cash goodwill trade, not an income stream.
 
+## Enhancement pass
+
+Verdict unchanged: **Partially functional**. Counts across the 4 original findings: confirmed 1,
+corrected 3 (NT-01 targeting, NT-02 scope, NT-04 tail premise), invalidated 0, new 0. Details in
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and
+[verification.md](verification.md#enhancement-pass).
+
 ## Stage documents
 
 - [stage-1-identity-catalog.md](stage-1-identity-catalog.md)

@@ -8,8 +8,14 @@ Evidence mode: **source-only**; no probe authorized, so runtime behaviour is **n
 
 **Partially functional.**
 
-- **Technical support: supported with one serious gap.** Lime is catalog-backed, purchasable in tons, applied through a real work order that consumes ton inventory and raises pH, and the pH feeds `phQualityFactor`. However, open lime orders do not reserve inventory, so two orders can each pass the availability check and the second completion throws (crash/state-corruption risk).
+`Partially functional -> Partially functional` (unchanged after the enhancement pass).
+
+- **Technical support: supported with one serious gap.** Lime is catalog-backed, purchasable in tons, applied through a real work order that consumes ton inventory and raises pH, and the pH feeds `phQualityFactor`. However, open lime orders do not reserve inventory, so two orders can each pass the availability check and the second completion throws (crash/state-corruption risk). The enhancement pass also found that lime acidifies pH in [6.8, 7) (NEW-01).
 - **Economic result: not evidenced.** No committed fixed-seed lime response/payback reconciliation exists; the pH response is described as provisional.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **7 confirmed, 0 corrected, 0 invalidated, 1 new** finding (NEW-01, Medium). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 ## Stage index
 
@@ -26,5 +32,5 @@ Evidence mode: **source-only**; no probe authorized, so runtime behaviour is **n
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): **High 1 · Medium 2 · Low 4 · Critical 0**.
+See [findings-and-fixes.md](findings-and-fixes.md): **High 1 · Medium 2 · Low 4** originally, plus **1 new Medium** (NEW-01) in the enhancement pass.
 Method and limits: [verification.md](verification.md).

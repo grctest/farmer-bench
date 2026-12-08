@@ -4,10 +4,18 @@ Scope: `baler_hay_equipment`, `forage_cutter`, `roller`, `mulcher` and the forag
 
 Run identity: seed 42, `standard`, "standard diversified farm", 365 days (730 recommended for multi-season cover legacy), observability full, livestock herd, perturbation baseline, difficulty standard, stance pragmatist. **Runtime not re-probed**; no probe authorized.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (enhanced)
 
 - Technical support: **Partially functional**. Forage mow/rake/bale work orders, cut-window gating, curing, storage rot, wet-bale combustion and testing are implemented and wired (`src/farmbench/engine/forage.ts`). Dust-cleanup recovery for combustion-spread structures is a dead helper (same as prompt 06 F1).
 - Economic result: **Partially functional / not re-probed**. Price/grade factors consume persisted lot truth, but no run was executed to confirm the 365/730-day economy.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: 2 confirmed,
+0 corrected, 0 invalidated, 1 new. F1 is unchanged at `infrastructure-assets.ts:2103`
+(no caller) with the combustion Night pass live at `:3289`; F2 remains a coverage
+limit; NEW-01 records that repeated lab tests compound the RFV factor on
+`valueCentsPerKg` (`forage.ts:822-845`, `:1329-1382`).
 
 ## Evidence
 

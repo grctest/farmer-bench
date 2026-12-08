@@ -28,3 +28,18 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none relied upon.
+
+## Enhancement pass
+
+Re-derived every CI finding from current source. Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; **runtime not re-probed** (no bun test, harness, provider or lat CLI was run).
+
+- CI-F1 confirmed: `insurance-engine.ts:264-292` / `insurance-night.ts:155-168` still add harvestLog and standing acres without a field-id set.
+- CI-F2 confirmed: `cropPolicyActiveFor` still requires `day <= premiumDueDay` (`insurance-engine.ts:40`) while the covenant check starts on day 306 (`lender.ts:972-979`); wired at `lender.ts:956`.
+- CI-F3 confirmed: fallback 15/137/200 (`insurance-engine.ts:197-201`) vs live RMA 74/196/227/344 (`calibrated-finance.ts:216-221`).
+- CI-F4 confirmed: `INSURANCE_ADJUSTER_SERVICE.standingNeutral` is true (`insurance-engine.ts:76`).
+- CI-F5 confirmed: a not-ready claim still stamps `settledYear` with zero cents (`insurance-night.ts:316-339`).
+- NEW-01 (Medium): `policy.fields` is persisted (`insurance-engine.ts:107`) but never read by the indemnity loops or the fraud test (`:264-292`, `insurance-night.ts:155-192`).
+
+Not settled from source: whether harvestLog and field cropStand actually overlap in a live run (CI-F1 impact), runtime 365-day settlement, second-year persistence and seed-42 economics. Queries used: `insurance_maintained|cropPolicyActiveFor`, `insuranceAppealDecision|appeal_insurance_denial`, `policy.fields`, plus direct reads of `insurance-engine.ts`, `insurance-night.ts`, `lender.ts`.
+
+Evidence-class summary for the enhancement pass: source-verified 6 dispositions (5 confirmed, 1 new); committed-artifact 0; runtime-probed 0; historical 0.

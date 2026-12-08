@@ -9,7 +9,7 @@
 | Exposed | pass | Both helpers exported from `src/farmbench/engine/livestock-growth.ts:180,194`. |
 | Reachable | pass | Called each tick via `advanceHerdDetail` -> `advanceAnimalsGrowth` (`livestock-tick.ts:1870-1895`; `livestock-detail-tick.ts:394-399`). |
 | Executed | pass | `advanceAnimalsGrowth` mutates `animal.weightKg` by `min(ceiling*0.25*feedShare*epd, headroom)` (`livestock-cohorts.ts:679-687`). |
-| Effective | partial | `dailyGainCeilingKg` really caps gain. `feedConversionAtWeight` is **not** in the gain equation; it appears only in readouts (`markets.ts:1550`, `animal-care.ts:1391`, `livestock-depth.ts:621`). A high-FCR animal gains the same as a low-FCR animal at the same `feedShare`. |
+| Effective | partial | `dailyGainCeilingKg` really caps gain. `feedConversionAtWeight` is **not** in the gain equation; it appears only in readouts (`markets.ts:1550`, `animal-care.ts:1391`, `tools/livestock/registry-livestock-depth.ts:621`). A high-FCR animal gains the same as a low-FCR animal at the same `feedShare`. |
 | Observable | pass | FCR and daily gain reported by `speciesStageReport` (`livestock-growth.ts:357-365`). |
 | Settled | pass | Weight persists on the animal and aggregates to herd `avgWeightKg`, which feeds sale value and NAV. |
 | Repeatable | pass | Per-tick deterministic step. |

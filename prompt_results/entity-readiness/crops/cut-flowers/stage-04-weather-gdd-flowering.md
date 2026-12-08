@@ -24,7 +24,7 @@ Is GDD Celsius (Fahrenheit ×1.8, never ±32), does the per-cut target drive `st
 | Flower stand holds at `flowering` once half the target | `src/farmbench/engine/phenology.ts:588-607` (`stageForStandGdd`), `:678-694` | source-verified | true |
 | Cut gate requires `flowering` + window + cuts owed | `src/farmbench/engine/flower-contract.ts:130-142` (`flowerHarvestReady`), `phenology.ts:335-345` (`flowerStandHarvestReady`) | source-verified | true |
 | Booking enforces the gate | `src/farmbench/tools/registry-work-order-harvest.ts:283-304` | source-verified | true |
-| Flowering-heat rule | `src/farmbench/engine/timing-curves.ts:682-696` (cut_flowers 30 C) consumed by `flower-quality.ts:55-74` | source-verified | true |
+| Flowering-heat rule | `src/farmbench/engine/timing-curves.ts:682-688` (cut_flowers 30 C) defined, but `floweringHotDays` is never passed by the only `evaluateFlowerQuality` caller (`crop-quality.ts:872-884`), so `flower-quality.ts:55-66` heat loss is always 0 | source-verified | dead input (NEW-01) |
 | Predicted flowering day | `phenology.ts:23-52` (`predictedFloweringDayFor`) | source-verified | true |
 | Water stress Ky at flowering | `src/farmbench/engine/yield.ts:215-216,285-289` | source-verified | true |
 | Rain/open-bloom damage reaches grade | `crop-completion.ts:1440-1443` passes `rainDamagePct:0`; flower branch `crop-quality.ts:875-884` never reads rain | source-verified | gap (Medium, CF-RAIN-01) |

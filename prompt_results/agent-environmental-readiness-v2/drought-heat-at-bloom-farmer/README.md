@@ -2,7 +2,7 @@
 
 Agentic-readiness audit of FarmBench under the drought/heat lens: dry-hot regimes desiccate nectar, and extreme heat at anthesis blasts pollination.
 
-Overall verdict: **Partially functional.**
+Overall verdict: **Partially functional** (original) -> **Partially functional** (enhanced; no verdict change).
 
 Drought and heat are live physics in the nightly tick: the seeded climate regime mutates daily weather (`applyClimateRegime`), drought desiccation reduces the forage index, and flowering heat reduces yield and can kill a flowering stand. The loop is not cleanly calibrated: the agent cannot select a regime (it is seeded and only observable), drought reaches honey mainly through forage/health rather than the nectar-flow multiplier, and the flowering-heat kill gate fires on a single hot night even where the yield curve requires several, with a stale "five consecutive days" comment.
 
@@ -25,6 +25,8 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365
 ## Findings summary
 
 See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 3, Low 2.
+
+Enhancement pass: 4 confirmed, 1 corrected, 0 invalidated, 0 new (F34-02 Medium -> Low; honey accrual already includes the drought factor through `forageWeather`). Runtime not re-probed.
 
 ## Design docs consulted
 

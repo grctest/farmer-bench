@@ -12,4 +12,5 @@ clamps with integer cents and bounded retention.
 - Uncovered obligations post through the balanced ledger (`postUncoveredObligation`,
   `finance/obligations-night.ts:289`).
 
-Verdict: **pass** (source-verified bounds and integer settlement).
+Verdict: **partial** (source-verified bounds and integer settlement, but the per-tick cap is
+applied once per spill-year with no posted-total memory; see NEW-01).

@@ -15,6 +15,10 @@ Gaps:
 - The Night carry-over resume plan (`applyResumeDecisionPlan`) does not pass a work-window/daylight gate, so a daylight-only order can auto-resume and rebind an operator at Night.
 - `operatorQualifiedForOperation` does not check retired/deceased owners although `lat.md/scheduler.md` says it does.
 
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional**. Re-verified against current source: 2 confirmed, 1 corrected (F14-2: Medium -> Low), 0 invalidated, 1 new (NEW-01). Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 ## Technical result
 
 - Exposed: yes - capacity daylight hours, worker fatigue/injury/illness and bound-operator state are observable.

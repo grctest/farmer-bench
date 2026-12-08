@@ -4,7 +4,9 @@ Lens: offers ranked by net revenue with caller-supplied basis; competitor occupa
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: **Partially functional -> Partially functional**, unchanged).
+
+**Enhancement pass:** 2 findings confirmed (F33-3, F33-4), 2 corrected (F33-1: the no-`buyerId` scenario is latent in normal play, the reachable variant is rank exclusion at settlement; F33-2: settlement also consumes the load before pricing the queue), 0 invalidated, 2 new (NEW-01 booking removes the buyer from the ranking; NEW-02 deferred payload reports the storage structure as `dest`). F33-1's proposed fix was improved because it would have overridden the haul-time `buyerId`. No runtime probe was run.
 
 - **Technical result:** the ranking stack is live. `elevatorBuyerAlternatives` is called by `rankHaulDestinations`, which is called by `get_elevator_matrix`, `haul_load`, `settle_elevator` and `sell_spot` (scheduleHaul). Net-revenue ordering is correct and deterministic. Caller price/basis/premium are ignored at settlement and echoed in `ignoredArgs`.
 - **Economic result:** destination premium/basis reaches the settled price, freight is paid on the haul, and queue idle cost is posted. Two seams weaken it: `settle_elevator` does not default to the top-ranked buyer, and the ranking queue model differs from the settlement queue model.

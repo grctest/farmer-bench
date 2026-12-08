@@ -25,4 +25,4 @@ Are complaints spatially and causally plausible? `nearestSensitiveNeighbour`, `w
 
 ## Notes
 
-Proximity is causal for drift (distance, bearing, sensitivity, wind) and plausible for wildlife (field pressure). For odour/runoff/noise/trespass events the target is just the first neighbour, so causality there is name-level only (Low).
+Proximity is causal for drift (distance, bearing, sensitivity, wind) and plausible for wildlife (field pressure). For odour/noise/trespass events the target is just the first neighbour, so causality there is name-level only (Low); runoff events, unlike those, do route to the nearest sensitive neighbour (`community.ts:1399-1402`). Causal night signals already use the kind-specific `complaintTargetForKind` (`community.ts:960-983`).

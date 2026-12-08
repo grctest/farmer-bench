@@ -16,7 +16,7 @@ Trace `PUBLISHED_ADVICE_SOURCES`; is every catalogued source's hidden truth with
 - Tool/schema: `adviceSource(sourceId)` resolves the catalog (`info-network.ts:138`).
 - Registration/availability: catalog is exported publicly (`src/farmbench/public/engine.ts:676`) but contains no truth.
 - Handler: each read resolves one source (`info-advice.ts:435-444`).
-- Persisted state/invariants: no truth is written into `AdviceRead` (`info-advice.ts:613-625`).
+- Persisted state/invariants: the source catalog carries no truth, but `AdviceRead` does persist `minTempC` (`info-advice.ts:621-623`), which equals the advice truth for weather/cold/frost topics (corrected in the enhancement pass; see F1).
 - Evidence class: source-verified.
 
 Verdict: Stage functional. Every catalogued source is redacted before the tool layer sees it.

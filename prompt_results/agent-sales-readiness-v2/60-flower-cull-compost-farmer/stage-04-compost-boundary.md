@@ -25,7 +25,7 @@ Can flower cull be used as feedstock for `buildCompostPile`, and is finished mas
 ## What is broken
 
 - Flower cull cannot enter: the gate compares against herd manure and draws only from manure
-  storage (F60-02).
+  storage (F60-03).
 
 ## Fix
 

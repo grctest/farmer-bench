@@ -54,3 +54,43 @@ committed design docs.
 
 Partially functional. 1 High, 1 Medium, 4 Low (F46-1..F46-6; three Low are
 reference/API hygiene, one is a behavior default).
+
+## Enhancement pass
+
+Re-verified in the current tree (source-verified only; runtime not re-probed):
+
+- `alertPriority` still ranks unhandled severities last
+  (`observe-alerts.ts:3518-3523`), but `AlertObservation.severity` is
+  `low|medium|high` (`state/record-state.ts:136`) and `zoneBriefingAlerts` maps
+  `ZoneAlert` `critical` to `high` (`engine/realism/zone-observation.ts:41-51`).
+  F46-1 corrected: High -> Low (latent only).
+- `notices` trim still `slice(-25)` (`providers/prompt.ts:688-695`);
+  observation notices remain id-sorted (`engine/observe-views.ts:3541`);
+  100-cap remains actionable-first (`:3508-3541`). F46-2 confirmed Medium.
+- `MAX_PROMPT_TOOL_NAMES` still module-local (`providers/prompt.ts:210`).
+  F46-3 confirmed Low.
+- `lat.md/remediation-state.md` still absent from the `lat.md/` glob; the
+  observability content lives at `lat.md/providers.md#Agent observability`
+  (`:53`). F46-4 confirmed Low.
+- `availableToolsForState` moved: now `src/farmbench/tools/registry.ts:919`
+  (was cited at `:747`); `availableTools` remains at
+  `src/farmbench/runner/dispatcher.ts:1612`. F46-5 corrected (stale line).
+- Floor cut still gated on `minPromptChars` (`providers/prompt.ts:870-892`);
+  `session.ts:596` passes it and `session.ts:576` is the only caller in `src`.
+  F46-6 confirmed Low.
+
+Queries/reads used in this pass: `alertPriority|isCriticalAlert` across
+`src/farmbench`; `selectPromptAlerts|visibleToolNames|MAX_PROMPT_TOOL_NAMES|truncatePromptToFloor|parseToolCallsFromText|minPromptChars`
+under `src/farmbench/providers`; `severity: 'critical'` across
+`src/farmbench`; `buildZoneAlerts(`; `zoneBriefingAlerts`; direct reads of
+`observe-alerts.ts:3470-3547`, `prompt.ts:200-479,510-739,860-938,990-1076`,
+`observe-views.ts:3505-3549`, `observe.ts:3505-3529`,
+`realism/zone-observation.ts:1-124`, `session.ts:390-419,560-609`, plus a
+`lat.md/*.md` glob and `lat.md/providers.md:40-76`.
+
+Evidence classes this pass: source-verified for all six findings;
+committed-artifact for the design-doc claims; runtime-probed 0 (runtime not
+re-probed).
+
+Dispositions: confirmed 4 (F46-2, F46-3, F46-4, F46-6), corrected 2 (F46-1,
+F46-5), invalidated 0, new 0.

@@ -18,6 +18,13 @@ source-verified (all claims); committed-artifact none; runtime-probed none; hist
 ## Overall verdict
 **Partially functional.**
 
+**Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
+
+**Enhancement pass:** five findings re-verified against current source - 3 confirmed, 2 corrected,
+0 invalidated, 0 new. B4's herd-health caller now exists (bees.ts:1273-1274, 1819-1831); B1's
+scope was widened to the buyer-standing/withdrawal gates the hive sale also skips. Runtime not
+re-probed.
+
 - **Technical support: partially functional.** Colony physics (`updateColony`), mite threshold,
   winter/storage settlement, grading, buyer standing, pollination factor, split gate, id high-water,
   hive sale and dead-colony disposal are implemented with real callers. Remaining defects: hive resale

@@ -51,3 +51,4 @@
 
 - No probe that a rejected harvest leaves inventory unchanged.
 - Rock ingestion downtime (`harvest.ts#rockIngestionOutcome`) is shared with grain; not potato-specific but applies to a stone-heavy lift.
+- **NEW-01 (High, enhancement pass):** the zoned harvest path (`crop-zones.ts#harvestZone`, `crop-zone-commit.ts:488-512`) bypasses this entire grading chain and mints a bushel grain lot with no potato cure/storability record, so the "Fully functional (technical)" verdict above holds only for the whole-field path.

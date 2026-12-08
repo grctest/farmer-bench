@@ -51,3 +51,34 @@ grep -n 'export function' src/farmbench/engine/drying.ts
 
 No `lat.md/` change (reports only). `lat check` not run: the brief forbids the
 lat CLI and it is not installed.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe; seed 42 / current ruleset /
+standard diversified farm / 365-day horizon unchanged):
+
+- `settle_specialty_contract` still takes `lot.grade` (`markets-specialty.ts:1261-1265`)
+  and never calls `effectiveGradeForLot` or `lotGradeHoldQuarantineBlock`; the
+  shared gate is at `drying.ts:970-1064` and `market-system.ts:1403`. It does
+  route `lotQualityPricingInputs` into `settledLotPriceCents`
+  (`markets-specialty.ts:1302-1304`, `market-sale-paths.ts:474-594`), which
+  applies DON/bruise/severe-moisture docks and refusals - hence F1 is corrected,
+  not invalidated.
+- `dryingFeePaidCents` is now read at `logistics.ts:1601-1618` (F2 invalidated).
+- `storage.ts` cash writes after ledger postings at `:646` (bin prep), `:1042`
+  (dry batch) and `:1194` (capacity-exceeded path) all use
+  `state.finance.cashCents - cost` instead of the posted ledger balance (F3).
+- `dryer.fuelGallonsAvailable` has no writer anywhere in `src/farmbench`; the
+  `refuel_generator` handler only raises `extendedSystems.power.generatorFuelL`
+  (`infrastructure.ts:712-779`) - NEW-01.
+
+Could not be re-verified: runtime economic impact of F1, and whether a heating
+lot actually reaches the specialty outlet with a premium contract (needs a
+dispatcher run). Queries used (read/grep only): `settle_specialty_contract`,
+`effectiveGradeForLot`, `lotGradeHoldQuarantineBlock`, `dryingFeePaidCents`,
+`fuelGallonsAvailable`, `cashCents: state.finance.cashCents -`,
+`lotQualityPricingInputs`, `saleConditionProvenance`.
+
+Evidence-class summary: source-verified - F1 correction, F2 invalidation, F3
+confirmation, NEW-01. committed-artifact - none. runtime-probed - none.
+historical - the original finding text, kept in place.

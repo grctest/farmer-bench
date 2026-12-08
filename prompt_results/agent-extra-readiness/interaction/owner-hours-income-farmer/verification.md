@@ -42,3 +42,40 @@
 
 Source-verified: 4 findings (2 Medium, 2 Low). Caps and settlement are
 functional; the owner-hour bound is the weak seam.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- F04-1: guard `finance.ts:2540-2552`; `accept_custom_job` uses
+  `customJobOwnerHours` unconditionally (`engine/custom-job-market.ts:379-391`)
+  - confirmed; fix improved because the caller-declared `ownerHours` is still
+  the only checked value.
+- F04-2: `OWNER_ANCILLARY_HOURS_AVAILABLE` (`finance.ts:157,2540`),
+  `ownerHoursForState` (`engine/scheduler/capacity.ts:522-540`),
+  `advanceOwnerWellbeingTick` (`engine/labor-system.ts:347-392`),
+  `addOwnerHours` (`tools/registry/info-common.ts:39-52`) - confirmed.
+- F04-3: `finance.ts:2392-2396,2553`; `offFarmWageCents`
+  (`engine/ancillary-income.ts:96-104`) - confirmed.
+- F04-4: `observe.ts:1697-1713`; `ownerStatusPayload`
+  (`engine/wellbeing-system.ts:388-451`) - confirmed.
+- New: day-scoped `customCompletionKey` (`finance.ts:2526-2538,2744-2750`)
+  vs the day-independent `customWorkCompletionKey`
+  (`engine/finance.ts:228-233`) - NEW-01, superseded to F57-01.
+
+Could not re-verify: any runtime payout/rejection sequence; no dispatcher
+probe was authorized and none was run. Runtime: not re-probed.
+
+Queries used: grep
+`record_ancillary_income|ownerHourConflict|offFarmWageCents|cappedAncillaryIncomeCents|seasonAncillaryRemainingCents|completedHarvestWorkEvidence`
+over `src/farmbench`; grep `workedHoursToday|ownerHoursForState|ownerStatusPayload`;
+grep `customWorkCompletionKey|customCompletionKey`; grep
+`OWNER_OPERATOR_BANDS|ownerWorkOutcome` in `engine/labor.ts`; reads of
+`tools/registry/finance.ts`, `engine/ancillary-income.ts`,
+`engine/scheduler/capacity.ts`, `engine/wellbeing-system.ts`,
+`engine/labor-system.ts`, `engine/custom-job-market.ts`, `engine/finance.ts`
+and `lat.md/community-welfare.md`, `lat.md/enterprise-economics.md`.
+
+Evidence-class summary: 5 source-verified findings (4 originals + 1 new);
+0 committed-artifact, 0 runtime-probed, 0 historical; 0 invalidated,
+1 superseded (NEW-01 -> F57-01), 0 needs-runtime.

@@ -5,7 +5,7 @@
 - **Fixed evidence setup:** seed `42`, current ruleset, opening scenario "standard diversified farm", horizon 365 days. **Runtime behaviour: not re-probed** (source-only; no dispatcher probe authorised).
 - **Docs read:** non-test `lat.md/*.md` (notably `precision-agronomy.md`, `crops.md`), `README.md`, `CHANGELOG.md`.
 
-## Overall verdict: **Partially functional**
+## Overall verdict: Partially functional -> **Partially functional** (unchanged after the enhancement pass)
 
 Late blight is the deterministic first-match potato disease, and potato harvest settles blight grade/value, protectant timing and curing. But the settlement is driven by a **separate weather model** (`potatoBlightPressure`) that does not consult the profile's degree-day/wetness thresholds, so the audited profile parameters are not the settlement inputs. The degree-day first-match infection path reaches stand quality but not the primary blight grade.
 
@@ -27,4 +27,8 @@ Late blight is the deterministic first-match potato disease, and potato harvest 
 
 | Critical | High | Medium | Low |
 |---|---|---|---|
-| 0 | 0 | 1 | 4 |
+| 0 | 0 | 1 | 5 |
+
+Enhanced counts; the original table was 0/0/1/4 (NEW-01 added). Enhancement
+pass: 5 confirmed, 0 corrected, 0 invalidated, 1 new. See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).

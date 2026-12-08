@@ -39,3 +39,15 @@
 ## Verdict
 
 Fully functional (technical support). Economic result: not verifiable from source alone.
+
+## Enhancement pass
+
+Re-verified from current source (no runtime, no dispatcher probe, no lat CLI):
+
+- REG-01: `regulatorStandingView.nextEnablingTool` still branches only on `openViolations > 0` (`src/farmbench/engine/reputation.ts:461-480`), and `violations` includes inspected entries (`src/farmbench/engine/finance/compliance-night.ts:105-115`) - **confirmed**.
+- REG-02: `violations` still increments on every negative delta regardless of counterparty or reason (`src/farmbench/engine/reputation.ts:236-243`) - **confirmed**.
+- REG-03: **corrected** Medium -> Low. The direct `adjustReputation` at `src/farmbench/engine/compliance.ts:704-709` does bypass `violationMarks`, but the MMP penalty is once-per-year via `mmp_penalized:<year>` (`:651-652`) and no other writer charges the same condition; `recordViolationReputation` callers are limited to filing-requirement ids and `inspection` (`:444`, `:564`; `src/farmbench/engine/finance/compliance-night.ts:119`).
+
+Queries/reads used: `recordViolationReputation`, `mmp` in `engine/compliance.ts`, `regulatorStandingView`, `createReputationState`; direct reads of `engine/reputation.ts`, `engine/compliance.ts:400-710`, `engine/finance/compliance-night.ts:90-120`, `engine/buyer-standing.ts`, `engine/scenario.ts:795-811`.
+
+Evidence-class summary: source-verified 3; committed-artifact 0; runtime-probed 0; historical 0. Runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days would be the fixed setup if probed).

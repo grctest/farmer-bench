@@ -48,3 +48,12 @@ horizon 365 days. Runtime **not re-probed**.
 ## Findings
 
 Medium 1, Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged after re-verification against current source).
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 0. MED-1, LOW-1 and LOW-2
+all reproduce at the cited locations. See `findings-and-fixes.md` and
+`verification.md`.

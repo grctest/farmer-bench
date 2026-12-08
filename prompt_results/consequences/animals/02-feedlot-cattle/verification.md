@@ -56,3 +56,32 @@ reads of the files above.
 ## Non-re-probed statement
 
 Runtime was not re-probed; all bounds are source-derived arithmetic, not observed dispatcher behaviour.
+
+## Enhancement pass
+
+Re-verified in current source (source-verified):
+
+- F-01: `finance/lifecycle-night.ts:51`; `enableDisposalCompounding` only at
+  `livestock-husbandry.ts:54` (documented legacy/unread at `:50-53`, always-on at
+  `:1667-1669`); `lat.md/livestock-systems.md:79` still says opt-in.
+- F-02: `penCleaningDueDays` feedlot gate and null-bedding return
+  (`care.ts:352-355`), shared `lastBedding*` clock for bedding/clean/pen_cleaning
+  (`care.ts:561-563`), bedding debit `care.ts:467-473`, `penManureKgPerDay`
+  (`grazing.ts:595-608`), `remove_manure` recording `clean`
+  (`registry-livestock.ts:3171`).
+- Opening state layer-only `H-001` (`scenario.ts:228-242`); feedlot cap 60
+  (`livestock-constants.ts:60`); processor slot key/booking
+  (`livestock-processing.ts:180,227`); sale gate (`livestock-sale-gate.ts:405`).
+
+Not re-verified: end-to-end dispatch, 365-day terminal state and exact queue revenue
+(runtime not authorized, not re-probed); fire/spill animal consequences.
+
+Queries used: `grep` over `src/farmbench` for `enableDisposalCompounding`,
+`advanceDisposalCompounding`, `penCleaningDueDays`, `penManureKgPerDay`,
+`beddingStalenessPenaltyPerDay`, `removeManureLivestock`, `processorSlotLedgerKey`;
+direct reads of `care.ts`, `grazing.ts`, `registry-livestock.ts`,
+`livestock-husbandry.ts`, `finance/lifecycle-night.ts`.
+
+Evidence-class summary: source-verified - both findings and the stage re-checks;
+committed-artifact - the `lat.md` contract F-01 compares against; runtime-probed - 0;
+historical - 0.

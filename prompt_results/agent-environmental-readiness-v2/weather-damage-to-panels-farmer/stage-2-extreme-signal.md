@@ -11,7 +11,7 @@ Can hail, derecho and blizzard actually occur with real intensity
 | --- | --- | --- |
 | Exposed | Yes | `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts:101`); `CALIBRATED_EXTREMES` (`calibrated-weather.ts:315`) |
 | Reachable | Yes | Metadata and tool |
-| Executed | Partial | Only `heat_dome` consults `extremeEnabled` |
+| Executed | Partial | In the engine only `heat_dome` consults `extremeEnabled`; the outlook read also consults it |
 | Effective | Partial | Catalog probabilities, not calibrated bands, drive most events |
 | Observable | Yes | Declared trigger, live band, aspirational flag |
 | Settled | n/a | Metadata |
@@ -21,8 +21,9 @@ Can hail, derecho and blizzard actually occur with real intensity
 
 - `CALIBRATED_EXTREMES` publishes return intervals and severity bands
   (`src/farmbench/engine/calibrated-weather.ts:315-399`).
-- `extremeEnabled` is consulted at exactly one site, for `heat_dome`
-  (`src/farmbench/engine/events.ts:646`; grep shows no other caller).
+- Engine-side, `extremeEnabled` is consulted at one site, for `heat_dome`
+  (`src/farmbench/engine/events.ts:646`); the read-only outlook also consults it
+  (`src/farmbench/tools/registry/events.ts:130`).
 - `derecho` and `heat_dome` are flagged `aspirational`, and the declared 75 mph /
   35 °C × 5-day triggers are unreachable under the live generator
   (`calibrated-weather.ts:326-330`, `358-362`; `lat.md/weather.md:15`).

@@ -6,9 +6,10 @@ Lens: whether fairness evidence pins every knob that can change what a model see
 
 **Partially functional.**
 
-- Technical result: V1 genuinely pins the seed-set commitment, start state, prompt, rules, tools, settings and the five run knobs (inspection probability, stance, difficulty, observability, perturbation), and all-null knobs no longer pass (`src/farmbench/validity/gates.ts:51-64`, `653-743`; `lat.md/validity.md:73`). The suspected seam "every evidence section is optional yet publication should fail closed" is **half confirmed**: missing mandatory sections do fail closed (`gates.ts:469-533`), but conditional V11/V12 are omitted rather than failed (`gates.ts:534-551`), and that omission is explicitly documented (`lat.md/design-decisions.md:63`).
+- Technical result: V1 genuinely pins the seed-set commitment, start state, prompt, rules, tools, settings and the five run knobs (inspection probability, stance, difficulty, observability, perturbation), and all-null knobs no longer pass (`src/farmbench/validity/gates.ts:51-64`, `653-743`; `lat.md/validity.md:73`). The suspected seam "every evidence section is optional yet publication should fail closed" is **half confirmed**: missing mandatory sections do fail closed (`gates.ts:469-533`), but conditional V12 is omitted rather than failed (`gates.ts:534-551`) - V11 is materialized from the production verifier on the publication path - and that omission is explicitly documented (`lat.md/design-decisions.md:63`).
 - The concrete gap is **coverage of the knob inventory**: `FairnessModelEvidence` has no catalog hash, even though the catalog changes what a model sees and `detectAdapterDrift` treats a catalog-hash change as a drift dimension. It also has no calibration binding (calibration is a separate V8 section, not per-model fairness evidence).
 - Economic result: **not re-probed** (fixed setup: seed 42, standard diversified farm, 365 days).
+- Enhancement pass: verdict `Partially functional -> Partially functional` (unchanged). Counts: 4 confirmed, 2 corrected, 0 invalidated, 0 new.
 
 ## Stage index
 

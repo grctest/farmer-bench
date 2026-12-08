@@ -12,6 +12,9 @@ Ranked. Evidence classes: source-verified, committed-artifact, runtime-probed, h
 
 **Positive regression:** Buying two crop consults and resolving with the second id sets `secondOpinion.reconciled === true`, `sourceIds` contains both, and `cleared` depends on both replies. **Negative regression:** One paid reply cannot be cleared as a "second opinion"; a caller-supplied confidence or suggestion is ignored.
 
+**Re-verified:** `resolveSecondOpinion` (`consultation.ts:1007-1103`) still has the two-reply branch at `1031-1069` and the agronomist/crop-or-nutritionist/nutrition gate at `1019-1028`; the only registry caller (`tools/registry/consultation.ts:277-302`) still omits `secondId` at `:279-284` (source-verified). Confirmed.
+**Fix assessment:** Valid as written. Improvement: also return `secondOpinion.sourceIds` and `confidence` in the handler's `OK` payload (today it returns only `cleared`, `:285-296`), so the agent can verify the reconciliation it paid for.
+
 ## F111-02 - Medium - source-verified
 
 **File/symbol:** [[src/farmbench/engine/consultation.ts#contractReviewFor]] consumed by [[src/farmbench/engine/consultation.ts#contractReviewBlock]] at `tools/registry/markets.ts:168,706,940` and `tools/registry/market-channels.ts:448`.
@@ -22,6 +25,9 @@ Ranked. Evidence classes: source-verified, committed-artifact, runtime-probed, h
 
 **Positive regression:** A blocked review of contract A blocks only A; a spot sale still settles. **Negative regression:** A stale or blocked review still blocks the sale it actually reviewed.
 
+**Re-verified:** `contractReviewFor` (`consultation.ts:1250-1276`) still selects the latest contract-topic reply with no contract/channel/lot scope; `contractReviewBlock` (`:1284-1306`) is still consumed globally at `markets.ts:168,706,940` and `market-channels.ts:448`; `STALE_ADVICE_DAYS = 90` (`:105`) and the expiry is stamped at booking (`:435-450`) (source-verified). Confirmed.
+**Fix assessment:** Valid, but needs improvement: a scope needs to exist on the consultation record first (booking accepts no contract id today), so the fix spans the schema, `requestConsultation` and every consumer. Do not restrict the gate to contracted sales only without keeping the stale-review block for the review that was actually bought.
+
 ## F111-03 - Low - source-verified
 
 **File/symbol:** [[src/farmbench/engine/consultation.ts#unionRepLabourBlock]] (`1222-1247`).
@@ -31,3 +37,16 @@ Ranked. Evidence classes: source-verified, committed-artifact, runtime-probed, h
 **Exact fix:** If the intent is a gate, require a fresh labour reply before `set_wages` (return `ADVICE_REQUIRED` with `enablingTool: consult_union_rep`); keep neutral only for runs with no labour at all. Alternatively document explicitly that the gate is advisory-until-consulted.
 
 **Positive regression:** With no union advice and employed workers, wage setting is blocked with a rebooking tool. **Negative regression:** A fresh, confident union reply permits wage setting; no labour means no block.
+
+**Re-verified:** `unionRepLabourBlock` (`consultation.ts:1222-1247`) still returns `null` when `unionRepLabourAdvice` is undefined (`:1228-1229`), while stale and low-confidence replies do block (source-verified). Confirmed.
+**Fix assessment:** Valid as a product decision. It is a deliberate "opt-in" gate, so if the team intends it advisory-until-consulted, the documentation fix is the correct one; do not add a hard block for runs with no employed labour.
+
+## Enhancement pass summary
+
+| ID | Severity | Disposition |
+| --- | --- | --- |
+| F111-01 | Medium | Confirmed -- registry caller still omits `secondId` (`tools/registry/consultation.ts:279-284`). |
+| F111-02 | Medium | Confirmed -- unscoped global contract gate (`consultation.ts:1250-1306`; `markets.ts:168,706,940`; `market-channels.ts:448`). |
+| F111-03 | Low | Confirmed -- absent union advice is neutral (`consultation.ts:1228-1229`). |
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 0. No finding was superseded. Runtime remains not re-probed.

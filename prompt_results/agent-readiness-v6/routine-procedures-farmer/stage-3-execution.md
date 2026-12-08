@@ -30,4 +30,4 @@ Do `manage_livestock` actions `dehorn`, `castrate`, `tag_id`, `hoof_trim` and `d
 
 ## Notes
 
-Per-head cost is `max(1, round(costCents * max(1, head)))` (`routine-husbandry.ts:259-262`), an integer. Seeded complication uses the `husbandry.routine` stream with a phase coordinate keyed by herd, procedure and sequence (`routine-husbandry.ts:266-273`). `pen_cleaning` exists in the engine table but has no handler, so it cannot be executed through the tool surface (RP-04).
+Per-head cost is `max(1, round(costCents * max(1, head)))` (`routine-husbandry.ts:259-262`), an integer. Seeded complication uses the `husbandry.routine` stream with a phase coordinate keyed by herd, procedure and sequence (`routine-husbandry.ts:266-273`). `pen_cleaning` exists in the engine table but has no `manage_livestock` handler, so it cannot be executed through that action (RP-04); it is still reachable as a care task through `husbandry_task task=pen_cleaning` (`animal-care.ts:344`).

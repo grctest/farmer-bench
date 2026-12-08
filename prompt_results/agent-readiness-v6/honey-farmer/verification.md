@@ -29,3 +29,16 @@
 
 ## Fixed setup
 seed 42 · current ruleset · "standard diversified farm" · 365 days · runtime not re-probed.
+
+## Enhancement pass
+Re-verified the three findings and the harvest path against current source; runtime was **not re-probed**.
+
+- **Re-verified (source-verified):** HNY-03 aliases (`registry-livestock-bees.ts:253-254,269-270`, unknown action `:272-274`); HNY-L2 (`registry-livestock-bees-actions.ts:1443-1459`); `CALIBRATED_APIARY` at `calibrated-livestock.ts:375-459`; harvest Evening gate (`registry-apiary-harvest.ts:68-74`); hold helpers (`food-safety.ts:456,932,954`).
+- **Needs-runtime:** HNY-01 (apiary-only 365-day margin) - no runtime authorization, and `lat.md/agent-readiness.md` named by its fix does not exist.
+- **Invalidated:** none.
+- **New:** NEW-01 - harvest grade/hold computed from `harvestedEntries` that include zero-honey colonies (`registry-apiary-harvest.ts:233-236,265-292`).
+- **Could not re-verify:** profitability, winter-loss outcomes, oversupply/carryover at runtime, and `inspect_contracts` settlement behaviour beyond source.
+
+Queries/reads used: `grep CALIBRATED_APIARY|APIARY_BLOOM_CALENDAR`; `grep harvestApiaryHoney|phase` in `registry-apiary-harvest.ts`; `grep postLedgerEntry|accountId` in `registry-livestock-sales.ts`; `grep apiarySaleBlocked|honeyLotHoldUntilTick|honeyResidueViolationActive` in `food-safety.ts`; `grep createApiarySystem|updateColony|resolveHoneyOversupply|deriveSplitReady|deriveWinterRisk|effectiveHives|colonyWaterHaulCostCents` in `bees.ts`; direct reads of `registry-livestock-bees.ts`, `registry-livestock-bees-actions.ts`, `registry-apiary-harvest.ts` and `registry-livestock-sales.ts`.
+
+Evidence-class summary: source-verified for the confirmed findings and NEW-01; committed-artifact none; runtime-probed none; historical unchanged.

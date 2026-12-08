@@ -20,7 +20,7 @@
 - Registration/availability: insurance domain, phase `M/A/E`.
 - Handler: re-enrol appends `noncrop_reenroll:<policy>:<year>:<day>` (`insurance.ts:1129`).
 - Engine mutation: lapse marker in `settleDueNonCropPremiums` (`non-crop-insurance.ts:758-775`).
-- Scheduler/Night caller: `settleDueNonCropPremiums` via `lending-night.ts:52`.
+- Scheduler/Night caller: `settleDueNonCropPremiums` via `lending-night.ts:127` (imported at `:52`).
 - Persisted state/invariants: `noncrop_lapsed:*`, `noncrop_reenroll:*`, `noncrop_premium_paid:*` in applications.
 - Observation/alert: lapse notice; claim denial data.
 - Ledger/NAV: no premium post on re-enrol.

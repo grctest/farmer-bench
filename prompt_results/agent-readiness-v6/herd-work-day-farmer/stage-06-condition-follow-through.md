@@ -9,7 +9,7 @@ Whether weight/condition changes from a session reach welfare, growth, feed-haza
 | Exposed | Verified | `track_condition mode=start|stop`, `get_welfare_report`, `manage_livestock action=inspect|reserves|feed`, `get_herd_status`. |
 | Reachable | Verified | Livestock domain; tracking requires a herd. |
 | Executed | Verified (symbol) | `nextBcsHistory` (`engine/livestock-depth.ts:149`) from the weigh tick and `runWeighSession`; `conditionDrift` from `engine/livestock.ts:317`; `bodyConditionScore` from `engine/livestock-tick-helpers.ts:288`. |
-| Effective | Partial | `bcsTrend` is consumed by read tools (`tools/registry/foundation.ts:441`, `animal-care.ts:907,977`); `feedHazardTrigger` is called by `feedHazard` (`livestock-depth.ts:129`). A weigh session can only append to an already-started buffer (HW-05). |
+| Effective | Verified | `bcsTrend` is consumed by read tools (`tools/registry/foundation.ts:441`, `animal-care.ts:907,977`); `feedHazardTrigger` is called by `feedHazard` (`livestock-depth.ts:129`); a weigh session seeds or appends the buffer (`herd-work.ts:357-364`; HW-05 invalidated). |
 | Observable | Verified | `bcsTrend`, `conditionDrift`, welfare report, feed-hazard lot notice. |
 | Settled | Verified | BCS history bounded to 14 entries (`:159-161`). |
 | Repeatable | Verified | `track_condition start|stop` controls the buffer. |
@@ -29,4 +29,4 @@ Whether weight/condition changes from a session reach welfare, growth, feed-haza
 
 ## Verdict
 
-Partially functional. The condition helpers all have production callers (HW-04's resolved note holds), but the weigh path cannot start tracking and the cold-chain signal does not reach them.
+Fully functional (enhancement pass). The condition helpers all have production callers and the weigh path seeds tracking itself (`engine/herd-work.ts:357-364`; `engine/livestock-depth.ts:155-161`), so HW-05 is invalidated. The cold-chain signal is not a condition helper and is covered by stage 5. Downstream sale-value effects were not runtime-probed.

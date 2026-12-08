@@ -26,8 +26,10 @@ hidden reservation. Docs: `lat.md/tool-domains.md#Negotiation session redaction`
 - Each reopen restores `maxRounds`, giving a fresh budget of accepted/countered
   observations against one fixed threshold.
 - Counter-quote path also converges toward the reservation
-  (`counterQuoteForRound`, `:256-276`), but its opening has hidden noise, so it
-  alone is not exact.
+  (`counterQuoteForRound`, `:256-276`). Correction (enhancement pass): this is
+  not merely convergence. `q_r = O + (R - O) * p_r` with the opening `O` an
+  unknown that cancels across two observations and `p_r` known from the
+  profile, so `R` is exactly solvable up to rounding even without reopen.
 
 ## Evidence class
 
@@ -35,6 +37,8 @@ source-verified. Runtime "not re-probed".
 
 ## Notes
 
-This is exact for the lease path where reopen is exposed. For output/general
-sessions no reopen tool exists, so the leak there is limited to the monotone
-acceptance test inside one session's `maxRounds`.
+This is exact for the lease path where reopen is exposed. Correction
+(enhancement pass): for output/general sessions, where no reopen tool exists,
+the counter-quote formula (`:256-276`) still exposes the reservation exactly up
+to rounding, so the leak is not limited to the monotone acceptance test inside
+one session's `maxRounds`.

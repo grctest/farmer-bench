@@ -4,7 +4,7 @@ Single entity: seed SKUs (`src/farmbench/catalog/data/products/seed.json`) and v
 
 ## Verdict
 
-**Partially functional.**
+Original verdict: **Partially functional** -> Enhanced verdict: **Partially functional**.
 
 - **Technical support: partial.** Ordering, seed-lot identity, refuge/COD/strike gates, integer quantities, supplier lead, delivery, and planting from inventory are robust and source-verified. Variety ranking and trait resolution are wired, but the seed population only survives into `CropStand` as a `populationFactor`, and variety coverage is uneven across crops.
 - **Economic result: not established.** No per-SKU or per-variety ROI is published; one seed cannot establish profitability. Not probed at runtime.
@@ -27,3 +27,7 @@ The prompt says "15 `seed-*` SKUs" and "nine variety ids"; current source has **
 - [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
+
+## Enhancement pass
+
+Re-verified all 5 findings against current source: **3 confirmed / 2 corrected / 0 invalidated / 1 new** (Low: unused `varietyTraitRatings`). Runtime not re-probed.

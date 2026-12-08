@@ -2,7 +2,12 @@
 
 Does the regraded lot settle at the lower grade through every outlet, with a fixed-seed counterfactual showing the protected lot earns more?
 
-## Verdict: Fully functional
+## Verdict: Not verifiable
+
+Corrected in the enhancement pass from "Fully functional": the pricing path is
+source-verified, but the stage's fixed-seed counterfactual was explicitly not
+run, so the "protected lot earns more" claim is unmeasured - the same standard
+applied to the produce-holding report's Profit stage.
 
 ## Evidence matrix
 

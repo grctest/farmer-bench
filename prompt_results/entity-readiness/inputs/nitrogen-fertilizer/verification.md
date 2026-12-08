@@ -36,3 +36,14 @@ File reads by path; content searches for `fertilizerNutrientApplication`, `apply
 | historical | only to name prior caveats (F-I1/F-I2) that were re-checked |
 
 Note: `lat check` was not run; the lat CLI is not available in this environment and the brief forbids editing `lat.md/`.
+
+## Enhancement pass
+
+Re-verified the report against the current tree; runtime not re-probed (seed 42 · current ruleset · standard diversified farm · 365 days).
+
+- Re-verified in source: `catalog/data/products/fertilizer.json:5-16`; `engine/fertilizer.ts:6-85`; `engine/crop-operations.ts:440-565`; `engine/nutrient-timing.ts:90-126,290-331,377-463`; `engine/soil.ts:745-788`; `engine/crop-nutrients.ts:92-125`; `tools/registry-work-orders.ts:1190-1397,1480-1499,1603-1629`; `engine/state/storage-state.ts:198-200`.
+- All eight original findings re-derived as still true; none invalidated. N-6's cited range was corrected (the function ends at 125, not 110); N-2's scope was extended (expiry is caller-driven because lots carry no expiry metadata).
+- New findings: none.
+- Could not be verified: dispatcher success, economic return for seed 42, terminal-state reachability. No runtime probe authorized.
+- Grep/read queries used: `nitrogenRetentionFactor|nitrogenRetentionForApplication|rainMmBeforeIncorporation`, `ureaIncorporationEfficacyFromHistory`, `FERTILIZER_MAX_RATE_LB_PER_ACRE`, `isFertilizerProductExpired`, `productExpiryDay|expiryDay|expiryYearIndex`, `nitrogenFruitSetFactor`, `applyNutrientFlux`, `reservedQuantityLb`.
+- Evidence-class summary: source-verified for every re-checked claim; no committed-artifact, runtime-probed or historical evidence used.

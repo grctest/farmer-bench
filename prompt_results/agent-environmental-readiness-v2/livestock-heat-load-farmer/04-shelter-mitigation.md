@@ -4,7 +4,7 @@ Do `shelterThermalRelief` and `mitigateThermalLoad` actually mutate herd state?
 
 ## What works
 
-- `shelterThermalRelief` (`src/farmbench/engine/livestock-ration.ts:1173-1212`) maps the persisted seam to relief: `open` = no relief; `barn` = heat 0.5 / cold 0.1; `shelter` = 0.6 / 0.35; `windbreak` = heat 0.8 / cold 0.45 (cold leg). It is pure and gated on `applied`.
+- `shelterThermalRelief` (`src/farmbench/engine/livestock-ration.ts:1173-1214`) maps the persisted seam to relief: `open` = no relief; `barn` = heat 0.5 / cold 0.1; `shelter` = 0.6 / 0.35; `windbreak` = heat 0.8 / cold 0.6 (cold leg; corrected in the enhancement pass from the original 0.45). It is pure and gated on `applied`.
 - `mitigateThermalLoad` (`livestock-ration.ts:1065-1094`) splits the tick penalty into a heat leg (`tMaxC >= healthOnsetC`) and a cold leg, scales each by the matching relief, cuts mortality by `min(heatFactor, coldFactor)`, and returns a `relieved` flag and note.
 - The tick consumes the result immediately: `thermalMortality`/`thermalHealthPenalty` are reassigned from `relief` (`src/farmbench/engine/livestock-tick.ts:253-260`) before mortality and health settlement.
 - `heatFactorForHerd` also applies shelter relief to the intake loss and returns a `reliefNote` (`livestock-ration.ts:1035-1047`), and `herdDiscipline` uses that path (`livestock-husbandry.ts:228-249`).

@@ -28,3 +28,17 @@
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days (audit brief); baseline artifact pinned at seed 1. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified every material claim against current source using `read`/`grep`/`glob` only (no bash, no runtime, no `bun test`, no lat CLI).
+
+- Confirmed: BASE-01 (`baselines.ts:210-237`; caller `:281`; barrel `public/ops-validity.ts:12-16`), BASE-02 (`baselines.ts:147-203`; `scripts/validity-gates.ts:618-628`), BASE-03 (`baselines.ts:294-333`), BASE-04 (`baselines.ts:104`, `:252`, `:266`, `:324-329`).
+- Corrected: BASE-04 scope - `scripts/baseline-emit.ts:75-82` records `days` in the artifact, but `parseBaselineGateInput` drops it and `baseline-emit.ts:71` passes a CLI override, so the horizon is discarded rather than unrecorded.
+- New: none. The `recomputeSurvivalistNav` override seam is folded into BASE-01's improved fix rather than counted separately (the test at `tests/unit/validity/recompute.test.ts:241-250` uses it to make the gate pass).
+- Stale references: none; all cited lines still resolve.
+- Not re-probed: the baseline rerun and the 365-day season; no dispatcher probe was authorized.
+
+Queries used: `evaluateBaselineReleaseGate|evaluateRecomputedBaselineReleaseGate` over `*.ts`; `baseline|validity:gates` in `scripts/release.ts`; `baseline` in `scripts/release-check.ts`; `days|--days|--check` in `scripts/baseline-emit.ts`.
+
+Evidence-class summary: source-verified 4; committed-artifact 1 (the reference baseline artifact); runtime-probed 0; historical 0.

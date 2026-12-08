@@ -26,6 +26,13 @@ yield truth or minting value.
 | [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
 | [verification.md](./verification.md) | What was verified, how, and what could not be |
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.
+Re-verified against current source: 5 findings confirmed (YM-01, YM-02, YM-03, YM-05, YM-06),
+1 corrected (YM-04: only the `sensor` alias is certainly rejected; `sensor_id` is normalized),
+0 invalidated, 0 new. Counts: confirmed/corrected/invalidated/new = 5/1/0/0. Runtime not re-probed.
+
 ## Key source symbols
 
 - `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG` (yield_monitor at info-sensors.ts:59-70)
@@ -34,4 +41,4 @@ yield truth or minting value.
 - `src/farmbench/engine/info-sensors.ts#sensorResidualCents` (info-sensors.ts:254-266)
 - `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`buy_sensor` :273, `get_sensors` :412, `run_strip_trial` :829, `get_trial_results` :1024)
 - `src/farmbench/engine/strip-trials.ts#trialYearResult` (strip-trials.ts:440-...; plot error at :464)
-- `src/farmbench/engine/scoring.ts#sensorCapitalCents` (scoring.ts:231-239)
+- `src/farmbench/engine/scoring.ts#sensorCapitalCents` (scoring.ts:234-240)

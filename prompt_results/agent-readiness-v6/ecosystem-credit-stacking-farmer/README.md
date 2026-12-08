@@ -4,7 +4,9 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict: Partially functional
 
-Practice mapping, evidence authority, single payment and NAV settlement all trace to live handlers and Night callers. The prior High F101-01 is **resolved**: the three catalog practices now require distinct operations-log actions. Two issues remain in the cancellation/clawback path.
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**.
+
+Practice mapping, evidence authority, single payment and NAV settlement all trace to live handlers and Night callers. The prior High F101-01 is **resolved**: the three catalog practices now require distinct operations-log actions. Two issues remain in the cancellation/clawback path; the year-offset half of F101-02 is re-graded to High because it lets an agent avoid a pending permanence clawback.
 
 - **Technical result:** mostly functional. Enrolment (annual and season), state-bound verification, once-per-year payment, NAV and permanence clawback exist and are wired.
 - **Economic result:** not established; no fixed-seed run. The clawback path can drive cash negative, and the cancellation report can claim success when nothing was cancelled.
@@ -22,8 +24,10 @@ Practice mapping, evidence authority, single payment and NAV settlement all trac
 ## Findings summary
 
 - Critical: 0
-- High: 0
-- Medium: 1
+- High: 1 (F101-02, re-graded from Medium; the day-offset mismatch is exploitable)
+- Medium: 0
 - Low: 1
+
+Enhancement pass counts: 1 confirmed / 1 corrected / 0 invalidated / 0 new. Runtime not re-probed.
 
 See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).

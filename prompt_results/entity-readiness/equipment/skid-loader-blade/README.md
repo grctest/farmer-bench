@@ -6,7 +6,11 @@ diversified farm", 365 days. Runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged after re-verification).
+
+### Enhancement pass
+
+Re-verified against current source: 2 confirmed / 0 corrected / 0 invalidated / 0 new, plus 2 findings kept as needs-runtime (BLF-03 friction magnitude, BLF-04 economics). No verdict change. Runtime not re-probed.
 
 - Technical support: distinct T1 `construct` loader row with a `grade`
   suitability, 0.5 h / 8 kph switch and the shared idempotent construct

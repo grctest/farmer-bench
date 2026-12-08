@@ -43,3 +43,11 @@ Stewardship is the strongest sub-loop: named lots, licence defaults, explicit
 relicensing and a priced fine all trace to live callers. The refuge half of the
 same audit is the inert part (Stage 3). Stage verdict: **implemented, runtime not
 re-probed.**
+
+Enhancement pass: the recoverability claim is only half true. `relicense_seed`
+clears `seedLot.traitLicensed` (`input-market.ts:528-530`) but not
+`specialtyIdentity.stewardshipAuditPassed`, which `settle_specialty_contract`
+stamps `false` on a refusal (`markets-specialty.ts:832-848`) and the gate keeps
+reading (`:832-835`). After relicensing, settlement stays blocked. This is the
+same defect as NEW-01 in `seed-production-farmer`; fix it once in the shared
+`relicense_seed` tool.

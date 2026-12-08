@@ -14,16 +14,16 @@ Goal: purchasing `biochar` debits cash once, adds integer units to input invento
 | Cash debited once (prepaid) | `input-market.ts:920-932` `postLedgerEntry` debit prepaid, credit cash | source-verified |
 | Inventory arrives on delivery tick | `input-market.ts:1048-1099` `deliverDueInputOrders` debit inventory / credit prepaid | source-verified |
 | Insufficient funds posts nothing | `input-market.ts:839-848` returns before ledger | source-verified |
-| Application consumes inventory? | `registry/soil-amendments.ts:34-39` calls `applySoilAmendment` with **no** `requireInventory`/`inventoryLotId` | source-verified |
+| Application consumes inventory? | Yes for a full-coverage lot: `consumeAmendmentInventory` (`soil-amendments.ts:113-155`) is used when the lot value is positive (`:279-289`). The handler passes **no** `requireInventory`/`inventoryLotId` (`registry/soil-amendments.ts:34-39`), so a partial lot is ignored and `MISSING_INVENTORY` is unreachable | source-verified (enhancement pass) |
 
 ## Trace
 
 1. `order_input {product:"biochar", quantity:N}` resolves the catalog row and supplier, charges `prepaid_expenses`/`cash`, and schedules an `input_delivery` with `inventoryLotId`.
 2. `deliverDueInputOrders` moves the prepaid amount into `inventory` at the due morning tick.
-3. `apply_soil_amendment` calls `applySoilAmendment(state, fieldId, amendmentId, clock)` with default options. `consumeAmendmentInventory` runs but `consumed` is accepted only when `valueCents > 0 || requireInventory === true` (`soil-amendments.ts:285-289`); since `requireInventory` is never passed, the tool **always** takes the cash branch (`:293-300`, `:328-351`).
+3. `apply_soil_amendment` calls `applySoilAmendment(state, fieldId, amendmentId, clock)` with default options. `consumeAmendmentInventory` (`:113-155`) returns the consumed value whenever a matching `acre` lot covers `field.acres`, and `consumed` is accepted when `valueCents > 0` (`:285-289`), so a delivered full lot is consumed and only the over-application penalty is charged in cash (`:293-300`, `:328-351`). A lot that covers less than the field is left untouched and the full cash price is charged (`:154`). `MISSING_INVENTORY` (`:290-292`) is unreachable because the tool never passes `requireInventory`.
 
 ## Assessment
 
-Purchase itself is correct and at-most-once. But the purchased biochar lot is never consumed by the only application tool; the agent is charged cash again on application. This is finding **BC-01 (High)**. There is no public path that applies from inventory for amendments.
+Purchase itself is correct and at-most-once. A full-coverage lot is consumed by the application tool; the remaining defects are the ignored partial lot and the implicit inventory-vs-cash choice (**NEW-01, Medium**). The original **BC-01 ("never consumed", High)** is invalidated as stated. See also **BC-02** (dead profile price).
 
-Stage verdict: purchase **fully functional**; inventory→application **not functional**.
+Stage verdict: purchase **fully functional**; inventory→application **partially functional** (full lots work, partial lots are stranded).

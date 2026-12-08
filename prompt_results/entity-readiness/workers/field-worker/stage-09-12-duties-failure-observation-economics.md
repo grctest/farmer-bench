@@ -13,7 +13,7 @@ Evidence setup: seed 42, current ruleset, opening `standard`, horizon 365. Runti
 | Pending test not worker-scoped | `field.soilTests` (field state), not `WorkerState` | source-verified |
 | Observation of soil tests | `observe.ts:943-1009` (tests, availability, age, error model) | source-verified |
 
-`soil_test` writes a pending test to field state and the result becomes readable only after the seeded 1–3 day turnaround; because the record lives on the field (not the worker), a pending test is not lost if the worker quits (positive for FLD-02's negative scenario). Observations report test availability/age.
+`soil_test` writes a pending test to field state and the result becomes readable only after the seeded 1–3 day turnaround; because the record lives on the field (not the worker), a pending test is not lost if the worker quits (the durability check in stage 10). Observations report test availability/age.
 
 **Verdict: fully functional.**
 

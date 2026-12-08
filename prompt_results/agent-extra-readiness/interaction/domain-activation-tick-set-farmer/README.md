@@ -10,7 +10,7 @@ domain set but never changes the tick-system set, across a 365-day season.
 
 ## Overall verdict
 
-**Partially functional.** The central contract holds: `activeDomains` is derived
+**Partially functional -> Partially functional (unchanged).** The central contract holds: `activeDomains` is derived
 from live state and grows when enterprises are added, the tick-system set is
 built from catalog options rather than active domains, and `assertSameSystemSet`
 is enforced on the live tick path. The capability-validation gate, however, is a
@@ -18,6 +18,8 @@ tautology: `enabled` and `present` in `domainCapabilityMap` are computed from th
 same state predicates, so `assertDomainCapabilities` can never reject a
 misconfigured domain. The active-domain observation is real; the capability
 report is largely cosmetic.
+
+Enhancement pass: confirmed 4, corrected 1 (F01-4 scope), invalidated 0, new 0.
 
 ## Technical vs economic result
 

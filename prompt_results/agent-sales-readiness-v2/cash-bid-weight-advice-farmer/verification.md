@@ -40,3 +40,13 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source on the same fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days). No runtime probe was run (not authorized; runtime not re-probed).
+
+- **Re-verified:** `cashBidCents` still takes only `state.clock.day` and is consumed only by the `manage_markets` readout (`engine/market-rhythm.ts:141-164`; `tools/registry/market-rhythm.ts:117, 158-163`); `weightClassAdvice` thresholds and outputs unchanged (`market-rhythm.ts:35-38, 167-182`); `settleLimitOrdersNight` still runs in the Night pass (`market-system.ts:443, 1548`).
+- **Corrected in place:** F03-4 now also covers `reportStepBps` (`market-rhythm.ts:60-68`), which repeats the same day-of-year shock every year and moves the actual market close via `advanceMarketRhythmNight` (`:83-113`).
+- **Could not verify:** actual seed-42 bids and any resulting sale proceeds (no runtime probe); whether a herd's persisted `avgWeightKg` exists in the standard opening (no run).
+- **Queries used:** `cashBidCents|weightClassAdvice` across `src/farmbench`; `settleLimitOrdersNight` in `market-system.ts`; direct reads of `engine/market-rhythm.ts`, `tools/registry/market-rhythm.ts`, `market-system.ts`, `lat.md/events-markets.md`.
+- **Evidence classes:** source-verified for every disposition; runtime-probed none; historical none.

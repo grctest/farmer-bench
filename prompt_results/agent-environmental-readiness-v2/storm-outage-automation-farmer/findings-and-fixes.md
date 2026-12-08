@@ -3,9 +3,10 @@
 Ranked by severity. Evidence class in brackets. Seed 42 / standard diversified
 farm / 365 days; runtime not re-probed.
 
-## H1 [High] Profit lens is a one-day power proxy
+## H1 [High, corrected] Profit lens is a one-day power proxy
 
 - Evidence: source-verified. `get_power_status` reports only the current power state, last night's executions and a fixed hazard note (`src/farmbench/tools/registry/operations.ts:855-879`); `powerSystemSummary` likewise exposes current booleans (`src/farmbench/engine/power-system.ts:743-751`).
+- Corrected: `powerSystemSummary` no longer exists in current source; the symbol at the cited range is `powerLoadSheddingPolicy` (`src/farmbench/engine/power-system.ts:741-756`). `get_power_status` also exposes `lowReserveAlert`, the export quote and a standalone-surplus estimate (`operations.ts:858-890`), so "only the current power state" is too broad - the finding stands as "no multi-day/season outage-cost projection".
 - Why: outage cost is a multi-day accumulation (fuel + skipped work), but the agent can only see today. It cannot compare generator capacity, fuel reserve or automation backup investment against expected season loss, so continuity decisions are blind.
 - Exact fix: add a read-only projection (e.g. `project_outage_cost`) that composes `stormOutageDays`, `generatorNightFuelLitres`, fuel price, installed automation load and a catalog outage probability into expected cents lost, and surface `outageDaysRemaining`, `fuelNightsRemaining` and `projectedSeasonOutageCostCents` in `get_power_status`.
 - Positive regression: an outage with no generator projects a large season cost; with a generator it projects only fuel cost plus residual.
@@ -18,6 +19,7 @@ farm / 365 days; runtime not re-probed.
 - Exact fix: document `extend` in the tool schema, require a `cause` and echo `previousOutageDaysRemaining` vs `outageDaysRemaining`, and cap extensions to the current outage's original cause.
 - Positive regression: `extend=true` on a 2-day outage with `days=5` reports 5 and discloses the increase.
 - Negative regression: `extend=false` still returns `PRECONDITION_FAILED` while down.
+- Re-verified: `src/farmbench/engine/power-system.ts:249-305` and `src/farmbench/tools/registry/operations.ts:783-819` (source-verified). The "cap extensions to the original cause" part of the fix is already implemented: an `extend` keeps the prior cause (`power-system.ts:278-283`). Remaining gap is disclosure in the schema/description and the silent override of a caller-supplied `cause` (no `ignoredArgs` when the prior cause is a known cause).
 
 ## L1 [Low] `powerAvailable` is true when no power seam exists
 
@@ -26,3 +28,11 @@ farm / 365 days; runtime not re-probed.
 - Exact fix: in `get_power_status`, when `power === null`, return `backupConfigured: false` and note that availability is a neutral default rather than a verified generator.
 - Positive regression: fresh farm reports `backupConfigured: false`.
 - Negative regression: after `installGenerator`, reports `backupConfigured: true`.
+- Re-verified: `src/farmbench/engine/power-system.ts:215-224` (source-verified) - the no-seam branch still returns `true`; `get_power_status` returns `available: powerAvailable(state)` with `power: null` on a fresh farm (`operations.ts:858-863`).
+
+## Enhancement pass summary
+
+- H1 Corrected (High unchanged): claim stands, but `powerSystemSummary` is gone - current owner is `powerLoadSheddingPolicy` (`power-system.ts:741-756`) - and the tool does expose reserve/export reads beyond current booleans.
+- M1 Confirmed; part of the proposed fix (preserve the original cause on extend) is already implemented at `power-system.ts:278-283`.
+- L1 Confirmed (`power-system.ts:215-224`).
+- Counts: confirmed 2, corrected 1, invalidated 0, new 0.

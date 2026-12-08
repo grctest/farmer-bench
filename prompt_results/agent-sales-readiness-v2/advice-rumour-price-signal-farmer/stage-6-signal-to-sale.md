@@ -34,18 +34,26 @@ contract-bounded values into their rails.
 
 ## What is broken
 
-- The cap is computed against `price` (raw market quote, `sell-spot.ts:274-275`)
+- ~~The cap is computed against `price` (raw market quote, `sell-spot.ts:274-275`)
   but applied to `baseEffectivePrice` derived from `settledLotPriceCents`
   (`sell-spot.ts:607-673`). When the settled base is below the market quote
   (booked-value floor, grade, delivery penalty), the realized drift relative to
   the actual settlement base can exceed the intended 1% (AR-3). Still bounded
-  and not a mint, but the published cap is not the realized cap.
+  and not a mint, but the published cap is not the realized cap.~~
+  **Invalidated in the enhancement pass (AR-3):** the advice factor is a
+  relative multiplier `1 + bounded` with `|bounded| <= cap`
+  (`market-advice.ts:525-546`), so applying it to any positive base keeps the
+  realized relative change within the published 1% cap; the described overrun
+  cannot occur.
 - The effect is at most 1%, so advice cannot materially change a season's outcome.
 
 ## Fix
 
-Compute `adviceSalePriceMultiplier(signal, baseEffectivePrice)` so the cap is
-relative to the price actually multiplied.
+~~Compute `adviceSalePriceMultiplier(signal, baseEffectivePrice)` so the cap is
+relative to the price actually multiplied.~~ Withdrawn - it would not fix a bound
+violation and would only make the signal saturate more often. If the intent is a
+stronger, still-bounded signal, publish the rationale and a saturation test
+first.
 
 ## Evidence class
 

@@ -44,3 +44,18 @@
 
 Seed 42, current ruleset, "standard diversified farm", 365 days. No model
 provider, no dispatcher probe, no lat CLI.
+
+## Enhancement pass
+
+Re-verified every finding against current source with read/grep only (no bash, no runtime probe; runtime not re-probed).
+
+Queries used:
+
+- `read diversification.ts:40-90, 230-320, 440-520` - settlement tool summing `ENERGY_SETTLEMENT_DAYS` with no clock gate (`:268-284`); status energy sections (`:454-505`).
+- `read diversified-enterprises.ts:60-140, 360-420, 720-950` - economics (`:84-92`), floor share (`:108`), kWh conversion (`:111-120`), payback (`:379-382`), NAV delta (`:384-400`), season total (`:744-757`), settlement and once-key (`:766-924`).
+- `grep ENERGY_SETTLEMENT_DAYS|ENERGY_GRID_EXPORT_SHARE|energySeasonSolarMjTotal` - `:281`, `:284`, `diversification.ts:272,277`.
+- `grep POWER_BUY_CENTS_PER_KWH|catalogPowerPrices|exportCentsPerKwh` - `power-system.ts:52-82`; settlement tool does not pass a price catalog.
+- `read weather.ts:330-440, 1300-1390, 1920-1990` - solar curve is a pure function of (seed, day); year variation enters only through the climate regime.
+- `grep settleEnergyContracts\(` - the tool is the only caller.
+
+Evidence-class summary: all dispositions source-verified; none runtime-probed. Nothing in the corpus was committed-artifact or historical. The fixed-seed revenue comparison across radiation years was not metered (no runtime probe authorized).

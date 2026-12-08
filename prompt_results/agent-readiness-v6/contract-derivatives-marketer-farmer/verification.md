@@ -37,3 +37,39 @@
 
 Source-verified only. V35-01 re-derived resolved; V35-02 re-derived open Medium;
 two Low findings derived from source.
+
+## Enhancement pass
+
+Re-verified in current `src/farmbench`:
+
+- V35-01 (resolved): `settle_option` rejects non-open positions
+  (`advanced-systems.ts:902-907`) and `optionSettlementCashFlowCents` returns
+  zero increments for them (`options.ts:473-483`). Confirmed resolved.
+- M1/V35-02 (Medium): no physical-grain check in `openOptionPosition`,
+  `settleOptionPosition` or `open_option` (`options.ts:202-261,392-444`;
+  `advanced-systems.ts:702-876`). Confirmed.
+- L1 (Low): caller expiry is bounded only by valid-date and not-before-open
+  checks (`options.ts:206-234`; `advanced-systems.ts:735-745`). Confirmed.
+- L2 (Low): floor is persisted for any option (`options.ts:257-259`) and only
+  read as a function parameter (`:522-535`). Confirmed.
+- NEW-01 (High): duplicate caller `positionId` is accepted by `open_option`
+  (`advanced-systems.ts:727-729,858-862`) and rejected later by the options
+  invariant (`invariants-advanced-systems.ts:578-610`); `settle_option` uses
+  `positions.find` (`:896-898`). New.
+
+Corrected: none. Invalidated: none.
+
+Not re-verified: runtime dispatcher behaviour, Night mark-to-market and margin
+calls, 365-day economics, terminal NAV/receivables. No `bun test`, harness,
+provider or lat CLI was run.
+
+Queries used: grep for `floorPriceCentsPerUnit`, `underlyingCropId|physical|hedge`
+in `options.ts`; grep for `expires|floorPrice|underlying|ALREADY_SETTLED|open_option|settle_option`
+in `advanced-systems.ts`; grep for `open_option|positionId` in
+`input-schema-fallbacks.ts`; direct reads of `engine/options.ts`,
+`tools/registry/advanced-systems.ts`, `engine/state/invariants-advanced-systems.ts`.
+
+Evidence classes: all enhancement claims source-verified; no new
+committed-artifact, runtime-probed or historical claims. Setup unchanged:
+seed 42, current ruleset, `standard diversified farm`, 365 days (runtime not
+re-probed).

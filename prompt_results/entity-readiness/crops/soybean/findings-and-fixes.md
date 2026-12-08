@@ -203,3 +203,27 @@ No runtime probe was authorized. Every finding is source-verified or source-deri
 ## Cross-cutting note
 
 SBA-01 and SBA-02 are the two findings that decide the overall verdict: the documented soybean loop is wired on the whole-field path but the default zoned opening runs a reduced, exploitable path, and a second season can crash on a duplicate lot id. SBA-03 makes the purchased-seed economy impossible; the remaining findings are partial mechanics or drift.
+
+## Enhancement pass summary
+
+All 15 original findings were re-derived against the current tree; none was invalidated, superseded or re-graded. No new defect was found in the soybean area beyond what is already reported (the zoned-path findings SBA-01/SBA-02 already cover it).
+
+| ID | Disposition | Re-verified evidence |
+|---|---|---|
+| SBA-01 | Confirmed | `crop-zone-commit.ts:349-377`, `:488-500`; `crop-zones.ts:1092`, `:1123`, `:1131-1155`; opening zoned at `scenario.ts:726-744` (source-verified) |
+| SBA-02 | Confirmed | `crop-zones.ts:1131` has no year/sequence in `lotId` (source-verified) |
+| SBA-03 | Confirmed | `seed.json:38-52` still 1¢/seed; the 40-acre seed bill exceeds the ceiling gross (source-verified price, arithmetic carried) |
+| SBA-04 | Confirmed | `nutrient-demand.ts:539-549` suppression requires `returnsToOrganicPoolAtTermination`; `crop-nutrients.ts:346-351` exempts only alfalfa (source-verified) |
+| SBA-05 | Confirmed | `yield.ts:17-25` has no clamp to the catalog ceiling (source-verified) |
+| SBA-06 | Confirmed | `markets-specialty.ts:306`, `:346-348` derive `offTypePct` only from seed purity (source-verified) |
+| SBA-07 | Confirmed | crop scope checked only for florist/flower at `markets-specialty.ts:1095-1122`; field identity copied at `crop-completion-harvest.ts:1306-1308` (source-verified) |
+| SBA-08 | Confirmed | `registry-work-order-harvest.ts:322-349` hard-gates only dry_bean, sugar_beet or year-offset harvests (source-verified) |
+| SBA-09 | Confirmed | `advanceStandDayWithClimate` has no production caller; `lodgingLossFactor` is advisory (`timing-curves.ts:1161-1172`) (source-verified) |
+| SBA-10 | Confirmed | `REPLANT_TRIGGERS.soybean.targetPlantsPerAcre = 135_000` (`timing-curves.ts:528-532`) vs catalog 140,000 x 0.875 = 122,500 (source-verified arithmetic) |
+| SBA-11 | Confirmed | `grainTestWeightBand` (`crop-quality.ts:2698-2749`) derives 58-64 for soybean and clamps only sorghum (source-verified) |
+| SBA-12 | Confirmed | `safeStorageMoisture` returns a boolean (`drying.ts:93-100`) (source-verified) |
+| SBA-13 | Confirmed | `PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8` (`elevator.ts:30`, used `:237`); soybean catalog fee is null (source-verified) |
+| SBA-14 | Confirmed | `withFieldIdentity` only merges (`markets-specialty.ts:184`); no clearing path found, harvest copies it (`crop-completion-harvest.ts:1306-1308`, `:1399-1401`) (source-verified) |
+| SBA-15 | Confirmed | scheduler follow-up order has `seedUnits: 0`, `populationFactor: 1` (`scheduler.ts:959-984`) (source-verified) |
+
+Counts: 15 confirmed / 0 corrected / 0 invalidated / 0 new. Evidence classes: source-verified for every disposition; committed-artifact for the catalog rows; runtime-probed: none (no runtime probe was authorized).

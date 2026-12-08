@@ -8,14 +8,13 @@ Narrow-lens audit of FarmBench agentic readiness: prolonged rain ponds fields, b
 
 ## Verdict
 
-**Partial.** Tile drainage really removes water and reopens fields, ponded ground is blocked through the WFPS/frozen trafficability gate, and flood playbooks are exposed and stateful. But the calibrated major-flood trafficability band is not wired into settlement, and the field-level replant completion path has no production caller.
+**Partial.** -> **Partial (revised).** Tile drainage really removes water and reopens fields, ponded ground is blocked through the WFPS/frozen trafficability gate (and the flood event itself now blocks work for the calibrated major-flood duration), and flood playbooks are exposed, auto-opened and stateful. The remaining gaps are the unreachable field-level replant completion path, pond depth not gating work orders, and flood magnitude not feeding ponding or playbook urgency.
+
+Enhancement pass: 3 confirmed, 1 corrected (H-1 High -> Medium), 2 invalidated (H-2, L-1), 1 new (NEW-01) against the pre-enhancement report.
 
 ## Finding counts
 
-- Critical: 0
-- High: 2
-- Medium: 2
-- Low: 2
+Original: Critical 0, High 2, Medium 2, Low 2. Enhanced: Critical 0, High 0, Medium 3, Low 2.
 
 ## Stage documents
 

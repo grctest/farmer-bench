@@ -6,14 +6,19 @@ test, catalog, config or `lat.md/` file was modified.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (enhancement pass: verdict retained).
 
+- **Enhancement pass:** 4 original findings re-checked against current source: 3 confirmed, 1
+  corrected (LG-02 scope), 0 invalidated, 0 new. One stage-2 claim was corrected: the 5 L fuel
+  reserve is a hard pre-bind gate, not just an alert. See
+  [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 - **Technical result:** The `logistics` role exists and hires from its own `1700-3000` c/hr band;
   the haul path enforces the 25-short-ton payload, 80,000 lb GVW, Feb-Apr frost axle limit, CDL or
-  farm-exemption gate, elevator queue and a 5 L fuel reserve. Two material defects: the `logistics`
-  role is not the operator authority for hauling (the real gate is the `machine_operator`
-  specialty), and both haul weight gates price every crop at 56 lb/bu, understating soybean loads
-  and letting an overweight soybean haul pass.
+  farm-exemption gate, elevator queue and a 5 L fuel reserve (hard `FUEL_EMPTY` refusal at
+  `machine-capability.ts:285-300`). Two material defects: the `logistics` role is not the operator
+  authority for hauling (the real gate is the `machine_operator` specialty), and every haul
+  weight/axle gate prices crops at 56 lb/bu, understating soybean loads and letting an overweight
+  soybean haul pass.
 - **Economic result:** **Not verifiable** here. Freight, queue idle, fuel and wage paths are
   source-verified, but no fixed-seed season was run. Hired-haul economics are not the CONTRACTOR
   economics and neither is established by the scripted reference.

@@ -1,6 +1,7 @@
 # Findings and fixes - pollination contract timing
 
-Ranked by severity. Counts: **Critical 0, High 0, Medium 3, Low 2.**
+Ranked by severity. Counts: **Critical 1, High 0, Medium 3, Low 2** (6 findings
+after the enhancement pass; original counts were Critical 0, High 0, Medium 3, Low 2).
 
 ---
 
@@ -25,6 +26,10 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 3, Low 2.**
   `STAND_PLAN_REQUIRED` or posts a reposition cost and a `HIVE_MOVE_STRESS` notice.
 - **Negative regression:** a briefed move (plan id present) relocates with no stress and the
   contract still settles normally.
+- **Re-verified:** the `accept_contract` branch rewrites seams at `registry-apiary-contracts.ts:477-489`
+  with no `requireStandPlan`, `repositionCost` or `hiveMoveStress`; the paid/briefed path is
+  `registry-livestock-bees-actions.ts:130-151` and `:1288-1293`, with `requireStandPlan`
+  (`registry-apiary-upkeep.ts:119-150`) (source-verified).
 
 ---
 
@@ -48,6 +53,11 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 3, Low 2.**
   cash (receipt model) or fails only in the pay model.
 - **Negative regression:** the settlement invariant still re-derives `settlementCents` from kind and
   fee factor in both models.
+- **Re-verified:** cash gate at `registry-apiary-contracts.ts:441-450`; posting `cash` debit /
+  `custom_work` credit at `:490-508`. `cash` is an asset with debit-normal balance
+  (`ledger.ts:63`, `accountBalanceCents` at `:357-373`), and pollination income posts the same
+  direction (`bees.ts:1739-1756`). Settlement subtracts `depositAppliedCents` from the payable
+  (`bees.ts:1650-1676`) (source-verified).
 
 ---
 
@@ -65,6 +75,8 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 3, Low 2.**
   projection. Keep `STALE_OFFER` returning `freshOfferId`.
 - **Positive regression:** the same contract keeps its id across several days of offer listings.
 - **Negative regression:** accepting an id whose window has shifted still returns `STALE_OFFER`.
+- **Re-verified:** id template at `registry-apiary-contracts.ts:188`; key parser `:52-66`;
+  `STALE_OFFER` with `freshOfferId` at `:332-351` (source-verified).
 
 ---
 
@@ -83,6 +95,9 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 3, Low 2.**
   and re-issue offers daily. Keep `settlementRisk` derived from the same integrated projection.
 - **Positive regression:** a cold snap extends the projected window in the next offer listing.
 - **Negative regression:** a stand already `flowering` still offers `crop in bloom` immediately.
+- **Re-verified:** `dailyGdd` is computed from today's `weatherForRunDay` and reused for both
+  offsets (`registry-apiary-contracts.ts:89-118`); settlement measures realised overlap with
+  `stageForGdd` (`bees.ts:1466`; `phenology.ts:465`) (source-verified).
 
 ---
 
@@ -100,3 +115,42 @@ Ranked by severity. Counts: **Critical 0, High 0, Medium 3, Low 2.**
 - **Positive regression:** a contract advertised as `crop in bloom` but delivered with zero overlap
   settles as booking.
 - **Negative regression:** a fully aligned delivery keeps factor 1.
+- **Re-verified:** `settlementRiskFactor` reads `contract.settlementRisk`
+  (`bees.ts:1641-1643`) and feeds `feeFactor` (`:1644-1648`); the mismatch only annotates
+  `riskMismatch` (`:1691-1693`, notes at `:1717-1725`) (source-verified).
+
+## New findings (enhancement pass)
+
+## NEW-01 · Critical · Cancelling an accepted contract leaves the booking deposit posted, so accept/cancel mints cash
+
+- **Severity:** Critical (money mint under the current ledger direction).
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/tools/livestock/registry-apiary-contracts.ts`
+  `manageApiaryContracts` - deposit posting in the `accept_contract` branch at `:490-508`,
+  cancellation at `:265-317` (no ledger reversal).
+- **Why:** acceptance posts `cash` debit (an inflow; cash is debit-normal,
+  `ledger.ts:357-373`) / `custom_work` credit for `feeDepositCents`. `cancel_contract` removes the
+  contract and its seams but never reverses that posting, and it charges no cancellation fee
+  (`:313-314`). After cancellation the offer is regenerated and the same colonies are unreserved,
+  so accept -> cancel -> accept can repeat and each cycle credits 25% of
+  `feeCentsPerHive * colonyIds.length` to cash with no offsetting obligation. If the direction is
+  instead fixed per F38-2 (farmer pays), the same code path silently forfeits the farmer's deposit
+  on cancel.
+- **Exact fix:** on cancellation, either reverse the deposit posting (refund) or move it to a
+  forfeit/booking income account with an explicit policy, and make the accept/cancel cycle
+  idempotent with a ledger once-key per contract. Decide together with F38-2 so the direction and
+  the cancellation treatment agree.
+- **Positive regression:** accept then cancel returns cash to its pre-accept value (refund model)
+  or books the deposit as forfeited income exactly once (forfeit model), and a second accept of
+  the same offer cannot credit the deposit twice.
+- **Negative regression:** a contract that settles normally still nets the same total as today
+  (deposit + night payable = settlement), and cancellation after the window starts remains
+  refused.
+
+## Enhancement pass summary
+
+- **Confirmed (5):** F38-1, F38-2, F38-3, F38-4, F38-5.
+- **Corrected (0).**
+- **Invalidated (0).**
+- **New (1):** NEW-01 (Critical, accept/cancel deposit mint).
+- Counts: confirmed/corrected/invalidated/new = 5/0/0/1.

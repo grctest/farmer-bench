@@ -39,4 +39,4 @@
 
 ## Gaps
 
-- No field-level drydown projection before harvest; only a stored lot exposes `projectedMoisturePct` (`observe-views.ts:854`). The agent books the combine without seeing whether the crop will be too wet to sell or dry (Medium, DB-06).
+- No field-level drydown projection in `get_field_status` (the `get_field_harvest_outlook` tool does publish one per field, `tools/registry/quotes.ts:1076-1135`; the status row does not include it). The agent can see the forecast before booking, but only via the second tool (Low, DB-06 - regraded from Medium in the enhancement pass).

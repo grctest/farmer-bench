@@ -2,12 +2,16 @@
 
 Overall verdict: **Partially functional**.
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
 - Technical result: lender/credit status, covenant evaluation, collateral
   pledge, review-window filing, guarantee pricing, distress events and
   disbursement settlement are registered and wired. One high-severity recovery
   defect: collateral released after payoff cannot be pledged again.
 - Economic result: not established. No fixed-seed 365-day run was executed
   (runtime not re-probed).
+
+Enhancement pass: 4 confirmed, 1 corrected (F-43-3 duplicate-marker sub-claim), 0 invalidated, 0 new. See [findings-and-fixes.md](findings-and-fixes.md).
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
 diversified farm", horizon 365 days. Runtime: **not re-probed** (no dispatcher

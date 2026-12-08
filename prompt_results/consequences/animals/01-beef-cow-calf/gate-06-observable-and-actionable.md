@@ -23,7 +23,10 @@ posted by the feature flag contract.
 
 ## Gap
 
-The `milkHold` and some grade/hold readouts are surfaced in tool payloads but the
-beef-specific observation set is limited to the shared herd observation; no beef-only
-deadline alert for a missed colostrum window was located beyond the generic neonatal
-mortality input.
+The beef-specific observation set is limited to the shared herd observation. A missed
+colostrum window *is* covered by a generic alert: `observe-alerts.ts:2762-2774` emits
+`colostrum:window:<herd>` with `enablingTool: 'give_colostrum'` when the window is open
+and calves are un-fed, and `observe.ts:2931` publishes it through `buildObservation` -
+so the earlier statement that no deadline alert exists beyond the mortality input is
+corrected here (source-verified). `milkHold` and some grade/hold readouts remain
+dairy-specific and are not applicable to beef.

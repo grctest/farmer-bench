@@ -33,3 +33,28 @@ Seed 42, current ruleset, livestock detail "herd", opening scenario "standard di
 - F12-02: no longer reproduced.
 
 Overall: **Partially functional**; economic result **not verifiable** without an authorized fixed-seed probe.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe; `bun test`, harness, model provider and lat CLI were not run):
+
+- F12-03: **confirmed**. `careHerd` is read (`species-husbandry.ts:519`) but the final herd write
+  uses `herd.healthPct` (`:536`), discarding the care-task health delta. Fix assessed valid.
+- F12-04: **confirmed**. Tool text at `tools/registry/species-husbandry.ts:48` still says
+  "counting only, no saleable lot"; the handler mints the graded egg lot at
+  `species-husbandry.ts:415-444`.
+- F12-02 (context): still not reproduced -- `recordCareTask('shear')` writes
+  `care.lastShearYearIndex/day` (`care.ts:573-577`) which `shearReliefActive` reads
+  (`livestock-husbandry.ts:1828`).
+- NEW-01: the `perform_species_chore` wrapper drops `result.data` on failure
+  (`tools/registry/species-husbandry.ts:71-74`), losing the engine's `reason`
+  (`species-husbandry.ts:456-461`, `:487-494`, `:393-399`).
+
+Grep/read queries used in this pass: `healthPct|recordCareTask|careHerd` over
+`engine/species-husbandry.ts`; `shearReliefActive|lastShearYearIndex` over
+`engine/livestock-husbandry.ts` and `engine/care.ts`; `code: result.code` over `tools/` to compare
+failure-data forwarding.
+
+Could not re-verify: seeded disease/predation/drench outcomes, sale prices and 365-day
+profitability (need a runtime probe). Evidence classes: all enhancement claims are
+**source-verified**.

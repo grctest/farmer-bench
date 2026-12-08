@@ -6,6 +6,8 @@ Lens: crew and herd readiness name the exact due chore and enabling tool.
 
 **Partially functional.** Readiness reaches the observation with due reasons, one aggregated due day and an enabling tool. It is not yet a precise chore list: every herd reason shares the generic `husbandry_task` hint, the hint is not phase-aware (the tool is unavailable at night), per-chore due days collapse to the earliest one, and the declared `blockedCapabilities`/`alternatives` fields are never populated.
 
+**Enhancement pass:** original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Counts: 3 confirmed / 1 corrected / 0 invalidated / 1 new. Corrected: RD-03 (the hint is also unavailable in reflection, and phase codes are owned by `registry-types.ts:134`). New: NEW-01 (herd-care `dueDay`/`dueYearIndex` are zero-based, so the due day is one day early and can be day 0). Runtime not re-probed.
+
 ## Technical vs economic result
 
 - Technical: `careStatus` -> `herdCare` -> `readiness.herdCare` is source-verified, including `herdCareWithDueDay`.

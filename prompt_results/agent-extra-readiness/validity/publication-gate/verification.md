@@ -36,3 +36,41 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days - not re-probed.
+
+## Enhancement pass
+
+Re-verified every finding against current source; no runtime was run (no bash,
+no dispatcher probe, no model provider, no lat CLI).
+
+- F-01-01: release collect/publish steps pass no seed, archive dir or board
+  (`scripts/release.ts:140-157,158-169`); `publish-gate.ts:190-229` reads
+  `FARMBENCH_SEASON_SEED` from the environment; `production-verifiers.ts:68-105,125-127`.
+- F-01-02: V10 always injected (`publish-gate.ts:149-161`);
+  `gates.ts:534-536,570-581`; `rankability.ts:9`; `evidence.ts:327`.
+- F-01-03: verifier hooks only for V1/V3/V6/V9/V11/V13 in the always-on set
+  (`gates.ts:100-125,469-533`); V12 has an unsupplied `verifyProfileParity`
+  hook (`gates.ts:611-618`; `production-verifiers.ts:98-113`).
+- F-01-04: V12 conditional (`gates.ts:287-298,540-551`; `publish-gate.ts:72-80`).
+- F-01-05: `buildSeedDisclosure` test-only; `assertFairnessSettings` has no
+  reference outside its declaration (`disclosure.ts:135,223`).
+- F-01-06: `GATE_NAMES` module-private (`gates.ts:270`).
+- F-01-07: `coveragePass: true` literal (`scripts/validity-gates.ts:672`).
+- NEW-01: portable-seal `matches` not consulted by `allowed`
+  (`publish-gate.ts:76-80,97-104,114-115`).
+
+Could not re-verify: whether an operator environment exports
+`FARMBENCH_SEASON_SEED` or supplies a board, and whether a 365-day season
+produces the gate inputs (runtime not re-probed).
+
+Read/grep queries used:
+
+- Reads: `src/farmbench/validity/gates.ts`, `publish-gate.ts`,
+  `production-verifiers.ts`, `disclosure.ts`, `scripts/release.ts`,
+  `scripts/validity-gates.ts`, `lat.md/validity.md`.
+- Greps: `assertFairnessSettings|buildSeedDisclosure`;
+  `rankedAttemptCount|normalizeEvidenceInput` in `evidence.ts`;
+  `--profile|validity:gates|validity-gates` over the repo.
+
+Evidence classes: every enhancement claim is source-verified; no new
+committed-artifact, runtime-probed or historical claims. Counts: confirmed 7,
+corrected 0, invalidated 0, new 1.

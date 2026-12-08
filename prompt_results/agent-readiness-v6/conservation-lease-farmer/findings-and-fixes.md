@@ -24,6 +24,14 @@ runtime-probed (none), historical.
   total and `landEnterpriseReceivable` is 0 (or a genuinely unearned amount).
 - Regression, negative: a deferred-payment fixture still exposes the
   unearned amount exactly once.
+- Re-verified: `src/farmbench/engine/scoring.ts:616` collects the bucket,
+  `:698` applies the haircut, `:748` publishes `landEnterpriseReceivable`, and
+  the `total` at `:700-722` still omits it; `navAssetTotalCents`
+  (`scoring.ts:1116-1139`) and `navLiabilityTotalCents` (`:1142-1144`) omit it
+  too, so `reconcileNavBreakdown` passes only because both sides exclude the
+  same line (source-verified). The status card still publishes it
+  (`registry/observability.ts:1379,1389`). Severity stays High: a published
+  NAV line that no total reads is materially misleading.
 
 ### L2 - Medium - duty due day is absolute, so late enrollment is breached immediately
 
@@ -41,6 +49,10 @@ runtime-probed (none), historical.
   season, not an immediate breach.
 - Regression, negative: enrolling before the due day still breaches when the
   day passes unacknowledged.
+- Re-verified: the duty is created with `dueYearIndex: clock.yearIndex` and
+  `dueDay: profile.dutyDueDay` (`land-enterprises.ts:220-227`), `honour`
+  rejects when `clock.day > due.day` (`:426-429`), and the Night pass marks it
+  breached (`:483-489`) (source-verified).
 
 ### L3 - Medium - breach clawback is cash-capped and the shortfall is forgiven
 
@@ -56,6 +68,9 @@ runtime-probed (none), historical.
 - Regression, positive: a breach with insufficient cash leaves a recorded
   obligation equal to the shortfall.
 - Regression, negative: a fully funded breach leaves no obligation.
+- Re-verified: `clawbackCents = Math.min(next.finance.cashCents, ...)`
+  (`land-enterprises.ts:492-500`); no payable or obligation is posted for the
+  shortfall (source-verified).
 
 ### L4 - Medium - `paymentDueDay` is published and persisted but never consumed
 
@@ -73,6 +88,11 @@ runtime-probed (none), historical.
 - Regression, positive: status no longer advertises a date that does nothing
   (or the payment posts on that date).
 - Regression, negative: enrollment still credits cash exactly once.
+- Re-verified: `paymentDueDay` exists at `land-enterprises.ts:71,80,93,104,
+  139,218` and a repo-wide grep finds no other reader; the bands now also
+  publish `paymentAuthority: 'enrollment'` (`:94-105`), which documents the
+  immediate posting but does not make `paymentDueDay` meaningful
+  (source-verified).
 
 ### L5 - Medium - partial enrollment is invisible to `enterpriseUse`-only gates
 
@@ -93,6 +113,14 @@ runtime-probed (none), historical.
 - Regression, positive: a partially enrolled field rejects an animal
   enterprise/perennial block on the enrolled acres.
 - Regression, negative: a hunting lease leaves the field fully usable.
+- Re-verified: `enterpriseUse` is still set only when
+  `croppingAcresForLandEnterprise(...) <= 0` (`land-enterprises.ts:247-263`),
+  while `registry-work-order-planting.ts:594`, `animal-enterprises.ts:341`,
+  `perennial-blocks.ts:348` and `machinery/hire-contractor.ts:286` gate only on
+  `field.enterpriseUse !== undefined` (source-verified). `agronomy.ts:1188-1206`
+  does use the acre-level value, and `landEnterpriseOpportunityRelevance`
+  (`land-enterprises.ts:707-718`) also treats a partially enrolled field as
+  plantable, so the scope is slightly wider than the original list.
 
 ### L6 - Low - land-enterprise invariant does not check expiry, duplicate field or acreage
 
@@ -108,6 +136,11 @@ runtime-probed (none), historical.
 - Regression, positive: a hand-edited state with two enrollments on one field
   throws.
 - Regression, negative: a valid single enrollment passes.
+- Re-verified: `assertLandEnterpriseState` (`invariants-extra.ts:1644-1673`)
+  checks id uniqueness, kind, field existence, positive acres, enrolled-day
+  bounds, `expiresYearIndex >= enrolledYearIndex` and safe-integer payment, but
+  still not `acres <= field.acres`, one active enrollment per field, or an
+  unswept expired entry (source-verified).
 
 ### L7 - Low - enrollment id uniqueness depends on a mutable program counter
 
@@ -123,3 +156,72 @@ runtime-probed (none), historical.
 - Regression, positive: enroll, terminate, enroll again yields two distinct
   ids.
 - Regression, negative: a normal second enrollment still increments.
+- Re-verified: `nextLandEnrollmentSequence` (`land-enterprises.ts:15-28`) takes
+  `max(surviving id suffixes, land_enrollment_seq) + 1`; the counter is written
+  on enrollment (`:274-279`) and `terminateLandEnterprise` (`:341-406`) never
+  updates it (source-verified).
+
+## New findings (enhancement pass)
+
+### NEW-01 - High - annual payment is not prorated by remaining days in the year
+
+- Evidence: source-verified.
+- File/symbol: `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`
+  (`:205-208`, `:219`), `#sweepExpiredLandEnterprises` (`:302-309`).
+- Why: the payment is `round(acres * annualPaymentCentsPerAcre)` regardless of
+  `clock.day`, and `expiresYearIndex: clock.yearIndex` means the term ends at
+  the next year boundary. Enrolling on day 300 (or 364) pays the full annual
+  rent for a few weeks, and a hunting lease imposes no cropping restriction at
+  all. For an easement the day-90/120 duty is already overdue, so the Night
+  breach claws back only 20%: a late enrollment still nets 80% of a full
+  annual payment for a fraction of a year. The per-field duplicate guard caps
+  this to one enrollment per field per year, but it is economically
+  exploitable and repeats every year.
+- Exact fix: prorate the first payment by remaining days
+  (`annualPaymentCents * (365 - clock.day + 1) / 365`, floored), or restrict
+  enrollment to an opening window and reject after it, or make the term run a
+  full 365 days from enrollment. If the term is extended, keep the duty due day
+  derived from the enrollment day (L2).
+- Regression, positive: enrolling on day 300 pays the prorated remainder, not
+  the full band.
+- Regression, negative: a day-1 enrollment still pays the full annual band and
+  a hunting lease still leaves cropping untouched.
+
+### NEW-02 - Medium - status view reports hunting-lease acres as uncroppable
+
+- Evidence: source-verified.
+- File/symbol: `src/farmbench/engine/land-enterprises.ts#landEnterpriseStatusView`
+  (`:665-677`), `#croppingAcresForLandEnterprise` (`:39-44`).
+- Why: `enrolledAcresByField` computes
+  `croppableAcres = croppingAcresForLandEnterprise({ acres: field.acres,
+  enrolledAcres: entry.acres })` for every enrollment, including
+  `hunting_lease`. But `field.enrolledAcres` is only written for
+  `restrictsCropping` kinds (`:247-263`), so a hunting-lease field is fully
+  croppable while the status payload says `acres - leaseAcres`. An agent making
+  an opportunity-cost decision from status will understate the crop area.
+- Exact fix: report `enrolledAcres`/`croppableAcres` from the persisted field
+  (`field.enrolledAcres ?? 0`) or skip non-restricting kinds in this list; add
+  a test asserting a hunting lease leaves `croppableAcres === field.acres`.
+- Regression, positive: after a hunting lease, status reports full croppable
+  acres and the field is plantable.
+- Regression, negative: a partial conservation easement still reports
+  `field.acres - enrolledAcres`.
+
+## Enhancement pass summary
+
+| ID | Disposition | Evidence |
+| --- | --- | --- |
+| L1 | Confirmed (High) | `scoring.ts:616,698,748`; total `:700-722` omits it |
+| L2 | Confirmed (Medium) | `land-enterprises.ts:220-227,426-429,483-489` |
+| L3 | Confirmed (Medium) | `land-enterprises.ts:492-500` |
+| L4 | Confirmed (Medium) | `land-enterprises.ts:71,80,104,218`; no reader |
+| L5 | Confirmed (Medium, scope widened) | `land-enterprises.ts:247-263,707-718`; 4 `enterpriseUse`-only gates |
+| L6 | Confirmed (Low) | `invariants-extra.ts:1644-1673` |
+| L7 | Confirmed (Low) | `land-enterprises.ts:15-28,274-279` |
+| NEW-01 | New (High) | `land-enterprises.ts:205-208,219,302-309` |
+| NEW-02 | New (Medium) | `land-enterprises.ts:39-44,665-677` |
+
+Counts: 7 confirmed, 0 corrected, 0 invalidated, 2 new. No proposed fix was
+wrong as written; L2's fix and NEW-01 must be applied together (deriving the
+duty day from enrollment without prorating the payment would enlarge the
+exploit).

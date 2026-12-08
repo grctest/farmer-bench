@@ -30,6 +30,16 @@ retention/cap values.
   25,000 ¢ initial fee and a 25,000 ¢ construction permit, but no fixed-seed
   365-day run was executed.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (technical support unchanged; the
+Critical MMP filing invariant fault is still reproduced in current source).
+
+- Confirmed: 4
+- Corrected: 1
+- Invalidated: 0
+- New: 1
+
 ## Documents
 
 - [stage-01-identity-registration.md](stage-01-identity-registration.md)
@@ -50,7 +60,7 @@ retention/cap values.
 | --- | --- |
 | Critical | 1 |
 | High | 0 |
-| Medium | 2 |
+| Medium | 3 |
 | Low | 2 |
 
 See [findings-and-fixes.md](findings-and-fixes.md) for ids and fixes.

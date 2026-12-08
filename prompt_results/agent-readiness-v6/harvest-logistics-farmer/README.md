@@ -14,7 +14,7 @@ harvest-coordination tech tree over a 365-day season through the public tools.
 
 ## Verdict
 
-**Overall: Partially functional.**
+**Overall: Partially functional.** (Enhanced: Partially functional -> Partially functional, unchanged. Enhancement pass: confirmed 5, corrected 1, invalidated 0, new 0.)
 
 - Technical: **Partially functional.** Crew booking is wired into hand-harvest
   gating and posts cash; cart starvation and straw fate are advisory records with
@@ -39,3 +39,8 @@ Method: [verification.md](verification.md)
 ## Counts
 
 - Critical 0, High 2, Medium 3, Low 1.
+
+Enhancement pass (source re-verification, runtime not re-probed): H1, H2,
+M1-M3 re-confirmed; L1 scope corrected (year-blindness also affects the
+hand-harvest gate and the horizon end). No new finding met the evidence bar.
+Tally unchanged.

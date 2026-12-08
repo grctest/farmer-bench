@@ -7,7 +7,10 @@ Narrow lens: per-zone effects compose exactly once into the whole-field multipli
 - Design docs: `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/engine-support.md#Zone commits and spatial health`
 - Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime: **not re-probed**.
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Partially functional** -> **Partially functional** (unchanged)
+
+### Enhancement pass
+Re-verified every finding against current source: 4 confirmed, 0 corrected, 0 invalidated, 1 new (Medium: the zoned till path flips whole-field lime incorporation without applying the pH credit). Counts: 4/0/0/1. The original verdict stands.
 
 Zone commits are live and idempotent on the C-owned path: `applyZoneCompletion` checks the commit bit first and returns the identical state reference on replay, and it is invoked from the scheduler advance loop. Composition is exact only when the zone plan covers the full order acreage, and the D/E companion commit has no internal idempotency guard.
 

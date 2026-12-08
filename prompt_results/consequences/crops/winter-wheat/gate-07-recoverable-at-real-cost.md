@@ -19,4 +19,4 @@ Gate verdict: **Partial**
 
 ## Assessment
 
-Replant, head-timed fungicide and drying are reachable and charged. Recovery from a **missed harvest window** is not possible except by terminating the stand; that is the key limit.
+Replant, head-timed fungicide and drying are reachable and charged. Recovery from a **missed harvest window** is not possible except by terminating the stand; that is the key limit. [Enhanced: on the default zoned path there is no window to miss - zoned harvest is not window-checked - so this limit applies to the whole-field path.]

@@ -27,3 +27,14 @@ Stage documents:
 Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
 Finding counts: **3 High, 2 Medium, 2 Low** (0 Critical).
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+Counts: confirmed 7 · corrected 0 · invalidated 0 · new 0. WST-10..WST-16 were all re-derived from
+current source (`info-sensors.ts`, `info-economy.ts`, `sensor-irrigation.ts`, `info-records.ts`,
+`scoring.ts`). WST-11's fix is marked "needs improvement": drift lives on `state.sensors`, while
+`sensorNoiseMultiplier` reads `info.sensors`, so the drift can never reach the weather/scouting band
+without a mapping change. WST-13/WST-14/WST-15 duplicate MT-02/MT-06/MT-04 and RG-11/RG-12/RG-14 -
+fix once in the shared sensor owner.

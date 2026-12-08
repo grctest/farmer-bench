@@ -13,6 +13,14 @@ couplings.
 ## Overall verdict
 **Fully functional (technical) / Partially functional (economic).**
 
+**Original verdict -> enhanced verdict: Fully functional (technical) / Partially functional (economic) -> unchanged.**
+
+**Enhancement pass:** three findings re-verified against current source - 1 confirmed, 2 corrected,
+0 invalidated, 1 new. CF-01's frost authority was corrected (the +2 °C provisional entry feeds the
+planting gate and frost-protection eligibility; stand kill uses a separate 0 °C default), and
+NEW-01 records that nutrient/residue settlement uses field-total pounds as a per-acre yield.
+Runtime not re-probed.
+
 The cut loop is implemented end-to-end: `applyFlowerHarvestCompletion`
 (`src/farmbench/engine/crop-completion.ts:1368`) re-checks the cut window and
 cycle at settlement (`:1390`), refuses without a serviceable cooler by queueing

@@ -11,7 +11,9 @@ as every other sale outlet.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially
+functional -> Partially functional; all six findings re-verified in current
+source, none invalidated, no new finding.)
 
 - Technical support: **Partially functional.** Every stage is exposed and wired
   (registry entry → handler → engine mutation → persisted state), but the
@@ -39,3 +41,12 @@ as every other sale outlet.
 ## Finding counts
 
 Critical 0 · High 1 · Medium 2 · Low 3 (see [findings-and-fixes.md](findings-and-fixes.md)).
+
+## Enhancement pass
+
+Every finding was re-derived from current source. Counts: 6 confirmed /
+0 corrected / 0 invalidated / 0 superseded / 0 new. F1's NAV arithmetic,
+F2's nutrient scaling, F4's gross-vs-net overwrite, F5's enabler branch and
+F6's unchecked cash credits all still hold at the cited symbols. See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md#enhancement-pass).

@@ -66,3 +66,26 @@
 
 Source-derived arithmetic can show the seasonal band ends at day 149 and that the
 payback term saturates; it cannot show that a dispatcher call succeeds.
+
+## Enhancement pass
+
+Re-verified source-first against the current tree with read/grep/glob only (no harness, no
+dispatcher probe, no `bun test`, no lat CLI).
+
+- Re-verified at current lines: WLD-VOLE-01, 02, 03, 04, 05, 06, 07, 08, 09. All nine original
+  findings still reproduce; WLD-VOLE-03's saturation was extended to every species
+  (`damage*exposure >= 3.0` for all five profiles).
+- Invalidated: none.
+- New: NEW-01 (crossfix aliases admitted by the schema but unread by the wildlife handlers).
+- Stale references refreshed: `REQUIRED_TOOL_ARGS` moved from `tools/registry.ts:276-390` to
+  `:446-560`; `availableToolsForState` is now at `tools/registry.ts:919-943`.
+- Grep queries used: `REQUIRED_TOOL_ARGS|install_wildlife_control|scout_wildlife|get_wildlife_status`;
+  `record_wildlife_observation|CROSSFIX_HANDLER_ARG_KEYS`;
+  `wildlifeFieldFactor|fieldPestQuality|seasonQualityIndex`;
+  `enforcePayback|enforce_payback|advisoryOnly|advisory_only`; `lastProgressHours`;
+  `availableToolsForState`; `wildlifeAlerts`; `wildlife|complaint` in `community.ts`.
+- Direct reads: `engine/wildlife.ts` (full), `tools/registry/wildlife.ts` (full),
+  `tools/registry.ts:250-800`, `engine/agronomy.ts:960-1090,1590-1680`,
+  `engine/phenology.ts:700-760,935-980`, `core/rng.ts`, `tools/input-schema-fallbacks.ts:1-330`.
+- Evidence-class summary for this pass: source-verified all dispositions; committed-artifact 0;
+  runtime-probed 0; historical 0.

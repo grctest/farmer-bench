@@ -28,3 +28,12 @@ Source-first review of `state/foundation-seams.ts`, `state/herd-care-state.ts`, 
 - **Runtime not re-probed.** No seed-1/2/3, cohort/individual-detail, 730-day or `realism_v1` run; no dispatcher probe (none authorized).
 - No tests, lint, typecheck, `lat check`, full checks or providers were run.
 - Gate 10 is **Not verifiable**, not passed.
+
+## Enhancement pass
+- **Re-verified (source-verified)**: `HerdDiseaseState` `herd-care-state.ts:77-88`; countdown decrement/clear `livestock-disease.ts:212,256-258`; `diseasePenalties` `livestock-tick-helpers.ts:81-124`; `withdrawalTicksRemaining` `livestock-health.ts:174-182`; `recordTreatment` `:143-171`; `processorDeliveryAcceptance` `livestock-processing.ts:964-1024` with callers `markets.ts:1636`, `registry-livestock-depth.ts:654` preceded by gates at `markets.ts:1419` / `registry-livestock-depth.ts:517`; `processorSlotLedgerKey` `:180-219`; `cullSettlementCents` `:589`; `chargeWasteDuty` `waste-system.ts:172`; `postEvasionFine` `livestock-sale-gate.ts:327-383`.
+- **Re-verified (committed-artifact)**: the four implementation-map documents are absent from `lat.md/`.
+- **Invalidated**: F3 — only `honey_extracted` is a hive product id (`catalog/data/products/livestock.json:21`) and every traced outlet consults `apiarySaleBlocked`.
+- **New**: NEW-01 — `postEvasionFine` caps the fine at cash and then marks the evasion settled (`livestock-sale-gate.ts:344-347,368-378`).
+- **Could not be re-probed**: runtime pen-level spread and 730-day carry-over (no probe authorized).
+- **Queries used**: grep `daysRemaining` under `src/farmbench/engine`; grep `beeswax|comb.honey|royal.jelly|propolis|bee.pollen|honey` in `catalog`; grep `honey_extracted` across `src/farmbench`; grep `processorDeliveryAcceptance`; grep `livestockSaleGate` under `tools`; grep `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS|postEvasionFine`; reads of `herd-care-state.ts:60-104`, `livestock-disease.ts:190-279`, `livestock-health.ts:140-189`, `livestock-processing.ts:940-1029`, `livestock-sale-gate.ts:225-384`, `community.ts:360-429`, `food-safety.ts:940-997`.
+- **Evidence-class summary**: source-verified for all re-checked claims; committed-artifact for the docs check; no runtime-probed claims. The original verdict stands.

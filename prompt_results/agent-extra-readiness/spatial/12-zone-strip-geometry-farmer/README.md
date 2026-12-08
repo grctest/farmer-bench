@@ -3,7 +3,7 @@
 Lens: uneven zone acreage maps to proportional cell strips with correct headland exclusion and
 zero-row neutrality.
 
-- **Overall verdict: Fully functional.** `zoneStripsForField` apportions full-width row strips by
+- **Overall verdict: Fully functional (original verdict -> enhanced verdict: Fully functional, unchanged).** `zoneStripsForField` apportions full-width row strips by
   acreage with largest-remainder rounding, leaves leftover rows at the tail as headland, and
   returns `[]` for a zone rounded to zero rows. Cell addressing is `row * cols + col` and is
   consumed by both the Night close and `get_grid_status`. One Low caveat remains in the rollup
@@ -31,3 +31,9 @@ Seed 42 (audit contract; prompt suggests `--seed 1`), current ruleset, standard 
 | 8 Evidence and settlement | [stage-8-evidence-settlement.md](stage-8-evidence-settlement.md) | Functional |
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Evidence log: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **5 confirmed, 0 corrected,
+0 invalidated, 1 new** (NEW-01: `cachedFieldRollup` is documented but has no caller). The
+overall verdict is unchanged.

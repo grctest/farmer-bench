@@ -1,7 +1,8 @@
 # Findings and fixes — irrigated_120
 
-Ranked Critical / High / Medium / Low. Counts: **0 Critical / 1 High / 1 Medium
-/ 3 Low**. All evidence source-verified; runtime not re-probed.
+Ranked Critical / High / Medium / Low. Counts after the enhancement pass:
+**0 Critical / 1 High / 2 Medium / 3 Low** (one new Medium). All evidence
+source-verified; runtime not re-probed.
 
 ---
 
@@ -32,6 +33,9 @@ Ranked Critical / High / Medium / Low. Counts: **0 Critical / 1 High / 1 Medium
   `mortgageBalanceCents` no longer appears anywhere.
 - **Negative regression:** buy outright (no mortgage), sell, assert full net
   proceeds still credit and NAV drops the land asset exactly once.
+- **Re-verified: `leases.ts:875-883` (term_loan credit), `:904`, `:1122-1167`;
+  `scoring.ts:618-622,1281-1284` (source-verified).** Same root cause as
+  `HP-01` (home-place-40) / `RB-01` (river-bottom-80); canonical ID `HP-01`.
 
 ---
 
@@ -51,6 +55,10 @@ Ranked Critical / High / Medium / Low. Counts: **0 Critical / 1 High / 1 Medium
   by the payment.
 - **Negative regression:** an unaffordable payment posts an uncovered-obligation
   marker rather than silently skipping.
+- **Re-verified: `obligations-night.ts:138-150` still iterates
+  `finance.termLoans`; `grep mortgageBalanceCents` still finds only
+  `leases.ts:904` as a writer (source-verified).** Shares the canonical fix with
+  IRR-F01; treat as the repayment half of the same root cause.
 
 ---
 
@@ -68,10 +76,12 @@ Ranked Critical / High / Medium / Low. Counts: **0 Critical / 1 High / 1 Medium
   bucket equals `acres × constant × (factor−1)`.
 - **Negative regression:** a reference to a non-existent exported symbol fails
   `lat check` / typecheck.
+- **Re-verified: `scoring.ts:252` (`const`), used at `:419-421,865`
+  (source-verified).**
 
 ---
 
-## IRR-F04 (Low) Lease auction pricing constants are private
+## IRR-F04 (Low, corrected) Lease auction pricing constants are private
 
 - **Evidence class:** source-verified.
 - **Exact source:** `src/farmbench/engine/lease-engine.ts:717-727`
@@ -86,10 +96,18 @@ Ranked Critical / High / Medium / Low. Counts: **0 Critical / 1 High / 1 Medium
   for A+ using the exported constants.
 - **Negative regression:** no caller can pass a custom `capRate` that bypasses
   the clamp (`capRate` must stay in (0,1); see `:782-784`).
+- **Correction (enhancement pass):** the exported
+  `leaseAuctionReserveCentsPerAcre` accepts an optional `capRate` input
+  (`lease-engine.ts:769-783`), so a caller *can* pass a custom cap rate inside
+  (0,1); the clamp is a range check, not an authority guard. The private
+  constants remain the real values, and the tool path does not pass `capRate`
+  (`land-auctions.ts:105-109`), so the public auction is unaffected. The
+  original negative-regression wording is inaccurate. Re-verified
+  source-verified.
 
 ---
 
-## IRR-F05 (Low) Implementation note claims "purchase-only (no starting lease)"
+## IRR-F05 (Low, corrected) Implementation note claims "purchase-only (no starting lease)"
 
 - **Evidence class:** source-verified.
 - **Exact source:** `src/farmbench/catalog/data/parcels.json` (`home_place_40`,
@@ -101,3 +119,57 @@ Ranked Critical / High / Medium / Low. Counts: **0 Critical / 1 High / 1 Medium
   plus five purchase-only parcels".
 - **Positive regression:** opening scenario contains one leased parcel.
 - **Negative regression:** `irrigated_120` has no starting lease.
+- **Correction (enhancement pass):** the note says "parcel acquisition basis is
+  purchase-only in the catalog", which describes cost-basis derivation
+  (`parcelCostBasisCents` prefers the catalog purchase price and falls back to
+  market value, `parcel-transfers.ts:113-136`), not tenure. The catalog does
+  contain one starting lease (`parcels.json:8-16`), but the note does not claim
+  otherwise; reword it as "basis prefers the catalog purchase price (null for
+  the starting parcel) and falls back to persisted market value". Re-verified
+  source-verified.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 (Medium) Rent-lot reserve diverges from the published catalog rent
+
+- **Severity:** Medium (material price divergence).
+- **Evidence class:** source-verified (arithmetic from committed catalog data).
+- **Where:** `src/farmbench/tools/registry/land-auctions.ts:93-115`
+  (`engineReserveCentsPerAcre` = `purchasePrice × AUCTION_CAP_RATE ×
+  SOIL_RENT_MULTIPLIER × cycle`, or `opening_bid / acres` when the price is
+  null), `:298-309` (rent lots use this as the reserve), `:450-457` (lease is
+  created at the winning per-acre bid); `engine/lease-engine.ts:717-790`;
+  catalog `land-auctions/auctions.json` (`auction_irrigated_rent`: opening
+  26,000¢, `rent_cents_per_acre` 28,000).
+- **Why it matters:** for `irrigated_120` the engine reserve is
+  680,000 × 0.032 × 1.12 × cycle ≈ **24,371¢/ac** at cycle 1 (soil A+), while the
+  same catalog publishes 28,000¢/ac for the rent lot. The bid path uses the
+  engine figure, so the published rent is not what the agent pays and the two
+  authorities can drift unnoticed. Same class as `RB-05` (river-bottom-80) and
+  `NEW-01` (home-place-40); fix once.
+- **Exact fix:** make one source authoritative (use the catalog rent band for
+  rent lots, or delete `rent_cents_per_acre`/`reserve_price_cents` from rent
+  lots and document the engine formula), and assert agreement at catalog load.
+- **Positive regression:** for every rent lot, `get_land_auctions` engine
+  reserve equals the catalog figure when present.
+- **Negative regression:** a soil-class change still moves the reserve by the
+  published multiplier and a below-reserve bid still returns
+  `AUCTION_BELOW_RESERVE`.
+
+---
+
+## Enhancement pass summary
+
+| ID | Disposition | Note |
+| --- | --- | --- |
+| IRR-F01 | Confirmed | High; mortgage erased on sale and full net cash credited; canonical HP-01. |
+| IRR-F02 | Confirmed | Medium; no repayment path; same canonical root cause as IRR-F01. |
+| IRR-F03 | Confirmed | Low; constant still module-private. |
+| IRR-F04 | Corrected | Low; `capRate` is an optional caller input on the exported reserve function, so the original negative regression is inaccurate. |
+| IRR-F05 | Corrected | Low; the note concerns basis derivation, not tenure. |
+| NEW-01 | New | Medium; rent-lot engine reserve (~24,371¢/ac) diverges from catalog rent (28,000¢/ac). |
+
+Counts: **3 confirmed / 2 corrected / 0 invalidated / 1 new**. Runtime not
+re-probed.

@@ -6,8 +6,14 @@ Audit of the biological-control release seam: buy matched beneficials, persist t
 
 **Partially functional.**
 
+Verdict: original **Partially functional** -> enhanced **Partially functional** (unchanged).
+
 - **Technical support:** `release_beneficials`, `manage_greenhouse action=beneficials`, the beneficial profiles and the pest-quality suppression path are registered and wired. Releases are paid, bounded, crop-gated and consumed by the agronomy quality product. The greenhouse release counter is recomputed on the Night pass, so it expires instead of growing forever.
-- **Economic result:** not established. A release can be charged twice when a prepaid input lot is consumed, and the advisory suppression can claim a win for guilds with no pressure. No runtime result exists to prove profitability.
+- **Economic result:** not established. A release can be charged twice when a prepaid input lot is consumed (and a matching lot is consumed even without an explicit `lotId`), and the advisory suppression can claim a win for guilds with no pressure. No runtime result exists to prove profitability.
+
+### Enhancement pass
+
+Re-verified against current source: original 3 findings -> 2 confirmed, 1 corrected (IC-61-1 scope broadened), 0 invalidated, 1 new (NEW-01 Medium: an exhausted beneficial lot is left at zero quantity and blocks later lotId-less releases). Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
 
 ## Evidence setup
 

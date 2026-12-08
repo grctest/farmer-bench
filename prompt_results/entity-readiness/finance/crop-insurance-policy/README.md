@@ -1,7 +1,8 @@
 # Crop insurance policy — FarmBench entity audit
 
 **Entity:** `crop insurance policy` (Crop insurance, a per-crop policy with notice and claim deadlines).
-**Overall verdict:** **Partially functional**
+**Overall verdict:** **Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+**Enhancement pass:** re-verified against current source (runtime not re-probed; seed 42, current ruleset, "standard diversified farm", 365 days). Counts: **5 confirmed / 0 corrected / 0 invalidated / 1 new**. The new Medium finding (NEW-01) records that the policy's insured field list is ignored by the indemnity and fraud computations. No verdict change.
 **Technical support:** Partially functional — enrollment, premium billing, year-end indemnity, prevented planting, fraud audit, claim readiness/appeal and dedupe markers are live. The planted-acre basis and covenant activity test have defects (see findings).
 **Economic result:** **Not evidenced.** No fixed-seed run was executed; no profitability claim is made.
 **Runtime:** not re-probed.

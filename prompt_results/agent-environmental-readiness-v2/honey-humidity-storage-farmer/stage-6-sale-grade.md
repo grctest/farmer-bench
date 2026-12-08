@@ -26,4 +26,4 @@ Verdict: **Functional.** Evidence class: source-verified.
 ## Notes
 
 - Storage quality changes realized price via grade → price multiplier → channel gate. No gap found in settlement.
-- The grade fed into the lot at harvest uses `honeyGrade` plus only the crystallization component of storage quality (`registry-apiary-harvest.ts:248-267`); warm/humid loss is applied later through the storage action and nightly roll. See [F35-03](findings-and-fixes.md).
+- Correction (enhancement pass): the harvest lot does apply the full stored quality, not only crystallization: `harvestApiaryHoney` computes `storageQualityForEntry` with `apiaryStorageQuality` and includes the stored grades and price multipliers in the lot grade/value (`registry-apiary-harvest.ts:248-284`). `honeyGrade` itself still has no temperature/humidity input; see [F35-03](findings-and-fixes.md).

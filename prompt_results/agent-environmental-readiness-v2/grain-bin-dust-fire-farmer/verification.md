@@ -44,3 +44,13 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not 
 | historical | 0 |
 
 Verdict: **Partially functional**.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` with read/grep only (no bash, no runtime):
+
+- Queries: grep `mycotoxinRiskIndex|MycotoxinRiskContext|equilibriumMoisturePct`, `BIN_DUST_FIRE_ADVISORY_THRESHOLD|BIN_DUST_FIRE_LOSS_THRESHOLD|BIN_DUST_FIRE_LOSS_SHARE`, `applyStorageExplosion\(`, `storageDustStatus|dustLoadPct`; reads of `bin-entry.ts:1-425`, `drying.ts:876-962,1738-1777`, `infrastructure-assets.ts:1820-1922,2160-2269,3255-3292`.
+- Re-verified: F-51-M1, F-51-L1 (both confirmed at the cited symbols); NEW-01 (two different dust-load indices share thresholds 40/60).
+- Stale caveats re-checked: the seeded Night dust explosion is live (`applyStorageExplosion` called from the Night pass at `infrastructure-assets.ts:3277-3286`); caller `crustedGrain` is ignored (`bin-entry.ts:99-109`).
+- Could not be re-verified dynamically: whether a specific seed produces a dust explosion in a given year, and the full 365-day profit outcome; runtime not re-probed (fixed setup if mentioned: seed 42, current ruleset, "standard diversified farm", 365 days).
+- Evidence summary after enhancement: source-verified 3 findings (2 original + 1 new), committed-artifact 0, runtime-probed 0, historical 0.

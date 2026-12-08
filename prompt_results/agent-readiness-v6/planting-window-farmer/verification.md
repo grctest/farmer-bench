@@ -34,3 +34,20 @@ grep "finalPlantingOverride" src/farmbench
 | committed-artifact | none used |
 | runtime-probed | 0 |
 | historical | prior lead V28-02 (re-derived as resolved) |
+
+## Enhancement pass
+
+Re-verified (source-verified):
+
+- P28-01 duplicate list: `weather.ts:50-56` (5 ids) vs `water-rights.ts:1202-1204` (14 ids derived from `FROST_CROP_HARDINESS_C`); `frostHarvestGate` uses the local list and a fixed 2 °C at `weather.ts:1420,1433`. Corrected: `harvest_perennial_block` (`tools/registry/perennial-blocks.ts:343-373`) never calls the gate, `frostHarvestGateForField` (`water-operations.ts:718`) has no caller, and `assertFrostHarvestGateParity` compares the gate to itself (`weather.ts:1471-1496`).
+- P28-02: readers at `crop-completion.ts:841` and `invariants-foundation.ts:835`; rejections at `registry-work-order-planting.ts:1238-1249`, `:1729-1735`; no writer found.
+- P28-03: `lat.md/*.md` listing lacks the four named docs; the brief still names them.
+- V28-02: `observability.ts:2700-2716` reads persisted stand fields; `:2753-2755` echoes `ignoredArgs`.
+
+Could not be re-verified: whether a 365-day seed-42 run is profitable or reaches terminal state; dispatcher-level frost rejection codes. No probe was authorized.
+
+Queries used: `FROST_TENDER_CROPS`, `frostHarvestGate`, `frostHarvestGateForField`, `finalPlantingOverride`, `calibratedPlantingSoilTempGate`, `calibratedPlantingYieldFactor|calibratedPlantingCropForCrop|timingSlopeForCrop`, `lat.md/*.md` glob.
+
+Stale references: none in the report's own citations; the only stale item is the prompt's "still open V28-02" note, which current source contradicts.
+
+Evidence-class summary: source-verified 2 confirmed + 1 corrected; committed-artifact 0; runtime-probed 0; historical 1 lead (V28-02).

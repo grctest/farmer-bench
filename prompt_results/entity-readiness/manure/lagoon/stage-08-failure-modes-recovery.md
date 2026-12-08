@@ -22,7 +22,7 @@ nutrients, but facility condition has no repair path (LAG-08) and the
 | Caller-forged nutrient value | recomputed from species profile; caller AU/water-class echoed as `ignoredArgs` - `tools/registry/manure.ts:321-394,533-549` | source-verified |
 | Compost not ready | `NOT_READY` - `manure-storage.ts:988` | source-verified |
 | Haul cap | `RECORD_CAP_EXCEEDED` - `manure-storage.ts:774-777` | source-verified |
-| Facility wear | `structuresWearNight` - `finance/structure-wear-night.ts:11,38-56` | source-verified |
+| Facility wear | `structuresWearNight` - `finance/structure-wear-night.ts:12,33-52` | source-verified |
 
 ## Trace
 

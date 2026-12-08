@@ -11,7 +11,7 @@ Trace `speciesForLivestockProduct`; does an unmapped piglet id resolve, fall bac
 | `beef-calf` mapping | line 131-133 → `beef_cow_calf` | source-verified | Works |
 | Multi-species ids | `speciesIdsForLivestockProduct` (147-160) | source-verified | Works |
 | Coverage guard | `isMappedLivestockProduct` (173-178) | source-verified | Works |
-| `weaned_piglet` alias | line 140-141 | source-verified | Unreachable via catalog |
+| `weaned_piglet` alias | line 140-141 | source-verified | Unreachable via catalog (also `weaned_lamb`, 138-139) |
 
 ## Trace
 

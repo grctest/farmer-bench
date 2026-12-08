@@ -26,7 +26,7 @@ duty; the route is a generic inspection only.
 ## What is broken
 
 - Unmanaged cull flowers are not a duty, so leaving them has no cost or standing hit unless some
-  other sampled duty is missed (F60-03). The `dead_stock` duty is for animal carcasses.
+  other sampled duty is missed (F60-04). The `dead_stock` duty is for animal carcasses.
 
 ## Fix
 

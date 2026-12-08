@@ -10,13 +10,21 @@ dispatch slots through the public tool surface and a 365-day season.
 
 ## Overall verdict
 
-**Partially functional.** The suspected seam does *not* hold: `runScheduler`
+**Partially functional -> Partially functional (unchanged; F03-1 re-graded
+Medium -> Low).** The suspected seam does *not* hold: `runScheduler`
 recomputes `capacityResourcesForState(state, ...)` on every tick
 (`scheduler/index.ts:684`), and `get_action_capacity` does the same
 (`tools/registry/scheduler.ts:199-212`), so buying a machine or hiring crew
 rebinds slots within the same session. One edge case remains: when the owned
-fleet becomes empty, the machine count falls back to the *session snapshot*
-base, which can leave phantom machine slots after selling the last machine.
+fleet becomes empty, the machine count falls back to the published
+`DEFAULT_CAPACITY_RESOURCES` floor (1), which can leave a phantom machine slot
+after selling the last machine.
+
+Enhancement pass: confirmed 2, corrected 1, invalidated 0, new 0. The original
+"stale session snapshot" description of F03-1 was corrected: `createSession`
+stores the caller-supplied base (`dispatcher.ts:380`, `:436`), which live callers
+leave as the published default, so the fallback is a constant floor of 1 rather
+than the old fleet size.
 
 ## Technical vs economic result
 
@@ -37,5 +45,6 @@ base, which can leave phantom machine slots after selling the last machine.
 | 7 Throughput check | `stage-7-throughput-check.md` | Partially functional |
 | 8 Evidence and settlement | `stage-8-evidence-settlement.md` | Partially functional |
 
-Findings: `findings-and-fixes.md` (0 Critical, 0 High, 1 Medium, 2 Low).
+Findings: `findings-and-fixes.md` (0 Critical, 0 High, 0 Medium, 3 Low after the
+enhancement pass; originally 1 Medium, 2 Low).
 Verification: `verification.md`.

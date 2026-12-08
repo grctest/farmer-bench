@@ -54,3 +54,33 @@ dispatcher probe (none authorized).
 Source arithmetic can prove an impossibility (e.g. a task interval exceeding the horizon) but
 cannot prove a dispatcher path succeeds. No such impossibility was found; the two Medium findings
 are correctness/consistency defects, not hard blocks.
+
+## Enhancement pass
+
+Re-verified every original finding against current source (no runtime probe; fixed setup unchanged:
+seed 42, current ruleset, standard diversified farm, 365 days - not re-probed).
+
+What was re-verified:
+
+- PHH-A: `herd-health-programme.ts:275-281` (complete stamp), `:323-356` (cold-chain branch),
+  `:364-380` (charge). Confirmed.
+- PHH-B: `livestock-tick.ts:1102-1132` passes neither `coveragePct` nor `vaccineEfficacy`;
+  `livestock-disease.ts:277-285` falls back to per-herd coverage.
+- PHH-C: `herd-work.ts:592-594` early return, `:105-116` synthetic fridge, `:560-581` real check.
+- PHH-D: `call-vet.ts:22-98` posts the fee and never stamps care.
+- PHH-E: `animal-care.ts:596-623` vs `livestock-disease.ts:361-388`.
+
+What could not be re-verified: seeded disease incidence, cold-chain rolls, and whether a
+full-programme season out-earns a deliberate-gap season (all need a dispatcher probe; none was
+authorized).
+
+Grep/read queries used in this pass: `runHealthDiagnostic|vaccinateHerd|vaccinationCoverageFor`,
+`programmeCoveragePct|healthProgrammeCoverage`, `advanceHerdWorkNight|advanceHerdDisease`,
+`fridgeExcursions|vaccineEfficacy`, `callVetLivestock|recordCareTask`, `nextDueDay`, plus direct
+reads of `herd-health-programme.ts`, `herd-work.ts`, `vaccine-efficacy.ts`, `call-vet.ts`,
+`animal-care.ts`, `livestock-disease.ts`, `livestock-tick.ts` and `care.ts`.
+
+Evidence-class summary for this pass: 8 findings source-verified (5 original confirmed, 3 new);
+0 committed-artifact; 0 runtime-probed; 0 historical used as proof. New findings: NEW-01
+(Medium, duplicate-dose charge), NEW-02 (Medium, no cold-chain recovery), NEW-03 (Low,
+`nextDueDay` year loss).

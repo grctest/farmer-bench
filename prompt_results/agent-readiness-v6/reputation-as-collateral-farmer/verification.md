@@ -34,3 +34,31 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 - Stage 5: partially functional (REP-02).
 
 Overall: **Partially functional**; economic result **not verifiable** without an authorized fixed-seed probe.
+
+## Enhancement pass
+
+**Re-verified (source-verified):**
+
+- REP-01: `requestConsultation` (`consultation.ts:306`) prices the booking with
+  `reputationServiceFeeMultiplier` only when `specialistId === 'vet'` (`:402-407`); nutritionist and
+  agronomist standing are published (`:1540-1566`) but unused for cash.
+- REP-02: `appeal_contract_default` computes a seeded `draw` (`market-channels.ts:265-278`) then
+  sets `const granted = true` (`:279`); `restoreDefaultReputation` adds points and decrements
+  `defaults` (`marketing-contracts.ts:195-218`).
+- Live reputation path spot-checked: `counterpartyReputationMultipliers` (`reputation.ts:189-199`),
+  `reputationServiceFeeMultiplier` (`:127-129`), `COUNTERPARTY` keys (`:18-42`),
+  `buyerStandingBlock` (`buyer-standing.ts:148-155`), `regulatorComplianceFactor` (`:82-91`).
+- NEW-01: `appealEvidenceSatisfied` (`marketing-contracts.ts:174-189`) matches markers by prefix
+  only (`buyer_default:`, `safety_inspection_done:`), a notice code, or force majeure - never the
+  appealed buyer; the evidence string itself is only checked for non-emptiness (`:178-180`).
+
+**What could not be re-verified:** elevator pricing at runtime and 365-day persona economics;
+runtime was not re-probed (no probe authorized).
+
+**Queries used:** `grep` for `requestConsultation|feeMultiplier|nutritionistStanding|cropConsultantStanding`,
+`reputationServiceFeeMultiplier|counterpartyReputationMultipliers`, `COUNTERPARTY` in
+`reputation.ts`; direct reads of `consultation.ts:306-435`, `:1520-1599`, `reputation.ts:14-49`,
+`:90-219`, `market-channels.ts:210-399`, `marketing-contracts.ts:170-239`, `buyer-standing.ts:1-164`.
+
+**Evidence classes:** source-verified for REP-01, REP-02 and NEW-01; committed-artifact: none;
+runtime-probed: none; historical: none newly relied on.

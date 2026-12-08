@@ -37,4 +37,4 @@ into the waterway by the documented helper chain.
 
 - The helper math is real and consumed, so Stage 3's "conveyance" half works for fields. For
   the yard lens the routed contamination is a scalar `contaminationRisk` with no mass and no
-  waterway transport. F78-5 (Low/Medium).
+  waterway transport. F78-5 (Medium; re-graded from "Low/Medium" in the enhancement pass).

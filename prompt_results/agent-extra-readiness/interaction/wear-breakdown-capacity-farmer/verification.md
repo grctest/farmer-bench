@@ -45,3 +45,26 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified the two findings against current source; runtime not re-probed
+(fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- 11-F1: `capacityResourcesForState` `src/farmbench/engine/scheduler/capacity.ts:326-389`; serviceable filter `:355-362`; grounded subtraction `:363`; `GROUNDED_CONDITION = 40` `src/farmbench/engine/machinery.ts:636`; `machineWorkRateFactor` `:374-381`; dispatch consumption `src/farmbench/engine/scheduler/index.ts:1030`. Confirmed.
+- 11-F2: `applyMachineLayUp` `src/farmbench/engine/machinery-system.ts:2404-2441`; `NO_COVERED_SHED` `:2428-2441`; cost `:2318`; `machine_shed` `src/farmbench/engine/scenario.ts:129-135`. Confirmed.
+- Extra checks: `completeReadyRepairs` `machinery-system.ts:1034-1055` clears downtime without a posting (stage-7 note corrected); `isTruckMachine` `capacity.ts:219-231` already excludes grounded trucks; `lay_up_machine` tool path `tools/registry/machinery-logistics.ts:1390-1614` uses the same `machine_shed` lookup as the Night pass.
+
+Could not verify: any fixed-seed run outcome (no dispatcher probe authorized);
+profitability of wear/repair economics.
+
+Queries used: `machineWorkRateFactor|groundedMachineCountForState|GROUNDED_CONDITION`;
+`machineLaidUpForYear|applyMachineLayUp|SHED_SQ_FT_PER_IMPLEMENT`;
+`capacityResourcesForState\(`; `workshopJobId|partsStatus|hasSpareParts`;
+`laidUp: false|laidUp = false|laidUp !== true`; `machine breakdown` - all over
+`src/farmbench`, plus reads of capacity.ts, machinery.ts, machinery-system.ts,
+machinery-repair.ts, machinery-logistics.ts, scenario.ts.
+
+Evidence summary: source-verified 2 (11-F1, 11-F2); runtime-probed 0;
+committed-artifact 0; historical 0. Dispositions: confirmed 2, corrected 0,
+invalidated 0, new 0.

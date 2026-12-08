@@ -29,3 +29,24 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days (audit brief). Committed baseline artifact is seed 1. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Every material claim was re-derived from current source with read/grep only (no bash, no runtime).
+
+Re-verified:
+- Empty claims fail open: `src/farmbench/engine/calibration-registry.ts:205-219` and `:230-238`.
+- `acceptProvisional` is unreachable for `status 'provisional'`: `calibration-registry.ts:205-214, 231-252`.
+- Band check uses the claim's embedded band: `calibration-registry.ts:142-153`.
+- Empty band results pass: `src/farmbench/validity/calibration.ts:1409-1462`.
+- Combined release conjunction and status: `scripts/calibration-report.ts:1285-1310, 1350-1378`.
+- Claim collectors and the `'unknown'` source default: `scripts/calibration-report.ts:312-420` (default at `:333`).
+- No calibration release state in the observation: `src/farmbench/engine/observe.ts:2931` (only unrelated `calibrationDebitPct` at `:2963` and the forecast-calibration enabling tool at `:613`).
+
+Corrected: CAL-03 now records that `publishable` can disagree with the combined release in both directions (`--accept-provisional` gives `release.ok true` with `report.publishable false`).
+
+New: NEW-01 - the `missing-source` blocker is unreachable for catalog claims because the collector substitutes `'unknown'` (`scripts/calibration-report.ts:333` vs `calibration-registry.ts:122-134`).
+
+Could not re-verify: the current band verdicts at HEAD (would require the release command, not authorized); runtime not re-probed.
+
+Evidence classes: source-verified 8 (CAL-01..07, NEW-01); committed-artifact 0; runtime-probed 0; historical 0.

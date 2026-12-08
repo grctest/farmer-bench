@@ -30,3 +30,13 @@
 
 ## Fixed setup
 seed 42 · current ruleset · opening scenario "standard diversified farm" · horizon 365 days · runtime not re-probed.
+
+## Enhancement pass
+
+- CRE-01: re-checked `schedulableCrewSlots` (`capacity.ts:635`) and `scoreFarmRun` (`scoring.ts:1028`); no committed fixed-seed crew artifact exists, so the net-positive-crew claim stays **Needs-runtime** with its original evidence class.
+- CRE-04: confirmed `get_labour_compliance_status` (`compliance.ts:933-955`) omits unfiled markers and obligations; markers at `payroll-night.ts:35` and `labour-compliance.ts:406`; `observe-alerts.ts:3228` is the reader (citation corrected from `:3227`); `labourCompliance.obligations` exists (`labour-compliance.ts:105`).
+- CRE-L1: confirmed `slice(-50)` at `delegation.ts:140` and `registry/delegation.ts:151`, consumed by `get_delegation_status` (`:362-368`).
+- Also re-confirmed stage-doc anchors: `OWNER_SPAN_OF_CONTROL = 10` / `FOREMAN_SPAN_OF_CONTROL = 5` (`delegation.ts:35`, `:38`), `FOREMAN_TASK_ALLOWLIST` (`:506-516`), `FOREMAN_BLOCKED_OPERATIONS` (`:524`), `laborToolEntries` (`registry/labor.ts:308`), `promote_worker` (`:733`), `rest_worker` (`:790`), `assignReport` (`delegation.ts:183`), `verifyTask` (`:226`), `advanceDelegationNight` (`:420`), `delegateWorkOrder` (`:668`).
+- Could not re-verify: crew economics over 365 days, Night payroll/penalty ordering at runtime, and the 10-hand headcount cap (still not a single exported constant).
+- Queries used: reads of `engine/delegation.ts`, `engine/lender.ts`-independent parts of the crew area, `tools/registry/delegation.ts`, `tools/registry/compliance.ts`; greps for `schedulableCrewSlots`, `slice\(-50\)`, `labour_filing_unfiled`, `obligations`, `export function (delegateWorkOrder|verifyTask|assignReport|advanceDelegationNight)`, `export const laborToolEntries|name: 'promote_worker'|name: 'rest_worker'`.
+- Evidence summary: all enhancement claims are **source-verified**; none are runtime-probed or committed-artifact.

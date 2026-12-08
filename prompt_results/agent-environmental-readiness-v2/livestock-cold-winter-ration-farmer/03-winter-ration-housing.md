@@ -10,7 +10,7 @@ Does `winterRationForHousing` plus housing placement mutate state rather than ju
 
 ## What is broken or missing
 
-- **Confined housing silently assumes heated water.** `const heated = input.waterHeated ?? input.housing === 'confined'` (`grazing.ts:559`). The tick calls it without `waterHeated` (`livestock-tick.ts:1337-1342`), so any confined herd reports zero frozen water and zero ice-breaking labour even when the agent never installed a heater. The water-heater decision the persona is supposed to make is bypassed by the default.
+- **Confined housing silently assumes heated water.** `const heated = input.waterHeated ?? input.housing === 'confined'` (`grazing.ts:559`). The tick calls it without `waterHeated` (`livestock-tick.ts:1337-1342`), so any confined herd reports zero frozen water and zero ice-breaking labour even when the agent never installed a heater. Correction from the enhancement pass: those two outputs are never consumed, and the live water-availability/reserve paths use the real heater state (`livestock-tick-helpers.ts:206-215`; `livestock-reserves.ts:321-323,789`), so the persona's water decision is priced elsewhere. The default is a latent helper bug (findings H1 -> Low, NEW-01).
 - Housing placement is expressed through herd seams rather than a dedicated, discoverable "move stock into winter housing" tool in the paths inspected; the agent must already know which seam to set.
 - `winterActive` is recomputed inside both `winterRationForHousing` and the tick with the same `isPastureGrowingSeason`, which is correct but duplicated.
 

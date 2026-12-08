@@ -33,3 +33,11 @@ or committed-artifact.
 - [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
+
+## Enhancement pass
+
+Verdict re-derived from current source: **Partially functional -> Partially functional**
+(unchanged; all five original findings reproduced).
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new (Low 1).
+Runtime behaviour was **not re-probed**; every claim remains source-verified.

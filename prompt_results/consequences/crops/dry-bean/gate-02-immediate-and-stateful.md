@@ -17,3 +17,7 @@ Verdict: **Passed (source-verified).**
 | Evidence class | source-verified. |
 
 Shatter is `0` on or before day 234 and `round(min(400, past*12))` after.
+
+Enhancement pass: this traces the whole-field path (`crop-completion-harvest.ts:1128`). Standard-mode
+fields are zoned, and `harvestZone` settles the lot without shatter (NEW-01), so the Pass verdict
+holds only for legacy zone-less runs.

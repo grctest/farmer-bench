@@ -4,10 +4,14 @@ Audit of the ecosystem-credit lens: evidence-gated verification, payment, clawba
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (original verdict -> enhanced verdict; not re-graded).
 
 - **Technical result:** the core loop is real. Verification is evidence-gated from state (`verifyEcosystemCreditsFromState`), the manual sale tool posts cash, a Night sweep expires records and auto-settles verified credits, a second auto-settlement path exists in the financial lifecycle, cancellation posts a real clawback and reduces processor standing, and there is a scored ecosystem-credit NAV bucket. Note-based dedupe prevents double payment between the manual and automatic paths.
-- **Economic result:** credit value reaches cash, NAV and buyer standing. The weaknesses are that two auto-settlement paths use different valuation authorities (recorded quote vs recomputed program price), and the sales observation slice hardcodes `settlementQuoteCents: 0` and `evidenceLogged: 0`, hiding payment terms and evidence from the agent.
+- **Economic result:** credit value reaches cash, NAV and buyer standing. The weaknesses are that settlement paths use different valuation authorities (persisted quote vs recomputed programme price), and the sales observation slice hardcodes `settlementQuoteCents: 0` and `evidenceLogged: 0`, hiding payment terms and evidence from the agent.
+
+### Enhancement pass
+
+Re-verified from current source (no runtime probe): 4 findings confirmed, 1 corrected, 0 invalidated, 1 new. F56-1's scope was corrected: the manual settlement tool shares path B's recomputed price, so three paths use two authorities. The new Medium finding is a clawback mismatch: the cancel tool counts whole years without the day-of-year adjustment used by the published pending-clawback projection. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Stage documents
 

@@ -27,4 +27,8 @@ Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
 | Critical | 0 |
 | High | 0 |
 | Medium | 2 |
-| Low | 3 |
+| Low | 4 |
+
+Enhancement pass: 3 confirmed · 2 corrected · 0 invalidated · 1 new. Verdict unchanged:
+**Pass with caveats**. (M1 and L1 were corrected against current source; NEW-01 is a dead
+duplicate threshold constant.)

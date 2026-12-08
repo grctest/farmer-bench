@@ -10,7 +10,9 @@ runtime behaviour is **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional; re-verification did not change it)
+
+Enhancement pass: 7 original findings re-verified against current source - 7 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01 Medium malting shortfall dropped, NEW-02 Low malting settlement misreported). Enhanced totals: High 1, Medium 2, Low 6. See findings-and-fixes.md.
 
 - Technical support: **Partial.** Signing, document filing, sampling,
   isolation recording, terms reading and settlement are all registered tools

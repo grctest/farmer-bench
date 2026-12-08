@@ -4,7 +4,7 @@ Audit lens: **unsupported schema versions are rejected and forward-only migratio
 
 ## Overall verdict
 
-**Partially functional.** The gate at store-open is real: writable opens run forward migrations and reject future versions; read-only opens reject both legacy and future versions. The remaining weakness is that the row-level readers (`parseSnapshotRow`, `readSnapshotImpl`) and `readSchemaVersion` itself carry no version assertion, so the v5 watermark is only indirectly enforced by the open path.
+**Partially functional.** Original verdict -> enhanced verdict: **unchanged** (Partially functional). The gate at store-open is real: writable opens run forward migrations and reject future versions; read-only opens reject both legacy and future versions. The remaining weakness is that the row-level readers (`parseSnapshotRow`, `readSnapshotImpl`) and `readSchemaVersion` itself carry no version assertion, so the v5 watermark is only indirectly enforced by the open path - and a future-version row is equally unchecked.
 
 ## Technical vs economic result
 
@@ -29,3 +29,11 @@ Audit lens: **unsupported schema versions are rejected and forward-only migratio
 ## Fixed evidence setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**. Evidence classes: source-verified, committed-artifact, historical.
+
+## Enhancement pass
+
+Re-verified against current source (2026-12-07). Counts: confirmed 1,
+corrected 1, invalidated 0, new 1. FB11-M1 was corrected to note that
+`parseSnapshotRow` has no version bound at all (future rows too); NEW-01 records
+the v10 row-hash backfill gap, canonical ID F-06-1 in postcommit-immutability-farmer.
+Runtime not re-probed.

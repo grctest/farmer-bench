@@ -45,3 +45,29 @@ is cross-site stacking (FS-02). F-S2 (no fixed-seed margin) still stands.
 ## Findings by severity
 
 Critical 0, High 1 (FS-01), Medium 4 (FS-02..FS-05), Low 3 (FS-06..FS-08).
+
+## Enhancement pass
+
+Re-verified in current source (runtime not re-probed; seed 42, current ruleset, "standard
+diversified farm", 365 days):
+
+- `farm-security.ts`: catalog `:22-51`, duplicate guard `:210-213`, install `:196-264`, patrol
+  `:267-309`, alarm `:312-376`, investigate `:379-427`, deterrence `:469-503`, status view
+  `:507-557`.
+- `finance/transfers-night.ts:160-221` (`theftNight`, factor call at `:179`).
+- `events.ts:766-806` (theft once per year, day at `:776-793`).
+- `community.ts:1113-1167, :1326-1363` (alarm complaints and investigation standing credit).
+- `tools/registry/farm-security.ts:18-139`; `tools/registry.ts:601-624` (generated schema);
+  `tools/input-schema-fallbacks.ts:778-936, :973-992` (`siteId` in COMMON keys).
+
+Could not be re-verified: a fixed-seed 365-day entity margin; whether theft actually fires in a
+given seed; camera power/service filtering inside `installedSecurityCameras` (out of the core
+loop).
+
+Queries used: `grep` for `investigated`, `theftDeterrenceFactor|securityStatusView`,
+`conditionPct`, `install_security_control|run_security_patrol|raise_security_alarm|investigate_security_alarm`;
+direct `read` of farm-security.ts, registry/farm-security.ts, transfers-night.ts, events.ts,
+community.ts and the schema fallback authority.
+
+Evidence-class summary: 8 findings source-verified (6 confirmed, 2 corrected); 0
+committed-artifact; 0 runtime-probed; 0 new.

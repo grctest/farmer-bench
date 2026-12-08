@@ -37,3 +37,17 @@ Caller `acres` is validated then listed in `ignoredArgs` (`tools/registry/water.
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-derived every finding against current source (no runtime probe; fixed setup would be seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** WA-01 `engine/water-rights.ts:195-198`; WA-02 `:242-269`; WA-03 `catalog/water.ts:82-92` + `engine/water-rights.ts:785-797`; WA-04 `engine/water-rights.ts:640-771`, `:1101-1105`; WA-05 `engine/scenario.ts:694-701`, `tools/registry/water.ts:527-635`; WA-06 `engine/water-rights.ts:199-204`, `:249`; WA-07 `engine/scoring.ts:243-249`; WA-08 `tools/registry/observability.ts:597`, `engine/water-operations.ts:434`, `tools/registry/water-operations.ts:321`; WA-09 `tools/registry/water.ts:267-300`; WA-10 `tools/registry/water.ts:214-223`.
+- **Corrected:** WA-06 severity Low -> Medium (1-year right valid in two crop years, each with a fresh annual allocation).
+- **Invalidated:** none.
+- **New:** NEW-01 (Medium) - a purchased right bypasses the parcel irrigation-capability gate (`buy_water_right` has no feature check; `ensureFieldWater` accepts any existing right).
+- **Could not re-verify:** economics of one right on one seed, drought severity for seed 42, and terminal-state completion - these need a dispatcher probe, which was not authorized.
+
+Queries used (read/grep/glob only, no shell): `ensureFieldWater`, `acquireWaterRight`, `checkIrrigationFeasibility`, `irrigationEnergyCostCents`, `fieldWaterBudgetView|frostGuardActiveOn`, `parcelSupportsIrrigation`, `setbackDistances`, `waterRightCapitalCents`, `DEFAULT_WELL_FLOW_LPM`.
+
+Evidence-class summary for this pass: source-verified 11 (10 original + NEW-01); runtime-probed none; committed-artifact none; historical none.

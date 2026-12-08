@@ -6,6 +6,8 @@ Audit of the narrow lens: **phase/state gating hides unusable information tools 
 
 **Partially functional.** For the named information tools the loop is consistent: `get_info_network` and `scout_field_visit` are registered with `phase: '*'`, have no `available` gate, are non-placeholder, and `invokeTool` admits exactly the tools in `availableToolsForSession`, so an advertised info tool is callable and a callable one is advertised. The weaker points are documentation/wiring: `providerVisibleTools` is described as the provider-hiding mechanism but is only consumed by validity evidence, and `canonicalToolCode` is a result-code normalizer, not a tool-name alias resolver.
 
+- Enhanced verdict: Partially functional -> **Partially functional** (unchanged for the info-tool lens), with one new High finding outside it: the declared allowlist (`providerVisibleTools`) omits the seven alias names that `exportToolSchemas` exposes, so the mandatory V9 tool-boundary gate cannot pass (NEW-01). Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 1 new.
+
 ## Technical vs economic result
 
 - Technical: discovery/dispatch gating **passes** for the two info tools; two low-severity consistency gaps remain.

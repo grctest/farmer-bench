@@ -15,7 +15,7 @@ Question: does available water between field capacity and wilting point drive re
 
 ## What is broken or missing for an AI agent
 
-- There are two stress readouts. `waterStress` is a simple available-water index used by automation, observation and a legacy agronomy term (`agronomy.ts:1942`), while settlement uses the ET-deficit path. An agent can optimize the index it sees and be scored by a different function.
+- There are two stress readouts. `waterStress` is a simple available-water index used by automation, observation and a legacy agronomy term (`agronomy.ts:1942`), while settlement uses the ET-deficit path. They are not rival authorities: `etWaterQualityFactor` settles `min(legacyWaterQuality, ET-deficit factor)` (`agronomy.ts:166-180`), so the visible index can only cap the ET result. An agent still cannot see the composed factor.
 - The relationship between `waterStress` and `etDeficitYieldFactor` is not published, so the agent cannot translate one into the other.
 - Stress onset is per-tick; there is no "days until wilting point" projection.
 

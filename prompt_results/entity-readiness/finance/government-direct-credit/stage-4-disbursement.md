@@ -26,4 +26,4 @@ After the published lag, exactly one cash posting and one term-loan record are c
 
 ## Assessment
 
-Disbursement is once-only and durable for a scheduled id. The prompt caveat "lag can exceed 365" is stale (GOV-04).
+Disbursement is once-only and durable for a scheduled id. The prompt caveat "lag can exceed 365" is stale (GOV-05; the prompt labels it GOV-04).

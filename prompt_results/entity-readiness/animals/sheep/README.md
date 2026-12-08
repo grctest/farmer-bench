@@ -5,10 +5,14 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
 - Technical support: 8-80 flock, hay+sheep-mineral ration with cattle mineral-mix forbidden, copper-toxicity assessment, 147-day gestation, 1.5 litter, annual shear with wool grade, flystrike shorn/unshorn risk, FAMACHA/scrapie routines, lame-ewe cull, lamb/wool prices and manure are present.
 - Economic result: **not established.** Lamb 180c/lb and wool 113c/lb are provisional; no fixed-seed run.
+
+## Enhancement pass
+
+Re-verified every finding against current source: 2 confirmed, 2 corrected (SH-08, SH-F03), 1 invalidated (SH-F04 - the ram-EPD consequence is traced to live tick/observation consumers), 1 new (NEW-01 - lambing resets the herd age clock and blocks rebreeding for 240 days). The overall verdict is unchanged. See [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Stage index
 
@@ -27,4 +31,4 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 | 11 | Death, disposal and disease failure | Partially functional | [stage-11-death-disposal.md](stage-11-death-disposal.md) |
 | 12 | Profit, invariants and repeatability | Partially functional | [stage-12-profit-invariants.md](stage-12-profit-invariants.md) |
 
-Open findings: 5 (0 Critical, 0 High, 2 Medium, 3 Low) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
+Open findings: 5 active (0 Critical, 0 High, 3 Medium, 2 Low), plus 1 invalidated (SH-F04) - [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

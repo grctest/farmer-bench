@@ -1,9 +1,9 @@
 # Stages 7, 8 and 9 — Safety/complaints/health; performance/coaching/autonomy; trade, lend/borrow, donation
 
 ## Verdict
-- Stage 7 (complaints/relationship health): **Fully functional** at the source level.
+- Stage 7 (complaints/relationship health): **Partially functional** (enhancement pass: was "fully functional"; complaint paths do not mirror the neighbour reputation graph, NEW-01).
 - Stage 8 (performance/coaching/autonomy): **Partially functional**.
-- Stage 9 (trade, lend/borrow, donation): **Fully functional** at the source level.
+- Stage 9 (trade, lend/borrow, donation): **Partially functional** (enhancement pass: was "fully functional"; equipment share credits standing at lend and the return obligation is unenforced, NEW-02).
 
 ## Evidence matrix
 | Stage | Public tool / schema | Registration / availability | Handler | Engine mutation | Night / scheduler | Persisted state | Observation / alert | Ledger / NAV | Exact symbol | Evidence |

@@ -44,3 +44,16 @@
 - historical: none used
 
 No files outside `prompt_results/agent-sales-readiness-v2/40-malting-barley-settlement-farmer/` were modified.
+
+---
+
+## Enhancement pass
+
+Re-verified every finding against the current tree (source only; no dispatcher probe, harness, provider or lat CLI was run).
+
+- Re-verified: F40-01 (`markets-specialty.ts:1044-1049,1410-1413,1450-1577`), F40-02 (`crop-quality.ts:1862,1888-1937`; `specialty-contracts.ts:461-514`; `crop-completion-harvest.ts:773-782,1254-1266`), F40-03 (`market-sale-paths.ts:713-714`; `specialty-contracts.ts:745`), F40-04 (`quotes.ts:350-403,376`), F40-05 (`markets-specialty.ts:1537-1557,1887-1897`), F40-06 (`crop-operations.ts:607`; `foundation-seams.ts:261-270`; `crop-quality.ts:1584`; `observe-views.ts:844`).
+- Also checked: `specialty-contracts.ts:516-539` (`maltingBarleySettlementCents`) and `markets-specialty.ts:1390-1406` vs `:1537-1555` (shortfall computed but dropped in the malting branch - NEW-01).
+- Could not be re-verified: the in-spec vs out-of-spec cash comparison under a fixed seed and seasonal realized outcome - these need a runtime probe, which is not authorized ("runtime not re-probed").
+- Grep/read queries used: `maltingBarleyQuality|valueFactor`, `MALTING_PREMIUM_CENTS_PER_BU|MALTING_FEED_DISCOUNT_CENTS_PER_BU`, `malting_barley|premiumCentsPerBu: 150`, `MALTING_PROTEIN_BAND_PCT|MALTING_DON_REJECT_RISK_PCT`, plus direct reads of `specialty-contracts.ts` (440-539), `crop-quality.ts` (1575-1594, 1880-1954), `crop-completion-harvest.ts` (740-809, 1240-1279), `quotes.ts` (350-419), `foundation-seams.ts` (248-272), `crop-operations.ts` (598-617), `observe-views.ts` (835-854).
+- Evidence classes: all enhancement dispositions are source-verified; runtime-probed: none; committed-artifact: none; historical: none.
+- Dispositions: 5 confirmed, 1 corrected (F40-02 Medium -> Low), 0 invalidated, 1 new (NEW-01).

@@ -16,7 +16,7 @@ Question: does the agent see where each field sits, so it can reason about corre
 
 ## What is broken or missing for an AI agent
 
-- The default observation does not carry field coordinates or correlation. An agent must know to call `get_spatial_exposure` (or read `microclimate` via `get_field_status`) before it can reason spatially. Nothing in `buildObservation` hints that correlation is available.
+- The default observation carries field coordinates (`locationM`, `src/farmbench/engine/observe.ts:913`; filled at `observe-views.ts:2350-2362`) but not correlation. An agent must know to call `get_spatial_exposure` before it can reason about correlated risk. Nothing in `buildObservation` hints that correlation is available.
 - Two separate FNV-1a hashes exist: `microclimateForIdentity` hashes `${parcelId}:${fieldId}` while `fieldLocationFromId` hashes the field id alone. `microclimateCentroidGapM` (`weather.ts:827`) exists precisely because they diverge. An agent comparing a frost profile identity to a swath centroid can see two different "locations" for one field.
 - Field ids in this benchmark are few per run, so the +/-5,000 m spread interacts with the 8.5 km decay: some fields are nearly independent while others are nearly identical, and the agent has no summary until it calls the exposure tool.
 

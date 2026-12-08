@@ -24,3 +24,11 @@ execution and no live model provider (operator constraint); the fixed-seed
 
 - Realized survival/profit difference between a drought-prepared and neglected
   herd over a fixed seed (needs a run, out of scope).
+
+## Enhancement pass
+
+Re-verified against current source: `droughtActiveForState` event-OR-regime (`events.ts:474-482`) vs `droughtSeverityForState` event-only (`water-rights.ts:307-316`); disaster-aid event lookup (`disaster-aid.ts:121-153`, `:249-316`); `droughtForageFactor` regime-only in `get_herd_status` (`tools/registry/foundation.ts:644-646`) vs the observation herd block (`observe-views.ts:2671-2672`); stock-water need without the multiplier (`livestock-tick.ts:401-416`) vs `herdSufficiency` (`livestock-tick-helpers.ts:329-331`); reserve report (`foundation.ts:334-343`, `livestock-reserves.ts:297-330`); `DROUGHT_FORAGE_FACTOR` (`grazing.ts:129-135`).
+
+Queries: `droughtActiveForState|droughtSeverityForState|droughtForageFactor|DROUGHT_FORAGE_FACTOR|LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER|FORAGE_DISASTER_EVENTS|disasterEventActiveOnDay|eventCoversLossDay|disasterAidStatus`; `reserveQualityReport`; `herdHasTickReserves|waterNeedL`; `get_herd_status|herd_status` (all scoped to `src/farmbench`).
+
+Dispositions: F-H1, F-H2, F-M1, F-M2, F-M3, F-M4, F-L1, F-L2 confirmed; NEW-01 added (Medium: `get_disaster_aid_status` description says pre-filing but `disasterAidStatus` requires a complete filing). Not re-probed: realized survival/profit over a fixed seed. Evidence classes: source-verified for every claim; no runtime probe.

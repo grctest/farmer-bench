@@ -6,14 +6,17 @@ production specialties attached to it. Output of a source-first audit of
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (enhancement pass: verdict retained).
 
+- **Enhancement pass:** 4 original findings re-checked against current source: 2 confirmed, 2
+  corrected (LW-02 scope, LW-04 wording), 0 invalidated, 1 new (NEW-01, Low). See
+  [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 - **Technical result:** The livestock role, per-role wage band, specialty floor, standing-duty
   roster, attendance statuses, bedding/welfare penalty, injury/quit paths, payroll settlement and
-  workers-comp posting all exist in current source and are wired into the Night pass. Two real
-  defects remain: night-work exposure is never cleared after recovery, and a blocked standing duty
-  is logged as done and silently skipped for a whole interval. A herd-less standing duty also pays
-  hours without touching any herd's care ledger.
+  workers-comp posting all exist in current source and are wired into the Night pass. Three real
+  defects remain: night-work exposure is never cleared after recovery, a blocked or no-show standing
+  duty is logged as done and silently skipped for a whole interval, and a herd-less standing duty
+  pays hours without touching any herd's care ledger.
 - **Economic result:** **Not verifiable** in this audit. Cost/revenue paths are source-verified but
   no fixed-seed 365-day run was executed (the audit brief forbids running the harness). Neither
   profitability nor loss can be claimed from one seed or the scripted reference.

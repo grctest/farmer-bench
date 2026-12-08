@@ -13,7 +13,7 @@ pasture, mineral, guardian, buyer and processor paths.
 | Observability / detail | full / herd |
 | Perturbation / difficulty / stance | baseline / standard / pragmatist |
 | Horizon | 365 days (730 for multi-year flock memory) |
-| Runtime | **not re-probed** |
+| Runtime | **not re-probed** (enhancement pass: no dispatcher probe authorized) |
 
 ## Evidence classes
 source-verified · committed-artifact (`lat.md/`) · runtime-probed (none) · historical.
@@ -28,9 +28,17 @@ Economic result: wool value is `lb × 113c × gradeMultiplier(grade)`, so a dirt
 discounted; but the wool lot carries no storage/provenance metadata and the clip is never
 re-graded after shearing, so post-shear degradation is not priced.
 
+Verdict after enhancement pass: **Partially functional -> Partially functional
+(unchanged)**. Enhancement pass: 2 confirmed · 1 corrected · 0 invalidated · 1 new.
+`care.ts` is readable in this environment (environment artifact, not a repo defect).
+NEW-01 is a High double-credit: `husbandry_task shear` credits both a wool lot and the
+collectable wool bucket, so one clip can yield two lots. S-02 is corrected: the 113c
+constant is book value; the sale uses the catalog wool price.
+
 ## Files
 `gate-01…gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
 
 ## Coverage caveats
 - `HerdState.id` values are dynamic; no herd/wool ids are invented here.
 - Per-head claims above the sentinel cap are bounded and not exercised.
+- No runtime probe: 365/730-day outcomes are source-derived only.

@@ -13,7 +13,7 @@ sick or withdrawn cow.
 | Live outlet | gate + lot food-safety hold before cash/head moves | `liveHeadSaleGateBlock` (`registry-livestock.ts:2591`) | source-verified |
 | Cull quote | class/lateness/price from herd state | `cullQuoteForHerd` (`registry-livestock.ts:2539`) | source-verified |
 | Cull value | condition factor 0.6..1.0 | `cullValueCents` (`livestock-breeding.ts:108`) | source-verified |
-| Calf/cull grade | weight/condition/welfare/marbling | `calfCullGrade` (`livestock-processing.ts:1041`), `calfPreSaleSaleQuote` (`:1061`) | source-verified |
+| Calf/cull grade | weight/condition/welfare/marbling | `calfCullGrade` (`livestock-processing.ts:1041`), `calfPreSaleQuote` (`:1061`) | source-verified |
 | Procedure multiplier | same history at every outlet | `livestock-sale-gate.ts:428`, `procedureSaleMultiplier` (`livestock-welfare.ts:234`) | source-verified |
 | Auction/settlement | bid spread, commission, yardage | `auctionSale` (`livestock-processing.ts:677`), `cullSettlementCents` (`:589`) | source-verified |
 

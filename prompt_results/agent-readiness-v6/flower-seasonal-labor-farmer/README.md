@@ -44,3 +44,7 @@ The general labour machine is live: hiring, skill-scaled work, performance/moral
 - High: 0
 - Medium: 2
 - Low: 2
+
+## Enhancement pass
+
+Verdict history: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Re-verified: 2 confirmed (FL-01, FL-03), 2 corrected (FL-02, FL-04), 0 invalidated, 1 new Medium finding (NEW-01: the cut-labour once-key omits field/order, so later stands reuse the first stand's posting and skip its PPE/shift-cap gate). Enhanced counts: Critical 0 · High 0 · Medium 3 · Low 2. Correction to the verdict paragraph above: the `Flower cut labour` line is not skill-scaled, and it posts only when no worker is bound; with a worker the pay accrues and settles through payroll. All evidence is source-verified; runtime was not re-probed.

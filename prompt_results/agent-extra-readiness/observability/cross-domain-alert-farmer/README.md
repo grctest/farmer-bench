@@ -8,7 +8,9 @@ Audit of the narrow slice: **the alert fan-in preserves severity order, uniquene
 
 ## Overall verdict
 
-**Partially functional.** Severity ordering across the fan-in is correct and there is no post-merge cap or arrival-order truncation at the observation layer; late-activating domains are always included. Uniqueness, however, is enforced only in the prompt projection, not in `Observation.alerts`, and per-feed caps can drop distinct alerts before the merge.
+**Partially functional.** Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Severity ordering across the fan-in is correct and there is no post-merge cap or arrival-order truncation at the observation layer; late-activating domains are always included. Uniqueness, however, is enforced only in the prompt projection, not in `Observation.alerts`, and per-feed caps can drop distinct alerts before the merge.
+
+Enhancement pass: confirmed 4, corrected 0, invalidated 0, new 0. All four Low findings re-verified against current source; no verdict change. Runtime not re-probed.
 
 ## Technical vs economic result
 

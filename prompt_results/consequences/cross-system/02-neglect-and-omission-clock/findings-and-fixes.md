@@ -19,6 +19,7 @@ None.
 - **Fix**: persist a per-task `lastClaim: {yearIndex, day, phase}` map on `HerdCareState` and derive both guards from it; keep `recentTasks` display-only.
 - **Positive regression**: record 21 distinct care tasks, then repeat task #1 same day → repeat ignored, no credit.
 - **Negative regression**: next-day repeat of task #1 → accepted exactly once.
+- **Re-verified**: `MAX_CARE_TASK_RECORDS = 20` (`care.ts:169`), guards at `:480-511`, slice at `:579` (source-verified). Same root cause as `01 F2`; one fix in `care.ts` covers both reports.
 
 ## Medium
 
@@ -31,6 +32,7 @@ None.
 - **Fix**: treat `undefined` like `null` and fall back to the same-crop-year subtraction when `pausedYearIndex` is absent.
 - **Positive regression**: `{pausedDay: 10, pausedYearIndex: undefined}` at day 40 → 30 days, cancelled.
 - **Negative regression**: normal `{pausedDay: 10, pausedYearIndex: 0}` at day 15 → 5 days, not cancelled.
+- **Re-verified**: `src/farmbench/engine/scheduler/carry-over.ts#pausedDays` (`:376-393`) (source-verified). The null guard at `:384` uses `=== null`, so an `undefined` legacy year index falls through to `absoluteRunDay(undefined, day)` → `NaN`, and both `isPastAutoCancelThreshold` (`carry-over.ts:105-107`) and the `isStale` hold (`:404`) then compare false. Writers still set both fields together (`scheduler/work-orders.ts:800-801`; Night reap `scheduler/index.ts:2171-2172`).
 
 ### F3 — Neglect flag is ledger-scoped; ledger-less herds with empty reserves are not "neglected"
 - **Where**: `src/farmbench/engine/care.ts#careStatus` (`:402-453`).
@@ -41,16 +43,18 @@ None.
 - **Fix**: derive a starvation/welfare flag from reserves and health episode independently of the care ledger, or seed an opening care ledger.
 - **Positive regression**: ledger-less herd, zero feed reserve → `neglected=true`, reason `feed_reserve_empty`.
 - **Negative regression**: healthy ledger-less opening herd → `neglected=false`.
+- **Re-verified**: `care.ts#careStatus` (`:402-453`); callers `species-husbandry.ts:693`, `livestock-tick.ts:578`, `livestock-welfare.ts:172` still read it (source-verified). Same root cause as `01 F3`.
 
 ## Low
 
-### F4 — `daysSince` does not clamp a future-dated stamp
+### F4 (Low, corrected) — `daysSince` does not clamp a future-dated stamp
 - **Where**: `src/farmbench/engine/care.ts#daysSince` (`:711-719`).
 - **Detail**: a stamp newer than the clock returns a negative age, which disables every `> threshold` penalty.
 - **Evidence class**: source-verified.
 - **Fix**: `Math.max(0, clockOrdinal - stampOrdinal)` plus an invariant that care stamps never exceed the clock.
 - **Positive regression**: future stamp → 0 days, penalty still evaluated.
 - **Negative regression**: normal stamp → unchanged.
+- **Correction**: the symbol is at `src/farmbench/engine/care.ts#daysSince` (`:712-719`), not `:711-719` (source-verified). Also, a partial stamp pair (one of yearIndex/day missing) returns `null` at `:717` and disables the penalty the same way; `improved fix` should clamp negatives, treat partial pairs as 0, and add an invariant. Same root cause as `01 F4`.
 
 ### F5 — Implementation-map documents named by the contract are absent
 - **Where**: `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`.
@@ -59,3 +63,25 @@ None.
 - **Fix**: restore them or update the contract's map.
 - **Positive regression**: `lat check` resolves the links.
 - **Negative regression**: n/a (documentation only).
+- **Re-verified**: all four files are absent from `lat.md/` (directory listing plus per-file glob, committed-artifact).
+
+## New findings (enhancement pass)
+
+### NEW-01 (Low) — A care ledger without feed/water stamps escapes the neglect penalty
+- **Where**: `src/farmbench/engine/care.ts#recordCareTask` (`:550-579`), `#daysSinceFed` (`:318-320`), `#careStatus` (`:410-421`).
+- **Caller chain**: any `husbandry_task` that is not `feed`/`water` creates `herd.care` but leaves `lastFedYearIndex`/`lastWaterCheckYearIndex` absent; `daysSinceFed` then returns `null` and the feed/water penalties are skipped.
+- **Persisted before/after**: after a bedding or inspect chore, `herd.care` exists with only that task's stamps.
+- **Ledger/NAV effect**: a starving herd with a ledger can avoid the health penalty and welfare score debit until it is first fed; reserves still drive mortality through `dailyMortality`, so the loss is partial, not free survival.
+- **Evidence class**: source-verified.
+- **Fix**: on first care-ledger creation, seed all core stamps from the herd's age/episode (or treat a missing stamp as "overdue" rather than "unknown"), and add an invariant that a present `herd.care` has complete stamp pairs.
+- **Positive regression**: herd with a bedding-only ledger and empty feed reserve → feed penalty and `neglected=true`.
+- **Negative regression**: herd with complete fresh stamps → no penalty.
+
+## Enhancement pass summary
+- F1 Confirmed (source-verified) — shared with `01 F2`.
+- F2 Confirmed (source-verified).
+- F3 Confirmed (source-verified) — shared with `01 F3`.
+- F4 Corrected (line `:712-719`, partial-stamp scope; severity stays Low).
+- F5 Confirmed (all four implementation-map docs absent).
+- NEW-01 added (Low).
+- Counts: 4 confirmed / 1 corrected / 0 invalidated / 1 new.

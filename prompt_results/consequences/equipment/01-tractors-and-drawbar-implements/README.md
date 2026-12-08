@@ -20,6 +20,14 @@ subsystem only as a coupling path.
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (no re-grade warranted; every finding remained true in current
+source).
+
+Enhancement pass: all 5 findings were re-derived against current source - 4
+confirmed, 1 corrected (stale line references in FB-EQ01-02), 0 invalidated, 0
+new. No runtime was re-probed and no test/lint/lat command was run.
+
 Technical support: the shared machinery loop is genuinely implemented and
 reachable — wear, bounded breakdown hazard, grounding, fuel reserve/dry-tank
 pause, tillage structural break, calibration fuel/seed/overapply debits, Night

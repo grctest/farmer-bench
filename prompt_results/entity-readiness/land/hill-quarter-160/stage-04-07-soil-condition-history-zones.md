@@ -54,13 +54,17 @@ source-verified as real for this parcel.
 
 ## Stage 6 — Crop history and rotation memory
 
-**Result: functional.** Four-season bounded history at harvest
-(`field-history.ts:23-42`, `crop-completion-harvest.ts:160`,
+**Result: functional (with dead advisory helpers).** Four-season bounded
+history at harvest (`field-history.ts:23-42`, `crop-completion-harvest.ts:160`,
 `crop-completion.ts:1562`); `rotationAcceptance` penalty (0.12 interval +
 0.04/consecutive capped 0.15, floor 0.7) read at planting
 (`field-history.ts:138-200`, `registry-work-order-planting.ts:1420`,
-`crop-zones.ts:1248`). Diversity/planting quality/zone history are live
-(`field-history.ts:202-213,644-692,538-620`). A legume returns a real N credit
+`crop-zones.ts:1248`). Zone history is live through
+`zonedRotationPenaltyFactor` (`field-history.ts:538-620`), but
+`rotationDiversityIndex`/`rotationDiversityAdvisory`
+(`field-history.ts:202-213`) and `plantingRotationQuality`/
+`withPlantingHistoryQuality` (`:644-692`) have no production caller
+(corrected in the enhancement pass). A legume returns a real N credit
 (`crop-zones.ts:174,1262`).
 
 | Gate | Evidence |

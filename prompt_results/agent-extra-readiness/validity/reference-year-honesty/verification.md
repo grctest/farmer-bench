@@ -35,3 +35,12 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days - not re-probed.
+
+## Enhancement pass
+
+Re-read every document in this report directory and re-derived each material claim against current source. No runtime was available or authorized; all new evidence is source-verified or committed-artifact.
+
+- Re-verified: `scripts/reference-year-common.ts:16-19` (horizon), `:21-59` (shared recompute), `:62-67` (unvalidated read); `scripts/check-reference-year.ts:25-26`, `:115-119`, `:142-153`, `:160-175`, `:186-229`, `:232-257`, `:374-381`; `scripts/release.ts:183`, `:451-523`, `:497-506`; `src/farmbench/validity/gates.ts:16-18`, `:100-125`, `:138-142`, `:841-854`; `src/farmbench/cli.ts:273-306`; `docs/reference/scripted-year-baseline.json` attempts (all three seeds `profitable: false`, profits −23,045,970 / −27,508,202 / −16,597,981).
+- Could not re-verify: the actual reference-year run output and the release chain (no dispatcher/`bun`/lat CLI allowed).
+- Queries used: reads listed above plus `grep REFERENCE_TICKS` and `grep seeds 1|23,045,970` style lookups on the committed artifact and lat docs.
+- Evidence classes: 6 source-verified dispositions (5 confirmed + NEW-01); 0 corrected; 0 invalidated; 0 runtime-probed; 0 historical.

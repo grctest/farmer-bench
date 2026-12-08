@@ -41,3 +41,24 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+- Re-verified: F19-1 at `registry-livestock.ts:2759` with
+  `buyerStandingBlock` defined at `buyer-standing.ts:148-155`; the comparative
+  outlets still call it at `market-channels.ts:436`,
+  `markets-tool-sell-spot.ts:322`, `logistics.ts:1513`, `markets.ts:1315`,
+  `community.ts:560` and `advanced-systems.ts:638`.
+- Re-verified: F19-2 at `livestock-value.ts:147-149` and
+  `tool-codes.ts:942-955`; F19-3 at `livestock-value.ts:61` and
+  `apiary-quality.ts:497`.
+- Improved fixes only: F19-1 now blocks before pricing and covers
+  `cull_livestock` (`animal-care.ts:1044`); F19-2 prefers handler-boundary
+  validation; F19-3 points at `buyer-standing.ts#getBuyerStanding`.
+- Not verified: whether `livestock_buyer` can be blacklisted in the standard
+  opening scenario, and runtime deltas for a 365-day run (no execution).
+- Queries used: `buyerStandingBlock|getBuyerStanding|BUYER_SUSPENDED`,
+  `removeHeadAndValue`, `headCount`, `apportionHead`.
+- Evidence classes: all enhancement claims `source-verified`; no runtime or
+  committed-artifact claims.
+- Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new.

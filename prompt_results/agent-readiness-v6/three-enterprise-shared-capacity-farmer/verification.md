@@ -32,3 +32,20 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source only (no runtime, no bash; file reads/greps only).
+
+- F105-01 - confirmed: `advancePowerNight` posts `utilities`/`cash` at `power-system.ts:356-372` without an enterprise key; `enterpriseId` exists at `work-orders.ts:427` and is set at `:608`. Medium stands.
+- F105-L1 - confirmed: default `input.enterpriseId ?? input.fieldId` at `work-orders.ts:608`; the round-robin key reads the same fallback at `:1489`. Low stands.
+- NEW-01 - generator fuel double charge: `refuel_generator` prices and posts the delivered litres (`infrastructure.ts:730,744-756`) and adds them to `generatorFuelL` (`:769,777`); `advancePowerNight` burns the same litres and posts the delivered price again (`power-system.ts:353-372`, burn-down `:377-380`). The dryer automation shows the correct pattern (persisted tank checked before one charge, `automation-effects.ts:501-539`).
+- Stage-1 correction: `dailyLaborCycle` is at `labor-system.ts:133`; the Night domain chain cited at `:500-517` is inside `runNightDomainPasses` (`:487-525`).
+
+Grep/read queries used in this pass:
+- `enterpriseId`, `STARVATION_WAIT_TICKS`, `selectNextQueuedOrder|status: 'reserved'|status: 'active'`, `construct` in `src/farmbench/engine/scheduler`
+- `refuel_generator|fuelDeliveryCostCents|generatorFuelL` across `src/farmbench`
+- `dailyLaborCycle` in `labor-system.ts`
+- Direct reads of `power-system.ts:120-220,320-410`, `infrastructure.ts:690-800`, `fuel-pricing.ts`, `work-orders.ts:400-480,540-660,1440-1520,1630-1720`, `scheduler/index.ts:230-320,1100-1220`
+
+Evidence-class summary: all re-checked claims are source-verified; runtime-probed remains absent.

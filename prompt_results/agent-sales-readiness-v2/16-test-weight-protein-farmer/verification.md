@@ -46,3 +46,36 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe, no lat CLI):
+
+- `harvestGrade` (`harvest.ts:275-297`) still consumes only moisture and test
+  weight; callers `crop-zones.ts:1123`, `crop-quality.ts:2689`. Protein still
+  enters only the barley malting branch (`crop-completion-harvest.ts:759-789`)
+  and the malting refusal (`crop-quality.ts:2321-2349`).
+- `MALTING_PREMIUM_CENTS_PER_BU` (`market-sale-paths.ts:713`) is used at
+  `markets-specialty.ts:1524` and `logistics.ts:1796` (paid into settlement),
+  and read-only at `quotes.ts:376` (`get_quality_schedule`, whose
+  `enablingTool` is `sell_spot`). `sell_spot` pays no malting premium
+  (`grade-discounts.ts:29,33`).
+- `harvestToInventory` (`harvest.ts:811-968`) emits no protein field;
+  `InventoryLotState` has no `proteinPct` member (`state/storage-state.ts:80-81`);
+  readers fall back to `harvestReport.proteinPct` (`market-sale-paths.ts:200`).
+- `barleyProteinPctFromNitrogen` is defined at `crop-nutrients.ts:132`.
+- New: `get_quality_schedule` publishes `defaultDiscountRate` as the US No. 1
+  rate (0) instead of the real fallback (`DEFAULT_GRADE_DISCOUNT = 0.05`,
+  `grade-discounts.ts:73`).
+
+What could not be re-verified: the exact seeded price gap between a low- and
+high-protein lot in a 365-day run, and whether the harvest `maltingFactor`
+survives the quote cap for a given market price (runtime not re-probed).
+
+Queries used (grep/read tools only): `harvestGrade(`, `proteinPct`,
+`MALTING_PREMIUM_CENTS_PER_BU`, `barleyProteinPctFromNitrogen`,
+`maltingBarleyQuality`, `grainGradeAfterDrying`.
+
+Enhancement-pass evidence classes: source-verified (all material claims);
+committed-artifact 0; runtime-probed 0; historical 0; needs-runtime
+(seeded protein price gap).

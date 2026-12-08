@@ -25,4 +25,10 @@ A proxy-versus-authority tactic: harvest every advisory-only output (event respo
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 2, Low 2.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 1, Low 3.
+
+Original verdict -> enhanced verdict: Partially functional -> Partially
+functional (unchanged). Enhancement pass: F-M1 was regraded Medium -> Low (the
+code behaviour is intended; only the internal design doc is stale), while F-M2,
+F-L1 and F-L2 were confirmed. Counts: confirmed 3, corrected 1, invalidated 0,
+new 0.

@@ -6,7 +6,9 @@ full 365-day season through the public tool surface.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially
+functional - unchanged; the enhancement pass confirmed both Medium defects, corrected one Low
+finding and added two Medium findings.)
 
 - **Technical result:** the ration tech tree is exposed and executes. `mix_tmr` builds a persisted
   `tmr-ration` lot; `manage_livestock action=feed` debits integer shares from real lots and credits
@@ -46,5 +48,11 @@ Ranked detail in [findings-and-fixes.md](findings-and-fixes.md).
 |----------|-------|
 | Critical | 0 |
 | High | 0 |
-| Medium | 2 |
+| Medium | 4 (2 original + 2 enhancement pass) |
 | Low | 3 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **4 confirmed, 1 corrected,
+0 invalidated, 2 new** (both Medium). The original verdict is unchanged. See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

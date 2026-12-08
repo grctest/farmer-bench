@@ -10,6 +10,8 @@
 - **Technical support:** the single-entity loop is wired end to end in source: catalog identity, yard acquisition, tractor + implement binding with a 150 hp gate, depth/pass-sensitive soil settlement, no-till refusal, weather-aware wear, tractor-paid diesel, service/breakdown/repair, lay-up, and condition-based resale/auction/NAV. Guard-path and applicability gaps remain (see findings).
 - **Economic viability:** **not verified.** No fixed-seed run was performed; no claim is made about profitability.
 
+**Enhancement pass:** original verdict -> enhanced verdict: **Partially functional -> Partially functional** (no change). All five findings re-derived from current source and confirmed (CP-01 line numbers updated); one new Low finding added (the plow uses 8 kph travel but 6 kph planner defaults because `working_speed_kph` is null). Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+
 ## Stage matrix
 
 | Stage | Verdict | One-line reason |

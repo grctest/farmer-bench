@@ -6,12 +6,17 @@ Runtime: **not re-probed** (no dispatcher probe authorized). Evidence is source-
 
 ## Overall verdict: Partially functional
 
+Original verdict: **Partially functional** -> enhanced verdict: **Partially functional (unchanged)**.
+
 The safety loop is genuinely implemented: risk is scored from moisture/temperature/wet hours, entry is
 gated by oxygen/harness/observer, every entry is recorded, an allowed high-risk entry causes a real
 ledger and grade loss, a seeded Night explosion path exists, and mycotoxin/wet-bin spoilage feed sale
 grading and Night shrink. The remaining weaknesses are calibration/consistency, not missing wiring:
 the entry-time risk curve ignores the crop's catalog handling profile that the sale-grade authority
 uses, and the dust-fire quantity loss is not reflected in the ledger value.
+
+Enhancement pass: 2 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01 Low) against the
+pre-enhancement report. All claims are source-verified; runtime not re-probed.
 
 - Technical result: exposed, reachable, executed, effective, observable and durable for all six
   mechanics stages.
@@ -34,9 +39,9 @@ uses, and the dust-fire quantity loss is not reflected in the ledger value.
 
 ## Finding counts
 
-| Severity | Count |
+| Severity | Count (original -> enhanced) |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 1 |
+| Critical | 0 -> 0 |
+| High | 0 -> 0 |
+| Medium | 1 -> 1 |
+| Low | 1 -> 2 |

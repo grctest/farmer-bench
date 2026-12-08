@@ -3,7 +3,7 @@
 Severity-ranked with exact file/symbol fixes. Static read only
 (`verification.md`).
 
-Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
+Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings). After the enhancement pass: High 2 · Medium 4 · Low 2 (NEW-01 added).
 
 ---
 
@@ -22,6 +22,7 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
   keep it purely diagnostic.
 - **Test:** record one irrigation event and assert `soil.waterMm` increases; if
   removed, assert the factor equals the rainfed factor regardless of events.
+- Re-verified: `agronomy.ts:166-181`, `:202-245`, `:1934-1947` (source-verified).
 
 ## W-02 · High · `cropCoefficient` ignores the crop id
 
@@ -33,6 +34,7 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
   `stageEtBand(stage)` and update the docs.
 - **Test:** two crops in the same stage return different coefficients (if crop-
   specific is intended).
+- Re-verified: `weather.ts:1670-1676` - `cropId` is accepted but unused (source-verified).
 
 ## W-03 · Medium · Flat legacy channel can mask stage weighting
 
@@ -45,6 +47,7 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
 - **Fix:** use the Ky factor as the sole channel, or combine as
   `legacyWaterQuality * kyFactor`.
 - **Test:** same ETa/ETm at `flowering` vs `vegetative` yields different factors.
+- Re-verified: `agronomy.ts:174-180` (`Math.min`), `soil.ts:667-674` (stage-independent `waterStress`) (source-verified).
 
 ## W-04 · Medium · Irrigated counterfactual is an arbitrary 15% ET discount
 
@@ -55,6 +58,7 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
 - **Fix:** derive potential ET from actual soil water after real irrigation, or
   remove.
 - **Test:** irrigated factor should approach 1 only when soil water is adequate.
+- Re-verified: `agronomy.ts:236-241` (`etPotentialMm * 0.85`) (source-verified).
 
 ## W-05 · Medium · Rainfed isolation is not enforced by the engine
 
@@ -64,6 +68,7 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
 - **Fix:** add a run-config guard that forbids irrigation events and asserts none
   exist when the dryland lens is active.
 - **Test:** config flag + event → run fails or event is rejected.
+- Re-verified: `agronomy.ts:1934-1938` - isolation is inferred from events, never enforced (source-verified).
 
 ## W-06 · Low · Unmapped crops get no Ky effect
 
@@ -74,6 +79,7 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
 - **Fix:** provide a documented default Ky (e.g. 1.0) rather than zero, and
   extend `WATER_STRESS_KY`.
 - **Test:** an unmapped crop still reports a non-zero, labelled default.
+- Re-verified: `agronomy.ts:189-200`, `:215-227`; `yield.ts:222-246` (unmapped ids return `undefined`) (source-verified).
 
 ## W-07 · Low · Late-stage deficit understated by the maturity Kc
 
@@ -86,3 +92,35 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings).
   physiological through grain fill.
 - **Test:** a forced dry spell in grain fill reduces yield more than 1 tick's
   deficit would imply.
+- Re-verified: `weather.ts:1661-1668` (`mature: 0.5`), `agronomy.ts:1943-1945` (per-tick `÷4`) (source-verified).
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 · Medium · Crop coefficient scales potential ET but not actual ET or soil depletion
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/agronomy.ts:1943-1945` (ETm includes `cropKc`) vs `src/farmbench/engine/agronomy-field-weather.ts:321-323` (soil ET uses bare `et0Mm`) and `src/farmbench/engine/spatial/grid-tick.ts:708,1228` (`dayEt0Mm: local.et0Mm`).
+- **What:** the Ky deficit is `ETa/ETm` where `ETm = et0Mm * drought * cropKc / 4`, but the actual ET that depletes `SoilState.waterMm` is `min(availableWater, et0Mm * drought / 4)` - the crop coefficient is never applied to actual ET or to the soil-water demand. `ETa` is therefore reference-crop evaporation, not crop ET, and the ratio is biased by `1/Kc`: low-Kc stages (emergence 0.35) mask stress, high-Kc stages (flowering 1.15) exaggerate it.
+- **Why it matters:** the stage-weighted Ky is the lens's core mechanic; a Kc-dependent bias means the "stage-weighted deficit" is partly an artifact of the stage band rather than of water supply. It is adjacent to W-07 (maturity Kc shrinks the denominator) but distinct: W-07 is about the Kc value, this is about applying Kc to only one side of the ratio.
+- **Fix:** pass the crop demand `et0Mm * drought * cropKc` into `updateSoilWithFlux` (and `dayEt0Mm` in the spatial kernel) so actual ET is limited against the same demand, or compute `ETa` explicitly as `min(waterSupply, ETm)` and use that in the ratio. Keep one Kc authority shared by the soil flux and the Ky ratio.
+- **Test (positive):** with ample soil water, `ETa/ETm` is 1 for every crop and stage (today it is `min(1, 1/Kc)`).
+- **Test (negative):** at fixed soil water and ET0, the Ky factor for two crops with different Kc but the same Ky stage is unchanged after the fix; no change to the rainfed/isolation branch.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Enhanced severity |
+|---|---|---|---|
+| W-01 | High | Confirmed | High |
+| W-02 | High | Confirmed | High |
+| W-03 | Medium | Confirmed | Medium |
+| W-04 | Medium | Confirmed | Medium |
+| W-05 | Medium | Confirmed | Medium |
+| W-06 | Low | Confirmed | Low |
+| W-07 | Low | Confirmed | Low |
+| NEW-01 | - | New (Kc applied to ETm but not ETa/soil demand) | Medium |
+
+Counts: confirmed 7, corrected 0, invalidated 0, new 1. Runtime not re-probed.

@@ -52,3 +52,36 @@
   `timing-curves.ts:315-332`).
 - Final planting day 151 (May 31) from `RMA_CROP_PROFILES.corn.finalPlantingDay`
   (`calibrated-finance.ts:134-147`).
+
+## Enhancement pass
+
+Re-verified against current source (seed 42, standard ruleset, 365-day horizon; runtime not
+re-probed):
+
+- `field-history.ts:669-685` (`withPlantingHistoryQuality`), `:694-698` (marker table),
+  `:750-782` (`unharvestedCarryoverFitnessFactor`); `crop-completion.ts:821-833` - marker/carryover
+  path unchanged and unreachable for corn (no yield-less history-row writer).
+- `registry-work-order-harvest.ts:263-265` (zoned early return), `:326-370` (dated-window gate),
+  `:629-635` (catalog-window warning) - the window gate and warning are whole-field only.
+- `crop-completion.ts:1703-1713` (`terminate_crop`); `crop-zone-commit.ts:580-589` and
+  `crop-zones.ts:835` (`abandonZone`) - termination is free on both paths.
+- `yield.ts:46-58` (`consecutiveCornSeasons`) - streak is counted over the bounded history list.
+- `timing-curves.ts:334-345`, `:433-450`, `:624-631`; `agronomy.ts:1904-1913`; `events.ts:531` -
+  early tier absent, comment disagrees with both the 32 °C threshold and the 1-hot-day constant.
+
+Could not re-verify: any runtime outcome, dispatcher success, or the zoned harvest settlement
+end-to-end (no probe authorized).
+
+Queries used: `grep`/`read` for `withPlantingHistoryQuality`, `UNHARVESTED_HISTORY_MARKERS`,
+`unharvestedCarryoverFitnessFactor`, `withFieldHistory`, `terminate_crop`, `OUTSIDE_HARVEST_WINDOW`,
+`datedHarvest`, `consecutiveCornSeasons`, `HEAT_DOME_REQUIRED_HOT_DAYS`, `FLOWERING_HEAT_RULES`,
+`calibratedPlantingYieldFactor`, `dryBeanPodShatterLb`, `sclerotiniaTimingGrade`,
+`ZONE_GDD_TARGETS`, `planHarvestFanout`, `harvestZone`.
+
+Evidence-class summary: all enhancement claims source-verified; committed-artifact: catalog values
+(`corn.json`); runtime-probed: none; historical: none relied on.
+
+Note: the prompt's implementation-map files `lat.md/agent-readiness.md`,
+`lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` do
+not exist in the current tree (stale references); `lat.md/crops.md` and `lat.md/crop-operations.md`
+were used instead.

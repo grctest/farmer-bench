@@ -15,6 +15,12 @@ fees and reduce lag/noise only for the sources they cover.
 - Economic result: **Not verified**. Fees can be large relative to waived visit fees; no
   fixed-seed run was performed.
 
+## Enhancement pass
+
+- Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+- 7 original findings: 5 confirmed, 2 corrected (SUB-01 scope, SUB-06 citation), 0 invalidated; 0 new.
+- Counts unchanged: **0 Critical / 0 High / 1 Medium / 6 Low**.
+
 ## Documents
 
 | File | Stage |

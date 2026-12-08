@@ -13,6 +13,8 @@ Lens: does final prompt-window trimming preserve decision-critical alerts, deadl
 Technical result: trimming is live and lossless for deadlines/enabling tools on the traced path; budget accounting is unsafe in degraded/default cases.
 Economic result: not measured.
 
+**Enhancement pass:** original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). Counts: 3 confirmed / 1 corrected / 0 invalidated / 2 new. Corrected: F-12-01 (the plain `default` 12k source is not even flagged `contextDegraded`). New: NEW-01 (the notices trim keeps the id-sorted tail, not the actionable notices) and NEW-02 (`trimmedSections` can record no-op steps). Runtime not re-probed.
+
 ## Document index
 
 | File | Stage |

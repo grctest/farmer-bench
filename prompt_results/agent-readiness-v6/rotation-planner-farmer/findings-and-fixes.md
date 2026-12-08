@@ -23,6 +23,13 @@ Ranked Critical / High / Medium / Low.
 - **Negative regression:** default (no policy) planting still succeeds and the
   response includes the advisory `reasons`.
 
+Re-verified: strict-only refusal at `field-history.ts:190-198`; `strictPolicyFromInput`
+still defaults to `advisory` (`registry-work-orders.ts:127-143`); the strict gate and
+`ROTATION_REJECTED` payload are `registry-work-order-planting.ts:1415-1441`.
+(source-verified) The prompt's "Still open (High) R-01" is a stale lead: at current
+source the default is advisory (Medium), and strict mode does refuse. Fix assessed
+**valid as written**.
+
 ---
 
 ## R-06 (Medium) — `record_crop_plan` never forwards `amend`
@@ -41,6 +48,11 @@ Ranked Critical / High / Medium / Low.
 - **Negative regression:** `record_crop_plan {amend: true}` with a prior plan
   returns `OK` with `revision` incremented and `supersedes` set.
 
+Re-verified: the handler still omits `amend` (`field-work.ts:1785-1801`) while the
+engine's `plan.amend === true && prior === undefined` precondition is
+`crop-plan.ts:332-334`; revision/supersedes at `:352-357`. (source-verified) Fix
+assessed **valid as written**.
+
 ---
 
 ## R-07 (Low) — `rotationDiversityIndex` has no live consumer
@@ -56,6 +68,11 @@ Ranked Critical / High / Medium / Low.
   `diversityIndex === 0`.
 - **Negative regression:** a diverse field reports `diversityIndex > 0` and a
   multi-crop history count.
+
+Re-verified: grep over `src/farmbench` finds `rotationDiversityIndex` called only at
+`field-history.ts:227` inside `rotationDiversityAdvisory`, and no caller of the
+advisory (only a label-string mention at
+`runner/lifecycle-drivers-environmental.ts:1746`). (source-verified)
 
 ---
 
@@ -74,6 +91,10 @@ Ranked Critical / High / Medium / Low.
   first agronomy tick uses it.
 - **Negative regression:** a field with no history seeds `initialQuality === 1`.
 
+Re-verified: `withPlantingHistoryQuality` (`field-history.ts:669`) and
+`rotationPenaltyForZone` (`crop-zones.ts:1239`) have definitions only; the live agronomy
+call is `zonedRotationPenaltyFactor` at `agronomy.ts:2035`. (source-verified)
+
 ---
 
 ## R-09 (Low) — Stale line reference for `zonedRotationPenaltyFactor`
@@ -85,6 +106,10 @@ Ranked Critical / High / Medium / Low.
 - **Positive regression:** grep for `zonedRotationPenaltyFactor(` finds the agronomy call.
 - **Negative regression:** n/a (documentation).
 
+Re-verified: the only live call is `agronomy.ts:2035`; the prompt's own
+"Current implementation notes" still say `agronomy.ts:1507`, so the stale reference
+now lives in the prompt text as well as the dated lead. (source-verified)
+
 ---
 
 ## Not reproduced
@@ -94,6 +119,23 @@ Ranked Critical / High / Medium / Low.
   `{ fieldHistory, cropId }` to `harvestedYield`, and history is written later
   (line 1526), so the ceiling is applied once without double counting.
 
+Re-verified: `crop-completion-harvest.ts:603-608` passes `{ fieldHistory: field.fieldHistory,
+cropId: crop.id }` to `harvestedYield`; `applyHarvestFieldChanges` (history write) is
+called at `:1526`. (source-verified) Still not reproducible.
+
 ## Counts
 
 Critical 0 · High 0 · Medium 2 · Low 3.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| R-01 | Confirmed (source-verified; prompt's High lead superseded, actual Medium) |
+| R-06 | Confirmed (source-verified; fix valid as written) |
+| R-07 | Confirmed (source-verified) |
+| R-08 | Confirmed (source-verified) |
+| R-09 | Confirmed (source-verified; stale ref also present in prompt notes) |
+| R-02 | Re-confirmed not reproducible |
+
+Counts: confirmed 5 / corrected 0 / invalidated 0 / new 0.

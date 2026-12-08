@@ -4,7 +4,9 @@ Audit of one narrow lens: **stored state holds copied ids, never live catalog ob
 
 ## Overall verdict
 
-**Partially functional.** The reachability guard is real and runs on the facade transitions that feed a normal season, and `detachCatalogReferences` clones catalog leaves at `endPhase`. But the guard is *not* on the persistence commit boundary the design doc claims, and its fingerprint heuristic both defeats detach for exact-shape copies and leaks catalog rows across runs through a process-global set.
+**Partially functional -> Partially functional.** The reachability guard is real and runs on the facade transitions that feed a normal season, and `detachCatalogReferences` clones catalog leaves at `endPhase`. But the guard is *not* on the persistence commit boundary the design doc claims, and its fingerprint heuristic both defeats detach for exact-shape copies and leaks catalog rows across runs through a process-global set.
+
+Enhancement pass: 1 confirmed, 2 corrected, 0 invalidated, 0 new. FB09-H1 was re-graded High -> Medium (persisted state is JSON-detached and restore re-checks it, so the gap is defense-in-depth/doc drift); FB09-L1's doc line was corrected to 43. Runtime not re-probed.
 
 ## Technical vs economic result
 

@@ -15,8 +15,9 @@ Find live callers of `certificationPremiumPct`; does it multiply a settled price
 
 ## Trace
 
-The helper has multiple live callers and its output is multiplied into settled prices in four
-outlets. It is not advisory.
+The helper has multiple live callers and its output is multiplied into settled prices in five
+outlets (livestock product sale, specialty contract, elevator ticket, spot sale, and the forage
+sale at `markets.ts:798`). It is not advisory.
 
 ## Verdict
 

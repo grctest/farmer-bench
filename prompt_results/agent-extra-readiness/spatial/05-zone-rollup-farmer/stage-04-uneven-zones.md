@@ -32,3 +32,8 @@ letting a small zone dominate?
 
 A one-acre zone with a high scalar cannot outweigh a hundred-acre zone: each term is
 multiplied by acres. The acreage weighting is correct.
+
+Caveat (enhancement pass): the denominator is the acres of zones that actually carry a value
+(`field-zones.ts:257-270`), so when only the small zone has an entry it is 100% of the mean. The
+same applies to per-operation `progress` (`:276-286`) - see NEW-01 in
+[findings-and-fixes.md](findings-and-fixes.md).

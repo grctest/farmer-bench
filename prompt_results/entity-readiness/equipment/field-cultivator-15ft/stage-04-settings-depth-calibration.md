@@ -35,4 +35,4 @@
 ## Specifics and gaps
 
 - A never-calibrated implement is treated as overdue from day one (`engine/calibration.ts:309-320`), so the debit is live.
-- **Gap (Low):** no pre-pass observation names the overdue depth gauge; only fuel and seedbed outcomes reveal it (FC-04).
+- **Gap (Low, corrected):** the overdue depth gauge is disclosed by the `CULTIVATOR_DEPTH_UNCALIBRATED` notice while a till order runs (`engine/machinery-system.ts:1307-1317`), alongside the fuel uplift and the seedbed factor; only a pre-pass observation is missing (FC-04).

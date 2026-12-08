@@ -46,3 +46,7 @@ veterinary account and recording a bounded noisy result.
 
 **PHH-A (Medium)** - a cold-chain-failed vaccination still stamps the task complete for a full
 interval and charges full price. See [findings-and-fixes.md](findings-and-fixes.md#phh-a).
+
+**NEW-03 (Low, enhancement pass)** - the `TASK_NOT_DUE` `nextDueDay` is `(lastOrdinal + interval) %
+365`, so a due date in the next crop year is reported without its year and is indistinguishable
+from a past day in the current year. See [findings-and-fixes.md](findings-and-fixes.md#new-03).

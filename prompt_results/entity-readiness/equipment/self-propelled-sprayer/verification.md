@@ -50,3 +50,14 @@ No `bun test`, check chain, model provider or dispatcher probe. No runtime succe
 
 - The 6-exposure cap could not be found under any name; recorded as an absence.
 - "5 L reserve" is a machine-tank pickup floor.
+
+## Enhancement pass
+
+Re-verified every material finding against the current tree (read/grep only; no bash, no test run, no dispatcher probe; runtime not re-probed).
+
+- **Re-verified (source-verified):** SPS-01 (`machinery-system.ts:2534-2611`, `machinery.ts:1525-1542`), SPS-02 (`machinery-system.ts:2404-2474`), SPS-03 (`tools/registry/machinery.ts:1163-1181`, `machinery.ts:565-580`, `:1765`), SPS-04 (`equipment-acquisition.ts:38-50`, `tools/registry/machinery.ts:959-974`, `equipment.json:192`), SPS-05 (`machinery-system.ts:1166,2404,2534,2614`), SPS-06 (`machinery.ts:1329`), SPS-07 (`machinery.ts:181`, `machinery-system.ts:449-451`).
+- **Corrected:** none. **Invalidated:** none. **New:** none.
+- **Could not be re-verified:** runtime economics, RNG auction outcomes, and whether the unguarded Night lay-up actually drives cash negative in a live run; these remain source-derived only.
+- **Queries used:** grep `ColdExposure|MAX_COLD`, `applyMachineLayUp|layUpRequested`, `dieselQuoteCentsPerL`, `winterDiesel`, `laidUp`, `COLD_WEAR_MULTIPLIER`, `sprayerOverapplyPct|overlapWastePct`; direct reads of the cited ranges in `machinery-system.ts`, `machinery.ts`, `calibration.ts`, `equipment-acquisition.ts`, `tools/registry/machinery.ts` and `catalog/data/equipment.json`.
+- **Evidence-class summary:** all enhancement-pass claims are source-verified; committed-artifact, runtime-probed and historical: none.
+- **Line drift noted:** cited ranges moved (e.g. `applyMachineColdExposure` now ends at `:2611`; the old `:2323` in SPS-05 is now `MACHINE_LAY_UP_COST_CENTS` at `:2318`); stage documents were left unchanged because no stage verdict or material claim is wrong.

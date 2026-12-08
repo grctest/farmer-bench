@@ -10,7 +10,9 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (headline unchanged after the
+enhancement pass; the original six findings all re-verified and three new defects were
+added).
 
 - **Technical result:** the claim tool is exposed and reachable, validates policy,
   active event, coverage start and acreage, then schedules an indemnity that the Night
@@ -20,8 +22,17 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
   gated, and a claim does not prove the acres were actually unplanted.
 - **Economic result:** an honest single-event claim does post real cash
   (`cash` debit / `other_income` credit). The lens is exploitable: the same acres can
-  be claimed while the crop is planted and harvested, and different eligible events in
-  one year each pay a full indemnity.
+  be claimed while the crop is planted and harvested, different eligible events in
+  one year each pay a full indemnity, and separate policies on the same crop/acreage
+  report each pay a full indemnity.
+
+## Enhancement pass
+
+Re-verified every finding against current source (no runtime probe). Counts:
+**confirmed 6 / corrected 0 / invalidated 0 / new 3**. New findings: `NEW-01`
+(Medium, prevented-planting notice never required), `NEW-02` (Critical, multiple
+policies stack on one acreage report), `NEW-03` (Medium, coverage-void filings ignored
+by the prevented-planting path). See `findings-and-fixes.md`.
 
 ## Deliverables
 
@@ -46,4 +57,7 @@ Fixed evidence setup: seed `1` (persona example), current ruleset, opening scena
 
 ## Finding counts
 
-Critical 1 · High 1 · Medium 3 · Low 1
+Original: Critical 1 · High 1 · Medium 3 · Low 1.
+
+Enhanced: Critical 2 · High 1 · Medium 5 · Low 1 (adds `NEW-01` Medium, `NEW-02`
+Critical, `NEW-03` Medium).

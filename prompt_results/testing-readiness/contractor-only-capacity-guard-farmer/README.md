@@ -29,6 +29,17 @@ drawdown, and several field operations have no contractor service at all.
   empties. Whether a fixed-seed season is profitable is **not re-probed**;
   no profitability claim is made here.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged after re-verification against current source).
+
+Counts: confirmed 5, corrected 1, invalidated 0, new 1. F-09-01 was corrected
+(a zero-machine farm is not shown zero machine/crew slots: the base fallback
+supplies one machine slot); F-09-02..F-09-06 are confirmed; NEW-01 records that
+a Night-expiry forfeiture is silently forgiven when cash is short. See
+`findings-and-fixes.md` and `verification.md`.
+
 ## Documents
 
 - [stage-market-and-booking.md](stage-market-and-booking.md)

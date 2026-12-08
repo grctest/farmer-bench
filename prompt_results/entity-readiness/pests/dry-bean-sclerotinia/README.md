@@ -11,7 +11,12 @@ diversified farm", horizon 365 days. Runtime behavior was **not re-probed**
 
 ## Overall verdict
 
-**Partially functional.**
+Partially functional -> **Partially functional** (unchanged after the
+enhancement pass).
+
+Enhancement pass: 4 confirmed, 0 corrected, 1 invalidated (S-04, already fixed
+in current source), 1 new (NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 - **Technical result:** this is the strongest of the three entities. Infection
   pressure is computed from weather, persisted on the stand, alerted

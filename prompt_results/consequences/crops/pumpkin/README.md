@@ -13,8 +13,14 @@ No **runtime-probed** claims.
 
 ## Overall verdict
 
-**Partially functional.** Technical: frost injury, pollination requirement and produce handling are
-wired. Economic: the 25,000 lb/ac lot at 4¢/lb cannot be asserted without a dispatcher probe.
+**Partially functional -> Partially functional (unchanged).** Technical: frost injury, pollination
+requirement and produce handling are wired. Economic: the 25,000 lb/ac lot at 4¢/lb cannot be
+asserted without a dispatcher probe.
+
+Enhancement pass: 3 findings re-verified - 2 confirmed, 0 corrected, 1 invalidated (PK2: produce
+lots never receive a wet-holding clock), 2 new (NEW-01: the unharvested marker is unreachable;
+NEW-02: harvest books the 0.8 fallback while sale is hard-gated without a contract). No runtime
+re-probe.
 
 ## Key source-verified anchors
 

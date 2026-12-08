@@ -47,3 +47,33 @@ rg -n "ownerOnly|owner-only|owner_only" src/farmbench
 | 5 Heat carry | Executed, but heat only adds disease pressure; arguments not trusted | source-verified |
 
 Verdict: **Partially functional**.
+
+## Enhancement pass (enh-006)
+
+Re-derived all eleven findings against current source instead of trusting the original text.
+
+- Re-verified: `greenhouse-climate.ts` enable/set/advance (`:108-212,390-495`), settlement factor
+  (`:265-289`), energy helper (`:310-330`), residual (`:332-388`), releases (`:498-516,571-601`),
+  alerts (`:665-722`); `automation.ts:784-794` and `protected-cultivation.ts:292-318` (base
+  energy ordering); `systems.ts:142-159` (scheduler before labor); `labor-system.ts:510`;
+  `registry/greenhouse.ts:40-284`; `observe-views.ts:2299-2321,3419`; `agronomy.ts:1662-1669,1765`;
+  `weather.ts:843,902,939`.
+- Corrected: F-57-02 - the fault-residual path does post its notice (`:338-355`); only the
+  1,500c debit is skipped on short cash (`:356-362`).
+- Newly checked: `scoutGreenhouse` (`:527-568`) against the shared charge helper.
+- Not re-verified: no seed-42 365-day run, no dispatcher probe, no model provider - runtime not
+  re-probed (fixed setup would be seed 42, current ruleset, "standard diversified farm", 365
+  days). The profitability of the $60k structure plus climate energy remains unproven.
+- Queries used (grep scoped to `src/farmbench`, include `*.ts`): `advanceGreenhouseNight|
+  CLIMATE_ENERGY_CENTS|MOLD_HUMIDITY_THRESHOLD`; `chargeGreenhouseEnergy|
+  postGreenhouseFaultResidual`; `greenhouseSettlementDiseaseFactor|greenhouseDiseaseFactorForDay`;
+  `hail`; `protectedYieldFactor|PROTECTED_STRUCTURES`; `greenhouseAlerts|greenhouseClimate|
+  humidityPct|degreeHours`; `clearProtectedStructureSeams`; `runNightAutomations|
+  advanceGreenhouseNight\(`.
+  Docs re-read this pass: `lat.md/weather.md`, `lat.md/environmental-systems.md` and
+  `prompts/environmental-prompts/57-greenhouse-climate-ipm-farmer.md`; `lat.md/crops.md` was
+  not re-read, the source symbols were checked directly instead.
+- Evidence-class summary of the enhancement: all re-derivations are source-verified (file:line);
+  no committed-artifact, runtime-probed or historical evidence was added. Source arithmetic
+  (energy 400/800/2,400c x 1..2, plus 900c base) bounds the double-charge cost but cannot prove a
+  dispatcher path succeeds.

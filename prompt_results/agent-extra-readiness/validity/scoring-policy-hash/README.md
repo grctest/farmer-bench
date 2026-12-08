@@ -2,8 +2,10 @@
 
 **Lens:** scoring identity is bound into sealed result provenance, and public artifacts must not disclose seeds.
 **Entity:** FarmBench scoring identity (`src/farmbench/engine/scoring.ts#SCORING_POLICY_HASH`) and sealed-result provenance (`src/farmbench/runner/results.ts`).
-**Verdict:** Partially functional.
-**Technical result:** `SCORING_POLICY_HASH` binds `SCORING_POLICY_VERSION`, both haircut tables, the outcome→basis rule and quality constants, and it feeds provenance `scoringHash`, the portable seal and V1's recomputed scoring check. Seed disclosure is enforced at leaderboard writes and surfaced by V12. However `verifySealedRunResultRecord` only checks the provenance fingerprint and provider/model identity: a consistently edited score passes, and provenance hashes are not bound to committed values. `writeSeasonReport` checks for seed leakage without passing any seeds.
+**Verdict:** Partially functional -> Partially functional (unchanged; all six original findings re-confirmed, one Medium added).
+
+> **Enhancement pass:** 6 original findings re-verified: 6 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Medium). `SCORING_POLICY_HASH` still binds version + both haircut tables; sealed-record verification still does not bind the score; the season report still passes no seeds to the disclosure check.
+**Technical result:** `SCORING_POLICY_HASH` binds `SCORING_POLICY_VERSION`, both haircut tables, the outcome→basis rule and quality constants, and it feeds provenance `scoringHash`, the portable seal and V1's recomputed scoring check. Seed disclosure is enforced at leaderboard writes and surfaced by V12. However `verifySealedRunResultRecord` only checks the provenance fingerprint and provider/model identity: a consistently edited score passes, and provenance hashes are not bound to committed values. `writeSeasonReport` checks for seed leakage without passing any seeds, and the disclosure check itself false-positives on short seeds (NEW-01).
 **Economic result:** No NAV change. Haircuts remain the sole liquidation authority; the ledger/NAV identity is unaffected.
 
 ## Stage index

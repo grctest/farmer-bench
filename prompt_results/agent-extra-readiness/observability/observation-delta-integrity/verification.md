@@ -35,3 +35,12 @@
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+- **Re-verified (source-verified)**: `observationDelta` day reset (`engine/observe.ts:3559-3565`); finance delta incl. NAV guard (`:3567-3590`); `changes` key set (`:3592-3609`) and `ObservationDelta.changes` (`:2545-2554`); notice count/drop fields (`:3623-3635`); `noticeCount` vs capped slice (`:3255,3257`; `observe-views.ts:26,3538-3542`); NAV population (`:3271-3273`); `optionalChanges`/`recordChanges` (`observe-alerts.ts:2454-2483`); delta baseline and call site (`runner/dispatcher-transcript.ts:95-97`); projection key and draws (`runner/observability.ts:87-95,98-117,152-160`).
+- **Corrected**: none. **Invalidated**: none. **New**: NEW-01 (delta compares projected views, so noisy/missing churn appears as record changes).
+- **Could not be verified**: before/after numbers for a concrete action; economic value of delta mode; which tools would exercise the gaps. Runtime not re-probed.
+- **Queries used**: reads of `engine/observe.ts:2050-2079,2520-2589,3265-3279,3550-3652`, `engine/observe-alerts.ts:2448-2492`, `runner/dispatcher-transcript.ts:45-98`; `grep navCents` over `engine/observe.ts`; `grep interface FinanceObservation|readonly finance:` and `readonly opportunities|readonly cashFlow` over `engine/observe.ts`; `grep optionalChanges` over `engine/observe-alerts.ts`.
+- **Evidence-class summary**: source-verified for all re-checks and the new finding; 0 committed-artifact; 0 runtime-probed; historical for the 365-day probe outcome.
+- **Cross-report collision**: NEW-01's root-cause fix (stable projection draws) overlaps fidelity-level-farmer F-10-01/F-10-02; the non-colliding interim fix is to refuse delta under non-full levels.

@@ -54,3 +54,27 @@
 Overall **Partially functional**. Technical **Partially functional**; economic **Not demonstrated**
 (18,000¢ purchase is carried at 9,000¢ under the forced-liquidation haircut, and scouting value is
 unproven).
+
+## Enhancement pass
+
+Re-verified against current source (`info-sensors.ts`, `info-economy.ts`, `info-records.ts`,
+`sensor-irrigation.ts`, `scoring.ts`):
+
+- RG-10: `rain_gauge` maps to public kind `soil_moisture` (`info-records.ts:29-38`), which
+  `moistureNoiseMultiplier` accepts (`sensor-irrigation.ts:171-173`); `sensorKindsForFocus('moisture')`
+  also includes `field_sensor` (`info-sensors.ts:209-211`).
+- RG-11: `active: true` is never cleared; `sensorCapitalCents` counts it (`scoring.ts:234-240`).
+- RG-12: one duplicate guard then a `quantity`-sized loop (`info-economy.ts:329-374`);
+  `moistureNoiseMultiplier` does not dedupe.
+- RG-13: `coverageAcres` is copied (`info-sensors.ts:150`) but read by no multiplier.
+- RG-14: handler aliases (`info-economy.ts:281`) absent from `TOOL_ARG_ALIASES`.
+- RG-15: `duplicateActiveSensor` has a caller at `info-economy.ts:330`; the four named lat.md files
+  are absent; the stage-3 "not moisture" statement contradicts source.
+
+Could not be re-verified: the economic return of sharper scouting (needs a dispatcher run) and
+whether the gauge's moisture-advice contribution is intentional (a documentation question).
+Queries used (read/grep only): `rain_gauge`, `sensorKindsForFocus`, `moistureNoiseMultiplier`,
+`toSensorState`, `sensorResidualCents`, `active: false`, `recalibrat`.
+
+Evidence-class summary: source-verified - all six findings; committed-artifact - prompt text for
+RG-15; runtime-probed - none; historical - none relied on.

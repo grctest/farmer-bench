@@ -38,3 +38,13 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: none used to establish current status.
+
+## Enhancement pass
+
+Re-verified every material claim of the 12 original findings against current source: 10 confirmed, 1 corrected (`L-06` scope), 1 invalidated (`L-08`), 1 new (`NEW-01`).
+- Re-verified: `pruneBlock` year guard/unpruned factor (`perennial-blocks.ts:446-448,1286`); alert next-window metadata (`:1386-1392,1436,1451`); penalty-only load (`:478-521,891-899,1287-1290`); donation without a lien gate (`community.ts:1380-1479`) versus sale (`perennial-blocks.ts:1058-1061`); dead exports (`:702`, `:773`, `schemas.ts:91`); removal/invariant gap (`:1207-1213`, `invariants-extra.ts:485-502`); prune frost stamp (`:468-471,656`); registry order collisions (`registry/perennial-blocks.ts:139,239,273` vs `registry/crop-animal-expansion.ts:349,448,474,551`); double quality application (`:891-910`).
+- Invalidated: `L-08` - `structuresWearNight` wears every structure monthly via `applyStructureConditionWrite` (`finance/structure-wear-night.ts:24-32`, `machinery.ts:521-533`, `finance-system.ts:173`).
+- New: `NEW-01` - `backfillSkippedYears` can evict the current-year harvest record (`perennial-blocks.ts:822-847,919-936`).
+- Could not be re-verified: in-horizon grape harvest/sale (3-year bearing gate exceeds the 365-day run), biennial behaviour across real years, dispatcher runtime success. Runtime not re-probed; no lat CLI was run.
+- Queries used: grep over src for the cited symbols (`perennialBlockFactor`, `recordBlockDiseasePressure`, `recordBlockSkippedYear`, `isCatalogCropId`, `lienSaleGuard`, `PERENNIAL-`, `structuresWearNight`, `structureWriteDownCents`); direct reads of `perennial-blocks.ts`, `registry/perennial-blocks.ts`, `community.ts`, `lender.ts`, `scoring.ts`, `machinery.ts`, `finance/structure-wear-night.ts`, `finance-system.ts`, `invariants-extra.ts`, `agronomy.ts`, `lat.md/crops.md`.
+- Evidence classes this pass: source-verified only.

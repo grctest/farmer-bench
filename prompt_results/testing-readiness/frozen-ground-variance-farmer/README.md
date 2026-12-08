@@ -24,3 +24,7 @@ The self-attested variance is correctly ignored: only a state-stamped `emergency
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+
+## Enhancement pass
+
+Verdict unchanged (Partially functional). Re-verified against current source: FGV-1 (no writer of `manureVariances`), FGV-2 (`hoursToIncorporation ?? 0` at `manure-application.ts:731`, while the nutrient calculation assumes worst-case volatilization), FGV-3 (caller snow/ground values shadowed at `manure.ts:466-469`) and FGV-4 (multiple violation rows per spread) all confirmed. One new Medium: at exactly 500 AU the calibrated assessment is not applicable but the provisional winter ban is skipped (`manure.ts:460-498` vs `manure-storage.ts:1049-1051`). Counts: confirmed 4, corrected 0, invalidated 0, new 1.

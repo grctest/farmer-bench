@@ -10,6 +10,7 @@ Counts: Critical 0, High 0, Medium 0, Low 3.
 - Exact fix: compare canonically, e.g. reuse `compareCodeUnits` on sorted keys or `canonicalStringify` from `src/farmbench/core/canonical.ts`, instead of raw `JSON.stringify`.
 - Positive regression: writing `{ what, due_day }` then `{ due_day, what }` leaves `archive.length` unchanged.
 - Negative regression: a genuinely changed entry value is still archived exactly once.
+- Re-verified: `src/farmbench/engine/memory.ts:607-618` (source-verified); `canonicalStringify` exists at `src/farmbench/core/canonical.ts:11` and sorts object keys (`:180-190`), so the proposed fix is valid as written.
 
 ## ME-2 (Low) - Empty `refs` array accepted despite the documented non-empty rule
 
@@ -19,6 +20,7 @@ Counts: Critical 0, High 0, Medium 0, Low 3.
 - Exact fix: require `value.length > 0 && isStringArray(value)` for the `refs` field.
 - Positive regression: `refs: []` returns a schema violation naming `refs`.
 - Negative regression: `refs: ['field-1']` is still accepted.
+- Re-verified: `src/farmbench/engine/memory.ts:190-195` (`every` on `[]` is `true`) and `:203-205` (source-verified). `lat.md/agent-memory.md:13` still says `refs` is a non-empty string array. Fix valid as written.
 
 ## ME-3 (Low) - `deleteSection` removes legacy text but leaves structured entries
 
@@ -28,3 +30,14 @@ Counts: Critical 0, High 0, Medium 0, Low 3.
 - Exact fix: when `patch.deleteSection` is set, also archive and remove each `entries[deleteSection]` entry (or reject `deleteSection` for sections that have structured entries and point to the structured form).
 - Positive regression: deleting `notes` removes both its legacy text and its entries, archiving each.
 - Negative regression: deleting an empty section is unchanged.
+- Re-verified: `src/farmbench/engine/memory.ts:571-582` (source-verified); `entries` is copied at `:556-558` but the `deleteSection` branch never reads or writes it. Fix valid as written.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Evidence |
+|---|---|---|---|
+| ME-1 | Low | Confirmed | `memory.ts:607-618` source-verified |
+| ME-2 | Low | Confirmed | `memory.ts:190-219` source-verified |
+| ME-3 | Low | Confirmed | `memory.ts:571-582` source-verified |
+
+Counts: confirmed 3, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 0. All three fixes assessed valid as written. Runtime not re-probed; no archive-overflow or persist/restore probe was run.

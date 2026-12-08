@@ -15,7 +15,11 @@ Audit lens: cull animals sell through a no-counterparty path with engine price c
 
 ## Findings at a glance
 
-Critical 0 · High 0 · Medium 4 · Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+Critical 0 · High 0 · Medium 4 -> 5 · Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional** (no re-grade warranted; the cull loop is still real end-to-end and the new defect is a silent-argument Medium on the second outlet). Counts: confirmed 5, corrected 1 (F45-4's payout-floor number), invalidated 0, new 1 (NEW-01, `cull_livestock` ignores transport args). All six original findings re-derived from current source; runtime not re-probed.
 
 ## Documents
 

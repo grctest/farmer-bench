@@ -12,6 +12,9 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: in `applyZoneDECommit` (or a Night sync step) write committed zone soil back into the owning grid entry's N/P/K layers for the zone's cell strips, via a new `syncZoneSoilsToGrid(world, seed, field, zones)` in `spatial/grid-tick.ts` that maps `zoneStripsForField` cells to `zoneSoils[zoneId]`, and mark those chunks dirty. Call it from the same place that calls `notifyZoneCommits`.
 - Positive regression: integrate a 20-acre field into 2 zones, apply 3x N to one zone, advance to Night; that zone's mean `nutrientQByZone` must fall below the other zone's and `qDayByZone` must differ.
 - Negative regression: apply zero fertilizer; `nutrientQByZone` and the grid checksum must be byte-identical to the no-op baseline.
+- Re-verified: `ensureFieldGrid` still returns the existing entry without re-seeding (`grid-tick.ts:444-453`), `allocSoilsForField` reads only `field.soil` at allocation (`:335-346`), `writeZonePlots` writes only `zoneSoils` (`crop-zone-commit.ts:871-886`), and no file under `engine/spatial/` mentions `zoneSoils` (grep) (source-verified).
+- Scope extension: the same disconnect applies to spray. `applySprayToZones` writes zone `sprayDamage` (`crop-zone-commit.ts:730`), while the grid spray layer is only recomputed from itself (`grid-tick.ts:783-794`: `sprayDepositCell({rateVsLabel: sprayBefore...})`), so no tool ever seeds `layers.sprayDeposit` either.
+- Fix assessment: Valid as written. The proposed `syncZoneSoilsToGrid` should also sync spray damage/deposit or the title overpromises.
 
 ### P1-H2: Per-cell nutrient uptake and burn results are computed and discarded; raster N/P/K never deplete
 - Severity: High
@@ -21,6 +24,9 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: after the call, subtract the uptake from the layers: `layers.nitrogenKgHa[cellIndex] = Math.max(0, cellNitrogen - tick.uptakeN)` (same for P/K), and mark the chunk dirty so the change persists.
 - Positive regression: with demand > 0 over a full year, the mean raster N must decrease monotonically and the nutrient quality must vary across the season.
 - Negative regression: with `cropId === null` (no demand), the layers and checksum must be unchanged.
+- Re-verified: `nutrientCellTick` returns `uptakeN/P/K` (`kernels.ts:163-175`), and the tick consumes only `tick.nutrientQuality` (`grid-tick.ts:740-764`); no N/P/K layer is written back (source-verified).
+- Scope extension: `mineralizedN` is added to uptake (`grid-tick.ts:753-758`) but `organicMatterPct` is never debited, so mineralization also mints N each tick.
+- Fix assessment: Valid as written. Clamp at zero and mark the chunk dirty; also subtract mineralized N from OM to keep the pool conservative.
 
 ## Medium
 
@@ -32,6 +38,8 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: roll up over worked cells only (pass the worked mask or use `io.ts#workedMean`) or weight by `tickWeight` so cells with no samples do not count as 1.0.
 - Positive regression: burn half a zone's cells to 0.3; the zone mean must approach 0.3, not ~0.65.
 - Negative regression: fully worked zone must produce the same mean as today.
+- Re-verified: `qDayRollup` still takes the arithmetic mean of every cell (`spatial-nutrients-spray-health.ts:1208-1217`), `qDay` is initialised to 1 (`layers.ts:129`), and `closeNightChunks` only re-closes dirty chunks (`grid-tick.ts:956-986`) (source-verified).
+- Fix assessment: Needs improvement. Weighting by `tickWeight` does not distinguish worked from unworked cells - every cell in a ticked chunk has weight. The roll-up needs the worked mask (or an explicit decision that unworked cells legitimately count at 1.0, since zone NAV values the whole zone).
 
 ### P1-M2: `spatialNutrientSprayThresholdTable` has no live caller
 - Severity: Medium
@@ -41,6 +49,8 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: either delete it and rely on the exported constants, or consume it in a calibration check (e.g. a startup assertion comparing each row's value to the constants) so drift is caught.
 - Positive regression: a test asserting every row's numeric value equals the exported constant.
 - Negative regression: removing the table must not change any run hash.
+- Re-verified: grep over `src/farmbench` still finds only the definition (`:117`) and the module doc mention (`:7`) (source-verified).
+- Fix assessment: Valid as written.
 
 ### P1-M3: `qDayForCell` has no live caller; the grid closes with `closeDayCell`
 - Severity: Medium
@@ -50,6 +60,8 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: make `closeDayCell` delegate to `qDayForCell` (or delete one) and add a parity test.
 - Positive regression: parity test over random accumulator tuples.
 - Negative regression: existing Night hashes unchanged.
+- Re-verified: `qDayForCell` (`spatial-nutrients-spray-health.ts:1164`) still has no caller; the grid closes with `closeDayCell` (`kernels.ts:271`, called at `grid-tick.ts:969`) (source-verified).
+- Fix assessment: Valid as written. Note the two differ today: `qDayForCell` defaults sensitivities to 1/6 and clamps each accumulator, while `closeDayCell` uses `DEFAULT_SENSITIVITIES` and a zero-GDD thermal fallback, so a parity test must pin both semantics.
 
 ### P1-M4: `nutrientQByZone` is computed but never exposed to the agent
 - Severity: Medium
@@ -59,6 +71,8 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: add `nutrientQByZone: stats?.nutrientQByZone ?? {}` to the `lod` block in `liveGridSummary`.
 - Positive regression: tool output includes the map after a Night close.
 - Negative regression: payload cap of 25 rows unchanged.
+- Re-verified: `nutrientQByZone` exists on `GridFieldStats` (`grid-tick.ts:194`) and in the Night stats (`:1164`), but `liveGridSummary`'s `lod` block exposes only `qDayByZone` (`tools/registry/grid.ts:104-120`) (source-verified).
+- Fix assessment: Valid as written, but the map is only non-empty on the Night tick (`grid-tick.ts:1254-1267` pushes empty maps for M/A/E), so pair it with the persisted last-Night fallback (NEW-01).
 
 ## Low
 
@@ -70,12 +84,38 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol chain o
 - Exact fix: delete the `standard` clause and describe the field-presence gate only.
 - Positive regression: doc matches code.
 - Negative regression: none.
+- Re-verified: `gridTickEnabled` still checks only `gridRef && zones` (`grid-tick.ts:328-332`), `RulesetId` is still `'realism_v1'` only (`state/advanced-systems-state.ts:15`), and `lat.md/spatial-realism.md:5` still contains both contradictory sentences (source-verified).
+- Fix assessment: Valid as written.
 
-### P1-L2: Calibration catalog states a 2.5x N burn trigger while the code uses 1.4x
+### P1-L2 (Low, path corrected) Calibration catalog states a 2.5x N burn trigger while the code uses 1.4x
 - Severity: Low
 - Evidence class: committed-artifact
-- File/symbol: `catalog/data/realism/calibration.json:32`, `spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER` (`:77`).
-- Why: Stale provenance text. It does not change behaviour but misleads anyone auditing burn parity.
-- Exact fix: update the description to 1.4x (or reference the constant) and regenerate provenance.
-- Positive regression: catalog text matches the constant.
+- File/symbol: `src/farmbench/catalog/data/realism/calibration.json:32` (was cited without the `src/farmbench/` prefix), `spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER` (`:77`).
+- Why: Stale provenance text. It does not change behaviour but misleads anyone auditing burn parity. The same file is stale for the N slope (0.2 vs the code's 0.25 at `:81`), the P/K trigger (10 vs 25 at `:88`) and the P/K soil minimum (2000 vs 1500 kg/ha at `:98`).
+- Exact fix: update the four descriptions to reference the exported constants and regenerate provenance.
+- Positive regression: catalog text matches the constants.
 - Negative regression: no hash change (metadata only).
+- Re-verified: the file is `src/farmbench/catalog/data/realism/calibration.json` with `n-burn-ratio-trigger` value 2.5 at line 32-33; the code constants are 1.4/0.25/25/1500 (source-verified + committed-artifact).
+
+## New findings (enhancement pass)
+
+### NEW-01: `get_grid_status` reports `fieldQDay: 1` and an empty `qDayByZone` on every M/A/E tick
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `spatial/grid-tick.ts#applyGridTickToState` (`:1254-1267`); `tools/registry/grid.ts#liveGridSummary` (`:95,117-118`); persisted truth `GridQualityState` (`grid-tick.ts:1147-1153`).
+- Why: On M/A/E ticks the stats pushed for each field carry `qDayByZone: {}` and `fieldQDay: 1`, and `liveGridSummary` reads `lastGridTickStats()` rather than the persisted `state.gridQuality`. After a Night close that recorded a burn (say 0.4), the very next Morning read shows `fieldQDay: 1` - indistinguishable from a perfect field - until the next Night close. Stage 1 documents the reset, but reporting `1` instead of the last known value is actively misleading.
+- Exact fix: In `liveGridSummary`, prefer `state.gridQuality?.fields[field.id]` for `fieldQDay`/`qDayByZone` and label them with their `yearIndex`/`day`; keep the per-phase stats as separate diagnostic fields.
+- Regression scenario (positive): after a Night close at qDay 0.4, a Morning `get_grid_status` still reports 0.4 with its close date.
+- Regression scenario (negative): before any Night close the tool reports null/absent quality, not 1.
+
+## Enhancement pass summary
+- P1-H1: Confirmed (High). Scope extended to spray; fix valid with spray sync added.
+- P1-H2: Confirmed (High). Scope extended to OM mineralization; fix valid.
+- P1-M1: Confirmed (Medium). Fix needs improvement (worked mask, not tickWeight).
+- P1-M2: Confirmed (Medium). Fix valid.
+- P1-M3: Confirmed (Medium). Fix valid; parity test must pin both semantics.
+- P1-M4: Confirmed (Medium). Fix valid; pair with NEW-01.
+- P1-L1: Confirmed (Low). Fix valid.
+- P1-L2: Corrected (Low) - path fixed to `src/farmbench/catalog/data/realism/calibration.json` and four stale rows, not one.
+- NEW-01: New (Low) - M/A/E stats mask the last Night quality.
+- Totals: 7 confirmed, 1 corrected, 0 invalidated, 1 new. Verdict unchanged: Partially functional.

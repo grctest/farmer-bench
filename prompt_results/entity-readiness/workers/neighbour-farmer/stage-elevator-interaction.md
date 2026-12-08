@@ -19,10 +19,13 @@ shared between farm and NPC arena bookings, and idle cost is priced from that un
 (`elevator.ts:1385-1410`). Settlement tickets apply grade/dockage/moisture gates.
 
 ## Limits
-- Contested elevator slots are farm-vs-generic-NPC-arena, not farm-vs-`npc-hansen` (that entity does
-  not exist).
+- **[Corrected in enhancement pass]** Contested elevator slots are farm-vs-per-competitor arena
+  including `npc-hansen`: `elevatorSlots` books each catalog competitor's contractor share
+  (`src/farmbench/engine/competitor-arena.ts:110-120`) from
+  `src/farmbench/catalog/data/competitors/competitors.json:5-17`. The original claim that
+  `npc-hansen` does not exist is invalid.
 - I did not verify that neighbour standing *directly* changes elevator slot access; the queue reads
   bookings, and standing affects prices/terms through the reputation path. The prompt's claim that
   neighbour standing affects slot access is therefore not established. Partial.
-- I did not confirm the neighbour's corn/soybean/wheat compete in the same channels; the NPC arena
-  is aggregate, not per-crop-named-Hansen.
+- I did not confirm that `npc-hansen`'s corn/soybean/wheat compete in the same sale channels as the
+  player; the catalog lists its crop ids but channel-level participation was not traced.

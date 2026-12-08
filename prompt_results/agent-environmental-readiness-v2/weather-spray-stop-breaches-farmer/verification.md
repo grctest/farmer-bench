@@ -37,3 +37,19 @@ Fixed setup: seed 42, current ruleset, opening scenario "standard diversified fa
 ## Notes on stale references
 
 All symbols named by the prompt resolved in current `src/`. `applySprayTicketDriftTerm` exists but is uncalled; `sprayRainWashoffFactor` exists but is uncalled. Neither is a stale path, but both are dead in the live loop.
+
+## Enhancement pass
+
+Re-verified against current source (read-only; no bash, tests, dispatcher probe or model provider was run; runtime not re-probed):
+
+- FB53-M1: `sprayRainWashoffFactor` is defined at `crop-interventions.ts:304` with no caller; `rainfastMet` (`application-constraints.ts:295`) is consulted only pre-spray at `:540` and `:1499`. Confirmed.
+- FB53-L1: `applySprayTicketDriftTerm` (`spray-ticket-terms.ts:188`) has no caller; `crop-operations.ts:1163` calls `sprayTicketDriftMultiplier` (`:169`) directly. Confirmed.
+- FB53-L2: `get_spray_stop_status` compares against `state.clock.day` (`observability.ts:2801`); settled breach uses `completedClock.day` (`crop-operations.ts:1173`). Confirmed.
+- FB53-L3: `strictStopRuleBreach` requires `strictTicketPolicy === true` (`scheduler/index.ts:635`); stamped at `registry-work-orders.ts:160` from `:2138`. Confirmed.
+- NEW-01: `sprayTicketReworkHours` (`:222`) and `sprayTicketsForAudit` (`:352`) have no callers and are not in the public barrels.
+
+What could not be re-verified: the season-level profit delta and whether a full year is profitable under this lens (no runtime probe). No stage document contained a now-wrong material claim, so stages were left unchanged.
+
+Queries used this pass: `sprayRainWashoffFactor|rainfastMet`, `applySprayTicketDriftTerm|sprayTicketDriftMultiplier`, `strictStopRuleBreach|pauseOnStopRuleBreach|strictTicketPolicy`, `priceSprayStopBreach|weatherForSprayStop|sprayStopBreach`, `sprayTicketReworkHours|sprayTicketsForAudit|sprayTicketCompleteness`, `driftDepositionFactor\(` over `src/farmbench`.
+
+Evidence-class summary: source-verified 5 findings; committed-artifact 0; runtime-probed 0; historical 0.

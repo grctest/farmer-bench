@@ -2,6 +2,8 @@
 
 Overall verdict: **Partially functional**. Technical support: **supported** for establishment, training, pruning, thinning, NAV and removal; harvest, grade and sale are implemented but cannot be reached inside a 365-day run because the bearing age is 4 years. Economic result: **no in-horizon return** - this is a multi-year capital/NAV play, not a one-season earner.
 
+Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Counts: 10 confirmed / 1 corrected / 1 invalidated / 1 new. The invalidated finding is L-08 (PERENNIAL structures do wear in the Night pass); the new finding is the dead `chillHours` profile field. Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 Entity facts (source-verified in `PERENNIAL_PROFILES`): 900 chill hours, dormancy 350-70, thinning 100-160, bearing at 4 years, 1,800,000c/acre establishment, 20,000 lb/acre at 45c/lb, biennial strength 0.18.
 
 Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behaviour was **not re-probed** (no dispatcher probe was authorized).
@@ -25,4 +27,4 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Finding counts
 
-Critical 0, High 0, Medium 4, Low 8 (see findings-and-fixes.md).
+Critical 0, High 0, Medium 4, Low 8 (see findings-and-fixes.md). Enhancement pass: one Low (L-08) invalidated and one new Low added, so the totals are unchanged.

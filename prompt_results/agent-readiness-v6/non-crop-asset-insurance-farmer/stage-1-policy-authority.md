@@ -20,7 +20,7 @@ Coverage, premium and deductible must come from the catalog and state, never a c
 - Registration/availability: insurance domain, phase `M/A/E`.
 - Handler: inline registry handler (`insurance.ts:1035`).
 - Engine mutation: `encodeNonCropPolicy` (`non-crop-insurance.ts:415-453`); rate from `nonCropRateForAsset`.
-- Scheduler/Night caller: `settleDueNonCropPremiums` through `src/farmbench/engine/finance/lending-night.ts:52`.
+- Scheduler/Night caller: `settleDueNonCropPremiums` through `src/farmbench/engine/finance/lending-night.ts:127` (imported at `:52`).
 - Persisted state/invariants: `programsState.applications` policy records.
 - Observation/alert: `get_non_crop_insurance`; premium notice `NON_CROP_PREMIUM_DUE` (`non-crop-insurance.ts:820-826`).
 - Ledger/NAV: premium debits `insurance`, credits `cash` (`non-crop-insurance.ts:787-811`).

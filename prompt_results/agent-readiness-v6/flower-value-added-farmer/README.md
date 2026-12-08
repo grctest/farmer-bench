@@ -44,3 +44,7 @@ The stem-to-finished-good chain is real in source: flower bunch lots are accepte
 - High: 0
 - Medium: 3
 - Low: 2
+
+## Enhancement pass
+
+Verdict history: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Re-verified: 4 confirmed (FV-01, FV-02, FV-04, FV-05), 1 corrected (FV-03: packaging state is present in the batch payload and specialty provenance; only the sale-side requirement is missing), 0 invalidated, 0 new. Enhanced counts are unchanged: Critical 0 · High 0 · Medium 3 · Low 2. All evidence is source-verified; runtime was not re-probed.

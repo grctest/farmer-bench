@@ -42,3 +42,30 @@ Seed 42 · current ruleset · opening scenario "standard diversified farm" · ho
 ## Limits
 
 A source-only audit can establish a defect or an impossibility; it cannot prove a dispatcher path succeeds or that the persona is profitable. Economic viability is therefore reported as not verifiable.
+
+## Enhancement pass
+
+Re-read every report document against the prompt for this persona and current
+source. No runtime was executed; no lat CLI, harness, model provider or test
+runner was invoked.
+
+- **Re-verified (source-verified):** L-A (`registry-work-order-activation.ts:710-733`;
+  `work-order-label-checks.ts:426-427,440-446,474-479,514-530`), L-B
+  (`work-order-label-checks.ts:337-348`; grep confirms no `labelPolicy` writer),
+  L-C (`application-constraints.ts:219-222,264-267`;
+  `work-order-label-checks.ts:488-490`), L-E (`lat.md/*.md` glob).
+- **Corrected:** L-D - the broadleaf note states the recommended rate and the
+  engine maximum explicitly, so the confirmed contradictions are the
+  certification claim and the insecticide/fungicide rates, not broadleaf's rate.
+- **New:** NEW-01 - annual rate cap reads only completed totals
+  (`work-order-label-checks.ts:422-423,489-490`;
+  `crop-operations.ts:927,1057-1064`), so queued orders can exceed it.
+- **Could not be re-verified without runtime:** whether a real dispatcher path
+  lets a caller clear a block with forged timing values, and profitability.
+- **Grep/read queries used:** `labelPolicy`;
+  `sprayRateByProduct`; `annualMaxRate|ANNUAL_RATE|annualApplied`;
+  `reiHours`; direct reads of `work-order-label-checks.ts:320-530`,
+  `registry-work-order-activation.ts:680-780`, `application-constraints.ts:195-290,690-769`,
+  `crop_protection.json`, `crop-operations.ts:900-1079`.
+- **Evidence-class summary:** all enhancement claims are source-verified; no
+  committed-artifact, runtime-probed or historical claim was added.

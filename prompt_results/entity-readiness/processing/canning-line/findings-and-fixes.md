@@ -13,6 +13,7 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** For finished goods skip the book-value cap in `settledLotPriceCents` and settle from the engine register, still applying channel premium, certification and counterparty terms.
 - **Positive regression:** Sell equal quantities of one batch via both outlets on a zero-premium channel; assert equal per-kg prices.
 - **Negative regression:** A caller price is ignored and echoed; an ordinary crop lot still hits the book cap.
+- **Re-verified:** `src/farmbench/engine/market-sale-paths.ts:690`; `src/farmbench/tools/registry/market-channels.ts:1054-1055`, `:1100-1115` (source-verified). At r = 20 ¢/kg raw produce, book/kg = (20 + 14 × 25/60 + 310) / 0.9 ≈ 373 ¢ against the 1,200 ¢ register, so the cap binds by ~3.2×.
 
 ---
 
@@ -25,6 +26,7 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** Recalibrate either `salePriceCentsPerKg` or the line's labour/energy so a well-run batch leaves a modest margin (as the `PROCESSING_LINES` comment at `:48-54` claims), or add a market/capacity constraint that limits daily register sales.
 - **Positive regression:** A full-capacity day of canning then selling at the register yields a margin within a documented band (e.g. <= 2× cost).
 - **Negative regression:** A spoiled or withdrawal-blocked lot still yields zero revenue.
+- **Re-verified:** `src/farmbench/engine/value-added-processing.ts:82-104`, `:743-753`, `src/farmbench/tools/registry/markets.ts:215-231` (source-verified). Recomputed: 240 kg/day × (0.9 × 1,200 − 315.83 − 20) ≈ 178,600 ¢/day; payback on 3,200,000 ¢ ≈ 18 days. The margin shrinks to ≈ 96,000 ¢/day (payback ≈ 33 days) if NEW-01 is fixed (labour charged at 350 ¢/kg raw instead of 5.83), so calibrate after NEW-01. The price is shared by every processing-line report; a change here moves butter/cheese/curing economics too.
 
 ---
 
@@ -37,6 +39,7 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** Redirect to `sell_product` for finished goods while `sell_direct` under-settles, or remove the redirect and let the agent choose.
 - **Positive regression:** After a canning batch, the returned redirect names an outlet that pays the register.
 - **Negative regression:** For a flower line (where direct is genuinely premium) the redirect is unchanged.
+- **Re-verified:** `src/farmbench/tools/registry/value-added-processing.ts:129-132` returns `redirect: ['sell_direct']` for both `canning` and `freezing` (source-verified). The same description at `:104` steers every line to `sell_direct` first.
 
 ---
 
@@ -49,6 +52,8 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** Prefer unblocked lots or return the blocking lot id with `enablingTool: 'dispose_expired_finished_good'`.
 - **Positive regression:** Spoiled + fresh lots: the fresh one sells and the skipped spoiled one is named.
 - **Negative regression:** Only a spoiled lot: `EXPIRED_PRODUCT` with the enabling tool and no state change.
+- **Correction (source-verified):** `sellFinishedGoodLot` never reads `lotId`/`lot_id` (`src/farmbench/tools/registry/markets.ts:844-867`), so a fresh lot cannot be targeted by id either; `sell_direct` has the same first-matching-lot selection (`src/farmbench/tools/registry/market-channels.ts:549-629`).
+- **Improved fix:** add `lotId` support to `sellFinishedGoodLot`, prefer unblocked lots when none is named, and return the blocking lot id with `enablingTool: 'dispose_expired_finished_good'`. Regression: two lots, a named fresh `lotId` sells even though an older spoiled lot exists.
 
 ---
 
@@ -73,6 +78,7 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** None required; add a regression test that seeds a batch older than 365 days and asserts the haircut, alert and disposal.
 - **Positive regression:** An artificially aged canning batch is spoiled, haircut, alerted and disposable.
 - **Negative regression:** A fresh canning batch is untouched by the Night pass.
+- **Re-verified:** `src/farmbench/engine/value-added-processing.ts:89`, `:925-938` - expiry is `now >= producedYearIndex*365 + producedDay + shelfLifeDays`; with producedDay ≥ 1 and a 365-day horizon the lot cannot expire inside one season (source-verified).
 
 ---
 
@@ -121,6 +127,7 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** Read product aliases as crop, or remove them from this tool's schema.
 - **Positive regression:** `crop: 'processed_canning'` sells.
 - **Negative regression:** Only `product_id` yields a `VALIDATION_ERROR` naming `crop`.
+- **Correction (source-verified):** the failure is not silent. With only `product_id`, `crop` resolves to `''` (`src/farmbench/tools/registry/market-channels.ts:421`) and the handler returns `VALIDATION_ERROR` with `reason: 'channel does not accept this crop'` (`:486-500`). `sell_product` does read `product_id` (`src/farmbench/tools/registry/markets.ts:846-852`).
 
 ---
 
@@ -133,6 +140,7 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** Add a packaging price/market benefit, or document it as shelf-life-only.
 - **Positive regression:** `packaged: true` → `shelfLifeDays = 372` and a packaging cost.
 - **Negative regression:** `packaged: false` → 365 days and no packaging cost.
+- **Re-verified:** `src/farmbench/tools/input-schema-fallbacks.ts:245-250`, `:1038`; `src/farmbench/tools/registry/value-added-processing.ts:115`; `src/farmbench/engine/value-added-processing.ts:296`, `:750-752`, `:799-800` (source-verified). The prompt caveat is stale in current source.
 
 ---
 
@@ -145,3 +153,37 @@ Counts: **0 Critical, 2 High, 3 Medium, 7 Low** (12 findings). Source-verified u
 - **Exact fix:** Documentation clarification in `lat.md/crop-operations.md` only.
 - **Positive regression:** Assert the five postharvest ids and `canning` in `PROCESSING_LINES`.
 - **Negative regression:** A graded lot older than 7 days still processes.
+- **Re-verified:** `src/farmbench/engine/postharvest.ts:45-101` (five postharvest ids, no canning) and `:294-321` (window only prunes `processedKg` day keys) (source-verified).
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 - Labour rate is published per minute but charged per hour
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/value-added-processing.ts:305` (`VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25`) and `:743-748` (formula divides by 60); same pattern at `src/farmbench/engine/postharvest.ts:193`, `:527-532`.
+- **Why it matters:** canning labour is charged at 5.83 ¢/kg raw instead of 350 ¢/kg at the documented per-minute rate, so its cost, book value and the F-CANNING-02 margin are all understated. `DIRECT_LABOUR_CENTS_PER_HOUR = 1_800` (= 30 ¢/min, `src/farmbench/engine/direct-channels.ts:12`) matches `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30`, indicating the per-minute reading is intended.
+- **Exact fix:** remove `/ 60` from both labour formulas (or rename both constants to `..._PER_HOUR` and re-document), then recalibrate `salePriceCentsPerKg`. Do not change only one caller.
+- **Positive regression:** 60 kg consumed at 1 min/kg charges 1,500 ¢ at 25 ¢/min.
+- **Negative regression:** the post-harvest band still charges 30 ¢/min and the two bands stay independent.
+
+---
+
+## Enhancement pass summary
+
+Re-derived against current source on the fixed setup (seed 42, `standard` opening, 365-day horizon); runtime not re-probed.
+
+| Disposition | Findings |
+|---|---|
+| Confirmed | F-CANNING-01, F-CANNING-02, F-CANNING-03, F-CANNING-05, F-CANNING-06, F-CANNING-07, F-CANNING-08, F-CANNING-09, F-CANNING-11, F-CANNING-12 |
+| Corrected | F-CANNING-04 (scope), F-CANNING-10 (description) |
+| Invalidated | none |
+| Superseded | none |
+| Needs-runtime | none |
+| New | NEW-01 (Medium) |
+
+Counts: **10 confirmed / 2 corrected / 0 invalidated / 1 new.**
+
+Shared root causes: F-CANNING-01 is the same canonical direct-outlet book cap as F-BUTTER-01 and F-CHEESE-01; NEW-01 is shared by all four processing-line reports.

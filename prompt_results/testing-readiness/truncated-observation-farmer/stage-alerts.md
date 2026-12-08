@@ -21,13 +21,21 @@ can be silently dropped.
   that `buildDayPrompt` "keeps the highest-severity alerts". `lat.md/providers.md:57`
   says the floor "retains dropped critical alerts with enabling tools".
 - **Actual ranking:** `alertPriority` returns 0 for `high`, 1 for `medium`,
-  2 for `low`, and 3 for anything else. `critical` is not handled, so it falls
-  to 3 — ranked *last*, after `low`.
+  2 for `low`, and 3 for anything else. A `critical` value would fall to 3 -
+  ranked *last*, after `low` - but no current producer emits it (see below).
 - **Downstream use:** the same comparator orders `observation.alerts`
-  (`observe.ts:3516-3519`), `selectPromptAlerts` (`prompt.ts:280-283`) and the
-  enabling-tool front-loading in `visibleToolNames` (`prompt.ts:339-343`).
-- **Critical alerts do exist:** `src/farmbench/engine/zone-observability.ts:686`
-  and `:701` emit `severity: 'critical'` for zone-stress and pen-health alerts.
+  (`observe.ts:3516-3519`), `selectPromptAlerts` (`prompt.ts:280-283`), the
+  enabling-tool front-loading in `visibleToolNames` (`prompt.ts:339-343`) and
+  the per-domain cap `capAlertsByPriority` (`observe-alerts.ts:3483-3493`).
+- **Critical alerts at the boundary (corrected):** `AlertObservation.severity`
+  is `EventState['severity']`, i.e. `'low' | 'medium' | 'high'`
+  (`src/farmbench/engine/state/record-state.ts:136`). The zone-stress,
+  pen-health and withdrawal alerts are `ZoneAlert`s that do use
+  `severity: 'critical'` (`src/farmbench/engine/zone-observability.ts:481,594,656,686,701`),
+  but `zoneBriefingAlerts` maps them to `AlertObservation` `high`/`medium`/`low`
+  before ranking (`src/farmbench/engine/realism/zone-observation.ts:41-51`).
+  The mis-ranking is therefore **latent**, not reachable today (F46-1 was
+  re-graded High -> Low).
 - **Partial mitigation:** `truncatePromptToFloor` filters by `isCriticalAlert`
   (which *does* include `critical`) rather than by rank, so once the floor path
   runs, dropped critical alerts are re-listed with ids and enabling tools
@@ -36,7 +44,7 @@ can be silently dropped.
 
 ## Conclusion
 
-Partially functional. The ceiling is enforced (25 + deadline floor) and the
-floor path retains critical payloads, but severity ordering is wrong for
-`critical`, so under a busy observation the critical alert is the first to be
-trimmed and its enabling tool is pushed to the back of the tool slice.
+Functional for current severities. The ceiling is enforced (25 + deadline
+floor) and the floor path retains critical payloads; `high` alerts rank first.
+The `alertPriority` gap for an unhandled `critical` severity remains a latent
+Low-severity robustness risk if a future producer emits that value.

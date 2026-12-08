@@ -5,10 +5,12 @@ Evidence setup: seed **42**, current ruleset, opening scenario **standard divers
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
-- **Technical support: partial.** Opening, marking, closing, expiry settlement, maintenance floor and a margin-cure tool exist and are wired into Night. The margin-call observation path is incomplete: the readout and notice-enabling map do not point an agent at the cure tool, and a forced liquidation does not record a reputation/default consequence.
+- **Technical support: partial.** Opening, marking, closing, expiry settlement, maintenance floor and a margin-cure tool exist and are wired into Night. The margin-call observation path is incomplete: the readout and notice-enabling map do not point an agent at the cure tool, and a forced liquidation does not record a reputation/default consequence. The margin-call deadline also fails to roll across the year boundary, and position ids can be reused after a close.
 - **Economic result: not established.** No fixed-seed 365-day run was executed. Source shows a zero-sum mark-to-market plus carry, so profitability depends on prices actually realized; one seed would not establish it anyway.
+
+**Enhancement pass:** 4 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01 year-boundary cure window, NEW-02 position id reuse). The stage-9 open question about `accounts_payable` in NAV was resolved in source (it is counted, `scoring.ts:1274-1304`). Overall verdict unchanged. Details in `findings-and-fixes.md` and `verification.md`.
 
 ## Key source
 

@@ -28,6 +28,12 @@
 
 Mortality reduces `herd.head` but not `poultryCycle.batches[*].birdCount`, and no poultry invariant exists in `src/farmbench/engine/state/invariants-livestock.ts`.
 
+**Enhancement pass correction:** a poultry batch invariant does exist (`invariants-livestock.ts:261-295`), and sale/depopulation paths reapportion counts via `withUpdatedBatchCounts` inside `removeHeadAndValue` (`livestock-value.ts:91-134`). The gap is the mortality path plus the missing `sum(batch.birdCount) <= herd.head` cross-check.
+
 - Fix: decrement batch counts in the tick and add a `sum(birdCount) <= head` invariant.
 - Positive regression: 5% mortality -> batch count follows.
 - Negative regression: placement increments both once.
+
+### NEW-01 - Multi-batch age conflation (Medium, enhancement pass)
+
+`poultry.ts:687-717` sets the herd `daysSinceBirth` to the oldest placed broiler batch, so a younger concurrent batch inherits the older batch's ration phase (`livestock-husbandry.ts:329-343`) and growth reads (`livestock-tick.ts:549-553`). See `findings-and-fixes.md#NEW-01`. Fix: keep per-batch age for phase/ration checks or one herd per batch.

@@ -4,12 +4,16 @@ Entity: one water right as dated state (`WR-<fieldId>` surface, `WELL-<fieldId>`
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: **Partially functional -> Partially functional**; the re-verification confirmed the verdict but not the finding mix.)
 
 - **Technical support: Partially functional.** `buy_water_right` is catalog-sourced, handler-priced, capped and posted once; `checkIrrigationFeasibility` implements every named rejection non-destructively. Gaps: a same-year re-purchase resets the allocation, a pivot/home_yard parcel can get a free legacy right/well without buying, rejection codes name no enabling tool, and the setback gate is opt-in/forgeable.
 - **Economic result: Not verifiable (source-only).** Prices and costs are deterministic; the return on a right needs a runtime probe (not authorized).
 
 Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+
+### Enhancement pass
+
+Re-derived every finding from current source. Counts: **confirmed 9 / corrected 1 / invalidated 0 / new 1**. WA-06 was regraded Low -> Medium (a 1-year right remains valid for two crop years, so the purchase delivers two annual allocations). New: NEW-01, a purchased right bypasses the parcel irrigation-capability gate. No runtime probe was performed; see [verification.md](verification.md) and [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Acquisition price (source-verified, 40-acre field)
 
@@ -36,4 +40,4 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime 
 
 ## Finding counts
 
-High 2 · Medium 3 · Low 5.
+High 2 · Medium 5 · Low 4 (after the enhancement pass; originally High 2 · Medium 3 · Low 5).

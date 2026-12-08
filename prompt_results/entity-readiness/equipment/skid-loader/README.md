@@ -4,7 +4,11 @@ Fixed evidence setup for every claim here: seed `42`, current ruleset, opening s
 "standard diversified farm", horizon `365` days. Runtime behaviour is **not re-probed**:
 no dispatcher probe was authorised and none was run. All findings are source-derived.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (unchanged)
+
+### Enhancement pass
+
+Re-verified against current source: 2 confirmed / 2 corrected (severity) / 0 invalidated / 1 new. The attachment-gate gap is unchanged; SL-03 and SL-04 were re-graded Low -> Medium and one new parallel-authority defect was added. Runtime not re-probed.
 
 The base machine is fully represented in the catalog, can be bought/leased/sold/auctioned,
 burns fuel against a real tank, accumulates wear and service hours, breaks down, repairs,

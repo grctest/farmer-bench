@@ -21,5 +21,5 @@
 ## Findings
 
 None. Notes:
-- `createLivestockSystem` does not exist in the current tree under that name; the herd is instantiated by the acquisition handler, which matches the prompt's parenthetical that it is only the tick system.
+- `createLivestockSystem` DOES exist in the current tree at `src/farmbench/engine/livestock.ts:368` (registered as a tick system in `src/farmbench/engine/systems.ts:194`); it is the daily livestock tick, not the acquisition path, so the prompt's parenthetical remains correct and the herd itself is instantiated by `buyLivestock`. [Enhancement pass: corrected - the earlier note claiming the symbol was absent was wrong.]
 - Layer purchase age 126 is deliberate (`registry-livestock-sales.ts#buyLivestock` comment), so a bought flock reaches the 400-day spent threshold after 274 elapsed days - inside a 365-day horizon.

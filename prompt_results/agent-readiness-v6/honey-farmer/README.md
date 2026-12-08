@@ -2,7 +2,8 @@
 
 Persona: an apiary-only enterprise (colonies, pollination, honey) run for one 365-day season.
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
+**Enhancement pass:** confirmed 2 · corrected 0 · invalidated 0 · new 1; HNY-01 kept as Needs-runtime (no runtime re-probe).
 - Technical support: Partially functional — the apiary tool surface, harvest gating, extraction
   advisory split and sale gates are wired to real engine code; the colony/pollination/oversupply
   helpers have live callers. Some documented alias gaps are stale.

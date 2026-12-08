@@ -63,3 +63,31 @@
 Overall **Partially functional**. Technical support **Partially functional**; economic result
 **Not demonstrated** (purchase is NAV-negative by half cost at the forced-liquidation haircut and the
 production benefit is unproven).
+
+## Enhancement pass
+
+Re-verified against the current tree (source-verified, read-only):
+
+- `info-sensors.ts` (whole file): `SENSOR_CATALOG` soil row `:47-58` (24,000¢, 60 ac, 1,460 d,
+  0.62); `activeSensors` `:156-169`; `duplicateActiveSensor` `:171-182`; `sensorNoiseMultiplier`
+  `:185-202` (dedupe `sensorId:fieldId`); `sensorResidualCents` `:254-266`.
+- `sensor-irrigation.ts` (whole file): `moistureNoiseMultiplier` `:162-193` (published wins at
+  `:187-189`); `advanceSensorDriftNight` `:96-150`, live caller `machinery-system.ts:685`;
+  `recalibrateSensor` `:286-351`; `sensorRecalibrationAction` `:371-391`.
+- `tools/registry/info-economy.ts:269-447`: `buy_sensor` single duplicate check `:329-342`,
+  install loop `:367-374`, `MAX_SENSORS = 40` `:111`, raw-array limit `:343-349`; `get_sensors`
+  active/expired split `:425-428`.
+- `tools/registry/info-records.ts:28-51` (`active: true` at `:49`);
+  `engine/scoring.ts:234-240`, `:609`, `:811` (0.5 sensor haircut);
+  `prompts/plan-prompt/sensor-01-soil-moisture-probe.md` lines 7 and 75;
+  `lat.md/` listing (no `agent-readiness.md`, `remediation-state.md`, `plan-prompts.md`,
+  `navigation.md`).
+
+Could not re-verify: runtime behaviour (no dispatcher probe authorised); whether `sensor_id` is
+literally in `buy_sensor`'s generated fallback (the minified JSON exceeds the read tool's line
+truncation and the grep tool's record limit) - the finding is narrowed to `sensor`, which is
+certainly absent from both the schema and `TOOL_ARG_ALIASES`.
+
+Evidence classes: source-verified for all enhanced claims; committed-artifact for the prompt-text
+references; runtime-probed none; historical none relied on. Enhancement counts:
+confirmed/corrected/invalidated/new = 5/2/0/1.

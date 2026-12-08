@@ -8,7 +8,11 @@ Audit of the narrow slice: **zone alert cause chains and paged reads work in rea
 
 ## Overall verdict
 
-**Partially functional.** Cause chains and severity survive from `buildZoneAlerts` into `zoneBriefingAlerts`, paging enforces `OBS_PAGE_MAX` and computes `nextCursor` without an off-by-one, and the zone slice is structurally empty when a field has no zones. The gap is the framing: the repository has no standard/realism toggle any more, so "run both a realism and a standard seed and confirm standard is byte-identical" cannot be exercised as described; the split is a legacy no-zones path. Paging is also snapshot-less.
+**Partially functional -> Partially functional (unchanged).** Cause chains and severity survive from `buildZoneAlerts` into `zoneBriefingAlerts`, paging enforces `OBS_PAGE_MAX` and computes `nextCursor` without an off-by-one, and the zone slice is structurally empty when a field has no zones. The gap is the framing: the repository has no standard/realism toggle any more, so "run both a realism and a standard seed and confirm standard is byte-identical" cannot be exercised as described; the split is a legacy no-zones path. Paging is also snapshot-less. The enhancement pass adds one source-verified defect: the critical `WITHDRAWAL_ACTIVE` zone alert never clears after the withdrawal period lapses.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed). Counts: **3 confirmed / 0 corrected / 0 invalidated / 1 new**. Findings: [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary). The verdict is unchanged; NEW-01 was added and the legacy `standard` naming was re-confirmed as non-selectable.
 
 ## Technical vs economic result
 

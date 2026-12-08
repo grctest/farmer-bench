@@ -23,6 +23,12 @@ source-verified · committed-artifact · historical · **runtime-probed: none** 
 Every audited omission surface has a real clock and a settlement reader. The material gap is that the
 exactly-once guards for care are backed by a bounded ring buffer that can be overrun in one day.
 
+## Enhancement pass
+Verdict unchanged: Partially functional (technical support) / Fully functional (economic basis).
+Counts: 4 confirmed / 1 corrected / 0 invalidated / 1 new. F4 line corrected to `care.ts:712-719`
+and widened to partial stamp pairs; NEW-01 records that a care ledger lacking feed/water stamps
+skips the neglect penalty. See `findings-and-fixes.md`.
+
 ## Technical-support result
 - Care ages, neglect penalty, mortality debt, missed-milking factor, machine wear/service, paused
   orders, waste liability and owner fatigue all have live writers and readers.

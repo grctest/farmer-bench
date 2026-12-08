@@ -34,3 +34,24 @@ no test runner or model provider used). The `lat` CLI is not installed, so
 ## Evidence summary
 
 All claims `source-verified`. No runtime or committed-artifact claims.
+
+## Enhancement pass
+
+- Re-verified every cited symbol against current source: `fatigueGainForHours`
+  (`labor.ts:163-168`), `NIGHT_FATIGUE_RECOVERY_POINTS` (`:323`),
+  `workerAvailable` (`:452-463`), `settleWorkerPay` (`:351-393`),
+  `failedReviewWithholdingCents` (`:431-449`), `verifyTask`
+  (`delegation.ts:226-417`), `onboardingRampDays`/`onboardingHoursFactorForWorker`
+  (`labour-ramp.ts:54-95`), `planChore` (`task-assignments.ts:923-1004`),
+  `capacityResourcesForState` (`capacity.ts:326-354`), `schedulableCrewSlots`
+  (`capacity.ts:635-648`), and the Night pay run (`labor-system.ts:927-952`).
+- New: `beeChoreWorkerAvailable` (`labor-system.ts:183-192`) returns `true`
+  even when no worker is available. It has no caller in `src/farmbench`, so it
+  is recorded as Low latent (NEW-01), not a live bypass.
+- Not verified: no 365-day run, dispatcher probe, bun test, model provider or
+  lat CLI was used; exact fatigue trajectories over many days were not enumerated.
+- Queries used:
+  `fatigueGainForHours|NIGHT_FATIGUE_RECOVERY_POINTS|workerAvailable|settleWorkerPay|onboardingRampDays|onboardingHoursFactorForWorker|workerWithinDailyShiftCap|schedulableCrewSlots|beeChoreWorkerAvailable`
+  over `src/farmbench`.
+- Evidence classes: all enhancement claims `source-verified`; no runtime or
+  committed-artifact claims.

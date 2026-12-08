@@ -53,3 +53,17 @@ or lat CLI was run; no dispatcher probe was authorized).
 Most prompt-named symbols exist and are year-index aware. One stale symbol
 location was found (lease notice recurrence). No multi-year golden artifact
 exists to guard against resets.
+
+Correction from the enhancement pass: a multi-year boundary artifact does exist
+(`docs/reference/consequence-wheat-730d-baseline.json`, 730 days, winter wheat,
+`tests/unit/wheat-730d-replay.test.ts`); the missing guard is a general full-farm
+2-year reference. See `MYF-02`.
+
+## Enhancement pass
+
+Re-checked each finding with read-only file access (no run, test, provider or lat CLI).
+
+- **Re-verified:** `core/calendar.ts:94-102` (`absoluteRunDay` validates and returns `yearIndex * 365 + day - 1`); `scheduler/carry-over.ts:93,96,114,123` (caps), `:376-393` (paused age), `:518-533` (overdue age), `:640-670` (`autoResumeDecision`); all callers pass `yearIndex` (`scheduler/index.ts:1563,2150,2160,2208,2221`); `engine/crop-quality.ts:1218-1241` (ordinal aging); `engine/perennial-blocks.ts:1275-1317` (age from `yearIndex`); `engine/lease-shared.ts:25-30`; `engine/leases.ts:7-13`; `persistence/run-store.ts:257-280`; `persistence/snapshot-storage.ts:84-96`; `engine/scoring.ts:1028-1104`; `engine/observe.ts:2770-2785`; `engine/finance-upkeep.ts:61-77`; `tools/registry/finance.ts:811-849`; `docs/reference/consequence-wheat-730d-baseline.json:1-49`.
+- **Could not be re-verified:** a live 2-3 year run, archive-chain validity after a multi-year run, certification/lease settlement amounts, and upkeep-debt magnitudes - all need runtime ("runtime not re-probed").
+- **Queries used:** grep for `pausedDays|isStale|overdueDays|overdueCancelDue|isPastAutoCancelThreshold`, `assetDebtHaircutPct|upkeepTimeWeightedDebtPoints|deferredUpkeep`, `runConfig`; glob of `docs/reference/**/*`; targeted reads of the ranges above.
+- **Evidence-class summary:** source-verified; one committed-artifact correction (the 730-day baseline). No runtime-probed evidence. Counts: confirmed 2, corrected 1, invalidated 0, new 1.

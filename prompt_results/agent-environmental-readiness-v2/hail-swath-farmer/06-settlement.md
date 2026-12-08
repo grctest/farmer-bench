@@ -22,6 +22,10 @@ Do field-specific hail losses flow into harvested bushels, revenue and claims?
 - **No hail claim/indemnity settlement.** `heat_dome`/`hail` are not in an
   insured peril path that pays out; the agent cannot recover losses the way the
   persona implies ("file insurance").
+  [Enhancement-pass correction: a hail-keyed prevented-planting indemnity does
+  settle (`insurance-engine.ts:92-100,438-538`) and crop-loss claims settle from
+  policy terms (`:799-894`). What is absent is a claim keyed to the swath's
+  per-field loss - see corrected HS-07.]
 - **Kill is coarse.** A field is either fine or `failed`; there is no graded
   stand reduction settling partial hail loss for mature crops.
 - **Profit is a proxy.** There is no per-event P&L attribution for hail, so the

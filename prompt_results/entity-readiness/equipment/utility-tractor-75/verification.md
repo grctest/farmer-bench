@@ -55,3 +55,22 @@ Source-first audit of the current tree at `/workspace/farmer-bench`. I read the 
 
 - The prompt's "5 L reserve" is on the machine tank, not the yard tank; recorded as an interpretation, not a defect.
 - The "6 exposures" cap could not be found under any name; recorded as an absence (`UT-01`) rather than a definitive design violation.
+
+## Enhancement pass
+
+Re-read the current `src/farmbench` machinery engine/system, acquisition, configure, repair, auction, logistics and contractor registries, plus `lat.md/machinery-labor.md`, and re-derived every UT finding. Fixed setup for any runtime claim: seed 42, current ruleset, "standard diversified farm", 365 days; **runtime not re-probed** (no bun test, harness, provider or lat CLI was run).
+
+What was re-verified (source-verified):
+- `applyMachineColdExposure` (`machinery-system.ts:2534-2611`) still has no annual exposure cap; `machineColdExposureLossPct` is still capped at 8%/night (`machinery.ts:1525-1542`).
+- `applyMachineLayUp` still hard-codes `automatic = true` (`machinery-system.ts:2405`) and posts 8,500¢ with no cash check (`:2457-2474`), while the tool path checks cash (`machinery-logistics.ts:1485-1491`).
+- New machine `resaleValueCents: costCents` (`tools/registry/machinery.ts:1163-1181`) versus the 25% appraisal haircut (`machinery.ts:565-580`, `:1765`); scoring sums `resaleValueCents` (`scoring.ts:574-577`).
+- `checkMachineConfigure` still only refuses under-power (`machinery.ts:896-910`).
+- Four helper functions remain module-private (`machinery-system.ts:1166,2323,2404,2614`).
+- `dieselQuoteCentsPerL` at `machinery.ts:1329`; `COLD_WEAR_MULTIPLIER = 4` at `machinery.ts:181`.
+- Contractor hauling/trucking remain recorded-only (`hire-contractor.ts:60-64`, `:1162-1165`).
+
+What could not be settled from source: the actual seasonal condition loss and cash outcome of an unstored tractor or an automatic lay-up (weather- and shed-dependent), and any 365-day profitability result. The prompt's six-exposure cap is not stated in `lat.md`; only its absence from source is verified.
+
+Queries used: `grep` for `applyMachineColdExposure|machineColdExposureLossPct|applyMachineLayUp|COLD_WEAR_MULTIPLIER|MACHINE_LAY_UP_COST_CENTS|resaleValueCents|RECORDED_ONLY_CONTRACTOR_SERVICES|lienSaleGuard` (tractor scope), plus direct reads of the cited line ranges.
+
+Evidence-class summary: source-verified for all dispositions; committed-artifact 0; runtime-probed 0; historical 0.

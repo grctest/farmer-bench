@@ -16,7 +16,9 @@ catalog, config or `lat.md` file was modified.
 
 ## Overall verdict
 
-**Partially functional** (technical support).
+**Partially functional** (technical support). Original verdict -> enhanced verdict:
+**Partially functional -> Partially functional** (unchanged; no defect found in the
+enhancement pass changes the technical-support level).
 
 `stockpile` is a real, priced, mass-balanced storage kind: it is the cheapest
 capacity (0.4 ¢/kg) with the smallest overflow fine (8,000 ¢), the Night fill
@@ -59,3 +61,15 @@ See [findings-and-fixes.md](findings-and-fixes.md) for ids and fixes. The MMP
 filing invariant fault is owned by the management-plan audit (MP-01, Critical);
 here it is recorded as a medium cross-entity risk because registering storage
 capacity usually keeps `animalUnitCapacity` above the threshold.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (read/grep/glob only; runtime not
+re-probed). Original findings: 11 -> **9 confirmed, 1 corrected, 0 invalidated,
+0 new**; SP-09 is retained with its provider-schema half unresolved because
+`tools/input-schema-fallbacks.json` is not readable with the audit's read-only
+toolset. Cross-report collisions: SP-05 = WD-04 (waste-duty audit), SP-07 = MP-01
+(management-plan audit), SP-01 shares the `applyFinishedCompost` fix with the
+compost-windrow audit. Details in
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

@@ -34,3 +34,19 @@
 | committed-artifact | apiary catalog |
 | runtime-probed | None |
 | historical | None |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe, no bash):
+
+- `manageBeesStorage` caller climate, farm-wide write and ledger charges - `registry-livestock-bees-storage.ts:17-130`.
+- Alert defaults and field reads - `observe-alerts.ts:2353-2386` versus `ApiaryState` in `bees.ts:256-315`.
+- `honeyGrade`, `dryStorageSuitability`, `apiaryStorageQuality`, `advanceHoneyStorage` - `apiary-quality.ts:128-180`, `:246-336`, `:339-391`.
+- Night weather roll - `bees-winter-storage.ts:107-143`.
+- Harvest grade/value assembly - `registry-apiary-harvest.ts:235-325`.
+
+Could not be verified: realized 365-day storage profitability at seed 42 (runtime not re-probed); whether the boundary schema accepts caller `moisturePct` (the generated schema JSON exceeds the search record limit).
+
+Queries used (grep tool): `moisturePct\b`; `honeyGrade\(`; `storedGrade`.
+
+Evidence-class summary: 4 source-verified findings (3 confirmed + 1 new) and 1 corrected scope claim; 0 runtime-probed; 0 historical.

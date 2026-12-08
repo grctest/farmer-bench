@@ -4,7 +4,7 @@ Lens: notice truncation and id-sort semantics keep the agent's view stable and h
 
 ## Verdict
 
-**Partially functional.** The 100-notice bound exists and is actionable-first, the retained list is id-sorted, and `noticeCount` reports the total. However, notices carry no severity, so once more than 100 actionable notices exist the dropped ones are chosen by id-tail order rather than importance; synthetic cold-exposure notices are appended after the cap, so the cap and its counts can disagree; and unpadded dedup suffixes make the id order stable but not numeric.
+**Partially functional -> Partially functional (unchanged by the enhancement pass).** The 100-notice bound exists and is actionable-first, the retained list is id-sorted, and `noticeCount` reports the total. However, notices carry no severity, so once more than 100 actionable notices exist the dropped ones are chosen by id-tail order rather than importance; synthetic cold-exposure notices are appended after the cap, so the cap and its counts can disagree; and unpadded dedup suffixes make the id order stable but not numeric.
 
 ## Technical vs economic result
 
@@ -27,3 +27,5 @@ Lens: notice truncation and id-sort semantics keep the agent's view stable and h
 | `verification.md` | what was and was not verified |
 
 Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not re-probed**.
+
+Enhancement pass: all three original findings re-derived from current source and confirmed; 0 corrected, 0 invalidated, 1 new Low finding (pre-cap `actionableNotices` count has no retained counterpart). Counts: 3 confirmed / 0 corrected / 0 invalidated / 1 new. Runtime not re-probed.

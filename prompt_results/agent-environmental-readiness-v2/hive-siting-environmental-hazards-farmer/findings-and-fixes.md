@@ -3,6 +3,8 @@
 Ranked by severity. Evidence class in brackets. Seed 42 / standard diversified
 farm / 365 days; runtime not re-probed.
 
+Enhancement pass: 4 confirmed · 0 corrected · 0 invalidated · 1 new.
+
 ## H1 [High] `manage_bees place` leaves a stale `siteKind`, so siting hazards do not apply to placed hives
 
 - Evidence: source-verified. `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:216-223` (seam upserted only for briefing seam / plan target) vs `src/farmbench/engine/bees.ts:1100-1109` (system reads `seam.siteKind`).
@@ -10,6 +12,7 @@ farm / 365 days; runtime not re-probed.
 - Exact fix: in `manageBeesPlace`, always upsert the seam with the chosen site, e.g. build `targetSeam = { ...(briefing.seam ?? {}), colonyId, siteKind: site }` (mirroring reposition) and call `upsertApiarySeam` even when no briefing/plan exists.
 - Positive regression: place at `stock_route`, advance one apiary tick, assert `sitingHazardFactor > 0` and a `HIVE_STOCK_HAZARD` notice.
 - Negative regression: place at `yard`, advance, assert `sitingHazardFactor === 0` and no hazard notice.
+- Re-verified: `registry-livestock-bees-actions.ts:216-223` still upserts only when `briefing.seam`/`seamFromPlan` exists; `:1250-1255, 1331` still stamps `siteKind` on reposition; `bees.ts:1100-1109` still reads `seam.siteKind` (source-verified).
 
 ## H2 [High] No 365-day siting profit lens
 
@@ -18,6 +21,7 @@ farm / 365 days; runtime not re-probed.
 - Exact fix: add a read-only tool (e.g. `project_hive_siting`) that composes `assessHiveSiting`, `repositionCost`, expected nectar-season days and honey price into an expected net cents for staying vs relocating; keep it pure and state-derived.
 - Positive regression: a stock-route site with a nearby neighbour projects a negative net for staying and a positive net for relocating to yard.
 - Negative regression: a yard site projects zero relocation benefit.
+- Re-verified: `apiary-quality.ts:667-684` is still the per-day assessment interface, and `quotesToolEntries` (`quotes.ts:1180-1200`) still ends at `assessHiveSitingTool` with no projection tool; no `project_*siting*` tool exists anywhere in `src/farmbench` (source-verified).
 
 ## M1 [Medium] `assess_hive_siting` reports the nearest field as `nearestSensitiveNeighbour` and defaults distance to 5 km
 
@@ -26,6 +30,7 @@ farm / 365 days; runtime not re-probed.
 - Exact fix: import `nearestSensitiveNeighbour` in `quotes.ts`, default `neighbourDistanceKm` to its `distanceKm` when the caller omits it, and return that neighbour (or `null`) under `nearestSensitiveNeighbour`.
 - Positive regression: with a sensitive neighbour at 0.5 km, the tool returns that neighbour and `hazardFactor` near the maximum.
 - Negative regression: with no neighbours, `neighbourDistanceKm` defaults to a neutral value and `nearestSensitiveNeighbour` is `null`.
+- Re-verified: `quotes.ts:1150-1171` still defaults to 5 km, builds `neighbours` from `state.fields`, and returns `neighbours[0]`; `nearestSensitiveNeighbour` is at `community.ts:899-917` (source-verified).
 
 ## L1 [Low] Siting/drift factors are stale for one tick after a move
 
@@ -34,3 +39,43 @@ farm / 365 days; runtime not re-probed.
 - Exact fix: clear `sitingHazardFactor`/`driftExposureFactor` (or recompute) in the place/reposition result state.
 - Positive regression: reposition to yard, immediately read, expect factor 0.
 - Negative regression: reposition remains priced and stress notice still emitted.
+- Re-verified: the only writes of these fields in `src/farmbench` are `bees.ts:1433-1434`; neither `manageBeesPlace` nor `manageBeesReposition` touches them (source-verified).
+
+## New findings (enhancement pass)
+
+### NEW-01 [Medium] `driftExposureFactor` has three different producers
+
+- Severity: Medium.
+- Evidence class: source-verified.
+- Where: `src/farmbench/engine/apiary-quality.ts:787`,
+  `src/farmbench/engine/bees.ts:1434`,
+  `src/farmbench/tools/registry/foundation.ts:838-841`
+  (also `observe-views.ts:2726-2736`).
+- Evidence: `assess_hive_siting` returns the proximity-based
+  `siting.driftExposureFactor` (spray_adjacent only); the daily system persists
+  `driftExposure` from `beeDriftExposureFactor` (spray-order geometry and
+  weather, zero with no spray); the status readout displays a third value from
+  `driftExposureForPlacement(entry.placement, nearestTargetDistanceKm)`
+  (placement plus distance to the nearest bloom target). All three are named
+  `driftExposureFactor`.
+- Impact: a read-then-decide agent comparing the siting advisory, the
+  observation and the persisted factor sees three incompatible numbers and
+  cannot tell which one the drift roll actually uses.
+- Fix: keep one authority for the persisted metric and give the others distinct
+  names/basis labels (`driftExposureBasis: 'spray-order' | 'neighbour-proximity'
+  | 'placement-distance'`), or make all three call one accessor.
+- Regression: positive: for one colony/day the three readouts either agree or
+  carry distinct basis labels; negative: the drift probability roll still uses
+  the spray-order exposure and is unchanged for a fixed seed.
+
+## Enhancement pass summary
+
+| ID | Original | Disposition |
+|---|---|---|
+| H1 | High | Confirmed |
+| H2 | High | Confirmed |
+| M1 | Medium | Confirmed |
+| L1 | Low | Confirmed |
+| NEW-01 | — | New (Medium) |
+
+Counts: 4 confirmed, 0 corrected, 0 invalidated, 1 new.

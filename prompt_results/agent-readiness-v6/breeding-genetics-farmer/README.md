@@ -6,7 +6,7 @@ embryo transfer).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (verdict unchanged).
 
 - **Technical support:** genetics status, mating plans, breeding, pregnancy checks,
   parturition, sync protocols, embryo transfer, culling and movement records are
@@ -15,6 +15,12 @@ embryo transfer).
   advisory projections are inconsistent with the live tick.
 - **Economic result:** **Not established.** No fixed-seed 365-day dispatcher probe was
   authorized; genetic gain may not settle within one year.
+
+Enhancement pass: BG-02, BG-03 and BG-04 were re-confirmed; BG-01 was corrected in
+scope (the exported `selectMatings` shadowing is latent in the live mating path, which
+always supplies the pair estimate, while the calving/embryo-transfer path is affected);
+one new finding was added (NEW-01, unbounded `maxPairs` becomes a harness fault).
+Counts: **3 confirmed / 1 corrected / 0 invalidated / 1 new**. Runtime not re-probed.
 
 ## Fixed evidence setup
 
@@ -40,9 +46,10 @@ embryo transfer).
 
 | Id | Severity | Title |
 | --- | --- | --- |
-| BG-01 | Medium | Pair inbreeding is shadowed by an individual's recorded coefficient |
+| BG-01 | Medium | Pair inbreeding is shadowed by an individual's recorded coefficient (scope corrected: live mating path protected; calving/ET path affected) |
 | BG-02 | Medium | Dairy yield multiplier only rewards positive merit |
 | BG-03 | Low | Genetics book-value premium sums incommensurate EPD units |
 | BG-04 | Low | Herd-structure projection ages replacement animals into an existing cohort |
+| NEW-01 | Medium | Unbounded `maxPairs` on mating_plan throws a harness-classified error |
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

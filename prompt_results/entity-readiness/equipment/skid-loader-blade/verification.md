@@ -40,3 +40,13 @@
 - No runtime probe of configure→construct→repair→sale.
 - Economic value given base-loader redundancy.
 - Configure-before-bind behaviour in the current dispatcher.
+
+## Enhancement pass
+
+Re-checked the four findings against current source (read/grep only; runtime not re-probed).
+
+- **Re-verified (source-verified):** BLF-02 (`application-constraints.ts:1997,1999`; `machinery.ts:879`; `machine-capability.ts:435`), BLF-01 (`equipment.json:480,496`; `machinery.ts:1440-1455`), catalog row `equipment.json:470-497`, used mint `machinery.ts:639` / `tools/registry/machinery.ts:1154-1156`, switch `machinery.ts:761,766`.
+- **Needs-runtime:** BLF-03 (the `IMPLEMENT_INCOMPATIBLE` + `configure_machine` refusal exists at `machine-capability.ts:380-418`, but the extra-day cost is unproven) and BLF-04 (economic).
+- **Corrected:** none. **Invalidated:** none. **New:** none.
+- **Queries used:** grep `suitableConstructTasks`, `requiredAttachmentId|WRONG_ATTACHMENT|construct`; direct reads of `application-constraints.ts:1950-2056`, `machine-capability.ts:360-514`, `machinery.ts:820-959,1400-1455`, `catalog/data/equipment.json:470-497`.
+- **Evidence-class summary:** source-verified for catalog/gate claims; committed-artifact for the economics note; historical for BLF-03's day cost; runtime-probed: none. Stage documents were left unchanged because no stage verdict or material claim is now wrong.

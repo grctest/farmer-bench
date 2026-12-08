@@ -49,3 +49,44 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 (prompt caveat treated as stale against current source) |
+
+## Enhancement pass
+
+Re-verified every material claim in this report against current source
+(source-verified; no runtime probe, no `bun test`, no lat CLI, no dispatcher
+probe). Fixed setup unchanged: seed 42, current ruleset, "standard diversified
+farm", 365 days.
+
+- Re-verified: `fence` kind and 140-day clock, registration/repair/inspection
+  tools, risk formulas, Night pass, `infrastructureBlocksField` vs
+  `failedInfrastructureKinds`, pasture callers (`field-work.ts:1537`,
+  `leases.ts:1310`, `housing.ts:938`), storm/flood caps and write-down reporting,
+  NAV pricer, observation projection, and the theft path
+  (`farm-security.ts:76-95`, `:469-502`; `transfers-night.ts:178-180`).
+- Corrected: F-01 High -> Medium. The handler accepts an over-cap or unknown-field
+  registration, but the dispatcher's invariant check rejects it as a generic
+  `VALIDATION_ERROR`/`INVARIANT_VIOLATION` without committing state
+  (`runner/dispatcher.ts:1518-1534`); there is no cash loss or harness crash on
+  the agent path.
+- Improved fixes: F-01 (also validate `fieldId`), F-04 (apply in the shared
+  completion path together with the scheduler pause exemption; same fix as the
+  sibling reports' F-2).
+- New: NEW-01 (the pasture gate refuses on every failed asset kind - including
+  the opening grain_bin/silo - and names the unregistered `repair_infrastructure`;
+  the same defect is `F-4` in the sibling reports).
+- Could not verify: `conditionPct`/`repairCostCents` admission in
+  `input-schema-fallbacks.json` (record exceeds the search tool's size limit);
+  `dueDay` is confirmed via `input-schema-fallbacks.ts:895`.
+
+Queries used in this pass: `infrastructureServiceFactor`, `assetServiceFactor`,
+`lastInspectedDay`, `addInfrastructureAsset(`, `validatePastureAssignment(`,
+`theftDeterrenceFactor|theftNight`, `theftUplift|THEFT_UPLIFT_BY_ASSET`,
+`assertStateInvariants`, `projectInfrastructureView`, plus direct reads of
+`infrastructure-assets.ts`, `infrastructure-service.ts`, `farm-security.ts`,
+`finance/transfers-night.ts:150-210`, `runner/dispatcher.ts:700-742`,
+`:1380-1494`, `:1495-1540`, `scheduler/index.ts:875-930`, `housing.ts:480-550`,
+`crop-operations.ts:1533-1551`, `crop-completion.ts:1660-1695`,
+`scoring-nav-helpers.ts`, `scoring.ts:570-600`, `observe-views.ts:1840-1881`.
+
+Evidence-class summary: all enhancement claims source-verified; no
+committed-artifact, runtime-probed or historical evidence was added.

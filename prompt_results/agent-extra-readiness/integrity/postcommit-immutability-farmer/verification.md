@@ -36,3 +36,34 @@
 ## Fixed setup
 
 Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source on 2026-12-07:
+
+- `parseHashedRow` still returns a decoded row when `row_hash` is null
+  (`snapshot-storage.ts:233-248`); v10 still adds the columns without a backfill
+  (`migrations.ts:192-204`); `backfillNormalizedRecords` runs at the v3 step
+  before the column exists (`run-store.ts:830-836`); only snapshot hashes are
+  backfilled (`run-store.ts:971-995`).
+- The append loop still slices from the persisted watermark
+  (`snapshot-storage.ts:184,203`) and the snapshot hash is computed from the
+  current state (`72-73`).
+- `parseSnapshotRow` still accepts a null state hash (`336-342`).
+- Rollback still retains ledger/events and resets both watermarks
+  (`run-store.ts:1076-1124`).
+- No `UPDATE ledger`/`UPDATE events`/`DELETE FROM ledger|events` statement exists
+  in `src/farmbench` (grep, no matches).
+- `readLedgerRows`/`readEventRows` verify per-row digests
+  (`snapshot-storage.ts:266-284`) but nothing cross-checks them against the
+  snapshot.
+
+Could not re-verify: runtime behaviour of a real rollback/re-run, an actual
+pre-v10 store, and the 365-day season - all remain not re-probed.
+
+Queries used: `parseHashedRow|parseSnapshotRow|persistLedgerAndEvents`,
+`row_hash|MIGRATIONS|backfill`, `truncateRunAfterImpl|writeSnapshotImpl`,
+`DELETE FROM (ledger|events)|UPDATE (ledger|events) SET`.
+
+Evidence-class summary: all enhancement claims are source-verified; no
+runtime-probed or committed-artifact claims changed.

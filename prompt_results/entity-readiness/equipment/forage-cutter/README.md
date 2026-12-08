@@ -5,6 +5,10 @@ farm", horizon `365` days. Runtime is **not re-probed**.
 
 ## Overall verdict: Partially functional
 
+Enhancement pass: verdict unchanged (Partially functional -> Partially
+functional); 4 confirmed / 0 corrected / 0 invalidated / 1 new. The new finding
+is NEW-01 (Medium): mow/rake completion silently no-ops on refusal.
+
 The cutter is a catalog-real T1 mower with four operations and an exact
 `[alfalfa, cover_mix]` crop scope; it is acquirable/leasable with a 7-day lead, its crop
 scope is enforced at activation, and mowing, raking, baling, early-cut pricing and cover

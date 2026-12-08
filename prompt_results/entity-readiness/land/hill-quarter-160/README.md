@@ -12,7 +12,7 @@ Fixed evidence setup: **seed 42**, **current ruleset**, opening scenario
 
 | Dimension | Result |
 | --- | --- |
-| Overall | **Partially functional** |
+| Overall | **Partially functional** -> **Partially functional** (enhancement pass: HQ-03 re-graded Medium -> Low, NEW-01 added; no finding invalidated) |
 | Technical support | Identity, C-soil erosion/runoff authorities, history, zones, drainage, observation and the auction are wired. But the parcel **cannot be purchased at opening even with maximum financing** (the 80% LTV minimum down payment exceeds starting cash), and a financed purchase corrupts the ledger/term-loan invariant and leaves the debt after sale. |
 | Economic viability | **Not established.** 160 ac × 340,000¢ = 54,400,000¢ (+1,088,000¢ closing) = 55,488,000¢. Minimum down payment at 80% LTV is 11,097,600¢ > 10,000,000¢ opening cash, so purchase requires accumulated cash. Engine rent reserve ≈ 8,922¢/ac (≈1,427,520¢/yr), not catalog 28,000¢/ac. C ground also carries the highest slope (6%) and thus the highest erosion/runoff exposure. |
 
@@ -35,3 +35,10 @@ Fixed evidence setup: **seed 42**, **current ruleset**, opening scenario
   `erosionLossKgHaPerYear` (`soil.ts:1232-1246,1379-1418`).
 - C soil rent multiplier is 0.82 in `leaseAuctionReserveCentsPerAcre`
   (`lease-engine.ts:717-724,769-792`).
+
+## Enhancement pass
+
+Re-verification against current `src/farmbench`: confirmed 6, corrected 1
+(HQ-03), invalidated 0, superseded 0, needs-runtime 0, new 1 (NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

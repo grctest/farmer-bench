@@ -50,3 +50,9 @@ The soybean entity is a real catalog entity and the whole-field loop is genuinel
 | SBA-15 | Medium | The scheduler-generated replant order cannot settle | `src/farmbench/tools/registry/scheduler.ts:959-984`; `src/farmbench/engine/crop-completion.ts:788-799` |
 
 The full ranked list with fixes and regression scenarios is in [findings-and-fixes.md](findings-and-fixes.md); method, evidence classes and unverified claims are in [verification.md](verification.md).
+
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict:** Partially functional -> **Partially functional** (no change).
+- **Counts:** 15 confirmed / 0 corrected / 0 invalidated / 0 new.
+- Every original finding `SBA-01`..`SBA-15` was re-derived from the current tree; none was invalidated. No runtime probe was authorized, so all dispositions are source-verified only. See the summary table at the end of `findings-and-fixes.md`.

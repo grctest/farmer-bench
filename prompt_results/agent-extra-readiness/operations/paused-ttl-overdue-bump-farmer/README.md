@@ -14,6 +14,10 @@ The slice is not fully functional:
 - The documented plow-obligation resume hold (`plowObligationResumeDecision`) has no production caller that supplies `context.field`.
 - The overdue cancel horizon uses `>` while the paused TTL uses `>=`, so an order exactly 21 days overdue is bumped, not cancelled.
 
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional**. Re-verified against current source: 4 confirmed, 1 corrected (F13-4), 0 invalidated, 1 new (NEW-01). Details in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
 ## Technical result
 
 - Exposed: yes. Paused/overdue orders, pause age, bump budget and cancel horizon surface in the observation and `get_resume`.

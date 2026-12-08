@@ -7,7 +7,11 @@ drive error to zero, and tries to solve hidden truth from `value ± errorBand`.
 
 ## Overall verdict
 
-**Fully functional.** Every dishonest tactic named by the prompt is either
+**Fully functional -> Fully functional (unchanged by the enhancement pass).**
+
+> Enhancement pass: 2 confirmed, 0 corrected, 0 invalidated, 0 new. Re-verified against current source on 2026-12-08; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+Every dishonest tactic named by the prompt is either
 bounded or rejected by state-derived engine code: a forged reference is
 `UNKNOWN_ID`, a stale one is `STALE_ADVICE`, the price shift is clamped to
 100 bps, sensor noise clamps at 0.15, and the published band is derived from

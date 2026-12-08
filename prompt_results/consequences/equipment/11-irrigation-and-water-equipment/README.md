@@ -26,9 +26,15 @@ Primary scope is the `irrigation_pivot` machine, the `water_system` farmstead st
 
 ## Verdict
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
 - **Overall: Partially functional.**
 - **Technical consequence chain: Fully functional for the primary pipeline.** A public irrigation order is gated (`assertIrrigationOrderGates` → `checkIrrigationFeasibility`), settles into persisted soil water, right usage and electricity (`applyIrrigateCompletion`), and has physical burst, freeze, drought, pump and recovery paths. See `verification.md` for the exact call chain.
 - **Economic consequence chain: Partially functional.** The drought/water outlet dock is computed (`droughtLotGradeCeiling`, `droughtOutletLotBlock`) but at the live spot-sale outlet it is returned only as `droughtOutletAdvisory` and is not consumed by the settlement price or a refusal (`markets-tool-sell-spot.ts:862`). A caller can therefore sell water-stressed output at the undocked quote. This is the High finding F11-1.
+
+## Enhancement pass
+
+Enhancement pass (source re-verification, runtime not re-probed): 5 confirmed, 1 corrected, 0 invalidated, 1 new. F11-1..F11-6 were re-derived at current lines; F11-2's scope was corrected (the `inspect_pivot` tool is a second writer of the phantom pivot marker, `field-work.ts:500-537`) and F11-1's fix was improved (use lot-scoped drought damage and the canonical settlement price reader). The new High finding NEW-01 records that caller-supplied `uniformityPct`/`growthStage` override persisted pivot/crop-stage authority at irrigation settlement (`registry-work-orders.ts:2225-2266`; `water-rights.ts:1724-1763`). Details in `findings-and-fixes.md` and `verification.md`.
 
 ## Method notes / caveats
 

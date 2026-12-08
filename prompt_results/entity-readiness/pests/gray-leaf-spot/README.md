@@ -8,7 +8,10 @@ Evidence setup: seed `42`, current ruleset, opening scenario "standard
 diversified farm", horizon 365 days. Runtime behaviour **not re-probed**.
 Source-only audit.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> **Partially functional** (unchanged after the enhancement pass)
+
+Enhancement pass: 5 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01).
+See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 - **Technical support: partially functional.** The wetness-driven infection
   pressure is a live path into the stand and the harvest grade

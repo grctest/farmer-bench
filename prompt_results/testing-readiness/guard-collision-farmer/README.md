@@ -13,6 +13,9 @@ documented guard *precedence* does not match the code, and the test premise of
 "all four guards firing on the same call" is not the implemented model
 (first-match short-circuit).
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged after enhancement pass).
+
 ## Technical vs economic result
 
 - **Technical:** source-verified. Single shared guard core
@@ -32,9 +35,16 @@ documented guard *precedence* does not match the code, and the test premise of
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
-1 Medium, 2 Low.
+See [findings-and-fixes.md](findings-and-fixes.md). Original:
+0 Critical, 0 High, 1 Medium, 2 Low -> enhanced: 0 Critical, 0 High,
+0 Medium, 3 Low (F47-1 re-graded Medium -> Low as a documentation-only defect).
 
 ## Evidence
 
 See [verification.md](verification.md).
+
+## Enhancement pass
+
+Counts: confirmed 2 / corrected 1 / invalidated 0 / new 0. F47-1 was corrected
+(Medium -> Low), F47-2 and F47-3 were confirmed. All claims remain
+source-verified; runtime not re-probed.

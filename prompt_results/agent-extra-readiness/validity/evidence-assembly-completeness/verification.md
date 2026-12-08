@@ -37,3 +37,36 @@
 
 seed 42, current ruleset, "standard diversified farm", 365 days. Runtime not
 re-probed.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no provider, no dispatcher probe;
+`bun test`, the harness and the lat CLI were not run):
+
+- `validityEvidenceComplete` (`src/farmbench/validity/evidence.ts:374-383`),
+  `missingEvidenceSections` (`:386-393`),
+  `collectAutomatedValidityEvidence` (`:414-462`) and the `security: base.security ?? ...`
+  merge (`:453-460`) are at their cited locations.
+- `MANDATORY_GATE_IDS` is ten ids (`src/farmbench/validity/gates.ts:287-298`);
+  `STRICT_RELEASE_GATE_IDS` is thirteen (`:301-315`); `missingMandatoryGateIds`
+  at `:432-436`.
+- `runCollection` merges `--base` (`scripts/validity-gates.ts:576-589`,
+  `normalizeEvidenceBase` at `:417-491`), computes `publishable` at `:667-668`
+  and exits on it at `:688`; `missing` is only serialized at `:679`.
+- `evaluatePublicationGate` consumes `validityEvidenceComplete` in `allowed`
+  (`src/farmbench/validity/publish-gate.ts:68-80`).
+- Release wiring: `scripts/release.ts:140-169` (collect then publish),
+  `:298-312` (flatten + release-evidence guard), `:452-467` (release.json only
+  when the collection is publishable).
+
+Could not verify: runtime exit codes of `--collect`/`publish`, and the actual
+contents of `dist/validity-evidence-input.json` / the collection artifact.
+
+Queries used (grep/read): `validityEvidenceComplete|missingEvidenceSections|collectAutomatedValidityEvidence`,
+`MANDATORY_GATE_IDS|STRICT_RELEASE_GATE_IDS|missingMandatoryGateIds|RELEASE_GATE_IDS`,
+`requireAllGates`, `coveragePass`, plus reads of `evidence.ts`, `gates.ts`,
+`publish-gate.ts`, `scripts/validity-gates.ts` and `scripts/release.ts`.
+
+Evidence-class summary: every enhancement claim is source-verified; nothing was
+runtime-probed or committed-artifact checked. Dispositions: 2 confirmed,
+1 corrected (F15-3), 0 invalidated, 2 new (NEW-01 Medium, NEW-02 Low).

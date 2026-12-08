@@ -11,6 +11,8 @@ Ranked Critical/High/Medium/Low. Every item is source-verified unless labelled o
 - **Positive regression:** storing a lot with no clamp args yields `clampCondition !== 'protected'` and Night loss uses the unprotected multiplier; calling `protect_clamp` posts 1,200c and then yields `'protected'`.
 - **Negative regression:** a replay of `store_root_crop` with `frostProtection:true` twice must not post two protection charges (idempotent), and a non-root lot must still return `NON_ROOT_CROP`.
 
+Re-verified: `storage.ts:2252-2258` still defaults `clampCondition` to `'protected'` (and maps `frostProtection:true` to it) with no ledger posting; the persisted write is `:2447-2459`; `protectClampPaid` still charges 1,200c at `:180-191`; the Night multiplier is `crop-quality.ts:1443-1446`. (source-verified) Fix assessed **valid as written**.
+
 ## F24-02 (High) — caller cellar temperature/humidity drive Night rot without catalog-band validation
 
 - **Evidence class:** source-verified.
@@ -19,6 +21,10 @@ Ranked Critical/High/Medium/Low. Every item is source-verified unless labelled o
 - **Exact fix:** validate `temperatureC`/`relativeHumidityPct` against `profile.safe_storage_temperature_c` / `safe_storage_relative_humidity_pct` in `store_root_crop`, or ignore them and require `configure_root_store` for condition entry. Persisted holding conditions must be a recorded measurement, not a caller claim that reduces loss.
 - **Positive regression:** storing at 20C/70% records the reading and Night rot is higher than at 4C/92%.
 - **Negative regression:** a caller passing 4C/92% with `ventilationOn:false` is either refused or does not receive the low-rot benefit; a non-root unit is refused.
+
+Re-verified: the range-only check is `storage.ts:2218-2251`, persistence `:2454-2458`; `configure_root_store` compares to `safe_storage_temperature_c`/`safe_storage_relative_humidity_pct` at `storage.ts:2692-2702`; Night consumes the persisted values at `crop-quality.ts:1421-1441`. (source-verified)
+
+Scope correction (incomplete): the same caller-trust applies to `ventilationOn`, which defaults to `true` (`storage.ts:2216-2229`) and is persisted (`:2453`) even though Night penalises only `ventilationOn === false` by 1.5× (`crop-quality.ts:1458`). No structure capability or fan cost is checked, so the low-loss ventilation state is also free. Include ventilation in the fix above (derive from the structure or charge it).
 
 ## F24-03 (Medium) — default `clampHoldDays` from curing window can violate the enforced 10-30 band
 
@@ -29,6 +35,8 @@ Ranked Critical/High/Medium/Low. Every item is source-verified unless labelled o
 - **Positive regression:** a lot with `curingDays = 5` stored without `clampHoldDays` succeeds with `clampHoldDays = 10`.
 - **Negative regression:** an explicit `clampHoldDays = 9` or `31` still returns `INVALID_CLAMP_HOLD_DAYS`.
 
+Re-verified: default at `storage.ts:2329-2332`, band refusal `:2333-2348`; `potatoCureOutcome` still returns 5/8/14/21 by soil temperature (`crop-quality.ts:148-155`). (source-verified) Fix assessed **valid as written**.
+
 ## F24-04 (Medium) — `protect_clamp` points at a tool that cannot set clamp condition
 
 - **Evidence class:** source-verified.
@@ -37,6 +45,8 @@ Ranked Critical/High/Medium/Low. Every item is source-verified unless labelled o
 - **Exact fix:** point to the actual recovery (`manage_storage` with a different clamp action if one exists, or `store_root_crop`/`protect_clamp` guidance), or add a `clampCondition` action to `configure_root_store` with the same paid/validated semantics.
 - **Positive regression:** the refusal's enabling tool can actually change the condition.
 - **Negative regression:** referencing an unregistered tool name is dropped by `validateRegisteredToolReference` rather than emitted.
+
+Re-verified: `storage.ts:173-178` still emits `enablingTool: 'configure_root_store'`; the handler's persisted write is only `holdingTempC`/`holdingRhPct`/`ventilationOn` (`storage.ts:2704-2718`), so the tool cannot change `clampCondition`. (source-verified) Fix assessed **valid as written**; no alternate clamp action exists in `manage_storage`, so the second alternative (extend `configure_root_store`) is the concrete path.
 
 ## F24-05 (Low) — root occupancy treats any stored lot's unit as hundredweight
 
@@ -47,6 +57,8 @@ Ranked Critical/High/Medium/Low. Every item is source-verified unless labelled o
 - **Positive regression:** a root structure with only root lots reports the correct occupied cwt.
 - **Negative regression:** a `bu` lot sharing the id is ignored rather than counted as cwt.
 
+Re-verified: `rootQuantityCwt` (`:142-146`) and `rootOccupancyCwt` (`:253-269`) are unchanged; `isRootWeightUnit` exists at `:137-139` and is not used by the occupancy sum. (source-verified)
+
 ## F24-06 (Low) — documented implementation-map files are missing
 
 - **Evidence class:** source-verified (filesystem).
@@ -55,3 +67,18 @@ Ranked Critical/High/Medium/Low. Every item is source-verified unless labelled o
 - **Exact fix:** restore the files or update the brief/AGENTS contract to the current doc names.
 - **Positive regression:** every named map file resolves.
 - **Negative regression:** a wiki link to a missing section is reported by `lat check`.
+
+Re-verified: `glob lat.md/*.md` still returns none of the four named files. (source-verified, filesystem)
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| F24-01 | Confirmed (source-verified; fix valid as written) |
+| F24-02 | Corrected (scope incomplete: `ventilationOn` is also caller-trusted/free; core defect confirmed) |
+| F24-03 | Confirmed (source-verified; fix valid as written) |
+| F24-04 | Confirmed (source-verified; fix valid as written) |
+| F24-05 | Confirmed (source-verified) |
+| F24-06 | Confirmed (source-verified, filesystem) |
+
+Counts: confirmed 5 / corrected 1 / invalidated 0 / new 0.

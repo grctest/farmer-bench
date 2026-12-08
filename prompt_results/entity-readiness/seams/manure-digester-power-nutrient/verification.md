@@ -67,3 +67,35 @@ grep -o '"<tool>":\[[^]]*\]' src/farmbench/tools/input-schema-fallbacks.json
 No `lat.md/` change was made (the audit only produces reports). `lat check` was
 not run because the brief forbids running the lat CLI and it is not installed in
 this environment.
+
+## Enhancement pass
+
+Re-verified from current source (seed 42 setup unchanged; runtime not
+re-probed):
+
+- F1: `digesterNavDeltaCents` `diversified-enterprises.ts:927-933`; decommission
+  posting `:1013-1041`; NAV obligations `scoring.ts:1274-1304`; structure basis
+  `:1060-1070`.
+- F2: `diversified-enterprises.ts:1263-1266`, `:1296-1301`; manure comparison
+  `manure-application.ts:500-546`; writer `soil.ts:683-692`.
+- F3: handler `diversification.ts:385-420`; engine `:1219-1327`.
+- F4: handler `diversification.ts:362-378`; engine net `:1180`.
+- F5: `diversification.ts:525`, `:533`, `:539-542`.
+- F6: `diversified-enterprises.ts:1148-1176` (revenue posted before costs).
+
+Could not verify: any runtime behaviour (no probe), whether the digestate
+nutrient rate is calibrated against the manure path at runtime, and full
+`assertDiversifiedState` behaviour. Source-verified facts only.
+
+Queries/reads used: `grep` for
+`export function consumeInventoryQuantity`,
+`digesterNavDeltaCents`, `marginCallDeadlineDay` (other seam); direct reads of
+`diversified-enterprises.ts:250-339,900-1328`,
+`tools/registry/diversification.ts:60-129,320-429,500-579`,
+`soil.ts:660-719`, `manure-application.ts:500-559`,
+`storage-logistics.ts:840-919`, `power-system.ts:560-729`,
+`scoring.ts:265-294,595-734,1260-1319`. No bash, no test/harness/lat CLI run.
+
+Evidence-class summary for the enhancement pass: source-verified - all six
+re-verifications; committed-artifact - none; runtime-probed - none; historical -
+the original prompt's resolved notes (unchanged).

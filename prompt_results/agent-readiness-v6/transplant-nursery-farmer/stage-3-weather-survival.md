@@ -12,7 +12,7 @@
 | Effective | partial | Field path: `crop-completion.ts:922-934` multiplies `planterPopulationFactor` by `transplantHealthFactor` read from `field.transplantHealthPct`. Zone path: `crop-zone-commit.ts:270-279` multiplies `populationFactor` by `effectData.transplantHealthFactor`. Both consume real persisted values. |
 | Observable | pass | `healthPct` and `establishmentFactorPct` returned to the caller (`crop-animal-expansion.ts:1030-1031`); `transplantAlerts` flags health < 90 (`transplants.ts:488-511`). |
 | Settled | pass | Health is persisted on the batch and advanced nightly (`transplants.ts:432-471`). |
-| Repeatable | partial | See F102-02: weather can only haircut 10%. |
+| Repeatable | partial | See F102-L1: weather can only haircut 10%. |
 
 ## Full trace
 
@@ -34,4 +34,4 @@ The prior High claim was that `TransplantBatchState` has no health field and tha
 - The health factor multiplies stand population at settlement in both the field path (`crop-completion.ts:933`) and zone path (`crop-zone-commit.ts:278`), not only the bonus.
 - A batch at `healthPct = 0` yields `transplantHealthPopulationFactor = 0` (`transplants.ts:218-219`), so a disease-killed plug cannot establish a full-value crop.
 
-Residual limitation is tracked as F102-02 (weather alone cannot kill: floor 0.9).
+Residual limitation is tracked as F102-L1 (weather alone cannot kill: floor 0.9).

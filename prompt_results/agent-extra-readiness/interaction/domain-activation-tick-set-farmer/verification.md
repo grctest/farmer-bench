@@ -44,3 +44,31 @@
 Source-verified: 5 findings (1 Medium, 4 Low). No Critical/High.
 The central invariance contract is fully functional; only the capability gate
 is not effective.
+
+## Enhancement pass
+
+Re-verified against the current tree:
+
+- `activeDomains`/`hasDomain` still derive from state presence
+  (`active-domains.ts:6-35`).
+- `domainCapabilityMap` rows still make `enabled` imply `present`
+  (`active-domains.ts:49-106`), so `assertDomainCapabilities`
+  (`:110-118`) still cannot throw; call sites remain `facade.ts:220`, `:280`,
+  `:338`.
+- `activeEnterpriseDomains` is still defined and unused
+  (`active-domains.ts:38`).
+- The only tool prerequisite field value remains `livestock`
+  (`registry-types.ts:64`; gating at `tools/registry.ts:757-762`).
+- `observe.ts:3240-3241` still publishes `domains` and `capabilities`.
+
+Queries/reads used: grep `activeEnterpriseDomains`, `assertDomainCapabilities`,
+`prerequisite`, `capabilities:|domains:` over `src/farmbench`; reads of
+`engine/active-domains.ts`, `engine/tick.ts`, `engine/systems.ts`,
+`tools/registry.ts`.
+
+Could not re-verify: a 365-day fixed-seed season (no dispatcher probe
+authorized; runtime not re-probed).
+
+Evidence-class summary: all enhancement claims **source-verified**; none
+runtime-probed. Counts: confirmed 4, corrected 1 (F01-4 scope),
+invalidated 0, new 0.

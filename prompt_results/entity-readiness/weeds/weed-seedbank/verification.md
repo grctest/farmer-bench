@@ -40,3 +40,18 @@ read/grep/glob tools over `src/farmbench`. Representative search patterns:
 - committed-artifact: none used.
 - runtime-probed: **none** (not authorized).
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-derived each finding from current source (no runtime probe; setup seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** WS-01 `application-constraints.ts:997-1022`, `registry-work-orders.ts:1003-1053`, `crop-operations.ts:1613`, `:916-921`, `:1620-1630`; WS-02 `agronomy.ts:1417`, `:1425-1436`, `soil.ts:1263`, `crop-operations.ts:1678-1698`, `:1128-1152`; WS-03 `agronomy.ts:1425-1441`, `:1472`, `:1515-1516`; WS-04 `observability.ts:446`, `observe-alerts.ts:2101-2105`, `:2128`.
+- **Corrected:** none.
+- **Invalidated:** none.
+- **New:** none.
+- **Fix improved:** WS-02 - `advanceWeedSeedbank`'s `control` term is per-call, not `days`-scaled, so wiring `controlled: weededRecently(...)` into the 4-ticks/day loop would over-control; scale control by `days` or call once per day.
+- **Could not re-verify:** terminal-state completion, entity profitability, dispatcher success, and work-order retention - these need a runtime probe, which was not authorized.
+
+Queries used (read/grep only): `advanceWeedSeedbank|decayHerbicideCarryover|projectWeedSeedbank`, `weedToolForOrder`, `herbicideCarryover`, `plantBackAppliedDay|plantBackUntilDay`.
+
+Evidence-class summary for this pass: source-verified 4; runtime-probed none; committed-artifact none; historical none.

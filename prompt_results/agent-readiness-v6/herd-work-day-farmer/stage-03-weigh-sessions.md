@@ -11,7 +11,7 @@ Whether completing a weigh session produces a seeded, species-aware reading that
 | Executed | Verified (symbol) | `runWeighSession` (`:318-400`). |
 | Effective | Verified | Seeded noise `0.97..1.03` around persisted `avgWeightKg` or species `DEFAULT_CULL_WEIGHT_KG` (`:339-351`; `engine/livestock-breeding.ts:116`). No caller weight is read. |
 | Observable | Verified | Returns `avgWeightKg`, hours, chore count and capacity-bound flag. |
-| Settled | Verified | Persists `avgWeightKg` and, when tracked, appends BCS history (`:354-388`). |
+| Settled | Verified | Persists `avgWeightKg` and seeds or appends BCS history (`:354-388`; untracked herds are passed `[]` and seeded, `livestock-depth.ts:155-161`). |
 | Repeatable | Verified | A completed session returns `ALREADY_CONTAINED` (`:329`). |
 
 ## Trace
@@ -29,4 +29,4 @@ Whether completing a weigh session produces a seeded, species-aware reading that
 
 ## Verdict
 
-Partially functional. The reading is seeded and species-aware, but a weigh session cannot seed a BCS buffer that was never started (HW-05).
+Fully functional (enhancement pass). The reading is seeded and species-aware, and a weigh session seeds or refreshes the BCS buffer even for an untracked herd (`engine/herd-work.ts:357-364`; `engine/livestock-depth.ts:155-161`), so the former HW-05 finding is invalidated. Downstream auction/processor valuation was not runtime-probed.

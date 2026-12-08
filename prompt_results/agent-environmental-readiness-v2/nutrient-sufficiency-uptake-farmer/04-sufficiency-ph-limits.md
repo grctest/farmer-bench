@@ -52,7 +52,7 @@ short nutrient cannot be masked by another; pH outside 6.0-7.0 drags quality.
   (finding N-04).
 - **pH penalty saturates at 0.7**; below pH 5 or above pH 8 there is no further
   loss, so the marginal value of lime is misrepresented at the extremes
-  (finding N-05b).
+  (finding N-08).
 
 ## Fix direction
 

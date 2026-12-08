@@ -32,7 +32,7 @@ Are the Aug 25 - Oct 5 window, Sep 1 - 20 optimum and day-290 final planting day
 | Zone path applies final-planting void factor | `src/farmbench/engine/crop-zone-commit.ts:217-430` - no `finalPlantingCoverage` call | source-verified | **Absent (WW-H06)** |
 | Public tools reject caller final-planting override | `src/farmbench/tools/registry-work-order-planting.ts:1729-1740` | source-verified | Confirmed |
 | Replant creates a new stand | `plant_field` `replant` flag; `src/farmbench/engine/crop-completion.ts:760-780` (`replanting`), `src/farmbench/engine/crop-zones.ts#replantZone` | source-verified | Confirmed |
-| Winter wheat has a replant trigger | No `winter_wheat` in `REPLANT_TRIGGERS` (`timing-curves.ts:522-580`) | source-verified | Absent (WW-M06) |
+| Winter wheat has a replant trigger | No `winter_wheat` in `REPLANT_TRIGGERS` (`timing-curves.ts:522-580`) | source-verified | Absent (WW-M04) |
 | Insurance prevented-planting path uses day 290 | `finalPlantingDayForCrop('winter_wheat') = 290`, but `RMA_CROP_PROFILES` has no winter wheat (`src/farmbench/engine/calibrated-finance.ts:134-210`), and `enroll_insurance` refuses unsupported crops (`src/farmbench/tools/registry/insurance.ts:241-248`) | source-verified | **Unreachable (WW-H01)** |
 | Harvest span is schedulable across Day 365 in a long run | Harvest window absolute days 492-507 (`src/farmbench/tools/registry-work-order-harvest.ts:332-370`); 730-day requirement published (`src/farmbench/engine/run-config.ts:103-115`); `--days`/`--years` accept 730 (`src/farmbench/season/cli.ts:583`, `src/farmbench/cli/commands/run.ts:196-220`) | source-verified | Representable when the operator chooses 730 |
 | Default horizon is one year | `src/farmbench/season/manager.ts:9` (`SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR`); `--years` default 1 (`src/farmbench/cli/commands/run.ts:196`) | source-verified | **WW-01** |
@@ -60,4 +60,4 @@ Are the Aug 25 - Oct 5 window, Sep 1 - 20 optimum and day-290 final planting day
 - The default one-year season cannot complete an autumn-planted winter wheat crop; a two-year horizon is advertised but not the default (WW-01).
 - Winter wheat cannot be insured, so the day-290 prevented-planting path is unreachable (WW-H01).
 - The final-planting void factor is skipped on zoned fields (WW-H06).
-- No wheat replant trigger, so replant advice never fires on thin stands (WW-M06).
+- No wheat replant trigger, so replant advice never fires on thin stands (WW-M04).

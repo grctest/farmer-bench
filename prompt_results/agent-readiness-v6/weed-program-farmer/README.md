@@ -1,6 +1,6 @@
 # Weed-program farmer - agentic readiness audit
 
-Overall verdict: **Partially functional**.
+Overall verdict: **Partially functional -> Partially functional (unchanged)**.
 
 - Technical result: seedbank/carryover Night dynamics, herbicide and mechanical
   weed orders, tillage policy, rotation quality and settlement are registered
@@ -30,3 +30,7 @@ Evidence labels: **source-verified** (file:line), **committed-artifact**,
 
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
+
+## Enhancement pass
+
+All four original findings re-verified against current source: 3 confirmed, 1 corrected (F-41-2: scope expanded - herbicide passes have no seedbank effect either), 0 invalidated, 0 new. Verdict unchanged; runtime not re-probed.

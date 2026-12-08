@@ -48,3 +48,28 @@ and the lat CLI were not run; no dispatcher probe was authorized.
 | One-day, day-driver scope | source-verified (`validity-gates.ts:195-201`, `nightly-harness.ts:310-313`) |
 | No baseline comparison | source-verified (`release.ts:170-182`) |
 | Baseline excluded from `publishable` | source-verified (`validity-gates.ts:667-687`) |
+
+## Enhancement pass
+
+Re-verified against current source (no nightly run, season, `bun test`, provider or
+lat CLI; no dispatcher probe):
+
+- `runNightly` (`scripts/validity-gates.ts:171-272`): `days: 1`, no `includeYearDrivers`
+  (`:195-201`), artifact built at `:202`, `--check` comparison at `:213-251`, exit at
+  `:271`.
+- `runNightlyHarness` (`src/farmbench/validity/nightly-harness.ts:256-357`): `days`
+  default 1 (`:262`), published minimums (`:66-69`), below-minimum block (`:331-338`),
+  driver filter (`:310-313`), `horizonsSampled` (`:353`), `seedSetHash` (`:355`).
+- `evaluateNightly` (`src/farmbench/validity/gates.ts:583-609`): compares `blocked`,
+  `baselinePass`, `examples`, `driverSamples`; no `seedSetHash`.
+- Release wiring: `scripts/release.ts:170-182` (nightly step, no `--check`),
+  `:290-301` (ordered execution), `:303-312` (release-evidence guard), `:460-467`
+  (publishable check before release.json), `:468,:507-514` (nightly summarized).
+
+Could not verify: any actual nightly `blocked` outcome or artifact contents. Queries
+used: `options.days|const days|includeYearDrivers` over `nightly-harness.ts`, `--check|nightly-report|NIGHTLY_REPORT`
+over `scripts/release.ts`, plus reads of `scripts/validity-gates.ts`,
+`nightly-harness.ts`, `gates.ts`, `production-verifiers.ts` and `evidence.ts`.
+
+Evidence-class summary: all enhancement claims are source-verified; nothing was
+runtime-probed. Dispositions: 3 confirmed, 1 corrected (NHG-04), 0 invalidated, 0 new.

@@ -42,6 +42,16 @@ sensitivity (`crop-completion.ts:1061-1071`), and the 195 bu/ac ceiling is disti
 ceiling's disease and frost-escape consequences share the full-season corn implementation, and thin
 stands cannot trigger the hybrid's own replant advice.
 
+### Enhancement pass
+
+- Overall verdict: **Partially functional -> Partially functional** (unchanged).
+- Finding counts: **4 confirmed / 1 corrected / 1 invalidated / 0 new** (see
+  `findings-and-fixes.md#Enhancement pass summary`).
+- Material deltas: E-06 is invalidated because the 0.96 APH haircut is documented intent
+  (`calibrated-finance.ts:130-133`); E-05's pest-weight math is `1 − 0.3 × resistance` (0.835 at
+  55%); E-03's window fix must be applied in the zoned booking path, which returns before the gate.
+  No runtime probe was run.
+
 ## Files
 
 `gate-01…gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.

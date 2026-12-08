@@ -28,7 +28,7 @@ succeeds at runtime.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
 
 - **Technical support: Partial.** The live herd tick, reserve/hunger/thirst, condition and
   mortality settlement, disease introduction and quarantine, care-ledger penalties,
@@ -41,6 +41,13 @@ succeeds at runtime.
   (`scoring.ts:798`). But no beef herd is seeded at opening (`scenario.ts:228-242`), so the
   enterprise must be bought before any consequence is reachable, and the disposal
   compounding seam does not match its documented opt-in contract.
+
+## Enhancement pass
+
+Re-verified all 3 findings against current source: 3 confirmed, 0 corrected, 0 invalidated,
+2 new (NEW-01, NEW-02, both in the shared disposal-compounding settlement). The verdict is
+unchanged. F-01's fix is shared with `02-feedlot-cattle` and `03-dairy-cow-and-milk` F-01;
+there is one canonical owner of that fix (`finance/lifecycle-night.ts`), not three.
 
 ## Coverage caveats
 

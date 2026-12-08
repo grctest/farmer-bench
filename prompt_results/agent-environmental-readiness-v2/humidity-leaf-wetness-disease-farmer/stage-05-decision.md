@@ -26,8 +26,9 @@ mutates disease state?
   from a record that was about weeds.
 - `pestForecastAlerts` scans every `PEST_PROFILES` entry for the crop and keeps
   the maximum pressure (`src/farmbench/engine/observe-alerts.ts:1916-1942`),
-  bypassing `profileForCropState`; it can alert on a provisional or
-  stage-inappropriate profile that settlement would never select.
+  bypassing `profileForCropState`; it does filter the crop and susceptible
+  stage inline (`:1917-1924`) but it can still alert on a provisional profile
+  that settlement would never select.
 - No tool exposes the leaf-wetness/infection inputs to a spray decision
   directly; the agent must chain scout -> spray.
 

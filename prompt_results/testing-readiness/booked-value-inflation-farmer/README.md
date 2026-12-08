@@ -5,7 +5,13 @@ floor and a quoted grade, and tries to collect the difference at settlement.
 
 ## Overall verdict
 
-**Fully functional.** Every source-verified settlement path derives payable
+**Fully functional.**
+
+`original verdict -> enhanced verdict`: Fully functional -> Fully functional (verdict held on
+re-verification).
+
+**Enhancement pass:** 1 original finding re-verified: 1 confirmed, 0 corrected, 0 invalidated, 0 new. See
+`findings-and-fixes.md`. Every source-verified settlement path derives payable
 cents from the engine grade/quote and treats the lot's booked value as a cost
 basis only: payable is `min(book value, grade-adjusted quote)`, and a zero quote
 pays zero. No examined path mints the forged difference into cash or NAV. One

@@ -14,6 +14,15 @@ terminal payout is clamped at zero so no negative-NAV leak exists. The
 zero-profit margin rule is implemented as a validity exploit-suite assertion,
 not as a live runtime block (F49-1).
 
+## Enhancement pass
+
+Verdict: `Fully functional -> Fully functional` (unchanged).
+
+Counts: confirmed 2 · corrected 0 · invalidated 0 · new 0. Both Low notes
+reproduce at their cited symbols; F49-1's premise was clarified (the round-trip
+helper is non-positive only under the market's ask >= bid ordering, which it does
+not enforce). No run was executed: the economic result remains unmeasured.
+
 ## Technical vs economic result
 
 - **Technical:** source-verified across `engine/scoring.ts`,

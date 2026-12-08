@@ -50,3 +50,36 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- Profile and selection: `pests.ts:473-486`, `:514-561`.
+- Pressure/quality: `pestPressureComponents` (`agronomy.ts:873-981`),
+  `fieldPestQuality` (`:984-1090`), quality floor (`pests.ts:287-293`),
+  seedbank update (`agronomy.ts:1425-1436`).
+- Charges and settlement: `weedCompletionCharges` (`agronomy.ts:770-812`),
+  persisted profile (`:2059-2073`), harvest guard
+  (`crop-completion-harvest.ts:1245-1253`).
+- Weed tools/resistance: `weedToolDecision` (`application-constraints.ts:911`,
+  callers `crop-operations.ts:1616`,
+  `spatial-nutrients-spray-health.ts:757`), `WEED_TOOL_ECONOMICS` (`:1620-1630`),
+  `resistanceFactorAfterSpray` (`:1793-1826`), `fieldMoaResistance`
+  (`agronomy.ts:617-726`), invariants (`state/invariants.ts:637`).
+
+What changed: one stage claim was corrected - `cropRelevantPestIds` includes
+waterhemp, but no beneficial profile targets it, so no release can suppress this
+weed. All five findings were confirmed. The prompt's "resolved" claim about
+`weedSpeciesTreatmentChargeCents`/`weedChargeMemo` is contradicted by source
+(W-04).
+
+Queries used (grep/read only): `advanceWeedSeedbank|weedToolDecision|WEED_TOOL_ECONOMICS`;
+`weedSpeciesTreatmentChargeCents|weedChargeMemo|ledgerRecordsWeedCharge`;
+`operation.*weed|weed.*operation`; `'weed'` across `src/farmbench`.
+
+Evidence-class summary for this pass: source-verified for every claim;
+committed-artifact 0; runtime-probed 0 (runtime not re-probed); historical 0.
+
+Could not verify: runtime dispatcher success, 365-day terminal state,
+entity profitability and invariant survival across the year boundary.

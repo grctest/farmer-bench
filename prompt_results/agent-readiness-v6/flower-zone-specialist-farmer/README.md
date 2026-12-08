@@ -16,7 +16,11 @@ Evidence classes used: **source-verified** (file:line), **committed-artifact**, 
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass; the two new findings are Low).
+
+### Enhancement pass
+
+Re-verified against current source: 5 confirmed / 0 corrected / 0 invalidated / 2 new (both Low). All cited symbols still resolve at their reported owners; FZ-05's proposed throw was re-assessed as a regression risk for its typed callers. Runtime not re-probed.
 
 The zoned flower loop is real in source: a flower zone is planted with the catalog cutting plan and a bunch yield unit, each cut mints its own `-cutN` lot with a flower grade and ornamental storage snapshot, the stand resets between cuts, and a flower-specific zone alert reads the lots. But the loop is not fully settled or economical for this persona: the per-zone cut counter surfaced to the agent is derived from *unsold inventory lots*, not the persisted cut counter; `zoneStandPlanterParity` has no live caller; and the `plantZone` yield unit still defaults to `'bu'` if a caller omits it.
 
@@ -45,4 +49,4 @@ See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verific
 - Critical: 0
 - High: 0
 - Medium: 3
-- Low: 2
+- Low: 4 (2 original + 2 added in the enhancement pass)

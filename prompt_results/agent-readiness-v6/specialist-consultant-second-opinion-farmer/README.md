@@ -6,7 +6,11 @@ Fixed setup: seed 42, current ruleset, opening scenario "standard diversified fa
 
 ## Overall verdict: Partially functional
 
+(original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
 Technical result: booking, fee posting, delayed bounded replies, freshness, contract-review and union-payroll gates are live. Economic result: the two-reply reconciliation path is unreachable from the public surface, and the contract gate is global rather than scoped to the contract being sold.
+
+Enhancement pass: 3 confirmed, 0 corrected, 0 invalidated, 0 new. The verdict is unchanged.
 
 ## Documents
 

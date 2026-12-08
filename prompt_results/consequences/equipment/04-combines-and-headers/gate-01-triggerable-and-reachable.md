@@ -13,4 +13,4 @@
 | Settlement | `[[src/farmbench/engine/ledger.ts#postLedgerEntry]]` |
 | Evidence class | source-verified |
 
-Assessment: reachable. A header on a non-combine is refused; a wrong-crop header is refused at order creation.
+Assessment: reachable. A header on a non-combine is refused; a wrong-crop header is refused at order creation unless the caller explicitly acknowledges it with `mismatchOverride`, in which case the priced mismatch branch settles (FB-EQ04-02 invalidated).

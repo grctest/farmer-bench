@@ -24,4 +24,4 @@
 
 ## Assessment
 
-The denial gate is state-bound and a caller-forged denial claim cannot substitute for it. The fallback is not disbursed (GOV-01), and the denial marker is not scoped by product or year (GOV-05).
+The denial gate is state-bound and a caller-forged denial claim cannot substitute for it. The fallback is not disbursed (GOV-01), and the denial marker is not scoped by product or year (GOV-03).

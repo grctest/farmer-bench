@@ -7,9 +7,11 @@
 
 ## Overall verdict
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+**Original verdict -> enhanced verdict:** Partially functional (technical support), Not verifiable (economic viability) -> **Partially functional** (technical support), **Not verifiable** (economic viability) - unchanged.
 
 The plant-to-stand loop is real: a `plant` order binds a tractor, consumes seed, advances acres at the published rate scaled by condition, and completion persists population/depth/stand with calibration-driven population error and emergence penalty; factory-option weight feeds compaction. Gaps: the starting-fleet planter is calibration-overdue from day 0; `clean_implement` is defined but unregistered and its fouling seam has no settlement consumer; `no_till_coulter` only adds weight.
+
+**Enhancement pass:** 5 confirmed, 0 corrected, 0 invalidated, 2 new (NEW-01 the `calibration_kit` option is a no-op, NEW-02 `TYRES_UNCALIBRATED` is emitted for the planter but cannot be cleared). See `findings-and-fixes.md`.
 
 ## Stage matrix
 

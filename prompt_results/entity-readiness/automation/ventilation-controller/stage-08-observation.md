@@ -6,7 +6,7 @@
 |---|---|---|
 | Status | `get_automation_status` reports service/condition/power (`src/farmbench/tools/registry/operations.ts`) | source-verified |
 | Observation | `automationAssetConditionAlerts`, `lowGeneratorReserveAlert` in `observe-views.ts` | source-verified |
-| Next tool | advisory/power notices carry the enabling tool | source-verified |
+| Next tool | power notices map to `get_power_status` (`observe-alerts.ts:3311`); the unbound-rule advisory names `buy_automation` only in its message and has no structured mapping (NEW-02) | source-verified |
 
 ## Findings
 

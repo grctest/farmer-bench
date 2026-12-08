@@ -46,6 +46,12 @@ Gaps:
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+Re-verification against current source confirmed F15-1, F15-3, F15-4 and F15-5, corrected F15-2 (Medium -> Low), and added one new Low finding (NEW-01). Counts: 4 confirmed / 1 corrected / 0 invalidated / 1 new. Runtime not re-probed.
+
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**.

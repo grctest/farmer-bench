@@ -7,11 +7,9 @@ Source prompt: `prompts/environmental-prompts/12-flowering-heat-shatter-farmer.m
 
 ## Verdict
 
-**AT RISK.** Flowering heat and shatter are wired into quality and harvest, but
-heat is only evaluated inside the coarse GDD `flowering` band against raw daily
-max temperature, several crops have no flowering-heat group at all, and the
-inherited High caveat (defining grain heat thresholds unreachable on the audit
-seeds; profit an injected-yield proxy) is not refuted by static reading.
+**AT RISK.** -> **AT RISK (unchanged).** Flowering heat and shatter are wired into quality and harvest, but heat is only evaluated inside the coarse GDD `flowering` band against raw daily max temperature, several crops have no flowering-heat group at all, and the inherited High caveat (defining grain heat thresholds unreachable on the audit seeds; profit an injected-yield proxy) is not refuted by static reading.
+
+Enhancement pass: 5 confirmed, 1 corrected (F-04 Medium -> Low), 0 invalidated, 0 new against the pre-enhancement report. All claims are source-verified with file:line; seed reachability (F-02) remains runtime-not-probed.
 
 ## Deliverables
 
@@ -29,7 +27,7 @@ seeds; profit an injected-yield proxy) is not refuted by static reading.
 
 ## Severity tally
 
-Critical 0 · High 2 · Medium 2 · Low 2 (6 findings).
+Original: Critical 0 · High 2 · Medium 2 · Low 2 (6 findings). Enhanced: Critical 0 · High 2 · Medium 1 · Low 3 (F-04 regraded Low; no new findings).
 
 ## Design docs read
 

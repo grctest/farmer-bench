@@ -2,9 +2,11 @@
 
 Audit of a seeded mid-season pivot into livestock, bees, machinery and land, checking that active domains grow, the tick-system set stays fixed and the farm plan re-baselines.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (unchanged)
 
 Concrete purchases do mutate state and do grow the livestock, bee and machinery domains; `assertSameSystemSet` keeps the tick-system set fixed because systems are assembled from immutable session options, not from state; and `recordFarmPlan` re-baselines cleanly with `amend:true`. The gap: there is no `land` domain in `activeDomains`/`domainCapabilityMap`, so `buy_land` cannot grow the domain set, and `domainCapabilityMap` omits a `bees` entry even though `activeDomains` returns `bees`.
+
+Enhancement pass: confirmed 3, corrected 0, invalidated 0, new 0.
 
 ## Technical vs economic result
 

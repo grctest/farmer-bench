@@ -7,10 +7,14 @@
 | `get_reputation` per-id read | `src/farmbench/tools/registry/community.ts:449` | source-verified |
 | `order_input` response carries standing score/multiplier | `src/farmbench/engine/input-market.ts:991` | source-verified |
 | `inputMarketObservation` exposes in-transit cash and seed shortage | `src/farmbench/engine/input-market.ts:1570` | source-verified |
-| No supplier standing entry in `buildObservation` | `observe-views.ts` grep for `inputSupplier` found none | source-verified |
+| Supplier score/band in the generic observation tail | `src/farmbench/engine/observe-views.ts:3699-3708` (list), `src/farmbench/engine/observe.ts:3426` (spread into tail) | source-verified |
+| No supplier-specific view / next enabling tool | `observe-views.ts` has no `inputSupplier` entry (compare `regulatorStanding: regulatorStandingView(state)` at `:4121`) | source-verified |
 | Seed-shortage alert enables `order_input` | `src/farmbench/engine/input-market.ts:1555` | source-verified |
 
-The standing band and next enabling tool are **not** disclosed in the observation tail. The agent must call `get_reputation` or place an order to see a standing change. This is a genuine gate miss (INS-01), so stage 6 is **partially functional**.
+The standing band is disclosed through the generic reputation list, but there is no
+supplier-specific view showing the availability/price consequence or naming the next enabling
+tool. That remaining gap is INS-01 (Low after the enhancement-pass correction), so stage 6 is
+**partially functional** on the next-tool gate only.
 
 ## Stage 7 - Failure modes and recovery
 

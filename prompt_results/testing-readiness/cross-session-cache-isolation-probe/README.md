@@ -10,6 +10,8 @@ by session state, that identical seeds reproduce bit-identical hashes, and that 
 
 ## Overall verdict: **Partially functional**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (re-verified, unchanged).
+
 The session path is correctly isolated, source-verified:
 
 - Each session owns a grid world with its own roll-up cache
@@ -45,3 +47,11 @@ scope, process-wide invalidation, and an unpruned WeakRef registry.
 
 Evidence labels: **source-verified** (file:line), **committed-artifact**, **runtime-probed**, **historical**.
 Fixed setup: seed 1 and seed 2, current ruleset, "standard diversified farm", 365 days; runtime **not re-probed**.
+
+## Enhancement pass
+
+Re-derived the cache surfaces against current source. Counts: confirmed 4, corrected 1,
+invalidated 0, new 1 (NEW-01: the module-global `lastGridTickStats` is shared across
+sessions and surfaced by `get_grid_status`). CS-2's fix was improved because the
+scheduler holds no session reference; CS-4's evidence was corrected (it is a test-only
+helper). Verdict unchanged: Partially functional.

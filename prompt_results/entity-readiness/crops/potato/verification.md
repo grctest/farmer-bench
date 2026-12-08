@@ -48,3 +48,19 @@
 
 - `get_field_status` "drydown forecast": a predicted-harvest-moisture read exists (`w3-read-tools.ts#predictedHarvestMoistureFor`) but I did not find a single field named drydown forecast. Recorded as uncertainty, not a defect.
 - Market quote unit for potato defaults to `bu` while lots are `cwt`; latent and not currently blocking (no channel declares a unit). Recorded under stage 01/10.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-only; no runtime probe):
+
+- `PT-01`: read `tools/registry/storage.ts:2200-2500` and `engine/crop-quality.ts:100-400`; the `curingDays` default and the 10-30 validation are unchanged.
+- `PT-02`: read `engine/crop-quality.ts:1140-1600`; no cure-elapsed state or cure clock exists, and `curingDays` has only the clamp-default, result and invariant uses.
+- `PT-03`: read `tools/registry/markets-specialty.ts:1540-1639` and `engine/crop-quality.ts:2350-2489`; the outlet matrix is still advisory-only.
+- `PT-04`: read `catalog/data/crops/potato.json` and `engine/bees.ts:620-657`; potato is still absent from `CROP_POLLINATION`.
+- `PT-05`: read `engine/crop-quality.ts:354-400`; the averaged/clamped holding window is unchanged (11 days for potato).
+- `PT-06`: read `tools/registry/community.ts:460-540`; the bushel-only guard is at `:513-519`.
+- New: traced the zoned plant/harvest path (`engine/crop-zone-commit.ts:220-580`, `engine/crop-zones.ts:466-573`, `:985-1164`) and `tools/registry/storage.ts:2302-2325`; a zoned potato lot is bushel-denominated, grain-graded and has no root quality record (`NEW-01`).
+
+Queries used: grep for `store_root_crop`, `INVALID_CLAMP_HOLD_DAYS`, `clampHoldDays`, `potatoCureOutcome`, `rootHoldingDays`, `POTATO_GRADE_OUTLET_ROWS`, `potatoGradeAdvisory`, `curingDays`, `CROP_POLLINATION`, `CONTRACT_DISCOUNTED_CROPS`, `CONTRACT_SALE_STRICT_CROPS`, `PLANTING_SLOPES`, `CALIBRATED_PLANTING_WINDOWS`, `REPLANT_TRIGGERS`, `NON_RMA_FINAL_PLANTING_DAYS`, `SPECIALTY_CROP_IDS`, `ZONE_GDD_TARGETS`/`ZONE_GDD_BASE_C`.
+
+Evidence classes in this pass: source-verified for every disposition; committed-artifact for the catalog rows; runtime-probed: none. Not re-verified: any numeric runtime outcome (GDD accrual, gate firing, cash movement) - runtime not re-probed.

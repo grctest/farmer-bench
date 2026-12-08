@@ -43,3 +43,42 @@ What was checked for the heat-dome lens, and what was not.
    `armedThisYear` for the same state (H-04).
 3. Compare a flowering stand's `thermalQuality` on a low- vs high-severity dome
    and confirm they differ (H-06).
+
+## Enhancement pass
+
+Re-verified against the current tree (static inspection only; no seed was
+played, no test run, no model provider invoked; runtime not re-probed):
+
+- All ten original findings reproduce. `HEAT_DOME_REQUIRED_HOT_DAYS = 1`
+  (`events.ts:531`), the unguarded nightly push (`events.ts:783-806`), dead
+  `tMaxUpliftC` (writers `events.ts:391,849-853,898`; only reader
+  `registry/events.ts:153-155`), the `?? []` pack fallback
+  (`observe-views.ts:1700-1706`), the dome-independent flower kill
+  (`agronomy.ts:1902-1913`), the fixed `impactBandMidpoint`
+  (`agronomy.ts:1570`), `triggered = dome !== undefined`
+  (`registry/events.ts:121-124`), the un-multiplied arm probability
+  (`events.ts:768-773`), the opt-in July gate (`events.ts:810-816`,
+  `run-config.ts:318-320`) and the duplicated 1/6 values
+  (`events.json:170` vs `calibrated-weather.ts:352`).
+- Corrections: H-06 scope (dome loss is flowering-only; `livestockHeatMortality`
+  at `calibrated-weather.ts:355` has no reader) and H-10 (return interval at
+  `calibrated-weather.ts:352`, and `0.1667 != 1/6` exactly).
+- New: NEW-01 (`heat_dome` skipped in `stagedEventNotices`, `events.ts:313`;
+  onset notice has no enabling tool, `events.ts:1055-1067`) and NEW-02
+  (`get_extreme_outlook` field mixing, `registry/events.ts:108-155`).
+- Cross-report collision re-checked: raising `HEAT_DOME_REQUIRED_HOT_DAYS`
+  also moves the flowering heat-kill (`agronomy.ts:1816,1906`), matching
+  `_synthesis/02-cross-report-conflicts.md` #1; H-01/H-05 fixes now say to
+  split the constant.
+
+Read queries used (grep scoped to `src/farmbench`): `HEAT_DOME_REQUIRED_HOT_DAYS`,
+`HEAT_DOME_TRIGGER_TEMP_C`, `tMaxUpliftC`, `heatDomeArmedForYear`,
+`heatDomeTriggerBand`, `impactBandMidpoint`, `domeLossPerDay`,
+`cornPollinationLossPerDay`, `livestockHeatMortality`, `heat_dome`,
+`activeHazardCount`, `shockFrequencyMultiplierFor`, `liveHazardTriggersEnabledFor`.
+
+Evidence classes: 10 source-verified findings, 2 source-verified new findings;
+no runtime-probed or historical claims. What could not be verified statically
+is unchanged from the original section above (realised annual frequency,
+dominant NAV loss channel, exact yield factor) and is marked "runtime not
+re-probed".

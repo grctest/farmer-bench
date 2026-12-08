@@ -3,7 +3,10 @@
 Entity: `neighbour-coop` ("Prairie Growers Co-op", kind `coop`, 4.2 km north, standing 50) plus the
 `coop_contract` marketing channel. Scope is the one co-op relationship as a working counterparty.
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (re-confirmed in the enhancement pass)
+
+Enhancement pass: 3 confirmed, 0 corrected, 1 invalidated (COOP-L2), 2 new (NEW-01 High,
+NEW-02 Low). No runtime probe was authorized; every disposition is source-verified.
 
 - Technical support: membership, grain delivery, patronage split, capital calls, default, failure
   write-down and settlement all exist and are wired through Night. Two mechanics are weaker than the

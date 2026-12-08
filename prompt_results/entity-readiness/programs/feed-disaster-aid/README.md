@@ -19,10 +19,19 @@ source-first, with no runtime probe.
   returns `UNSUPPORTED`), so the earlier ungated authority (FD-01) is resolved in current
   source. Remaining defects: the shared recovery cap and dedupe key use a caller-chosen
   `fieldId`, the 45-day lag is truncated at year end, the status tool hides events until
-  a filing exists, and the filing tool demands more documents than the claim requires.
+  a filing exists, the filing tool demands more documents than the claim requires, and
+  the 30-day notice is checked against a caller-supplied `reportedDay` rather than the
+  clock (NEW-01).
 - **Economic result**: pays `acres × 12,000 c` (provisional) bounded by a 3,000,000 c
   feed pool and a shared per-event recovery cap; the payment is real, once per key, but
   the key scoping lets the same loss be recovered under two keys.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe): verdict unchanged
+(Partially functional -> Partially functional). Counts: **4 confirmed, 2 corrected,
+0 invalidated, 2 new**. See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
 ## Stage documents
 
@@ -36,8 +45,8 @@ source-first, with no runtime probe.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 1 High,
-3 Medium, 2 Low**.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: **0 Critical, 2 High,
+4 Medium, 2 Low** (enhanced; originally 0 Critical, 1 High, 3 Medium, 2 Low).
 
 ## Verification
 

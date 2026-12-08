@@ -14,7 +14,7 @@ horizon 365 days. Runtime: not re-probed.
 | Reachable | pass | `*` phase, traffic gate with override |
 | Executed | pass | `createPlantingWorkOrder` validates and normalises population |
 | Effective | pass | population feeds `populationYieldFactor` (`crop-interventions.ts:92`) |
-| Observable/recoverable | partial | out-of-band warning only; target not surfaced by `get_field_status` |
+| Observable/recoverable | pass | `get_field_status` publishes `targetPlantsPerAcre` and the `establishment` block (`populationFactor`, `seedPopulationBand`); out-of-band values warn |
 | Settled/durable | pass | `targetPlantsPerAcre` persisted on stand (`crop-completion.ts:1119`) |
 | Repeatable/economical | not verified | no run |
 
@@ -36,7 +36,7 @@ horizon 365 days. Runtime: not re-probed.
 
 ## Findings at this stage
 
-- SP-01 (Medium): the persisted target population is not surfaced by `get_field_status`.
-  It is readable through `get_replant_advice` (`stand?.targetPlantsPerAcre`,
-  `observability.ts:2729`), but a plain field status read omits it, so the agent must know to
-  call a second tool to see its own population target. See findings-and-fixes.md.
+- SP-01 (Medium) is **[INVALIDATED]** in the enhancement pass: `get_field_status` now surfaces
+  the persisted target (`observability.ts:640-645`) and the settled `establishment` block with
+  `populationFactor` (`observability.ts:1145-1150` -> `w3-read-tools.ts:84-104`). The stage is
+  fully functional on the observation gate. See findings-and-fixes.md.

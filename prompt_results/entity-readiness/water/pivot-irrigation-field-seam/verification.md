@@ -42,3 +42,25 @@
 - committed-artifact: none.
 - runtime-probed: none.
 - historical: prior ids (SF-01/02/03) re-derived from source before accepting.
+
+## Enhancement pass
+
+Re-verified the three findings against current source (read/grep only; no runtime probe).
+
+- Confirmed: P7-1 (`tools/registry/field-work.ts:500-549`; `engine/water-operations.ts:58-70`,
+  `:600-634`; `tools/registry/water-operations.ts:209-223`), P7-2
+  (`engine/water-operations.ts:610`, `:627`), P7-3
+  (`engine/water-rights.ts:2061-2064` vs `:283-298`).
+- Corrected: none. Invalidated: none.
+- New: NEW-01 - `servicePivot` has no pivot-existence precondition and creates
+  `pivotUniformityPct` on a dryland field for 6,000¢.
+- Fix review: P7-1 valid as written but the two outlets must converge on one authority
+  (charging the free branch, or making the paid branch restore to 95); P7-2 valid; P7-3 valid.
+- Could not re-verify: pivot (machine) NAV - the machinery valuation path was not retraced;
+  seasonal economics remain a runtime quantity.
+
+Queries used: reads of `engine/water-rights.ts`, `engine/water-operations.ts`,
+`engine/variable-irrigation.ts`, `tools/registry/{field-work,water-operations}.ts`;
+grep for `PIVOT_SERVICE_COST_CENTS|PIVOT_SERVICE_GAIN`, `pivotUniformity`, `manage_water`.
+
+Evidence-class summary of the enhancement pass: all re-verified claims are **source-verified**.

@@ -39,3 +39,36 @@
 | Empty without zones | source-verified | zone-observability.ts:575-712 |
 | Single ruleset (no standard) | source-verified | spatial-realism.md:3-5 |
 | Live seeded behaviour | not re-probed | — |
+
+## Enhancement pass
+
+### Re-verified against current source
+
+- `engine/zone-observability.ts:16,39-60,63-80,82-117,130-247,480-533,544-714` (page math, apportionment, guidance, alert construction).
+- `engine/realism/zone-observation.ts` whole file (briefing mapping, wake alerts, quiet-day hint).
+- `buildZoneAlerts` callers: `tools/registry/observability.ts:1507`, `realism/zone-observation.ts:37,63,119`.
+- Sampled paging callers `tools/registry/grid.ts:147-150`, `tools/registry/observe.ts:141-150`.
+- `engine/run-config.ts:80-131` (`SPATIAL_DEFAULTS`, `resolveSpatialConfig`), `engine/state/advanced-systems-state.ts:15` (`RulesetId`), `engine/spatial/grid-tick.ts:326-332` (`gridTickEnabled`), `README.md:13`, `lat.md/spatial-realism.md:3-5`.
+- Withdrawal: `engine/zone-observability.ts:669-694` vs `engine/livestock-cohorts.ts:736-747,1865-1881`; `grep withdrawalUntilDay|withdrawalUntilYearIndex` shows treatment writers only, no clearing.
+
+### Not re-verified
+
+- A byte-identical standard-vs-realism observation comparison (no standard mode exists; no run authorized).
+- A live cursor walk, and the withdrawal alert over a real season (source proof only).
+- Whether `healthStatus` alone can keep the withdrawal alert alive after the fields are cleared - the field-presence test already makes it permanent today.
+
+### Queries used
+
+- `grep buildZoneAlerts\(`, `grep paginate\(|OBS_PAGE_MAX|pagingError`, `grep withdrawalUntilDay|withdrawalUntilYearIndex|healthStatus:`
+- reads: `zone-observability.ts`, `realism/zone-observation.ts`, `livestock-cohorts.ts:730-760,1860-1895`, `registry/grid.ts:138-160`, `registry/observe.ts:130-155`, `run-config.ts:75-131`, `grid-tick.ts:315-344`, `lat.md/spatial-realism.md`, `lat.md/engine-support.md`.
+
+### Evidence-class summary
+
+| Class | Count |
+| --- | --- |
+| source-verified | all enhanced findings (F08-1..3, NEW-01) and stage checks |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | seeded-run behaviour |
+
+Note: `lat.md/spatial-realism.md:5` still describes `gridTickEnabled` as returning false for `standard`; current source (`grid-tick.ts:328-332`) has no ruleset check. Recorded as stale doc wording (outside this report's editable scope).

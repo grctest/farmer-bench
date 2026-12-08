@@ -4,7 +4,7 @@ Persona: a lease-terms tactician playing a full 365-day season through the publi
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Verdict history: original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged.)
 
 - **Technical support:** the lease tool surface is registered and source-traceable end to end (`create_lease`, `settle_negotiated_lease`, `lease_pasture`, `settle_crop_share`, `give_lease_notice`, `terminate_lease`, `get_lease_status`, `request_rent_renegotiation`, `bid_on_land_auction`), and the Night rent/share settlement paths exist. One Medium defect (notice term keying) and two Low defects (misleading `ignoredArgs`, missing current-map docs) remain.
 - **Economic viability:** **not established.** This was a source-only audit. No fixed-seed 365-day dispatcher run was authorized, so persona profitability is not claimed.
@@ -26,6 +26,10 @@ Fixed evidence setup for every claim: seed 42, current ruleset, opening scenario
 Findings: [findings-and-fixes.md](findings-and-fixes.md) — 0 Critical, 0 High, 1 Medium, 2 Low.
 
 Verification and limits: [verification.md](verification.md).
+
+## Enhancement pass
+
+Re-verified source-first on the enhancement pass: 3 findings touched - 2 confirmed, 1 corrected (F-80-1 impact), 0 invalidated, 0 new. F-80-1's stale-notice effect is worse than originally stated: it blocks renewal rather than merely misleading status. No runtime probe was authorized; all claims remain source-verified.
 
 ## Evidence labels
 

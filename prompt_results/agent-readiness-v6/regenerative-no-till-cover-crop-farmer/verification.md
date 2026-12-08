@@ -38,3 +38,35 @@
 ## Fixed setup
 
 Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+**Re-verified (source-verified):**
+
+- R-01: `postingFieldId` returns the structured `posting.fieldId` (`crop-plan.ts:23-27`) and
+  `cropPlanLedgerVariance` filters on it (`:267`); F22-01 does not reproduce.
+- R-02: no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` or
+  `navigation.md` exists directly under `lat.md/` (directory read).
+- R-03: `terminateIntercrop` reads `field.forageKgHa` (`intercropping.ts:455`) but banks
+  `profile.nitrogenCreditKgHa` unconditionally (`:459`); residue uses biomass (`:467`).
+- Stage citations spot-checked against current source: `tillagePolicyFor` (`tillage-policy.ts:68`),
+  `tillageSystemForbids` (`:98`), `tillageStratifiesPhosphorus` (`:122`), `tillagePolicySettlement`
+  (`:144`), `coverCropNitrogenCredit` (`soil.ts:942`), `coverFractionForField` (`soil.ts:1369`),
+  `harvestGradeForCrop` (`crop-quality.ts:2682`), `refinedRotationQualityFactor` (`:640`),
+  `rotationAcceptance` (`field-history.ts:138`), `rotationPenaltyForFieldZone` (`:516`),
+  `settleCropNutrientsAtHarvest` (`crop-nutrients.ts:331`).
+- NEW-01: only `crop-completion-harvest.ts:284`, `:325` writes `posting.fieldId` (via
+  `withPostingFieldId`); `cropPlanLedgerVariance` sums lots by `productId` alone (`crop-plan.ts:276-278`).
+
+**What could not be re-verified:** seed-42 365-day outcomes and dispatcher acceptance; runtime was
+not re-probed (no probe authorized). Economic viability remains not established.
+
+**Queries used:** `grep` for `withPostingFieldId|postingFieldId`, `cropPlanLedgerVariance`,
+`tillagePolicyFor|tillageSystemForbids|tillagePolicySettlement|tillageStratifiesPhosphorus`,
+`coverCropNitrogenCredit|coverFractionForField|nitrateLeachingKgHa`,
+`harvestGradeForCrop|refinedRotationQualityFactor`, `settleCropNutrientsAtHarvest|applyCropNutrientUptake`,
+`rotationPenaltyForFieldZone|rotationAcceptance`; direct reads of `crop-plan.ts:1-60`, `:230-289`,
+`intercropping.ts:1-110`, `:400-529`, `crop-completion-harvest.ts:250-349`.
+
+**Evidence classes:** source-verified for R-01, R-02, R-03 and NEW-01; committed-artifact: none;
+runtime-probed: none; historical: prior F22-01 note (re-derived and not reproduced).

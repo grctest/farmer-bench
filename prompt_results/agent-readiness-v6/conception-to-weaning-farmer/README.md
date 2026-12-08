@@ -31,4 +31,13 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): Low C-01, C-02, C-05.
+See [findings-and-fixes.md](findings-and-fixes.md): Low C-01, C-02, C-05;
+Medium NEW-01 (assisted birth ignores the litter curve).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional** (technical
+partial, economics not established). Re-verified counts: 3 confirmed /
+0 corrected / 0 invalidated / 1 new. Severity counts now 0 Critical / 0 High /
+1 Medium / 3 Low. Stage-5's "valued through NAV" line was corrected: colostrum
+has no NAV valuation.

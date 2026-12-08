@@ -2,7 +2,8 @@
 
 Agentic-readiness audit of FarmBench under the coordination lens: spraying blooming crops beside hives poisons colonies and docks standing, and coordination should change the outcome.
 
-Overall verdict: **Partially functional.**
+Overall verdict: **Partially functional.** (original verdict -> enhanced verdict: Partially
+functional -> Partially functional; one Medium finding added.)
 
 The hazard and the coordination lever are real. Pollinator restrictions block sprays on blooming fields with foraging colonies, drift is a direction-aware refusal, `spray_adjacent` placement raises drift exposure, a persisted beekeeper notice suppresses drift damage and fallout, and notices reduce spray efficacy penalty and contract fee docks. The loop is coarse: the bee-hazard yield factor is a flat boolean rather than responsive to colony count, contract fallout assumes hives are adjacent, and notice protection is field-wide.
 
@@ -24,7 +25,13 @@ Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365
 
 ## Findings summary
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 2, Low 3.
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 3, Low 3.
+
+## Enhancement pass
+
+Re-verified all five original findings against current source (5 confirmed, 0 corrected, 0
+invalidated) and added 1 new finding (NEW-01 Medium: the pollinator gate treats every owned hive as
+adjacent to every field). Runtime not re-probed; all evidence is source-verified.
 
 ## Design docs consulted
 

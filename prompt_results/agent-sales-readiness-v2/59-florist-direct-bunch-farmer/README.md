@@ -5,7 +5,7 @@ caller-price rejection.
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged after re-verification).**
 
 - Technical support: **substantial**. `florist_direct` and `flower_cull` channels exist with bunch
   units and accepted grades, and `sell_direct` enforces grade, capacity, standing, labour and cash.
@@ -14,6 +14,17 @@ caller-price rejection.
 - Economic result: **the real path can pay a standing-scaled premium net of labour**, but the only
   committed 365-day evidence for this prompt is an explicitly marked **priced proxy**, not the
   bunch sale (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1551-1558`).
+
+### Enhancement pass
+
+Counts: **6 confirmed / 1 corrected / 0 invalidated / 1 new** (7 original findings re-derived from
+current source; no runtime probe). F59-01 was downgraded to Medium: the outcome also reads past-due
+bookings, but Night deletes the booking and clears the miss marker after charging the penalty, and
+the sale then overwrites the delivery-standing component with a blended score. NEW-01 records that
+`settle_florist_demand` is a second florist outlet that skips accepted grades, daily capacity,
+bunching labour and standing. `get_market_channels` now exists (`src/farmbench/tools/registry/quotes.ts:274-345`),
+so the Stage 1/7 "no channel read tool" claims were corrected. See [[findings-and-fixes.md]] and
+[[verification.md]].
 
 ## Premise corrections
 

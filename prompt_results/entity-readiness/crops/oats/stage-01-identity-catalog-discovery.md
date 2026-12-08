@@ -9,8 +9,8 @@
 | Exposed | ✔ | source-verified | `get_crop_guide` and `get_field_status` are registered `OrderedToolDefinition`s in `src/farmbench/tools/registry/observability.ts` (guide at ~1633, field status at ~460). |
 | Reachable | ✔ | source-verified | `CROP_IDS` includes `oats` (`src/farmbench/catalog/schemas.ts:48`); catalog loader reads `catalog/data/crops/oats.json`. |
 | Executed | ✔ | source-verified | `findCropDefinition` and `seedPopulationForCrop` operate on the loaded definition; no shadow registration found. |
-| Effective | ◐ | source-verified | Seed conversion uses 32 lb/bu; but the final-planting deadline and nurse profile are not surfaced (O-02, O-03). |
-| Observable & recoverable | ◐ | source-verified | Guide publishes window, stages, seed rates, flags, varieties, specialty programmes and handling profile; `finalPlantingDay` only for sorghum. |
+| Effective | ◐ | source-verified | Seed conversion uses 32 lb/bu; the final-planting deadline is surfaced in `cropGuide`, but the nurse profile is not (O-03). |
+| Observability & recoverable | ◐ | source-verified | Guide publishes window, stages, seed rates, flags, varieties, specialty programmes and handling profile; `finalPlantingDay` is published in `cropGuide` for every crop (`observability.ts:1787`). |
 | Settled & durable | ✔ | source-verified | Catalog is static reference data; no settlement. |
 | Repeatable & economical | ? | not re-probed | No runtime executed. |
 
@@ -34,7 +34,7 @@
 | Food-grade programme | `src/farmbench/engine/specialty-contracts.ts:779` (`food_grade_oats`) | source-verified | Present |
 | `seed-oats` SKU exists | `src/farmbench/catalog/data/products/seed.json:70` | source-verified | Present |
 | Nurse profile `oats_nurse` | `src/farmbench/engine/intercropping.ts:64` | source-verified | Present but not enumerated in guide |
-| Guide publishes final planting day | `src/farmbench/tools/registry/observability.ts` `get_crop_guide` (`catalogCrop.id === 'sorghum'` branch) | source-verified | Only sorghum |
+| Guide publishes final planting day | `src/farmbench/tools/registry/observability.ts` `get_crop_guide` (`cropGuide.finalPlantingDay` at `:1787`, returned at `:1941`) | source-verified | Published for every crop (the `window` object's sorghum-only copy at `:1673-1675` is redundant) |
 
 ## Source-verified specifics
 
@@ -44,5 +44,5 @@
 
 ## Gaps
 
-- **O-02:** `FINAL_PLANTING_DAYS.oats = 120` (`timing-curves.ts:958`) is not exposed by `get_crop_guide`, unlike sorghum.
+- ~~**O-02:** `FINAL_PLANTING_DAYS.oats = 120` (`timing-curves.ts:958`) is not exposed by `get_crop_guide`, unlike sorghum.~~ **Invalidated in the enhancement pass:** `cropGuide.finalPlantingDay` is populated for every crop (`observability.ts:1787`).
 - **O-03:** `oats_nurse` is a generic `IntercropId`; the guide's intercrop text is generic and does not name the available companion profiles.

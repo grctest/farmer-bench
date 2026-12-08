@@ -19,6 +19,12 @@ non-existent enabling tool for outlet work.
   waterway sediment cost is irreversible after a blowout, so the profit lens is asymmetric rather
   than fully settled. Not re-probed.
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+### Enhancement pass
+
+Re-verified against current source: 2 findings confirmed, 1 corrected (F-49-L1: `manage_water` does exist as the livestock water tool; the drainage hint is wrong-domain rather than dangling), 0 invalidated, 1 new (NEW-01, Medium: the drainage status blowout probability uses regional weather without drought suppression, unlike the live per-field roll). No runtime probe; runtime not re-probed.
+
 ## Stage index
 
 | Stage | Document | Verdict |
@@ -40,5 +46,5 @@ non-existent enabling tool for outlet work.
 |---|---|
 | Critical | 0 |
 | High | 1 |
-| Medium | 1 |
+| Medium | 2 (was 1; NEW-01 added) |
 | Low | 1 |

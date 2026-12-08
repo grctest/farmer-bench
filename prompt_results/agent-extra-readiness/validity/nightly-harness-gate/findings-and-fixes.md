@@ -21,6 +21,13 @@ Ranked by severity. Source-verified; no runtime probe executed.
   `horizonsSampled` contains 365.
 - **Negative regression:** with a one-day horizon the harness must not claim year-driver
   coverage (current behaviour); after the fix, a tampered year driver must set `blocked`.
+- **Re-verified:** `scripts/validity-gates.ts:195-201` passes `days: 1` and no
+  `includeYearDrivers`; `src/farmbench/validity/nightly-harness.ts:262` defaults `days` to
+  1, the driver filter is `:310-313` and `horizonsSampled` is `:353`. The V11 verifier
+  shares the scope: `collectVerifiedNightlyEvidence({ engineSampleDays: 7 })`
+  (`src/farmbench/validity/production-verifiers.ts:94`) calls
+  `runReleaseNightlyHarness` (`src/farmbench/validity/evidence.ts:235-250`) without
+  `days` or `includeYearDrivers`. (source-verified)
 
 ---
 
@@ -39,6 +46,9 @@ Ranked by severity. Source-verified; no runtime probe executed.
 - **Positive regression:** an unchanged harness matches the committed baseline and exits 0.
 - **Negative regression:** change one sampled seed and the `artifactCheck.matched === false`
   branch exits 1.
+- **Re-verified:** the release entry (`scripts/release.ts:170-182`) passes no `--check`;
+  the comparison logic is `scripts/validity-gates.ts:213-251`; `--master-seed` defaults to
+  `'nightly'` at `:178`. (source-verified)
 
 ---
 
@@ -54,10 +64,16 @@ Ranked by severity. Source-verified; no runtime probe executed.
   separate `baselinePass` field and make `dist/release.json` consumers check it.
 - **Positive regression:** passing baseline leaves `publishable` true.
 - **Negative regression:** failing baseline yields `publishable: false` and exit 1.
+- **Re-verified:** `publishable` is `scripts/validity-gates.ts:667-668`, the baseline exit
+  is `:687`, and the artifact is written at `:682-685` before that exit. Note the fix
+  feeds two downstream consumers: the release-evidence guard
+  (`scripts/release.ts:303-312`) and `writeReleaseJson` (`scripts/release.ts:460-467`),
+  so a failing baseline would then block both - the intended effect.
+  (source-verified)
 
 ---
 
-## NHG-04 - Low - V11 compares counts, not the seed-set commitment
+## NHG-04 (Low; corrected) - V11 compares counts, not the seed-set commitment
 
 - **Evidence class:** source-verified
 - **File/symbol:** `src/farmbench/validity/gates.ts#evaluateNightly`
@@ -69,3 +85,20 @@ Ranked by severity. Source-verified; no runtime probe executed.
   recomputed value in `evaluateNightly`.
 - **Positive regression:** same seed set passes.
 - **Negative regression:** a changed `masterSeed` changes `seedSetHash` and fails V11.
+- **Correction:** the recomputation also compares `blocked` and `baselinePass`
+  (`src/farmbench/validity/gates.ts:596-599`), not only the two counts. The seed-set gap is
+  real: `seedSetHash` is emitted by the harness
+  (`src/farmbench/validity/nightly-harness.ts:355`) and recorded in the gate scope
+  (`scripts/validity-gates.ts:208`), but it is absent from the V11 evidence shape
+  (`src/farmbench/validity/gates.ts:247-252`) and from `evaluateNightly`.
+  (source-verified)
+
+## Enhancement pass summary
+
+- NHG-01: Confirmed (also applies to the V11 verifier path).
+- NHG-02: Confirmed (no `--check` in the release nightly step).
+- NHG-03: Confirmed (`publishable` excludes the baseline gate; artifact written before exit).
+- NHG-04: Corrected (`evaluateNightly` compares `blocked`/`baselinePass` too; `seedSetHash`
+  remains the gap).
+
+Counts: confirmed 3, corrected 1, invalidated 0, new 0.

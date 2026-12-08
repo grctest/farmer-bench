@@ -31,6 +31,10 @@ Observation exposes counts and health, not the factor or the night temperature.
 See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0,
 High 0, Medium 1, Low 2.
 
+Enhancement pass: 3 confirmed · 0 corrected · 0 invalidated · 0 new. Verdict unchanged
+(**Partially functional**): the band/regime-blindness and the missing chill readout were
+re-verified in current source; only the economics remain unprobed.
+
 ## Evidence setup
 
 Seed 42, current ruleset, "standard diversified farm", horizon 365 days.

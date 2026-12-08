@@ -37,4 +37,4 @@ No observing knob should be left implicit.
 
 ## Verdict
 
-Partially functional. Most knobs are pinned; catalog and calibration are not (F-02-01, F-02-02).
+Partially functional. Most knobs are pinned; catalog and calibration are not (F-02-01; the calibration gap is recorded in stage 2 without a separate finding id).

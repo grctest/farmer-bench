@@ -30,6 +30,12 @@ Implements `stone_picker`, `mechanical_weeder` and `row_hoe` (catalog equipment 
 - **Technical: Partially functional.** Stone load is a real persisted field scalar (bounded 0..3 by `invariants-foundation.ts:60-64`), stone picking is settled in both the zone path (`scheduler/zone-commit.ts:154`) and the completion path (`crop-operations.ts:1922`), and weed passes settle the scalar seedbank and resistance stamps. Gaps: `stone_pick` has no wet/frozen/compaction gate (unlike `mulch`), and the species-level seed-return model (`weedSeedBankEntryAfterControl`) has no live caller.
 - **Economic: Partially functional.** Stone bruise dockage reaches harvest settlement (`crop-completion-harvest.ts:692-708`) and stone strikes post repair plus condition loss (`:267-317`), so stone damage is valued. Weed seedbank persists as one scalar only; the blocking-species weighting never reaches state.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (no material change; the two NEW findings add coverage but do not move the overall class).
+
+Counts: confirmed 3 (F13-1, F13-2, F13-4), corrected 1 (F13-3), invalidated 0, new 2 (NEW-01 acquired fields never get a stone load; NEW-02 zoned commits bypass weed/stone consequences). Runtime not re-probed.
+
 ## Caveats
 
 - No probe was run; multi-season seedbank compounding is source-derived.

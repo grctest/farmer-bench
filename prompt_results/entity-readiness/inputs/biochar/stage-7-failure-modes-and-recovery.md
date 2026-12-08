@@ -20,4 +20,4 @@ All refusals return the original `state` unchanged (`registry/soil-amendments.ts
 
 ## Assessment
 
-Rejections are specific and non-destructive. Insufficient inventory cannot be exercised through the public tool because the inventory path is not wired (BC-01). Stage verdict: **fully functional** for reachable failures; the missing-inventory path is dormant.
+Rejections are specific and non-destructive. Insufficient inventory cannot be exercised through the public tool because the handler never passes `requireInventory` (`registry/soil-amendments.ts:34-39`); inventory that exists is consumed (see BC-01, invalidated as stated, and NEW-01). Stage verdict: **fully functional** for reachable failures; the missing-inventory path is dormant.

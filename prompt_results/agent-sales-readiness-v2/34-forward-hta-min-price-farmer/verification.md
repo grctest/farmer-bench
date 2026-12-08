@@ -35,3 +35,15 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source: fee-band helpers and consumers (`calibrated-finance.ts:37-120`; `marketing-contracts.ts:57-90`, `135-140`), signing and variant persistence (`marketing-contracts.ts:404-700`), HTA lock (`marketing-contracts.ts:706-809`), Night settlement dispatch and moisture gates (`marketing-contracts.ts:1063-1270`), shortfall buyback and scheduled lien (`marketing-contracts.ts:1277-1434`), deferred collection (`marketing-contracts.ts:821-1002`), tool registration and caller-price rejection (`markets.ts:398-625`), `contractPricingType` (`markets.ts:180-184`), the Night caller (`market-system.ts:435`), and the obligation kinds (`finance/obligations-night.ts:52-57`).
+
+Corrected: none among the findings. Invalidated: none. New: NEW-01. A stale stage reference was fixed in `stage-1-2-orientation-and-signing.md`: contract deadlines are in `namedDeadlines` (`observe-alerts.ts:489-553`), not `finance.ts:255-263` (which is now the custom-work sale marker). The `rg deferredPayStorageFeeCents` result (one hit, the definition) and the fee-band reference lists were re-run and reproduced.
+
+Could not be re-verified: any 365-day cash/receivable outcome or dispatcher success path. No dispatcher probe was authorized (runtime not re-probed).
+
+Queries used in this pass: `htaLockFeeCentsPerBu|basisLockFeeCentsPerBu|deferredPayStorageFeeCents|contractFeeBandMenu`, `contract_buyback_lien|buyback_lien|kind: 'contract`, `PAYABLE_SCHEDULED_KINDS`, plus reads of `marketing-contracts.ts`, `calibrated-finance.ts`, `markets.ts`, `market-system.ts`, `obligations-night.ts` and `quotes.ts`.
+
+Evidence-class summary for the pass: source-verified for every material claim; 0 committed-artifact, 0 runtime-probed, 0 historical.

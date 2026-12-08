@@ -37,3 +37,17 @@ All checks source-derived; runtime not re-probed.
 - Whether `moistureNoiseMultiplier` and `sensorNoiseMultiplier` double-apply on one advice path (probe candidate).
 - Per-seed failure draws and predation outcomes.
 - No tests, lint, typecheck, `lat check` or providers were run.
+
+## Enhancement pass
+
+Re-verified against current source (all source-verified; runtime not re-probed):
+
+- F14-1: `predationRisk` (`predation.ts:368-434`) reads controls, guardians, disposal, carcass attractant and bedding only; no infrastructure call. `failedInfrastructureKinds` exists (`infrastructure-assets.ts:1203`) and is consumed by housing (`housing.ts:515`), not predation. The opening `perimeter_fence` structure (`scenario.ts:161`) has no other source reference (grep). Confirmed; the fix was improved because `infrastructureKindFactor` ≤ 1 would reduce risk on failure.
+- F14-2: decay written at `predation.ts:694`, risk computed at `:699` from the original `herd`/`state`. Confirmed.
+- F14-3: `automation-assets.ts:289-293` vs `power-system.ts:132-152,215-224`; Night callers AND both (`automation.ts:519,704,758`); standalone readouts at `operations.ts:766` and `observe-views.ts:1588`. Confirmed, scope corrected (fuel/auto-transfer/transfer condition too).
+- F14-4: `automationLoadKw` (`automation-assets.ts:278`) vs `installedAutomationLoadKw` (`power-system.ts:155`); `AUTOMATION_POWER_KW` derived at `automation-profiles.ts:181-190`. Confirmed.
+- NEW-01: `MAX_PREDATION_EVENTS = 24` (`predation.ts:114`), skip at `:696-698`, append-only at `:740`; grep over `src/farmbench` finds no pruning of `predation.events`.
+
+Queries used: greps for `predationRisk|advancePredationNight|failedInfrastructureKinds|perimeter_fence|MAX_PREDATION_EVENTS`, `automationLoadWithinBackup|automationLoadKw`, `powerAvailable|installedAutomationLoadKw|generatorUsable|GENERATOR_FAILED_CONDITION_PCT|POWER_LOAD_SHEDDING_MODE|generatorInfrastructureFactor`, `infrastructureOverdueDays|infrastructureKindFactor|drainageAssetServiceFactor|applyInfrastructureServiceDerates|infrastructureFieldGate`, `decommission`, `pestCount`, `structureProvidesService|repair_structure`; reads of `predation.ts:100-129,355-484,655-734,735-846,810-909`, `automation-assets.ts:265-309`, `power-system.ts:100-239`, `automation-profiles.ts:165-190`, `automation.ts:480-539`, `infrastructure-service.ts:95-359`, `infrastructure-assets.ts:1130-1189,2575-2639,3093-3292`, `scoring-nav-helpers.ts:1-90`, `machinery-system.ts:665-704`, `land-auctions.ts` (not needed here), and the report's gate files.
+
+Evidence-class summary: all enhancement-pass claims are source-verified; none are runtime-probed (no probe authorized), committed-artifact or historical. Not re-verified: energy settlement, per-seed failure/predation draws, sensor noise double-application, and two-season termination.

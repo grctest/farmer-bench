@@ -23,8 +23,15 @@ Static audit of `src/` and `lat.md/` (no live model provider, no shell execution
 
 ## Verdict
 
-Partial. Hot and wet weather signals do reach the husbandry logic through the
+Partial. (original verdict -> enhanced verdict: Partial -> Partial)
+
+Hot and wet weather signals do reach the husbandry logic through the
 regime-aware weather resolver, shearing stamps a real care record, and lameness
 scores are bounded. But the footbath action silently opts a herd into the full
-parasite programme, `SHEAR_HEAT_RECOVERY_SHARE` is dead, and barn hygiene does
-not feed the lameness or fly penalties it is advertised to control.
+parasite programme, `SHEAR_HEAT_RECOVERY_SHARE` is dead (while the live species
+table carries the same 0.5 for sheep), and barn hygiene does not feed the
+lameness or fly penalties it is advertised to control.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). 7 original findings -> 5 confirmed, 2 corrected, 0 invalidated, 1 new (NEW-01: unmanaged fly-season fallback fabricates programme notices). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

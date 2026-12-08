@@ -25,4 +25,4 @@ Every outlet consumes one sale gate and one food-safety hold; no premium relabel
 re-checked at sale, so bottling early cannot escape a later hold (`food-safety.ts:940-969`). The sale
 gate publishes one code set (`STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, `QUARANTINE_BLOCK`,
 `WITHDRAWAL_BLOCKED`, `TRACEABILITY_INCOMPLETE`, `DEADSTOCK_NOT_SALEABLE`, `CERTIFICATE_REQUIRED`).
-Honey is gated only for `productId === 'honey_extracted'` (see F3).
+Honey is gated only for `productId === 'honey_extracted'`, which is the only hive product id in the catalog (F3 was invalidated in the enhancement pass).

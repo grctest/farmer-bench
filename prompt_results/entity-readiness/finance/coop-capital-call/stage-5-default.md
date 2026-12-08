@@ -2,7 +2,7 @@
 
 **Stage verdict: partially functional.**
 
-`applyCoopCallDefault` writes equity down once, adds a debt key and docks standing once per call id. The debt key is not a ledger liability or NAV input and has no repayment path.
+`applyCoopCallDefault` writes equity down once, adds a debt key and docks standing once per call id. The debt key is not a ledger liability or NAV input. Correction (enhancement pass): a repayment path exists via `pay_coop_call` (`registry/finance.ts:2244-2325`), which settles the current year's marker; the marker is year-scoped, so a default not repaid before rollover is stranded (NEW-01).
 
 ## Evidence matrix
 
@@ -19,9 +19,9 @@
 ## Trace
 
 - Standing: `adjustNeighbourStanding(..., -COOP_CALL_DEFAULT_STANDING_PENALTY)` and `adjustReputation(COUNTERPARTY.coopContract, -penalty)` (`coop-system.ts:263-274`).
-- Debt key reader: only `coopDefaultExposure` and the finance status tool; no scoring or repayment caller (`grep` for `coop_call_default_cents`).
-- Ledger/NAV: write-down hits equity and losses; the recoverable debt is outside the ledger and NAV.
+- Debt key readers: `coopDefaultExposure`, the finance status tool and `pay_coop_call` (`registry/finance.ts:2262`); no scoring caller (`grep` for `coop_call_default_cents`).
+- Ledger/NAV: write-down hits equity and losses; the recoverable debt is outside the ledger and NAV until `pay_coop_call` posts `coop_equity` debit / `cash` credit.
 
 ## Assessment
 
-The write-down is bounded and once-only. The unscored, unpayable debt marker is COOP-04 (Medium).
+The write-down is bounded and once-only. The unscored debt marker is COOP-04 (Medium, corrected: repayable via `pay_coop_call`); its year-scoped key is NEW-01 (Medium).

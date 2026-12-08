@@ -28,4 +28,4 @@ Does `droughtSeverityForState` derive severity from active event state, not a ca
 
 ## Notes
 
-The magnitude comes from persisted event state; a caller-supplied `droughtSeverity` is echoed as ignored at outlet boundaries. Complete.
+The magnitude comes from persisted event state; a caller-supplied `droughtSeverity` is echoed as ignored at outlet boundaries. Complete for declared `drought` events. Enhancement note: a drought *climate regime* yields severity 0 here (`water-rights.ts:307-316` is event-only), so "fully functional" does not extend to regime-only drought; that is the same root cause as F-H1 in `drought-pasture-failure-livestock-farmer`.

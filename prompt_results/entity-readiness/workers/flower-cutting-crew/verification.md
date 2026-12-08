@@ -45,3 +45,26 @@ The prompt states "no flower-cutting specialty and no per-cut crew booking for a
 ## Verdict
 
 Partially functional (technical support). Economic result: not verifiable from source alone.
+
+## Enhancement pass
+
+- **Re-verified (source-verified):**
+  - FCC-01: `registry-work-order-harvest.ts:575-580` (operation `harvest`), `scheduler/index.ts:248`,
+    `:258`, `:344-349`.
+  - FCC-02: `labor.ts:233-271` (employed + PPE + shift cap only; no specialty/skill/`workerAvailable`).
+  - FCC-03: `crop-completion.ts:1595-1648` (cash fallback then lot minted and cut counter advanced).
+  - FCC-04: `labor.ts:272-282` vs Night-only heat/safety `labor-system.ts:254`, `:797-810`.
+  - FCC-05: `workforce.ts:93-123`; `care.ts:22-39`; rejection at `animal-care.ts:377-383`, map read at `:432`.
+  - FCC-06: `capacity.ts:180-193` vs `labor.ts:19-22`.
+- **New:** NEW-01 (Medium) - `flowerCutPostingKey` is `crop:year:cut` without the field, so two fields of
+  the same flower crop at the same cut number share one posting (`labor.ts:210-216`, `:243-245`;
+  `crop-completion.ts:1518-1529`).
+- **Corrected:** none; no original severity changed.
+- **Invalidated:** none.
+- **Could not re-verify:** runtime cut success, heat/injury on a real cut, crew profitability.
+- **Queries used:** grep for `cut_flowers`, `FLOWER_CUT`, and direct reads of `labor.ts`,
+  `labor-system.ts`, `crop-completion.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`,
+  `scheduler/work-orders.ts`, `workforce.ts`, `care.ts`, `animal-care.ts`,
+  `registry-work-order-harvest.ts`.
+- **Evidence-class summary:** source-verified for all re-checks; committed-artifact none;
+  runtime-probed none; historical none relied upon.

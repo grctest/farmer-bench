@@ -6,7 +6,9 @@ Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
 
 ## Verdict
 
-**Pass with caveats.** Seasonal predation is live and consequential: `predationRisk` is a seeded, seasonal, control- and hygiene-adjusted probability that feeds a real nightly kill/injury pass with movement records, the `manage_predation` tool exposes risk, controls, guardians, disposal and paid hygiene rounds, and the `fox_raid` event flag is wired into nightly poultry losses. The gaps are that the agent sees two divergent risk projections (a modelled nightly risk and a past-event band), realised losses are recorded but not attributed in observation, the Night predation pass is owned by the labor system rather than the herd system, and the event cap lets a large herd become effectively immune after 24 events.
+**Pass with caveats -> Pass with caveats.** Seasonal predation is live and consequential: `predationRisk` is a seeded, seasonal, control- and hygiene-adjusted probability that feeds a real nightly kill/injury pass with movement records, the `manage_predation` tool exposes risk, controls, guardians, disposal and paid hygiene rounds, and the `fox_raid` event flag is wired into nightly poultry losses. The gaps are that the agent sees two divergent risk projections (a modelled nightly risk and a past-event band), realised losses are recorded but not attributed in observation, the Night predation pass is owned by the labor system rather than the herd system, and the event cap lets a large herd become effectively immune after 24 events.
+
+Enhancement pass: the observation risk band was re-verified as fixed (it now uses the modelled nightly risk); the residual past-event band is only in `manage_livestock` herd status. Dispositions: 4 confirmed, 1 corrected, 0 invalidated, 4 new (see findings-and-fixes.md). Runtime was not re-probed.
 
 ## Index
 
@@ -27,4 +29,4 @@ Fixed-seed persona (`--seed 1`), public tools only, no live model provider.
 | Critical | 0 |
 | High | 0 |
 | Medium | 2 |
-| Low | 3 |
+| Low | 7 |

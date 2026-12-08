@@ -28,6 +28,17 @@ source-verified for this persona. Runtime was not re-probed.
   `REFUGE_SHORTFALL` at order time and at planting; at ≥ 0.2 → `OK`.
 - **Negative regression:** a programme without a refuge requirement orders the
   same SKU with no refuge args → expect `OK {required:false}` and no notice.
+- **Re-verified:** no `SPECIALTY_PROGRAMME_TERMS` entry's `documents` list contains
+  a refuge id, so `programmeRequiresRefuge` (`input-market.ts:1159-1161`) is always
+  false and `refugeOrderGate` returns `OK {required:false}` (`:1250-1264`)
+  (source-verified).
+- **Improved fix:** adding a refuge document id activates the gate, but
+  `persistedRefugeAcres` (`input-market.ts:1205-1243`) takes the **maximum**
+  refuge acres over every lot, scheduled delivery and field carrying that
+  product id. One compliant lot would then satisfy the gate for all later
+  orders of the same product, so also scope persisted refuge to the order/lot
+  being purchased (or consume it per order) and test that a second order with
+  no refuge is still refused.
 
 ## M-64-3
 
@@ -46,6 +57,10 @@ source-verified for this persona. Runtime was not re-probed.
 - **Positive regression:** plant an approved refuge-requiring crop with no
   persisted refuge → expect `REFUGE_REQUIRED`.
 - **Negative regression:** plant with persisted compliant refuge → succeeds.
+- **Re-verified:** the planting gate is only entered when `refugePolicy=strict`
+  or `refugeRequirementForSeedProduct` is defined (`registry-work-order-planting.ts:1519-1523`),
+  and the strict path still returns `OK` while no programme requires refuge
+  (`input-market.ts:1261-1264`) (source-verified).
 
 ## L-64-1
 
@@ -64,6 +79,12 @@ source-verified for this persona. Runtime was not re-probed.
   but frequency scales to zero.
 - **Negative regression:** with a positive multiplier, more shock definitions
   roll than at 1.
+- **Re-verified:** `catalogSystemOptions` still hard-codes `shocksEnabled = true`
+  and leaves `_runConfig` unused (`systems.ts:75-95`), so the docs' "enabled under
+  `realism_v1` or a positive multiplier" predicate is not what runs
+  (source-verified). Note the prompt's post-remediation note claims M-64-1 is
+  resolved with that predicate; current source contradicts it and the report's
+  Low stands.
 
 ## L-64-2
 
@@ -79,6 +100,10 @@ source-verified for this persona. Runtime was not re-probed.
 - **Positive regression:** two orders that together exceed the cap → second is
   trimmed with `PARTIAL_FILL`/`STOCK_OUT` and a reason naming the holding cap.
 - **Negative regression:** a single order under the cap is unaffected.
+- **Re-verified:** `placeInputOrder` still applies `INPUT_STOCK_CAPS` to one
+  order's availability (`input-market.ts:672-693`; caps at `:274-285`) and
+  `extendedSystems.inputMarket.stock` is read at `:676` but never written anywhere
+  in `src`, so the order-level stock is always the category cap (source-verified).
 
 ## Summary
 
@@ -88,3 +113,13 @@ source-verified for this persona. Runtime was not re-probed.
 | High | 0 |
 | Medium | 2 (M-64-2, M-64-3) |
 | Low | 2 (L-64-1, L-64-2) |
+
+## Enhancement pass summary
+
+- M-64-2: confirmed (Medium) - no programme document list carries a refuge id; fix improved to also scope persisted refuge per order/lot.
+- M-64-3: confirmed (Medium) - planting gate is only entered on strict policy or a signed requirement that cannot exist.
+- L-64-1: confirmed (Low) - `shocksEnabled = true`; `runConfig` unused.
+- L-64-2: confirmed (Low) - cap is order-level only; the persisted stock scalar has no writer.
+- Invalidated: none.
+- New: none.
+- Counts: 4 confirmed / 0 corrected / 0 invalidated / 0 new.

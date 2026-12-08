@@ -36,3 +36,4 @@ Seed → `weatherForRunDay` → `resolveWeatherForDay` → `dailyWeather` → `a
 - The published multiplier values are exactly in source (source-verified).
 - WI-02 remains: an agent can see the resulting resource multiplier only after settlement and cannot see the regime contribution before deciding. The prompt marks this Medium; current source confirms it.
 - The committed regime-ordering test is evidence of intent, not of current pass/fail (not executed).
+- Enhancement correction: the table above cites `applyClimateRegime` for all four wind values, but its heat branch (`weather.ts:1337-1343`) applies no wind multiplier. Heat wind 0.9 exists only in `REGIME_SOLAR_WIND` (2037) and is applied by `applyClimateRegimeState` (1973-1976), which also scales every multiplier by regime severity (1889). See NEW-01 in `findings-and-fixes.md`.

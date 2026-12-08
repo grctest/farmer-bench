@@ -17,6 +17,6 @@ Does `rasterizeOrderCoverage` at `cellM` 1/5/10 cover exactly the worked prefix 
 | Source symbol | `src/farmbench/engine/scheduler/work-orders.ts#rasterizeOrderCoverage` |
 | Evidence class | source-verified |
 
-The mask is a deterministic function of total zone progress: a new zero mask is allocated every advance and each zone fills its column slice up to `progressM = pct/100 * heightM`. Nothing is appended to the previous mask, so committed cells cannot be double-counted. Column slices are disjoint by construction (zones split width), and a headland remainder (`sum(zones) < orderAcres`) leaves trailing columns at zero because `endFrac` is capped by accumulated zone acres.
+The mask is a deterministic function of total zone progress: a new zero mask is allocated every advance and each zone fills its column slice up to `progressM = pct/100 * heightM`. Nothing is appended to the previous mask, so committed cells cannot be double-counted. Column slices are intended to be disjoint (zones split width), but `coverageColumnSlices` floors `c0` while rounding `c1`, so a boundary column can belong to two zones (NEW-01); a headland remainder (`sum(zones) < orderAcres`) leaves trailing columns at zero because `endFrac` is capped by accumulated zone acres.
 
 `coverageGridForOrder` accepts only `cellM` 1, 5 or 10 (`work-orders.ts:930-931`); any other value returns `null` without a note (stage 6, FB-05-03).

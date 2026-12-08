@@ -15,6 +15,14 @@ being a stored accuracy field nobody consults.
 - Economic result: **Not verified**. Cost is 12000 cents and the benefit is a 0.7 noise factor on
   price reads; no fixed-seed run was performed.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
+Counts: confirmed 8 · corrected 0 · invalidated 0 · new 0 (MT-01..MT-08 re-derived from current
+source). MT-02's NAV citation moved to `scoring.ts:234-240`. MT-01/MT-02/MT-04/MT-06 duplicate
+WST-13/WST-14/WST-15 and RG-11/RG-12/RG-14 - fix once in the shared sensor owner.
+
 ## Documents
 
 | File | Stage |

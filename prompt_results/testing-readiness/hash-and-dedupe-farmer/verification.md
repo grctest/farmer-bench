@@ -28,10 +28,44 @@
 | Finding | Evidence class | Confirmed |
 | --- | --- | --- |
 | F-50-1 doc contradiction | source-verified | Yes |
-| F-50-2 non-unique index | source-verified | Yes |
+| F-50-2 non-unique index | source-verified | Yes (scope corrected) |
 | F-50-3 unverified prompt cache | source-verified | Yes |
 | F-50-4 dead cached API | source-verified | Yes |
 
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No runtime probe was authorized or performed.
+
+## Enhancement pass
+
+What was re-verified (all source-verified by direct file reads):
+
+- `src/farmbench/engine/facade.ts:408-449` - `navSnapshot` and `snapshot`
+  (identity-keyed NAV cache), `stateHash` = uncached `canonicalHash`.
+- `src/farmbench/core/canonical.ts:1-160` - cache plumbing, verify flag, dead
+  `canonicalHashCached` (`:72-76`).
+- `src/farmbench/persistence/migrations.ts:192-205` - both dedupe indexes are
+  plain `CREATE INDEX IF NOT EXISTS` (non-unique).
+- `src/farmbench/persistence/snapshot-storage.ts:60-107` - one serialization,
+  `SELECT ... ORDER BY id LIMIT 1` then `INSERT`.
+- `src/farmbench/persistence/run-store.ts:874-995` - snapshot/opening hashes
+  are `sha256HexUtf8(canonicalStringify(...))` on both write and read paths.
+- `src/farmbench/persistence/archive.ts:135-257` - root hash over sorted
+  entries; `verifyRunArchive` rebuilds and compares.
+- `src/farmbench/season/manifests.ts:90-121` - sorted `runId` seal.
+- `src/farmbench/providers/prompt.ts:460-639` - identity-keyed
+  `OBSERVATION_BODY_CACHE`.
+- `lat.md/persistence.md:27-33`, `lat.md/design-decisions.md:31-35`.
+
+Grep/read queries used in this pass: `canonicalHashCached`,
+`canonicalStringifyCached`, `idx_state_snapshot_dedup`, `OBSERVATION_BODY_CACHE`,
+`STATE_HASH_MISMATCH|sha256HexUtf8`, plus reads of the files above. The
+environment's grep is intermittently unreliable, so every result was confirmed
+by a direct read.
+
+What could not be verified: concurrent duplicate-row rejection and replay hash
+equality (both need a live store or sealed run); runtime not re-probed.
+
+Evidence-class summary for this pass: source-verified 4 dispositions;
+committed-artifact 0; runtime-probed 0; historical 0. Dispositions: confirmed 3
+/ corrected 1 / invalidated 0 / new 0.

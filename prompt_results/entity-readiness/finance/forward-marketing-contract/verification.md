@@ -38,3 +38,21 @@
 ## Verdict
 
 **Partially functional.** Technical support is partial; economics not established.
+
+## Enhancement pass
+
+Re-verified against current source (runtime not re-probed; setup unchanged: seed 42, current ruleset, standard diversified farm, 365 days):
+
+- FWD-A1 zero-spot caller price: `engine/marketing-contracts.ts:528-529` - reproduced; scope corrected because `tools/registry/markets.ts:558-564` always passes the catalog base price to the engine.
+- FWD-A2 silent blacklist skip: `marketing-contracts.ts:1073-1077`, `buyer-standing.ts:147-155` - reproduced (`buyerStandingBlock`, bare `continue`).
+- FWD-A3 `get_contract_terms` filter: `tools/registry/quotes.ts:716-721` - reproduced; sibling `get_contract_settlement` filters correctly at `:772-774`.
+- FWD-L1 default pricing: `marketing-contracts.ts:1337-1342`; `timing-curves.ts:1111`, `:1137` - reproduced.
+- FWD-L2 helper attribution: `specialty-contracts.ts:207`; `market-sale-paths.ts:338` - reproduced.
+- FWD-L3 FWD-01/FWD-02: `quotes.ts:723-730`, `:735-744` - still do not reproduce.
+- NEW-01 caller-self-attested capacity: `tools/registry/markets.ts:553`, `:571-573`; `marketing-contracts.ts:440-464`; catalog authority used elsewhere at `tools/registry/logistics.ts:686`.
+
+What could not be re-verified: a seed-42 365-day run and terminal state, contract profitability, and exhaustive enumeration of forward-related outlets (no probe authorized).
+
+Queries used: `grep` for `signForwardContract`, `capacityBu|basePriceCentsPerUnit`, `buyerStandingBlock`, `forwardDefaultOutcome`, `settleDueForwardContracts`; direct reads of `engine/marketing-contracts.ts`, `engine/buyer-standing.ts`, `engine/timing-curves.ts`, `engine/specialty-contracts.ts`, `engine/market-sale-paths.ts`, `engine/market-system.ts:400-459`, `engine/observe-alerts.ts:510-553`, `tools/registry/quotes.ts:700-794`, `tools/registry/markets.ts:500-619`.
+
+Evidence-class summary (enhancement): source-verified - all findings; committed-artifact - none; runtime-probed - none; historical - prompt notes FWD-01..04, rechecked (FWD-01/02 still not reproducible, FWD-04 attribution still stale).

@@ -11,7 +11,7 @@ Goal: `set_worker_schedule`, `setStandingDuty`, `delegate_work_order`, `bindRunn
 | Exposed | Yes | `workforceToolEntries` (`src/farmbench/tools/registry/workforce.ts:33`); `bindRunnableCropWorkOrder` (`src/farmbench/tools/registry-work-order-zones.ts:269`) | source-verified |
 | Reachable | Yes | schedule/duty tools require employed workers; delegation appears once a worker exists (`lat.md/scheduler.md`) | source-visible |
 | Executed | Yes | `setStandingDuty` (`src/farmbench/engine/workforce.ts:302`); scheduler binds operators | source-verified |
-| Effective | Partially | `workerSkillFactor` (`workforce.ts:1127`) scales cut labour (`crop-completion.ts:1602`), but no cutting duty exists | source-verified |
+| Effective | Partially | cut labour is charged at `crop-completion.ts:1601-1603`, but `workerSkillFactor` is **not** applied there (it is used only in the general harvest path, `crop-completion-harvest.ts:1266`), and no cutting duty exists | source-verified |
 | Observable/recoverable | Yes | `reserveHoursForState` (`workforce.ts:864`) holds overhead reserve; `WORK_ORDER_REASSIGNED` notice | source-verified |
 | Settled/durable | Yes | standing duties persisted and validated (`assertStandingDutiesState`) | source-verified |
 | Repeatable/economical | Yes | qualified-hand rotation by interval | source-verified |

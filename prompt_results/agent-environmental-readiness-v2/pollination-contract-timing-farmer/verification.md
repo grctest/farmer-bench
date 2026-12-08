@@ -41,3 +41,27 @@ Low 2.
 The notes name `src/farmbench/engine/phenology.ts#stageForStandGdd`; it exists at
 `src/farmbench/engine/phenology.ts:588` alongside `stageForGdd` (`:465`). The settlement path uses
 `stageForGdd`, not `stageForStandGdd`.
+
+## Enhancement pass
+
+Re-verified the 5 findings against current `src/farmbench`; no runtime, provider, test suite or
+lat CLI was run.
+
+- **Re-verified:** F38-1 (`registry-apiary-contracts.ts:477-489` vs
+  `registry-livestock-bees-actions.ts:130-151,1288-1293`,
+  `registry-apiary-upkeep.ts:119-150`), F38-2 (`registry-apiary-contracts.ts:441-450`,
+  `490-508`; `ledger.ts:63,357-373`; `bees.ts:1650-1676,1739-1756`), F38-3
+  (`registry-apiary-contracts.ts:52-66,188,332-351`), F38-4
+  (`registry-apiary-contracts.ts:89-118`; `bees.ts:1466`; `phenology.ts:465`), F38-5
+  (`bees.ts:1641-1648,1691-1693,1717-1725`).
+- **New:** NEW-01 - `cancel_contract` (`registry-apiary-contracts.ts:265-317`) removes the
+  contract and seams but never reverses the deposit posting made at acceptance (`:490-508`), and
+  the offer/colonies become available again, so accept/cancel is repeatable.
+- **Could not be re-verified:** realised settlement cents and profitability for seed 42, and
+  whether the livestock invariant accepts a booking settlement carrying a deposit - runtime not
+  re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+- **Queries used:** `grep repositionCost|hiveMoveStress|requireStandPlan` in
+  `src/farmbench/tools/livestock`, `grep accountBalanceCents|normalBalance|CHART_OF_ACCOUNTS` in
+  `src/farmbench/engine/ledger.ts`, plus reads of `registry-apiary-contracts.ts`, `bees.ts`,
+  `registry-apiary-upkeep.ts` and `registry-livestock-bees-actions.ts`.
+- **Summary:** confirmed 5, corrected 0, invalidated 0, new 1.

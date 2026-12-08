@@ -8,6 +8,12 @@ Lens: every futures entry uses spot regardless of expiry, so a term structure or
 
 Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime behaviour is **not re-probed**.
 
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
+- Re-verified against current source (no probe): 7 confirmed, 0 corrected, 0 invalidated, 0 new.
+- The Critical mint stands: entry at `futuresQuoteCents` (`registry/markets.ts:1083-1090`) versus exit at the blended `futuresMarkPriceCents` (`markets.ts:664-693`, `registry/markets.ts:1216-1227`).
+
 ## Stage documents
 
 | Stage | Document | Short verdict |

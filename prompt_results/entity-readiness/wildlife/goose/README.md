@@ -16,8 +16,8 @@ observation and the economics of control for this one animal.
 - Technical support: **Partially functional** - profile, seeded pressure, threshold, damage into yield,
   controls, bounded observations, alerts and Night complaints are live and source-verified. High defect:
   `scout_wildlife` can charge cash and report activation while recording nothing. Medium defect: goose
-  seasonal pressure exists on days 151-210 while the damage window closes at day 150, so visible pressure
-  cannot reduce damage there.
+  seasonal pressure exists on days 151-209 (originally written 151-210) while the damage window closes
+  at day 150, so visible pressure cannot reduce damage there.
 - Economic result: **Not established.** Source arithmetic prices controls but no fixed-seed year was run.
 
 ## Files
@@ -32,3 +32,9 @@ observation and the economics of control for this one animal.
 ## Finding counts
 
 Critical 0 | High 1 | Medium 4 | Low 4
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Overall verdict: **Partially functional -> Partially functional** (unchanged). Technical support: Partially functional (unchanged); economic result: Not established (unchanged).
+
+Findings: 6 confirmed / 3 corrected / 0 invalidated / 0 new (9 original). See `findings-and-fixes.md#Enhancement pass summary` and the appended section in `verification.md`.

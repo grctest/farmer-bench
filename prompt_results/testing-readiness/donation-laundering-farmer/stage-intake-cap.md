@@ -7,7 +7,7 @@ authority: `lat.md/community-welfare.md#Food-bank donation outlet`.
 
 | Stage gate | Result | Evidence |
 | --- | --- | --- |
-| Exposed | yes | `donate`, and `get_community` reports `dailyCapUnits`/remaining (`registry/community.ts:350-352`). |
+| Exposed | yes | `donate`, and `get_community` reports `dailyCapUnits`/remaining (`registry/community.ts:481-488` → `engine/community.ts:539-547`). |
 | Reachable | yes | Cap constant `src/farmbench/engine/state/community-state.ts:58` = 1,000. |
 | Executed | yes (source) | Product branch `registry/community.ts:1408-1422`; cash branch converts cents to units and checks `:1509-1526`. |
 | Effective | yes | `quantity > remaining` (product) or `intakeUnits > remaining` (cash) returns `INTAKE_CAPACITY_EXCEEDED`. |

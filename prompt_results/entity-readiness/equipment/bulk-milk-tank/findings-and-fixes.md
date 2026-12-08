@@ -12,6 +12,7 @@ Severity-ranked. Every location is from the current tree; no line was invented. 
 - **Exact fix:** In `deliveredCalibrationDays`, add a capability/id mapping for the tank (e.g. stamp `thermostat` when the machine is `bulk_tank`), or stamp `thermostat` in the `buy_machine` machine literal beside `milkCapacityL`.
 - **Positive regression:** Buy a bulk_tank; assert `calibrationDays.thermostat` equals the purchase ordinal and `bulkTankCoolerCapacityCPerTick` returns full capacity.
 - **Negative regression:** After `CALIBRATION_INTERVAL_DAYS.thermostat` lapses, assert capacity falls to 0.6x until recalibrated.
+- **Re-verified:** `deliveredCalibrationDays` maps only plant/spray/harvest (`machinery.ts:332-347`); the `bulk_tank` row has capability `construct` (`equipment.json:990`); a missing stamp is "never calibrated" (`calibration.ts:317-319`) and the 0.6 factor applies (`dairy-operations.ts:468-477`). Confirmed Medium. (source-verified)
 
 ## BT-02 - Primary observation omits tank fill/headroom
 
@@ -23,17 +24,19 @@ Severity-ranked. Every location is from the current tree; no line was invented. 
 - **Exact fix:** Add `usedL`/`capacityL` (from `bulkTankOccupancyLitres` and `milkCapacityL`) to the dairy quality entries in `buildObservation`, or link the enabling tool in the entry.
 - **Positive regression:** With 1,500 L held, observation reports used 1,500 / capacity 2,000.
 - **Negative regression:** Over-capacity state never reports negative headroom; it clamps at 0 and cites `sell_product`.
+- **Re-verified:** `buildObservation` publishes only `tankTempC` (`observe.ts:303-312, 553-562`); occupancy is read in `registry-livestock.ts:1549`. Confirmed Medium. (source-verified)
 
-## BT-03 - Used tank bypasses the 14-day lead
+## BT-03 (Medium -> Low) - Used tank bypasses the 14-day lead
 
-- **Severity:** Medium (prompt/reality mismatch)
+- **Severity:** Low (was Medium; prompt/reality mismatch)
 - **Location:** `src/farmbench/tools/registry/machinery.ts` line 882 (`const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`)
 - **What the prompt claims:** Acquisition activates the tank only after the 14-day lead.
-- **What the source does:** A used purchase is immediate; only new/leased units wait.
-- **Why it matters:** The entity's advertised lead does not apply to the used path, which changes planning economics for the agent.
-- **Exact fix:** Either document the used-immediate rule in the prompt/tool description, or apply `equipmentLeadTimeDays(equipment)` to used units too.
+- **What the source does:** A used purchase is immediate; only new/leased units wait. This is a documented global used-market rule, not tank-specific: the `buy_machine` description says "used listings deliver immediately" (`machinery.ts:825`) and the same branch serves every equipment row.
+- **Why it matters:** The prompt's lead claim does not hold for the used path; the engine behavior is intentional and consistent.
+- **Exact fix (corrected):** Update the prompt/tool prose to say used units are immediate. Do not apply the lead to used units: that would change every used-machine purchase, not just the tank.
 - **Positive regression:** A used buy stamps `availableDay = today` and `machineDelivered` is true.
 - **Negative regression:** A new buy stamps `availableDay = today + 14` and `machineDelivered` is false before then.
+- **Re-verified:** the used-immediate branch and its tool-description documentation are current (source-verified); re-graded Medium -> Low as prompt drift.
 
 ## BT-04 - Cold exposure has no 6-night annual cap
 
@@ -45,6 +48,7 @@ Severity-ranked. Every location is from the current tree; no line was invented. 
 - **Exact fix:** Stop applying loss once `coldExposureCount >= 6` for the year in `applyMachineColdExposure`.
 - **Positive regression:** On the 7th cold night, condition is unchanged.
 - **Negative regression:** On nights 1-6, condition falls with a per-night loss <= 8%.
+- **Re-verified:** `applyMachineColdExposure` has no six-night guard; loss is attenuated at `machinery-system.ts:2574-2582`. Confirmed Low; shared with the beet and chisel-plow reports (one fix covers all).
 
 ## BT-05 - `storageCapacityAvailable` is not the milk buffer
 
@@ -56,6 +60,7 @@ Severity-ranked. Every location is from the current tree; no line was invented. 
 - **Exact fix:** Update the prompt to name `bulkTankOccupancyLitres`.
 - **Positive regression:** n/a.
 - **Negative regression:** n/a.
+- **Re-verified:** `storageCapacityAvailable` is `max(0, capacity - used)` (`storage-logistics.ts:754-759`); milk occupancy is `bulkTankOccupancyLitres` (`dairy-operations.ts:414-439`). Confirmed Low prompt drift.
 
 ## BT-06 - No per-tick power cost for the cooler
 
@@ -67,6 +72,7 @@ Severity-ranked. Every location is from the current tree; no line was invented. 
 - **Exact fix:** Add a small per-tick utilities debit scaled by cooler capacity in the dairy tick, posted through `postLedgerEntry`.
 - **Positive regression:** A tick with a working cooler posts a utilities expense.
 - **Negative regression:** A laid-up herd with no milk posts nothing.
+- **Re-verified:** no per-tick power debit exists in the tank tick (`livestock-tick.ts:1511-1533`); only `service_cooler` (4,500 c) and `cool_tank` (900 c) post cost. Confirmed Low.
 
 ## BT-07 - Lease return removes an asset but no liability
 
@@ -78,3 +84,40 @@ Severity-ranked. Every location is from the current tree; no line was invented. 
 - **Exact fix:** Correct the prompt wording or add a liability seam if leased capital is to be financed.
 - **Positive regression:** Expiry removes the machine from `machinery.machines`.
 - **Negative regression:** No NAV increase from the removal.
+- **Re-verified:** `repossessExpiredLeases` removes leased machines at expiry and posts a notice only (`machinery-system.ts:1569-1607`); there is no lease liability row. Confirmed Low (wording only).
+
+## New findings (enhancement pass)
+
+## NEW-01 - `calibrate_equipment` re-charges an already-current calibration
+
+- **Severity:** Low
+- **Evidence:** source-verified
+- **File/symbol:** `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` (110-308, stamp at 271-283).
+- **Why it matters:** the handler always re-stamps `calibrationDays[kind]` and consumes worker hours/pay even when `calibrationOverdue` is false. For the tank thermostat (180-day interval) an agent can burn worker pay repeatedly with no benefit, and there is no `ALREADY_CALIBRATED` envelope to explain it.
+- **Fix:** return a non-destructive `ALREADY_CALIBRATED` (with `nextDueDay`) when the interval is current, or price the repeat explicitly.
+- **Positive regression:** a second `calibrate_equipment kind=thermostat` on the same day posts no pay and leaves the stamp unchanged.
+- **Negative regression:** after 180 days the calibration still succeeds and restores the 0.6 factor.
+
+## NEW-02 - No discrete cold-start failure or retry path for the tank
+
+- **Severity:** Low
+- **Evidence:** source-verified
+- **File/symbol:** `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1494-1500), `#machineColdExposureLossPct` (1525-1542); `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (2534-2608).
+- **Why it matters:** `coldStartFailureRisk` only scales overnight condition loss; there is no failed-start event, no `outOfService` stamp and no retry transition. The stage-08 note graded this Medium; it is re-graded Low here because the tank has no engine and the consequence is bounded condition loss, not a stuck asset.
+- **Fix:** either document that cold start for the tank is condition loss only, or add a bounded failed-start envelope with an `enablingTool` retry.
+- **Positive regression:** a freezing night with summer fuel can produce an explicit failed-start code and a retry that succeeds after thaw.
+- **Negative regression:** a laid-up/covered tank takes zero cold loss.
+
+## Enhancement pass summary
+
+- BT-01 - Confirmed (Medium).
+- BT-02 - Confirmed (Medium).
+- BT-03 - Corrected (Medium -> Low): used-immediate is a documented global rule, not a tank defect.
+- BT-04 - Confirmed (Low), shared cold-exposure cap.
+- BT-05 - Confirmed (Low), prompt drift.
+- BT-06 - Confirmed (Low).
+- BT-07 - Confirmed (Low), wording only.
+- NEW-01 - New (Low), repeat calibration re-charges.
+- NEW-02 - New (Low), no discrete cold-start failure/retry.
+- Counts: confirmed 6, corrected 1, invalidated 0, new 2.
+

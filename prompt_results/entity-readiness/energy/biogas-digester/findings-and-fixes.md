@@ -24,6 +24,8 @@ Source-verified unless noted. No runtime confirmation.
 
 **Negative regression scenario:** After a year of structure wear the helper and `computeNav` move by the same additional write-down.
 
+Re-verified: `digesterNavDeltaCents` at `diversified-enterprises.ts:927-933`; only callers are `:981`, `:1080` and `observe-views.ts:1268`; `computeNav` (`scoring.ts:777-783`) prices the structure via `collectRawSums` (`:584-590`) and the payable via `outstandingObligationsCents` (`:1274-1304`) (source-verified).
+
 ---
 
 ## BG-02
@@ -133,3 +135,47 @@ Source-verified unless noted. No runtime confirmation.
 **Positive regression scenario:** During an outage, a second build returns `ALREADY_BUILT`.
 
 **Negative regression scenario:** A first build during an outage still returns `PRECONDITION_FAILED` with recovery tools.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01
+
+**Title:** `retire_enterprise` can leave the digester's decommission payable on the books with no digester and no owner or notice.
+
+**Severity:** Medium.
+
+**Evidence class:** source-verified.
+
+**Exact location:** `src/farmbench/tools/registry/diversification.ts:773-865` (digester retirement branch); payable pool read at `:789-795`; cash cap `:796-799`; structure/digester removal `:840-855`; disclosed remainder `:863`. NAV keeps the payable through `src/farmbench/engine/scoring.ts:1274-1304` (`outstandingObligationsCents` includes `accounts_payable`).
+
+**What the prompt/code claims:** Divesting an enterprise should remove its assets and records; the decommission liability is the digester's own obligation.
+
+**What current source actually does:** On retirement the tool computes `payableCents = min(digester liability, entire accounts_payable balance)` and `cashPaidCents = min(payableCents, cash)`, pays only that much, then removes the digester record and the structure unconditionally. With little cash the remainder stays in the pooled `accounts_payable` account after its asset is gone; `unpaidDecommissionCents` is returned once but nothing attributes, alerts or later discharges the balance. Because the payable account is pooled, the payment can also consume another liability's balance while the digester's own share is marked settled.
+
+**Why it matters:** NAV stays permanently reduced by a liability whose asset was divested, and a later reader cannot tell which enterprise owns the remaining payable. It is the digester instance of the energy-decommission lifecycle root cause (`_synthesis/02-cross-report-conflicts.md` §2, `_synthesis/04-root-causes-and-themes.md` RC9).
+
+**Exact fix:** Discharge the digester's payable exactly (debit `accounts_payable` by the digester's own liability and credit cash up to cash, posting any shortfall to a named payable such as `decommission_payable:<assetId>`), or refuse retirement until cash covers it, and raise an observation while an orphan balance exists. This must be fixed once in the shared energy-lifecycle owner, not separately per entity.
+
+**Positive regression scenario:** Retiring a digester with zero cash leaves no digester, and the leftover is a named, observable decommission payable (or retirement is refused with an enabling tool), not an anonymous pooled balance.
+
+**Negative regression scenario:** Retiring a fully funded digester posts proceeds, clears exactly its own payable and leaves other payables untouched.
+
+---
+
+## Enhancement pass summary
+
+Re-derived against the current tree with read/grep only (no runtime probe; see `verification.md`).
+
+| ID | Severity | Disposition | Basis |
+|---|---|---|---|
+| BG-01 | Medium | Confirmed | `diversified-enterprises.ts:927-933`; no `computeNav` caller; NAV arithmetic -1,000,000 |
+| BG-02 | Medium | Confirmed | `settleBiogasRevenue` sole caller `tools/registry/diversification.ts:358`; no Night caller or deadline alert |
+| BG-03 | Low | Confirmed | `diversification.ts:372-376` publishes gross 1,000,000 as both `revenueCents` and `flatCashCents` |
+| BG-04 | Low | Confirmed | `observe-views.ts:1268` gates on the constant `digesterNavDeltaCents() > 0` |
+| BG-05 | Low | Confirmed | `diversified-enterprises.ts:973` sums all `herd.head`; `:1110` does not re-gate |
+| BG-06 | Low | Confirmed | `diversified-enterprises.ts:986` power check precedes `:997-1000` already-built check |
+| NEW-01 | Medium | New | orphaned payable after `retire_enterprise` (`diversification.ts:773-865`) |
+
+Counts: 6 confirmed / 0 corrected / 0 invalidated / 1 new. Fix review: BG-01's fix must keep the published 1.2/0.6/0.1 constants as the single basis (it feeds `energyNavDeltaCentsPerAcre` too); BG-05's species filter must not break the declared flat-contract decision; NEW-01 collides with the solar/wind retirement fixes and should be resolved by the single energy-lifecycle owner.

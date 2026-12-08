@@ -43,6 +43,33 @@
 | runtime-probed | 0 |
 | historical | used only to compare prompt notes, never as current status |
 
+## Enhancement pass
+
+Re-verified all nine findings against current source (no bash, no harness, no lat CLI;
+runtime not re-probed).
+
+- **Re-verified in source:** G-01 (`power-system.ts:98-99,456-500`;
+  `registry/infrastructure.ts:178-185`; `automation-assets.ts:231-237`;
+  `automation-profiles.ts:148-152`; `infrastructure-service.ts:93`), G-02
+  (`infrastructure-service.ts:103-115`), G-03 (`power-system.ts:120-152,215-224`), G-04
+  (`structure-wear-night.ts:24-52`), G-05 (`infrastructure-assets.ts:902-913,3108,3123-3130`),
+  G-06 (`registry/infrastructure.ts:370-415`; `observe-views.ts:1873-1881`), G-07
+  (`power-system.ts:198-211`; `run-config.ts:311-316`), G-08
+  (`infrastructure-assets.ts:122,125`), G-09 (`infrastructure-assets.ts:3134-3146,3163-3225`).
+- **Could not be re-verified:** dispatcher success, 365-day terminal state, second-cycle
+  repeatability, generator economics and live outage/fuel endurance (unchanged; no probe
+  authorized).
+- **Queries used:** Grep for `installGenerator`, `generatorInfrastructureFactor`,
+  `infrastructureOverdueFactor|infrastructureOverdueDays`, `powerAvailabilityBucketEnabled`,
+  `applyPowerAvailabilityBucket`, `infrastructureServiceFactor`; direct reads of
+  `power-system.ts`, `structure-wear-night.ts`, `infrastructure-assets.ts`,
+  `infrastructure-service.ts`, `registry/infrastructure.ts`, `run-config.ts`,
+  `automation-assets.ts`, `automation-profiles.ts`, `observe-views.ts`.
+- **Evidence-class summary:** source-verified 9; committed-artifact 0; runtime-probed 0;
+  historical 0. Dispositions: confirmed 9, corrected 0, invalidated 0, new 0.
+- **Cross-report collision:** G-02 and gate F-03 are the same `infrastructureOverdueDays`
+  defect; fix the shared helper once.
+
 ## Caveats on prompt premises
 
 - `get_infrastructure_status` does **not** expose generator fuel (G-06).

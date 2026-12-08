@@ -28,3 +28,20 @@
 
 ## Evidence summary
 All findings are source-verified with file:line. The ordering and timing observations follow from `runTick` setting `completedClock` to the pre-advance clock and from the literal call order in `createSchedulerSystem`; they do not depend on runtime state.
+
+## Enhancement pass
+
+What was re-verified (all source-verified; runtime **not re-probed**):
+
+- FB-08-01: `get_automation_status` still omits `state.automation.rules` (`tools/registry/operations.ts:736-777`). The observation view moved to `engine/observe-views.ts:1586-1588` (the old `observe.ts:1401-1405` citation is stale). `get_power_status` now publishes `lastAutomationNight` (`operations.ts:877-878`); `set_automation` echoes the written rule (`operations.ts:491`).
+- FB-08-02: `lat.md/scheduler.md:61` (rules first) still contradicts `:80` ("after the scheduler pass"); code order is `scheduler/index.ts:2100-2133`.
+- FB-08-03: `automation.ts:682-739` still routes non-irrigation kinds through a bound asset with `no_execution_seam` only when none is serviced.
+- FB-08-04: `tick.ts:98-105` still captures `completedClock` before `advancePhase`; the scheduler gates on `completedClock.phase === 'night'` (`scheduler/index.ts:2100-2107`).
+- FB-08-05 (corrected): the write also requires `next.extendedSystems?.power !== undefined` (`automation.ts:798-810`).
+- NEW-01: `set_automation`'s description lists five kinds (`operations.ts:366`) while `AUTOMATION_RULE_KINDS` has six (`advanced-systems-state.ts:371-378`).
+
+What could not be verified: whether a registered rule fires on a given Night in a 365-day run and changes a downstream decision; capital payback; a real generator outage. No dispatcher probe was authorized.
+
+Queries used: `runNightAutomations|lastAutomationNight`; `AUTOMATION_RULE_KINDS|AutomationRuleState`; `automation` over `observe*.ts`; `get_automation_status|set_automation` over `tools/registry/operations.ts`; direct reads of `tick.ts`, `scheduler/index.ts:2070-2330`, `automation.ts:485-812`, `lat.md/scheduler.md`.
+
+Evidence-class summary: 5 original findings and 1 new finding are source-verified; none are runtime-probed or committed-artifact.

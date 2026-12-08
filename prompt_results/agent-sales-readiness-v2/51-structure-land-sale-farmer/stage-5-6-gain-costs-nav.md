@@ -27,8 +27,10 @@ through a tool?
 | NAV basis | returns `fullResaleValueCents` (full-condition) when stamped (`scoring.ts:277-283`) | source-verified |
 | Realizable? | yes, via `sell_structure` (`structures.ts:137`) | source-verified |
 | Sale gross basis | condition-scaled `structureResaleValueAtCondition` (`structures.ts:122-129`) | source-verified |
-| Basis mismatch? | **Yes** when condition < 100: NAV full vs sale condition-scaled (finding LS-2) | source-verified |
+| Basis mismatch? | **No in holding NAV**: `environmentalQuality` subtracts the full-to-resale write-down at par (`scoring.ts:286-299,320,371,645,700-722`), so the effective structures contribution is `resaleValueCents`; forced basis double-counts it (NEW-02) | source-verified |
 
-**Result: realizable but mispriced.** Structure value can leave the NAV bucket
-through a tool, but a worn structure is carried at full-condition value while
-the sale only realizes condition-scaled value minus commission/transport.
+**Result: realizable and consistently priced in holding NAV.** Structure value
+can leave the NAV bucket through a tool, and the condition write-down is netted
+through the environmental-quality bucket, so holding NAV matches the sale gross
+basis. Only the normal commission/transport friction remains, plus the forced-
+basis double write-down (NEW-02).

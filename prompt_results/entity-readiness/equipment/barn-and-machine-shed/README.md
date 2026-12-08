@@ -7,7 +7,8 @@ run.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** Original verdict -> enhanced verdict: **Partially functional ->
+Partially functional** (unchanged; no new Critical/High evidence).
 
 - **Technical support: Partially functional.** Housing capacity, the 20-head failed-barn
   loss, shed lay-up with square-footage limits, the 40% storm cap, the 15% flood exposure,
@@ -19,6 +20,10 @@ run.
 Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days.
 Runtime behaviour **not re-probed**.
 
+**Enhancement pass:** all four original findings re-derived from current source and confirmed;
+two new Low findings added (two failed barns collapse to one 20-head loss; a storm clears paid
+flood protection). Counts: 4 confirmed / 0 corrected / 0 invalidated / 2 new. No verdict change.
+
 ## Files
 
 - [stage-01-04-identity-capability-conditions-settings.md](stage-01-04-identity-capability-conditions-settings.md)
@@ -29,4 +34,4 @@ Runtime behaviour **not re-probed**.
 
 ## Finding counts
 
-Critical 0 · High 0 · Medium 2 · Low 2.
+Critical 0 · High 0 · Medium 2 · Low 4 (after the enhancement pass).

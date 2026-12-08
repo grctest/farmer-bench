@@ -1,7 +1,9 @@
 # IPM threshold-scout farmer - agentic readiness audit
 
-Overall verdict: **Partially functional** (technical support mostly present; the
-mode-blind resistance gate undermines the persona's rotation edge).
+Overall verdict: **Partially functional -> Partially functional** (unchanged by
+the enhancement pass: the mode-blind resistance gate still stands, and a new
+Medium hidden-state defect was added). Technical support is mostly present; the
+mode-blind resistance gate undermines the persona's rotation edge.
 
 - Technical result: threshold scouting, pest-profile selection, spray booking,
   label gates, beneficial releases and settlement are all registered and wired
@@ -16,6 +18,12 @@ CLI not run).
 
 Evidence labels used: **source-verified** (file:line), **committed-artifact**,
 **runtime-probed**, **historical**. Nothing here is runtime-probed.
+
+## Enhancement pass
+
+Re-verified against current source: 5 original findings -> 4 confirmed, 1
+corrected (F-40-1 scope), 0 invalidated; 1 new finding (NEW-01, Medium: stale
+persisted `infectionPressure`). Verdict unchanged.
 
 ## Stage index
 

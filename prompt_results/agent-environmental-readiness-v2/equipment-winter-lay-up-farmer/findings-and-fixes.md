@@ -19,6 +19,13 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   `LAY_UP_DEFERRED` notice instead of a negative balance.
 - **Negative regression:** a machine explicitly requested for lay-up with sufficient cash is stored once and not
   charged twice.
+- **Re-verified:** `src/farmbench/engine/machinery-system.ts:2404-2474` (source-verified): `const automatic = true`
+  (`:2405`), the post is unconditional (`:2457-2474`), and `applyEffects` posts without a funds check
+  (`src/farmbench/engine/effects.ts:126-141`) while the summary invariant only requires ledger cash to equal
+  `finance.cashCents` and be a safe integer (`src/farmbench/engine/state/invariants.ts:210-215`). The 17,000c
+  round trip is a floor, not the worst case: `unlay_machine` clears every lay-up stamp
+  (`src/farmbench/tools/registry/machinery-logistics.ts:1699-1717`), so the next freezing Night lays the machine
+  up again for another 8,500c. Severity stays High.
 
 ## F2 — [Medium] `automatic = true` makes the requested/not-requested branch dead code
 
@@ -31,6 +38,7 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   the dead branch and the unused `layUpRequested` reads.
 - **Positive regression:** with policy "manual", no machine is stored without a request and `NOT_REQUESTED` is emitted.
 - **Negative regression:** with policy "auto", behaviour is unchanged.
+- **Re-verified:** `src/farmbench/engine/machinery-system.ts:2405`, `:2408-2421`, `:2425` (source-verified): the literal always selects the first arm, and both the tool (`src/farmbench/tools/registry/machinery-logistics.ts:1537`) and the Night path (`machinery-system.ts:2482`) clear `layUpRequested`.
 
 ## F3 — [Medium] `applyMachineLayUp` is not exported
 
@@ -41,6 +49,7 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 - **Exact fix:** export it (and the cold-exposure pass) from the machinery system module for direct testing.
 - **Positive regression:** a unit test calls `applyMachineLayUp` on a small state and asserts one post per machine.
 - **Negative regression:** no production caller changes.
+- **Re-verified:** `src/farmbench/engine/machinery-system.ts:2404` (source-verified): `applyMachineLayUp` is a module-private function; `applyMachineColdExposure` (`:2534`) is private too.
 
 ## F4 — [Medium] Shed capacity is 15 implements; overflow is silently left exposed
 
@@ -54,8 +63,9 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   machines rather than silently exposing extras.
 - **Positive regression:** with 20 machines and 2 sheds, all 20 are covered or explicitly queued.
 - **Negative regression:** a failed shed no longer protects any machine (`layUpCoverActive`).
+- **Re-verified:** `src/farmbench/engine/machinery-system.ts:2389-2402` (source-verified): only `machine_shed` is considered and the check is `occupied * SHED_SQ_FT_PER_IMPLEMENT < shed.capacity`; `SHED_SQ_FT_PER_IMPLEMENT = 200` (`src/farmbench/engine/infrastructure-assets.ts:148`) and the opening shed holds 3,000 sq ft (`src/farmbench/engine/scenario.ts:129-135`). The tool path (`src/farmbench/tools/registry/machinery-logistics.ts:1362-1388`) has the same single-shed restriction.
 
-## F5 — [Medium] Cold-exposure damage is capped and decays, weakening neglect
+## F5 (Medium, corrected) — Cold-exposure damage is capped and decays, weakening neglect
 
 - **Evidence class:** source-verified.
 - **File/symbol:** `src/farmbench/engine/machinery.ts:1525-1542`;
@@ -66,6 +76,9 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   probability; otherwise document the cap as intentional.
 - **Positive regression:** 20 freezing nights leave a machine materially worse than 3.
 - **Negative regression:** a covered machine still loses nothing.
+- **Re-verified:** `src/farmbench/engine/machinery.ts:1525-1542` and `src/farmbench/engine/machinery-system.ts:2574-2582` (source-verified).
+- **Correction:** the 8-point cap only binds a summer-fuel machine: the base loss is `min(8, severity * (4 + risk*16))`, so winter diesel (risk 0) tops out at 4 points per night (`machinery.ts:1537-1541`). The decay floor of 0.1 and the yearly reset of `coldExposureCount` (`machinery-system.ts:2574-2577`) are the real weakening; severity stays Medium.
+- **Fix assessment:** Valid as written; prefer the "document the cap as intentional" branch unless neglect escalation is a product decision, because removing the floor also changes the laid-up-vs-exposed counterfactual (`src/farmbench/runner/lifecycle-drivers-environmental.ts:2005-2014`).
 
 ## F6 — [Low] No lay-up deadline or cover state in `get_machinery_status`
 
@@ -76,8 +89,9 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 - **Exact fix:** add `daysUntilFreeze` and `layUpCoverActive` to the machine status row.
 - **Positive regression:** status shows the countdown before the freeze.
 - **Negative regression:** none.
+- **Re-verified:** `src/farmbench/tools/registry/machinery.ts:763-766`, `:738-740` (source-verified): status exposes `laidUp`, `layUpYearIndex`, `layUpDay`, `sprayerLayUp`, `freezing` and `freezingBasis`, but not `layUpThroughYearIndex`, cover-active, or `daysUntilFreeze` (`daysUntilFreezingSeason` appears only in the lay-up tool's preview/result, `src/farmbench/tools/registry/machinery-logistics.ts:1508`, `:1611`).
 
-## F7 — [Low] Prompt "new symbols" are unrelated to lay-up
+## F7 (Low, corrected) — Prompt "new symbols" are only partly unrelated to lay-up
 
 - **Evidence class:** source-verified.
 - **File/symbol:** `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`;
@@ -88,3 +102,31 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   (`applyMachineLayUp`, `layUpCoverActive`, `unlay_machine`).
 - **Positive regression:** the cited inventory resolves to lay-up code.
 - **Negative regression:** none.
+- **Correction:** `src/farmbench/engine/machinery.ts:181` (`COLD_WEAR_MULTIPLIER = 4`) is directly cold-season relevant - it multiplies machinery wear in freezing weather at `src/farmbench/engine/machinery-system.ts:450` - so only `sellAutomationAsset` and `workWindowGateForOrder` are unrelated to this lens. Severity stays Low (prompt-inventory accuracy, not a mechanic defect).
+
+## New findings (enhancement pass)
+
+## NEW-01 - `lay_up_machine` ignores through-year cover and can charge twice
+
+- Severity: Low
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/tools/registry/machinery-logistics.ts:1426-1435`; contrast `src/farmbench/engine/machinery-system.ts:2351-2361`
+- Why: the tool's `ALREADY_LAID_UP` guard only compares `layUpYearIndex === clock.yearIndex`, while protection (and the Night pass's skip) also honours `layUpThroughYearIndex >= yearIndex`. A machine laid up in December is still protected in January of the next year, but the tool will accept a second lay-up and post another 8,500c even though cover is already active.
+- Exact fix: Gate the tool (and its dry-run) on `layUpProtectionActive` rather than the single-year stamp, returning the existing `ALREADY_LAID_UP` code with the through-year index.
+- Regression scenario (positive): calling `lay_up_machine` in January on a machine laid up in December returns `ALREADY_LAID_UP` with no ledger entry.
+- Regression scenario (negative): after `unlay_machine` (which clears the stamps) the same machine can be laid up and charged once.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| F1 | High | Confirmed (round trip is a floor) |
+| F2 | Medium | Confirmed |
+| F3 | Medium | Confirmed |
+| F4 | Medium | Confirmed |
+| F5 | Medium | Corrected (cap binds only summer fuel) |
+| F6 | Low | Confirmed |
+| F7 | Low | Corrected (COLD_WEAR_MULTIPLIER is cold-relevant) |
+| NEW-01 | Low | New - through-year cover not honoured by the lay-up tool |
+
+Counts: confirmed 5, corrected 2, invalidated 0, new 1. Overall verdict unchanged: Partially functional.

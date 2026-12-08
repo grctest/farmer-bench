@@ -31,6 +31,8 @@ transport readiness, and verify the buyer-standard flag and premium share one pe
 ## Notes
 
 Within one herd the buyer-standard flag and premium are derived from the same score, satisfying the
-intent. Across the farm, `farmMeetsWelfareStandard` uses a head-weighted farm average
-(`livestock-welfare.ts:265-288`) while sale-outlet premiums use the individual herd score - the two
-aggregations can disagree (WP-50-D). Orientation itself is fully functional.
+intent. Across the farm, `farmMeetsWelfareStandard` requires every herd to clear the minimum
+(`belowStandardCount === 0`, `livestock-welfare.ts:280-288`; the head-weighted average is reported
+but not used by the flag) while sale-outlet premiums use the individual herd score - the flag can
+fail because of one herd even though another herd earns its own premium (WP-50-D, corrected in the
+enhancement pass). Orientation itself is fully functional.

@@ -50,3 +50,19 @@
 | 3 Lay response | source-verified |
 | 4 Night write | source-verified |
 | 5 Profit | not verifiable; no runtime probe |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no test chain, no lat CLI):
+
+- `ENV75-M1` - confirmed: `src/farmbench/engine/poultry.ts:406-425` returns `costCents: 0` and posts no ledger entry; `src/farmbench/tools/registry/poultry.ts:196-216` adds no charge. The 8-18 bound is also enforced by `src/farmbench/engine/state/invariants-livestock.ts:272-273`.
+- `ENV75-M2` - corrected scope: `findIndex` first-batch targeting at `poultry.ts:413-420` (and `:439` for molt) is still live; the registry `status` route now lists every batch (`registry/poultry.ts:239-251`), so only `poultryFlockObservation` (`poultry.ts:831-834`) has the single-batch read limit.
+- `ENV75-M3` - confirmed: shell quality is written only at `poultry.ts:163,370,451,678` and consumed by `:477` and `species-husbandry.ts:98-106`; no feed/health input.
+- `ENV75-L1` - corrected: status now lists all batches but publishes `layerLayMultiplier(batch)` without the clock and without the molt override (`registry/poultry.ts:249` vs `poultry.ts:466-478,507-535`); `poultryFlockObservation` still omits the age factor.
+- `ENV75-L2` - confirmed: `advanceLayerProgramNight` (`poultry.ts:636-720`) mints no egg lot; `collect_eggs` writes the deterministic lot (`species-husbandry.ts:346-444`).
+
+Could not be verified: any fixed-seed maintained-versus-short-day revenue or NAV delta (runtime not re-probed under the audit brief).
+
+Grep queries used: `setLayerLightProgram|layerLayMultiplier|STIMULATORY_LIGHT_HOURS|advanceLayerProgramNight|layerAgeFactor|startForcedMolt|poultryFlockObservation|MAX_POULTRY_BATCHES|shellQualityPct`, `eggChoreGrade|collect_eggs|EGG-CHORE`, `LAY_LIGHT_HOURS_MIN|LAY_LIGHT_HOURS_MAX|MOLT_COST_CENTS|MOLT_RECOVERY_DAYS|PULLET_REARING_DAYS`, `layerProductionFactor|dailyProductUnitsPerHead` (all scoped to `src/farmbench`).
+
+Evidence class: all enhancement claims source-verified; runtime-probed: none.

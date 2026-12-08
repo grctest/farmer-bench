@@ -7,7 +7,7 @@ Can assisted, failed, repeated and omitted protocols be compared through concept
 | Gate | Result | Evidence |
 |---|---|---|
 | Exposed | Pass | Protocol costs/efficacy are published (`src/farmbench/engine/advanced-reproduction.ts:52-80`). |
-| Reachable | Pass | All levers reachable except schema aliases (AR-01). |
+| Reachable | Pass | All levers reachable in the fallback schema surface (AR-01 invalidated). |
 | Executed | Pass | Fees post; conceptions set breeding. |
 | Effective | Pass (mechanism) | Successful timed AI and transfers enter the same calving path. |
 | Observable/recoverable | Pass | Status and alerts. |

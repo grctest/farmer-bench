@@ -27,7 +27,8 @@ legible. Runtime not re-probed; source-verified.
   UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED →
   LIMIT_REACHED`.
 - **Engine mutation:** a Night-phase mutating call is rejected before any
-  handler runs (`PHASE_NOT_ALLOWED`); read-only calls and dry-runs stay callable.
+  handler runs (`PHASE_NOT_ALLOWED`); read-only calls and phase-advance tools
+  stay callable, while dry-run previews of mutating tools do not (see NEW-01).
 - **Scheduler/Night caller:** n/a.
 - **Persisted state/invariants:** `session.failureCounts` and
   `session.lockedCalls` hold the 3-strike lock; `session.idempotency` clears at
@@ -41,7 +42,12 @@ legible. Runtime not re-probed; source-verified.
 
 ## Notes
 
-- `maxRoundsForPhase` returns `PHASE_WINDOWS[phase].maxRounds`, so a phase with
-  zero rounds rejects immediately while still allowing phase-advance tools.
+- `maxRoundsForPhase` returns `PHASE_WINDOWS[phase].maxRounds`. At Night
+  `maxRounds` is 0 (`engine/clock.ts:42-48`), and the round-budget guard is
+  conditioned on `maxRounds > 0` (`dispatcher.ts:1006-1008`), so the Night
+  rejection comes from the non-interactive phase gate
+  (`dispatcher.ts:1153-1173`), not from `ROUND_BUDGET_EXHAUSTED`.
 - `lockedUntilPhase` is the literal `'next phase'`; the real clearing phase is
-  `clearingPhase` in the same payload (see finding DPF-01).
+  `clearingPhase` in the same payload (see finding DPF-01). `lat.md/tools.md:31`
+  promises only that the lock clears at the next phase, so this is a
+  legibility/redundancy issue rather than a contract violation.

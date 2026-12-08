@@ -24,6 +24,6 @@ Do credits actually get clawed back and expired, with live callers? `ecosystemPe
 
 ## Notes
 
-Both helpers have live callers, so the clawback/expiry loop is not paper-only. Clawback only triggers when a verified record declares `permanenceYears` and `yearsHeld` is below it (`:793`); a record without that field yields zero clawback even on cancellation. The one-year short option (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS`) can therefore settle without ever facing a permanence breach (Low, FB55-L2).
+Both helpers have live callers, so the clawback/expiry loop is not paper-only. Clawback only triggers when `yearsHeld` is below the record's `permanenceYears` (`:793`); enrollment stamps that field as `min(catalog permanence, contractYears)` (`:188`), so the one-year short option (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS`) carries `permanenceYears = 1` and term-end expiry pays it without any permanence check (Low, FB55-L2; corrected in the enhancement pass).
 
-The settlement once-guard is typed (`settledYearIndex`/`settledDay`), not a free-text note marker; the prompt-note claim of a note-marker settlement key is not confirmed in current code.
+The expiry auto-settlement once-guard is typed (`settledYearIndex`/`settledDay`, `:725-727`), but the manual `settle_ecosystem_credits` path marks settlement only with the free-text `note: 'credits settled'` (`src/farmbench/tools/registry/advanced-systems.ts:1807`, `:1845`), which `ecosystemCreditsSettled` and `financial-lifecycle.ts:249` also read (NEW-02, Low).

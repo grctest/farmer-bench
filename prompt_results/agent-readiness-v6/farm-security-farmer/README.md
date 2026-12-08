@@ -6,7 +6,13 @@ theft losses fall. Source-first from `src/farmbench`.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** -> **Partially functional** (unchanged by the enhancement pass).
+
+### Enhancement pass
+
+All five findings re-verified against current source: S1 (`transfers-night.ts:179` + `farm-security.ts:498-500`), S2 (`SECURITY_CONTROLS:22-51`, `installSecurityControl:210-216`), S3 (`securityStatusView:527-548`, `openAlarms:542`), S4 (`powerAvailable` is farm-wide, `power-system.ts:215-224`), S5 (`conditionPct` written only at install, `farm-security.ts:227`). The carried F4 alarm-cap fix is confirmed (`raiseSecurityAlarm:323-333`). No new findings.
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 0 new.
 
 - Technical support: installation, alarm raising/investigation and the
   theft-loss settlement (with uncovered obligation) are live. But patrols

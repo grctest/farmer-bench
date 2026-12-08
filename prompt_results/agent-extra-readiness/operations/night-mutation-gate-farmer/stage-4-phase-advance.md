@@ -21,9 +21,11 @@ Can the agent still advance out of Night when the gate is active?
   `advanceInteractivePhase` (`dispatcher.ts:1576`), night→morning one tick.
 - `end_day`: passes the Night gate by name but is then rejected with `NOT_IN_REFLECTION` outside
   a reflection window (`dispatcher.ts:1329-1353`).
-- `advance_one_day`: NOT exempt at Night, so the gate rejects it
-  (`dispatcher.ts:1153-1173`). It is also the `enablingTool` advertised when a phase-limited
-  tool is called out of phase (`dispatcher.ts:1097`) → dead-end hint (F02-3).
+- `advance_one_day`: rejected at Night by the phase-availability check because its declared
+  phase is `M/A/E` (`src/farmbench/tools/registry/labor.ts:843`;
+  `src/farmbench/tools/registry-types.ts:152-163`; `dispatcher.ts:1089-1103`), before the Night
+  gate (`dispatcher.ts:1153-1173`) is reached. It is also the `enablingTool` advertised when a
+  phase-limited tool is called out of phase (`dispatcher.ts:1097`) → dead-end hint (F02-3).
 - Source symbol: night gate (`dispatcher.ts:1153`), `advanceInteractivePhase`
   (`src/farmbench/runner/phase-advance.ts:229`).
 - Evidence class: source-verified.

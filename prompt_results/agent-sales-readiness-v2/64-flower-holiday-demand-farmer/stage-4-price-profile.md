@@ -21,7 +21,7 @@ Status: **works**.
 
 ## What works
 
-Flower base price and volatility come from the catalog in a normal run, and provenance is reportable.
+Flower base price comes from the catalog in a normal run, and provenance is reportable. (Correction, enhancement pass: volatility is not catalog data - `MarketPriceProfile` has no volatility field and `stepMarketPrices` uses the code constants `COMMON_DAILY_VOLATILITY`/`CROP_DAILY_VOLATILITY` at `markets.ts:406-407` for every crop.)
 
 ## What is broken
 

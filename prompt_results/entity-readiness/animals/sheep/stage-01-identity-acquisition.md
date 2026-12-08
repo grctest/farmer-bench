@@ -11,4 +11,4 @@
 
 ## Findings
 
-- SH-F03 (Low): `createLivestockSystem` does not exist under that name; the herd is created by `buyLivestock`.
+- SH-F03 (Low, corrected): `createLivestockSystem` DOES exist at `src/farmbench/engine/livestock.ts:368` and is registered as the daily tick system at `src/farmbench/engine/systems.ts:194`. It is not the acquisition path; the herd is created by `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`). The prompt cites the tick system where it should cite the acquisition owner.

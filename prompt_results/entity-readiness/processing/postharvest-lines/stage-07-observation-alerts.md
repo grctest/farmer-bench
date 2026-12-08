@@ -6,7 +6,7 @@
 
 | Gate | Symbol | Evidence | Result |
 |---|---|---|---|
-| Status | `get_postharvest_status` | `src/farmbench/tools/registry/crop-animal-expansion.ts:136-180` | Pass |
+| Status | `get_postharvest_status` | `src/farmbench/tools/registry/crop-animal-expansion.ts:136-196` | Pass |
 | Alerts | `postharvestAlerts` | `src/farmbench/engine/observe-alerts.ts:2049-2092` | Pass |
 | Enabling tool | `dispose_expired_finished_good`/`sell_direct` | `observe-alerts.ts:2080-2089` | Pass |
 
@@ -17,8 +17,8 @@
 
 ## Findings
 
-- **PH-D (Low):** aged graded lots and their shelf life are surfaced through alerts, not the `get_postharvest_status` payload, so a caller polling only the status tool does not see age.
+- **[INVALIDATED] PH-D (Low):** the status payload now includes `gradedLots` with `gradeAgeDays`, `shelfLifeDays`, `spoiled` and `enablingTool` (`crop-animal-expansion.ts:168-193`), so a caller polling only the status tool does see age and shelf life. What remains is that the grade label and remaining days are not printed.
 
 ## Verdict
 
-Fully functional with a minor observation split.
+Fully functional; PH-D was invalidated by the status payload extension.

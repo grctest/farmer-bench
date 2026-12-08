@@ -30,3 +30,10 @@ Lens: live temperature, fatigue, PPE and certifications reach real injury rates,
 ## Fixed evidence setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**; all claims are source-verified (file:line) or static arithmetic from the source constants.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged;
+all eight findings re-verified, one new Medium added: heat never scales the ergonomic strain
+rate). Counts: **8 confirmed / 0 corrected / 0 invalidated / 1 new**. Runtime not re-probed; see
+`verification.md`.

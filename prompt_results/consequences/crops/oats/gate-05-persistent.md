@@ -19,4 +19,4 @@ Gate verdict: **Partial**
 
 ## Assessment
 
-Stand, seedbank and lot condition survive the boundary. The named unharvested marker and its fitness haircut are not wired for oats (or any crop except pumpkin/dry bean), and the planting-row helper has no caller.
+Stand, seedbank and lot condition survive the boundary. The named unharvested marker and its fitness haircut are not wired for oats - the marker map covers only pumpkin and dry bean (`field-history.ts:694-698`), and even those cannot be produced today because the yield-less planting-row helper `withPlantingHistoryQuality` has no caller (`field-history.ts:669-685`; harvest rows always carry a yield, `crop-completion-harvest.ts:150-170`).

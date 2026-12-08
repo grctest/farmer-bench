@@ -39,3 +39,15 @@ Seed 42, ruleset `realism_v1`, opening scenario "standard diversified farm", hor
 ## Verdict
 
 **Partially functional** overall. Technical support is strong for cull signals, sale gates and outlet settlement; the replacement-purchase path has DC-01. Economic viability is **not established**.
+
+## Enhancement pass
+
+**Re-verified (source-verified):** DC-01 (`registry-livestock-sales.ts:1850-1859,1936-1945,2063,2095-2097`; `dairy-operations.ts:304-318`), DC-02 (`registry-livestock-depth.ts:937`; `foundation.ts:420`), DC-03 (same current call sites vs the prompt's `:719`/`:324`), DC-04 (`livestock-constants.ts:56-81`; `registry-livestock-sales.ts:1500,1735`).
+
+**New:** none - no additional defect in the buy-cull-replace area met the source-verified evidence standard.
+
+**Could not re-verify:** any 365-day turnover economics, empty-stall dynamics or a second buy-cull-replace cycle; no dispatcher probe was authorized, so runtime is not re-probed.
+
+**Queries used:** `lactating|lactationDay|purchaseLactationDay|purchase_price_cents_per_head`, `export function purchaseLactationDay`, `replacementTargetForHerd`, `HERD_HOUSING_CAPS|divergentHerdCapacitySpecies`, `HERD_CAPACITY_CAPS`, `weightKg|weight_kg|ignoredPurchaseArgs`.
+
+**Evidence-class summary:** source-verified - all four originals; committed-artifact - `lat.md/livestock.md`, `lat.md/livestock-systems.md`; runtime-probed - none; historical - the prior DC-02 note in the prompt.

@@ -25,6 +25,12 @@ diversified farm", 365 days.
   passes; sell → `term_loan` balance 0 and NAV has no land asset or debt.
 - **Negative regression:** a below-LTV down payment is still rejected with no
   state change.
+- **Re-verified: `leases.ts:875-883` (term_loan credit), `:904`, `:1122-1167`;
+  `invariants.ts:1158-1164` (source-verified).** Same root cause as `HP-01`
+  (home-place-40); canonical ID `HP-01`.
+- **Correction:** a below-LTV down payment is not rejected today; it is raised
+  to `minimumDownPaymentCents` and echoed in `ignoredArgs`
+  (`leases.ts:819-848,980-981`). The floor is enforced by override.
 
 ---
 
@@ -52,10 +58,14 @@ diversified farm", 365 days.
   tile installation measurably reduces both.
 - **Negative regression:** a parcel without `flood_risk` keeps byte-identical
   hydrology to today.
+- **Re-verified: `grep flood_risk|floodRisk` returns only
+  `catalog/parcels.ts:17`, `water-rights.ts:1419`, `scenario.ts:458`,
+  `observability.ts:567-572`, `land-auctions.ts:190-197` and the catalog row
+  (source-verified).**
 
 ---
 
-## RB-03 — Missed lease notice has no consequence (silent auto-renewal)
+## RB-03 (Medium, corrected scope) — Missed lease notice has no consequence (silent auto-renewal)
 
 - **Severity:** Medium (deadline not real).
 - **Evidence class:** source-verified.
@@ -68,6 +78,11 @@ diversified farm", 365 days.
 - **Positive regression:** missed notice → rolled-over rent + enabling-tool notice;
   timely notice/accepted renegotiation → base terms.
 - **Negative regression:** a stale notice cannot terminate a later term.
+- **Correction (enhancement pass):** a timely notice does terminate
+  (`lease-engine.ts:1462-1468`); only a missing/late notice auto-renews, and
+  that renewal has no penalty terms (`:696-715,1436-1451`). "Changes nothing" is
+  too strong - the miss locks in another term - but the deadline still carries no
+  rent consequence. Re-verified source-verified; severity stays Medium.
 
 ---
 
@@ -89,6 +104,12 @@ diversified farm", 365 days.
   paid; no instantaneous gain.
 - **Negative regression:** a sale lot priced at catalog value still settles
   identically and the lot cannot be re-won (`ALREADY_HELD`).
+- **Re-verified: `land-auctions.ts:307-309` (sale reserve = catalog reserve),
+  `:346` (bid must be >= reserve), `:522-530` (market value from catalog
+  quote), `:552-563` (persisted on the parcel); `auctions.json` reserve
+  6,300,000 vs `parcels.json:63-71` 790,000¢/ac × 240 (source-verified).**
+  Note: home-place-40's `HP-05` was re-graded High -> Critical in this pass so
+  the same mint carries one severity across reports.
 
 ---
 
@@ -109,6 +130,11 @@ diversified farm", 365 days.
   the engine reserve and the catalog figure (when present).
 - **Negative regression:** soil class change still moves the reserve by the
   published multiplier.
+- **Re-verified: `leaseAuctionReserveCentsPerAcre` = round(520,000 × 0.032 ×
+  1.07 × cycle) = 17,805 at cycle 1 (`lease-engine.ts:769-790`); consumed at
+  `land-auctions.ts:300-309`; catalog `rent_cents_per_acre` 28,000
+  (source-verified arithmetic).** Same class as home-place-40 `NEW-01` and
+  irrigated-120 `NEW-01`.
 
 ---
 
@@ -123,6 +149,8 @@ diversified farm", 365 days.
 - **Exact fix:** export the constant (and barrel it) or correct the docs.
 - **Positive regression:** the constant is importable and equals the NAV value.
 - **Negative regression:** NAV soil adjustment is unchanged after exporting.
+- **Re-verified: `scoring.ts:252` is still `const`; used at `:419-421,865`
+  (source-verified).**
 
 ---
 
@@ -140,3 +168,24 @@ diversified farm", 365 days.
 - **Positive regression:** buy at auction for X, sell at quote, gain = sale − X.
 - **Negative regression:** a profitable sale posts exactly one gain entry and
   the ledger stays balanced.
+- **Re-verified: `leases.ts:888-892` writes the basis key and no reader exists;
+  `:1103-1121` derives basis from `pricingInput` and books
+  `min(costBasis, salePrice)`; `parcel-transfers.ts:94-105` floors the gain
+  (source-verified).**
+
+---
+
+## Enhancement pass summary
+
+| ID | Disposition | Note |
+| --- | --- | --- |
+| RB-01 | Confirmed | Critical; financed buy/sale invariant defect on the only affordable path; canonical HP-01. |
+| RB-02 | Confirmed | High; `flood_risk` still display/setback only. |
+| RB-03 | Corrected | Medium; timely notice terminates; only a miss auto-renews, without penalty terms. |
+| RB-04 | Confirmed | Critical; sale-lot NAV mint reproduced. |
+| RB-05 | Confirmed | Medium; engine rent reserve 17,805¢/ac vs catalog 28,000¢/ac. |
+| RB-06 | Confirmed | Low; private constant. |
+| RB-07 | Confirmed | Medium; recorded basis unread, loss not written off. |
+
+Counts: **6 confirmed / 1 corrected / 0 invalidated / 0 new**. Runtime not
+re-probed; no dispatcher probe authorized.

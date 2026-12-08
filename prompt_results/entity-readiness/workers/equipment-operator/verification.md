@@ -31,3 +31,23 @@
 - source-verified: all findings and stage claims.
 - committed-artifact / runtime-probed: none.
 - historical: prior OPE-01/04/05 caveats were used only as pointers and re-derived.
+
+## Enhancement pass
+
+Re-verified source-first against the current tree with read/grep/glob only (no harness, no
+dispatcher probe, no `bun test`, no lat CLI).
+
+- Confirmed: OPE-01 (`labour-management.ts:139-145`; `labor.ts:440-452`), OPE-02
+  (`scheduler/index.ts:312-320`; `labor.ts:481,509-542`), OPE-04 (`labor-system.ts:212,283,487`;
+  `labour.json:3-24`).
+- Corrected: OPE-03 - cold start is a live pre-bind refusal (`machine-capability.ts:266-284`);
+  calibration is advisory (`work-orders.ts:380`; `observe-alerts.ts:3276-3280`).
+- Invalidated: none. New: none.
+- Grep queries used: `ROLE_WAGE_BAND|WAGE_OUT_OF_BAND`; `lastProgressHours`;
+  `workerWithinDailyShiftCap|withinOperatorDailyShiftCap|recordOperatorHoursWorked`;
+  `cold|calibrat|COLD_START|COLD_WEAR`; `rollInjury|rollWorkerIllness|runNightDomainPasses`.
+- Direct reads: `engine/labour-management.ts:1-165,610-770`, `engine/labor.ts:430-599`,
+  `engine/scheduler/index.ts:270-400`, `engine/scheduler/machine-capability.ts:200-330`,
+  `tools/registry/labor.ts:320-560`, `catalog/data/labour/labour.json`.
+- Evidence classes this pass: source-verified for every disposition; committed-artifact 0;
+  runtime-probed 0; historical 0.

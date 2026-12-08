@@ -6,10 +6,14 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass).
 
 - Technical support: the trigger, priority, recovery computation, freeze and read-only disclosure exist and are wired. The terminal settlement is computed and recorded in the attempt manifest but is **never applied** to the farm state or ledger, and debt discharge is analytic only.
 - Economic result: **not established** (no runtime probe; a source-only audit cannot prove a dispatcher path succeeds or that the strategy is profitable).
+
+### Enhancement pass
+
+Re-verified against current source: 4 confirmed / 0 corrected / 0 invalidated / 0 new (FSA-01, FSA-02, FSA-03, FSA-04). The settlement is still manifest-only (`attempt.ts:155-187`, `554-572`) and discharge is still purely analytic (`fsa.ts:229-244`). Runtime not re-probed.
 
 ## Stage index
 

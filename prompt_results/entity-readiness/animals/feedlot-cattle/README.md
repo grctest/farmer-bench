@@ -5,10 +5,14 @@ Evidence base: **source-only**; no runtime probe (not authorised). Ruleset `real
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged.)
 
 - Technical support: catalog identity (0-60, 120000c/head), 60-head housing cap, 600/1,000-head manure facilities, cattle-grain+hay ration with silage substitute, THI intake, starter/grower/finisher gain factor, 380 kg placement to 650 kg market, beef carcass grade with a ration/health ceiling, withdrawal and carcass gate, manure and mortality are present.
 - Economic result: **not established.** Carcass 210c/lb is a provisional anchor; no fixed-seed season was run.
+
+### Enhancement pass
+
+Re-verified against current source: 6 findings -> 4 confirmed, 2 corrected, 0 invalidated, 0 new. FF-F01 (age-based phase bands) and FF-F04 (`beef_feedlot` alias) remain real; FF-F03 is narrowed to the missing mud/wet-pen input (cold stress is modelled); FF-F05's "symbol does not exist" claim is corrected (it is the tick system). No runtime probe.
 
 ## Stage index
 

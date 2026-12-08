@@ -39,3 +39,13 @@ What was checked for the frost-chain lens, and what was not.
 2. Assert `assertFrostHarvestGateParity` runs on the harvest path after FR-03.
 3. Assert a frost-tender crop is treated identically by the planting and
    harvest tender lists after FR-04.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` with read/grep only (no bash, no runtime):
+
+- Queries: grep `FROST_TENDER_CROPS|FROST_GUARD_BUFFER_C|frostHarvestGateForField|frostHarvestGate\(`, `frostProtectionOutcome|protectedCropFor|MAX_FROST_ARMS_PER_NIGHT|armFrostProtection`, `frostBufferC|frostQualityRisk`, `from './weather.ts'`, `from './water-rights.ts'`; reads of `water-operations.ts:315-480`, `water-rights.ts:1190-1259,1298-1348`, `weather.ts:40-69`, `protected-cultivation.ts:85-124`, `agronomy-field-weather.ts:135-164`, `registry-work-order-planting.ts:115-151`, `registry-work-order-harvest.ts:510-549,865-894`, `registry-work-orders.ts:670-694`, `tools/registry/water-operations.ts:115-149`, `crop-completion-harvest.ts:1180-1266`.
+- Re-verified: FR-01, FR-02, FR-03, FR-04, FR-05, FR-07, FR-08; FR-06 invalidated (frost quality risk multiplies `settledValueFactor`, hence lot price).
+- Could not be re-verified dynamically: realised price effect of one armed night (needs a harvest/settlement run); runtime not re-probed (fixed setup if mentioned: seed 42, current ruleset, "standard diversified farm", 365 days - the report's seed 1 was not re-run).
+- Evidence classes: all enhancement-pass claims are source-verified with file:line; none are runtime-probed.
+- Stage documents edited: none (no stage claim was demonstrably wrong).

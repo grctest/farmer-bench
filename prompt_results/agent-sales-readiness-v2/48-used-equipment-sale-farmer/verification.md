@@ -24,3 +24,14 @@
 
 ## Evidence-class summary
 source-verified: F48-1..F48-5 (F48-5 schema half unverified). runtime-probed: none. committed-artifact: none. historical: none.
+
+## Enhancement pass
+
+Re-verified every finding against the current tree (no harness, provider or lat CLI run; no dispatcher probe authorised).
+
+- **Re-verified:** `sell_machine` (`machinery.ts:1445-1576`, `MACHINE_IN_USE` 1486-1492); `cancel_machine_order` (1317-1323, loan reversal 1347-1440); machines observation slice (`observe-views.ts:1366-1374`); `equipment-acquisition.ts#sellMachine` (83-104) and its call at `machinery.ts:1553-1555`; `land-state.ts:39`, `machinery.ts:483-500`.
+- **Corrected:** none of the finding verdicts.
+- **New:** NEW-01 - `sell_machine` sells undelivered machines and leaves the equipment loan outstanding (no `machineDelivered` check, no loan reversal; observation has no delivered field).
+- **Could not verify:** whether the generated validation schema rejects price aliases on `sell_machine` (F48-5 schema half), and 365-day cash/NAV landing (harness not run; runtime not re-probed).
+- **Queries used:** `sell_machine|MACHINE_IN_USE|sellMachine`; `machineDelivered|availableYearIndex`; `resaleValueCents|fullConditionValueCents|resaleValueAtCondition`; `findEquipmentLoan|issueTermLoan`.
+- **Evidence classes:** source-verified: F48-1..F48-4, F48-5 (handler half), NEW-01. committed-artifact: none. runtime-probed: none. historical: none.

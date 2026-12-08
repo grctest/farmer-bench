@@ -49,3 +49,37 @@ Grep tool over `src/farmbench`: `give_colostrum|giveColostrum`,
 
 Seed 42, current ruleset, standard diversified farm, 365 days, standard herd
 detail (realism_v1 where noted). Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source (read/grep only; no bash, no tests, no
+dispatcher probe):
+
+- `giveColostrum` (`livestock-nutrition.ts:431-499`) and the `colostrumFollowup`
+  handler (`registry-livestock-followups.ts:867-921`): still no ledger posting and
+  no inventory-lot consumption. CN-D confirmed; the original line range was
+  stale and is corrected.
+- `colostrumMortalityInputs` (`:372-387`) is consumed at
+  `livestock-tick-helpers.ts:305-309` and `livestock-tick.ts:1256-1265`;
+  `dailyMortality` adds the uncovered share at `livestock-reserves.ts:250-255`.
+- `COLOSTRUM_WINDOW_DAYS` (`:38`), `colostrumStatus` (`:351`),
+  `recordHerdBirth` (`:407`), `resetColostrumForYear` (`:390`),
+  `mineralStatus` (`:186`), `assessCopperRisk` (`:645`),
+  `COPPER_TOXICITY_WITHDRAWAL_DAYS` (`:98`): all present at the cited symbols.
+- `give_colostrum` registration `foundation.ts:152`, dispatch `:1090`, followup
+  map `registry-livestock-followups.ts:1538-1540`, herd-status publication
+  `foundation.ts:359-485`.
+- New: `calvesMissed` accumulation (NEW-01) and the absence of any
+  colostrum-replacer product in the catalog (feeds the improved CN-D fix).
+
+Could not re-verify without runtime: whether the free colostrum leg changes a
+365-day outcome, second birth cycle behaviour, and realism_v1 cohort attribution.
+Runtime not re-probed (seed 42 / current ruleset / standard diversified farm /
+365 days would be the fixed setup).
+
+Search queries used: `giveColostrum|colostrumMortalityInputs|COLOSTRUM_WINDOW_DAYS|resetColostrumForYear|colostrumStatus`,
+`give_colostrum`, `colostrum[-_ ]?replacer|colostrumReplacer|Colostrum`,
+`colostrum` scoped to `products.ts`/`feed.json`, `recordHerdBirth\(`.
+
+Evidence classes: all enhancement claims are **source-verified**; none are
+runtime-probed or committed-artifact. No claim was invalidated.

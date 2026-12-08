@@ -4,6 +4,8 @@ Severity ladder: Critical (core-loop blocker, state corruption, harness crash or
 
 No Critical or High finding was established from source. Two Medium and three Low findings follow.
 
+(Enhancement pass: the statement above is kept as the original wrote it; one High finding, NEW-01, was added after re-verification, so the current file contains one High, two Medium and three Low findings.)
+
 ---
 
 ## C7-F01 - Grain tank is not reconciled when an onboard lot leaves by a non-unload path
@@ -16,6 +18,8 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: in the sale/haul completion paths, decrement `grainTankBu` for the removed lot (or derive the tank from onboard harvest lots rather than a counter). Prefer deriving: `grainTankBu = sum(quantity of L-<harvest order> lots with no storageStructureId)` in `machine-capability.ts`.
 - **Positive regression scenario**: harvest into the tank, sell the lot via `sell_spot`, then harvest again - the second harvest is admitted.
 - **Negative regression scenario**: harvest into the tank without unloading or selling - the next harvest is still refused `GRAIN_TANK_FULL`.
+- **Re-verified**: `src/farmbench/engine/crop-completion-harvest.ts:1577-1592` (increment) and `src/farmbench/tools/registry/machinery-logistics.ts:716-725` (decrement) remain the only post-mint writers; `haul_load` (`src/farmbench/tools/registry/logistics.ts:939-1024`) and the spot-sale path accept an unstored `bu` lot, and the gate is `src/farmbench/engine/scheduler/machine-capability.ts:318-328` (source-verified).
+- **Fix assessment**: Valid as written. Deriving from onboard lots is the right target; extend the regression matrix to `haul_load` and to a spot sale with `scheduleHaul=true`, not only a direct `sell_spot`.
 
 ---
 
@@ -29,6 +33,8 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: add `grainTankBu: machine.grainTankBu ?? null` and `grainTankCapacityBu: machine.grainTankCapacityBu ?? null` to the status map.
 - **Positive regression scenario**: status after a harvest shows the onboard bushels and capacity.
 - **Negative regression scenario**: a non-combine machine reports both as null and is unchanged.
+- **Re-verified**: `src/farmbench/tools/registry/machinery.ts:685-811` still omits both fields; they are written only at machine mint (`:1208-1211`, `:1855-1858`) and by harvest/unload (source-verified).
+- **Fix assessment**: Valid as written.
 
 ---
 
@@ -42,6 +48,8 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: update the prompt/lat text to cite `COLD_WEAR_MULTIPLIER` (4), or change the constant if 2 was intended.
 - **Positive regression scenario**: a freezing pass produces `appliedWearMultiplier` 4 in status.
 - **Negative regression scenario**: a warm pass produces 0.5.
+- **Re-verified**: `COLD_WEAR_MULTIPLIER = 4` (`src/farmbench/engine/machinery.ts:181`), consumed at `src/farmbench/engine/machinery-system.ts:450` (source-verified).
+- **Fix assessment**: Needs improvement. The constant is shared by `src/farmbench/tools/registry/inputs.ts:1005` and `src/farmbench/tools/livestock/registry-livestock.ts:1804`; changing it to 2 would silently halve cold wear for tillage inputs and milking parlours. Correct the prompt/lat text to 4 unless all three consumers are intentionally re-tuned together with tests.
 
 ---
 
@@ -55,6 +63,8 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: clamp `coldExposureCount` at 6 (skip further charges) in `applyMachineColdExposure`, or update the prompt to describe the decay.
 - **Positive regression scenario**: the seventh freezing night charges no further condition loss.
 - **Negative regression scenario**: the first six nights charge as today.
+- **Re-verified**: `src/farmbench/engine/machinery-system.ts:2574-2592` increments `coldExposureCount` with no annual cap; the 8% per-night ceiling is `src/farmbench/engine/machinery.ts:1537-1541` (source-verified).
+- **Fix assessment**: Valid. The same fix is reported by C9-F05, CH-06 and other cold-exposure reports; apply it once in `applyMachineColdExposure` and keep the "laid-up machine takes zero loss" regression.
 
 ---
 
@@ -68,9 +78,33 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: export the function or change the prompt to cite `parseEquipmentCatalog`.
 - **Positive regression scenario**: `parseEquipmentCatalog` still throws on a bad machine.
 - **Negative regression scenario**: a valid catalog still loads.
+- **Re-verified**: `validateMachine` is a private `function` at `src/farmbench/catalog/equipment.ts:227`, called from `parseEquipmentCatalog` at `:203` (source-verified).
+- **Fix assessment**: Valid (export it or fix the prompt citation).
 
-## Prior-audit items re-checked
+---
 
-- COMMON-08 (lay-up silent no-op): **Resolved** - `lay_up_machine` returns `NO_COVERED_STORAGE`/`SHED_FAILED` and posts 8,500 c (`machinery-logistics.ts:1441-1529`).
-- F-EQ-02 (odometer realism-only): **Resolved** - `applyMachineOdometer` runs in the unconditional pass (`machinery-system.ts:674`).
-- Rotor-loss notice-only: **Resolved** - `applyCombineLoss` writes lot quantity/value (`machinery-system.ts:1522-1533`) and the harvest path applies `combineLossFromSettings` (`crop-completion-harvest.ts:832`).
+## New findings (enhancement pass)
+
+### NEW-01 (High) - Partial `unload_grain` moves whole lots but decrements only the requested bushels
+
+- **Severity**: High
+- **Evidence class**: source-verified
+- **Location**: `src/farmbench/tools/registry/machinery-logistics.ts:654-724` (lot loop `:702-708`, tank write `:722-725`); `bushels` admission `src/farmbench/tools/input-schema-fallbacks.ts:928` (`COMMON_TOOL_ARG_KEYS` includes `bushels`).
+- **What current source does**: `bushels` is a validated provider-admitted argument (`machinery-logistics.ts:638-654`). The unload loop binds whole lots to the destination (`movedBu += lot.quantity`, `:704-708`) but writes `grainTankBu: max(0, held - min(movedBu, requested))` (`:722-725`). When `requested` is smaller than the first onboard lot, the entire lot moves into the bin while `lot.quantity - requested` bushels stay counted in the tank with no onboard lot behind them.
+- **Why it matters**: after one partial unload the tank can never be cleared. Later unloads return `NO_GRAIN_TO_UNLOAD` (`:695-701`) because the lots are already stored, while the capability gate keeps refusing harvest at `grainTankBu >= grainTankCapacityBu` (`src/farmbench/engine/scheduler/machine-capability.ts:318-328`). The harvest buffer is permanently reduced, and a 1 bu partial unload on a full tank effectively bricks the machine until it is sold.
+- **Exact fix**: split the lot at `requested` (bind only the moved quantity and leave the remainder onboard), or decrement the tank by `movedBu` instead of `min(movedBu, requested)`; then derive the tank from onboard lots in one authority so the counter cannot drift.
+- **Positive regression scenario**: harvest 350 bu into one lot, `unload_grain {bushels: 100}` into a roomy bin -> 100 bu stored, tank 250, and a second unload of the remaining 250 succeeds.
+- **Negative regression scenario**: `unload_grain` with no `bushels` still moves the whole lot and leaves the tank at 0; `unload_grain {bushels: 351}` on the 350 bu tank still returns `GRAIN_TANK_EMPTY` without mutation.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| C7-F01 | Confirmed - same two-writer tank, same gate; sale and `haul_load` still bypass the decrement |
+| C7-F02 | Confirmed - status map still omits `grainTankBu`/`grainTankCapacityBu` |
+| C7-F03 | Confirmed - `COLD_WEAR_MULTIPLIER` is still 4; fix widened to name the other two consumers |
+| C7-F04 | Confirmed - decaying loss, no six-exposure annual cap |
+| C7-F05 | Confirmed - `validateMachine` remains module-private |
+| NEW-01 | New - partial unload leaves a permanent stale grain tank (High) |
+
+Counts: 5 confirmed / 0 corrected / 0 invalidated / 1 new.

@@ -2,7 +2,8 @@
 
 **Prompt:** `prompts/scenario-prompts/94-high-input-flower-farmer.md`
 **Output dir:** `prompt_results/agent-readiness-v6/high-input-flower-farmer/`
-**Overall verdict:** Partially functional
+**Overall verdict:** Partially functional (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
+**Enhancement pass:** confirmed 5 · corrected 1 · invalidated 0 · new 1. HI-02 re-graded Medium -> Low (bunch settlement is already unit-correct; naming only), HI-05's owner moved to `tools/registry/storage.ts`, and NEW-01 adds a cross-field cut-labour once-key collision. Runtime not re-probed.
 **Technical result:** Premium inputs exist (flower transplants, hive pollination mapping, flower specialty programme, cooler, premium/cull channels), but the premium strategy is only generically supported: protected cultivation and greenhouse climate have no flower-specific handling, the florist programme rides bushel-named specialty machinery, and there is no flower-specific pollination seam beyond the generic apiary factors.
 **Economic result:** Not verifiable. No fixed-seed probe was authorized; structure capital (400,000c cooler), nightly energy and flower prices are estimate/low, so payback cannot be claimed.
 
@@ -30,4 +31,4 @@
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Finding counts
-Critical 0 · High 0 · Medium 3 · Low 3
+Critical 0 · High 0 · Medium 3 · Low 3 (original) -> Critical 0 · High 0 · Medium 3 · Low 4 (enhanced; HI-02 re-graded, NEW-01 added)

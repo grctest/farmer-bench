@@ -43,4 +43,4 @@ Seeded `dailyWeather` → agronomy tick → `gddForDay`/`effectiveGddForDay` →
 ## Gaps
 
 - **No flowering-heat rule for dry bean.** The table has corn, soybean, small grain, sorghum, sunflower, pumpkin, canola and flowers; `floweringHeatYieldFactor('dry_bean', …)` has no rule, so a hot bloom costs nothing (Medium, DB-05).
-- **No drydown forecast in `get_field_status`**, so the agent cannot see projected harvest moisture before booking the combine (Medium, DB-06).
+- **No drydown forecast in `get_field_status`** itself; the agent can see a per-field projection through the separate `get_field_harvest_outlook` tool (`tools/registry/quotes.ts:1076-1135`) before booking the combine (Low, DB-06 - regraded from Medium in the enhancement pass).

@@ -45,3 +45,27 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: **not re-probed**.
+
+## Enhancement pass
+
+Re-verified on the current tree, with no bash, no test run and no dispatcher probe.
+
+- Re-verified `activeDomains` and `domainCapabilityMap` (`engine/active-domains.ts:11-35,49-107`): the capability map still omits `farm` and `bees`, and `assertDomainCapabilities` is live from `engine/facade.ts:220,280,338` and the observation (`engine/observe.ts:3241`).
+- Re-verified the opportunity catalog (`engine/profit-opportunities.ts:22-413,415-479,481-500`): no manure entry, and the module-load coverage assertion ties entries to availability cases.
+- Re-traced night ownership: `advanceManureStorageNight` is called from `engine/finance-system.ts:197-198`, `advanceAquacultureNight` from `engine/systems.ts:124`, forage/predation/species chores from `engine/labor-system.ts:502,505,514`, and the apiary system is registered at `engine/systems.ts:16`. `runNightAutomations` (`engine/automation.ts:492-812`) is therefore the automation-rule/asset seam, not the owner of domain Night effects; 10-F1 was corrected from Medium to Low and its fix marked Wrong target.
+- Found one new gap: `activeDomains` reports `manure` only on a filed MMP, ignoring `extendedSystems.manureStorage` (NEW-01).
+- Could not verify: a fixed-seed probe, actual domain activation at runtime, or settlement. All claims remain `source-verified`.
+
+Queries used in this pass:
+
+- `read src/farmbench/engine/active-domains.ts`
+- `read src/farmbench/engine/automation.ts` (480-609)
+- `read src/farmbench/engine/profit-opportunities.ts` (1-80, 290-519)
+- `grep domainCapabilityMap|assertDomainCapabilities|activeDomains src/farmbench/**/*.ts`
+- `grep advanceManureStorageNight|advancePredationNight|advanceForageNight|advanceStoragePestsNight|advanceAdviceNight|advanceLandEnterpriseNight|advanceDelegationNight src/farmbench/**/*.ts`
+- `grep advanceAquacultureNight|advanceSpeciesChoresNight|advanceHerdWorkNight|advanceSprayStandingDuties src/farmbench/**/*.ts`
+- `grep Night|night src/farmbench/engine/**/*.ts`
+- `grep prerequisite: 'manure'|... src/farmbench/tools/**/*.ts`
+- `read lat.md/enterprise-economics.md`
+
+Evidence classes: all re-verified claims are `source-verified`; none is `runtime-probed` or `committed-artifact`.

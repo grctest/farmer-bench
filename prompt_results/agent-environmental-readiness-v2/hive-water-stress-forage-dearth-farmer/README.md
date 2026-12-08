@@ -16,6 +16,10 @@ Evidence labels: `source-verified`, `committed-artifact`, `runtime-probed`, `his
 
 **Partially functional.**
 
+Verdict after enhancement pass: Partially functional -> Partially functional (unchanged).
+
+Enhancement pass: 4 confirmed, 0 corrected, 0 invalidated, 1 new finding (NEW-01, Low). All cited symbols were re-derived from current source; runtime was not re-probed.
+
 Water is a live persisted resource: the apiary tick draws it every phase, empties it into stress, and the observation and refill action are reachable. The stress consequence is not reliable, however: the colony's unconditional `+1` health recovery is applied before water and dearth debits, so a single stressed tick nets positive or neutral health. Dearth health is also zero when the bloom multiplier is 1, and the water-haul chore gate is a no-op.
 
 ## Technical vs economic result

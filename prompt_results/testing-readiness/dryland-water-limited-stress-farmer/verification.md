@@ -54,3 +54,47 @@ Every prompt-named water/drainage/power helper exists at its cited module, with
 live callers for the frost and infrastructure paths. The yield-stress claim is
 partly stale: only the ET-deficit path is live. Economic survivability is
 unverified.
+
+## Enhancement pass
+
+### Re-verified (source-verified)
+
+- WLF-01: `engine/yield.ts:180` (`export const waterStress = waterStressFactor`),
+  helper at `:94`, live ET path `etDeficitYieldFactor` at `:308` with consumers
+  `engine/agronomy.ts:230,236`; `validity/authority-map.ts:136-141` still marks
+  it `advisory-no-caller`; `lat.md/crops.md:35` still calls it advisory.
+- WLF-02: `engine/soil.ts:667` returns a 0..1 depletion index. Consumers:
+  `engine/automation.ts:544`, `tools/registry/observability.ts:872-883` and,
+  newly recorded, `engine/agronomy.ts:1942` (`legacyWaterQuality`).
+- WLF-03: still Needs-runtime; no run was authorized.
+
+### Not re-verified
+
+- No runtime, test runner, provider or lat CLI was executed (brief constraint).
+  Irrigation settlement, frost protection, prevented planting and dryland
+  profitability remain unmeasured.
+- The long helper-line citations in the stage documents were spot-checked for
+  `water-rights.ts` (acquireWaterRight:222, wellCapacityMm:283,
+  checkIrrigationFeasibility:640, irrigationVolumeLitres:774,
+  irrigationEnergyCostCents:800, irrigationStageWeight:839,
+  pivotUniformityFactor:883, winterisationStatus:959, burstPipeOutcome:991,
+  frostPlantingGate:1230, frostProtectionOutcome:1335),
+  `water-operations.ts:417,637`, `sensor-irrigation.ts:197`,
+  `variable-irrigation.ts:136`, `infrastructure-assets.ts:1216` and
+  `tools/registry/water.ts:111,246,448`; all matched.
+
+### Read/grep queries used
+
+- `grep export function waterStress|waterStressFactor|etDeficitYieldFactor` in `engine`.
+- `grep waterStressFactor` and `grep etDeficitYieldFactor` over `src/farmbench`.
+- `grep waterStress\(` over `src/farmbench`.
+- `grep export function (acquireWaterRight|...|frostProtectionOutcome)` in `engine/water-rights.ts`.
+- `grep export function (advanceWaterOpsNight|setDrainageOutlet)` in `engine/water-operations.ts`.
+- Reads: `engine/agronomy.ts:1920-1959`; `engine/soil.ts:650-694`;
+  `validity/authority-map.ts:125-154`; `lat.md/crops.md:1-70`;
+  `tools/registry/observability.ts:855-899`; `tools/registry/water.ts:100-119,240-254,440-454`.
+
+### Evidence-class summary
+
+source-verified 2 findings (WLF-01, WLF-02 corrected); needs-runtime 1 (WLF-03);
+runtime-probed 0; committed-artifact 0; historical 0. Runtime not re-probed.

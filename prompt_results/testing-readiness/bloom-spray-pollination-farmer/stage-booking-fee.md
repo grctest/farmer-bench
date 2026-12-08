@@ -44,3 +44,9 @@
 The documented 25% booking share is a single authority shared by the signing
 deposit, the zero-delivery settlement and the invariant. A full premium for a
 no-delivery contract is not possible. Fully functional.
+
+**Enhancement pass (verdict corrected):** the single-authority statement still holds, but the stage is not
+fully functional: `cancel_contract` deletes the contract without reversing the posted deposit, and the offer
+reappears afterwards, so accept/cancel repeats the 25% deposit payment
+(`registry-apiary-contracts.ts:159-161`, `265-316`, `438-509`). See NEW-01 in
+[findings-and-fixes.md](findings-and-fixes.md).

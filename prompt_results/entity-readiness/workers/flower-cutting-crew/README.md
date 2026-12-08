@@ -22,4 +22,12 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Finding summary
 
-Critical 0 / High 3 / Medium 1 / Low 2.
+Critical 0 / High 3 / Medium 2 / Low 2.
+
+## Enhancement pass
+
+- Verdict unchanged: Partially functional -> Partially functional (technical support); economic
+  result still not verifiable from source.
+- FCC-01..FCC-06 re-verified at their current source locations; FCC-02's fix extended to gate on
+  `workerAvailable`; one new Medium finding (NEW-01: the flower-cut posting key is not field-scoped).
+- Counts: confirmed 6 · corrected 0 · invalidated 0 · new 1. Runtime not re-probed.

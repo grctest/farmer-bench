@@ -16,6 +16,14 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 - **Positive regression:** an unprotected asset loses condition on each flood night up to the budget; a
   protected one loses nothing for all nights of the event.
 - **Negative regression:** a non-flood event does not clear protection or charge damage.
+- **Re-verified:** `src/farmbench/engine/infrastructure-assets.ts:1636-1682` (machines), `:1698-1755`
+  (structures), `:1756-1787` (infrastructure assets); `src/farmbench/engine/events.ts:1197-1218`
+  (source-verified). Protection is stripped at `:1666-1679`, `:1699-1712`, `:1758-1771` before the
+  one-shot check, and `floodProtectedThroughDay`/`floodProtectedYearIndex` are only ever stamped by the
+  targeted tool (`:1589-1613`); the playbook actions set the bare flag without a horizon
+  (`src/farmbench/engine/emergency-response.ts:250-269`), so there is no through-day to honour.
+- **Fix assessment:** Valid. Keep the targeted tool's through-day stamp as the single protection horizon
+  and have the playbook actions call the same stamping helper rather than writing bare booleans.
 
 ## F2 — [High] Cold stores are only marked by an unrelated power-outage action
 
@@ -29,8 +37,13 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   deriving it from a different incident's response.
 - **Positive regression:** an opening cold store is damaged by a flood and protected by sandbags.
 - **Negative regression:** a plain barn is unaffected by the cold-store factor.
-
-## F3 — [Medium] Flood playbook actions protect the entire farm, not the at-risk assets
+- **Re-verified:** `src/farmbench/engine/emergency-response.ts:270-278` (source-verified).
+- **Correction:** the power-outage action marks *every* structure `coldStore: true` (`:273-277`), not just
+  actual cold stores, so once reached it makes the whole farm's structures eligible for the 0.5x cold-store
+  factor. The `coldStoreDamagedIds` output of `applyFloodAssetExposure`
+  (`src/farmbench/engine/infrastructure-assets.ts:1649`, `:1834`) is also never consumed by any caller.
+- **Improved fix:** mark cold-store capability on the structure catalog/state (with an observation field),
+  never from an incident action; drop or consume `coldStoreDamagedIds`. — [Medium] Flood playbook actions protect the entire farm, not the at-risk assets
 
 - **Evidence class:** source-verified.
 - **File/symbol:** `src/farmbench/engine/emergency-response.ts:250-269`.
@@ -41,6 +54,8 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   `protectAssetsFromFlood`.
 - **Positive regression:** moving one machine protects only that machine.
 - **Negative regression:** the untargeted call is refused with a validation error.
+- **Re-verified:** `src/farmbench/engine/emergency-response.ts:250-269` (source-verified): `move_machinery` sets `floodSafe` on every machine and `sandbag` sets `floodProtected` on every structure. The targeted tool is `protect_flood_assets` (`src/farmbench/tools/registry/infrastructure.ts:786-875`).
+- **Fix assessment:** Valid. Note the playbook actions do not stamp `floodProtectedThroughDay`; routing them through `protectAssetsFromFlood` (`src/farmbench/engine/infrastructure-assets.ts:1569`) would fix F3 and F1 together.
 
 ## F4 — [Medium] `major_flood` has no live trigger and is declared-only metadata
 
@@ -53,6 +68,7 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   event as the live realisation of `major_flood`.
 - **Positive regression:** the outlook explains how a flood actually fires.
 - **Negative regression:** other extremes keep their basis.
+- **Re-verified:** `src/farmbench/engine/calibrated-weather.ts:332-341` (no `liveTrigger` on `major_flood`), `:412-426` (`liveTriggerKind: 'unmodelled'`), `src/farmbench/engine/events-breadth.ts:26` (source-verified). The catalog flood event is `src/farmbench/catalog/data/events/events.json:49-57`.
 
 ## F5 — [Medium] Protected cold stores are still damaged by half of the exposure
 
@@ -64,6 +80,8 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   label the result as partial mitigation in the tool description.
 - **Positive regression:** a protected cold store loses no condition.
 - **Negative regression:** an unprotected one still loses the full cold-store exposure.
+- **Re-verified:** `src/farmbench/engine/infrastructure-assets.ts:1722-1745`, constants at `:130-131` (source-verified): `protectedPct = round(exposurePct * (1 - 0.5))`, and the structure is charged that amount and stamped with the event id.
+- **Fix assessment:** Valid. The "label it partial" branch is the lower-risk option; a full exemption must also decide whether the sandbag is consumed.
 
 ## F6 — [Medium] Cold-store risk is not observable
 
@@ -74,6 +92,7 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 - **Exact fix:** add `coldStore` to the structure observation and an at-risk asset list to the incident status.
 - **Positive regression:** the agent can identify a cold store before a flood.
 - **Negative regression:** no extra field for non-cold structures.
+- **Re-verified:** `src/farmbench/engine/observe.ts:2265-2273` (structures expose condition, resale, `stormDamagePct`, `floodProtected`, `cause` but not `coldStore`) and `:2342-2354` (incidents + protection counts only) (source-verified).
 
 ## F7 — [Low] Neglected incidents stop costing after four postings
 
@@ -85,6 +104,7 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
   document the cap.
 - **Positive regression:** an ignored incident costs more than a contained one over a long event.
 - **Negative regression:** a contained incident still pays nothing.
+- **Re-verified:** `src/farmbench/engine/emergency-response.ts:162` (`MAX_UNMITIGATED_LOSSES = 4`), `:595-609`, `:606-608` (containment reduces the loss by up to 75%) (source-verified).
 
 ## F8 — [Low] High-severity flood magnitude is compressed by the 15% damage clamp
 
@@ -95,3 +115,33 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 - **Exact fix:** widen the band or scale from a lower base so magnitude remains distinguishable.
 - **Positive regression:** a high-magnitude flood damages more than a low one.
 - **Negative regression:** the 15% maximum still holds.
+- **Re-verified:** `src/farmbench/engine/infrastructure-assets.ts:1652-1657` and `src/farmbench/engine/events-breadth.ts:26` (source-verified): `min(15, severity*15)` with severity in `0.65..1.25`; every severity at/above 1 rounds to 15%.
+- **Fix assessment:** Valid but interacts with F1: if the budget becomes per-night, keep the per-event cumulative budget at 15 (+runoff) so widening the band cannot inflate total damage.
+
+## New findings (enhancement pass)
+
+### N1. Targeted flood protection is free during a flood while the playbook action costs 2,500c
+
+- **Severity:** Low
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/infrastructure.ts:817-871`; `src/farmbench/engine/emergency-response.ts:442`, `:468-484`.
+- **What happens:** `protect_flood_assets` charges `SANDBAGGING_COST_CENTS` only when there is no flood window and `payForSandbags` is set; during an active flood it is free. The incident `sandbag` action costs 2,500c for the same one-night protection. Two prices for one mitigation, and the free path has no cash check because it posts nothing.
+- **Fix:** Give both paths one price authority (either both free during an event or both charged) and route both through `protectAssetsFromFlood`.
+- **Positive regression:** the same protection costs the same whether requested through the incident or the targeted tool.
+- **Negative regression:** outside a flood the targeted tool still requires the explicit 25,000c sandbagging payment.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| F1 | High | Confirmed |
+| F2 | High | Corrected (action marks every structure; dead output) |
+| F3 | Medium | Confirmed |
+| F4 | Medium | Confirmed |
+| F5 | Medium | Confirmed |
+| F6 | Medium | Confirmed |
+| F7 | Low | Confirmed |
+| F8 | Low | Confirmed |
+| N1 | Low | New - inconsistent price for flood protection |
+
+Counts: confirmed 7, corrected 1, invalidated 0, new 1. Overall verdict unchanged: Partially functional.

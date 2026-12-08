@@ -4,11 +4,11 @@ Can the agent take the enabling action before the deadline and settle it in stat
 
 | Gate | Status | Evidence |
 |---|---|---|
-| Exposed | Pass | enabling tools named per deadline (`give_lease_notice`, `report_crop_loss`, `enroll_insurance`, `file_acreage_report`, `get_upcoming_obligations`) |
+| Exposed | Pass | enabling tools named on many deadlines (`give_lease_notice`, `report_crop_loss`, `enroll_insurance`, `file_acreage_report`, `get_upcoming_obligations`); some named deadlines have none (NEW-01) |
 | Reachable | Pass | tools validated against the live registry (`validateRegisteredToolReference`) |
 | Executed | Not re-probed | no dispatcher probe authorized |
 | Effective | Pass (source) | settlement paths exist: lease rent/notice (obligations-night.ts:332-425), insurance billing/settlement (insurance-night.ts) |
-| Observable/recoverable | Pass | `enablingTool` on each deadline |
+| Observable/recoverable | Pass | `enablingTool` on most deadlines |
 | Settled/durable | Pass | postings via the ledger; completion keys (finance.md:73) |
 | Repeatable/economical | Pass | annual cycle |
 

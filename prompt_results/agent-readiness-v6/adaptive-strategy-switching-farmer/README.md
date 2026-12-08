@@ -8,6 +8,8 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 **Partially functional.**
 
+- Verdict: original verdict -> enhanced verdict: **Partially functional -> Partially functional**.
+- **Enhancement pass:** 1 confirmed, 0 corrected, 0 invalidated, 0 new.
 - Technical support: plan/monitor, trigger reads, adding an enterprise, acquiring capacity and carry-over resume are all present and wired. The exit/re-scope pivot for livestock is not settled: `retire_enterprise target=livestock` clears herds without settling linked inventory, work orders or contracts, unlike the apiary branch.
 - Economic result: **not established**. Switch costs, carry-over costs and post-pivot profitability were not runtime-probed.
 

@@ -30,4 +30,4 @@
 ## Notes
 
 - `TRANSPLANT_NOT_READY` points at `manage_greenhouse action=climate`, and `TRANSPLANT_EXPIRED` points at `raise_transplants` (`transplants.ts:367-380`) - both are real tools.
-- Minor friction F102-03: an expired batch's enabling tool `raise_transplants` prunes the batch instead of recovering it, so the alert's "call raise_transplants" can read as a recovery hint when it is really a write-off-and-restart hint.
+- Minor friction F102-L2: an expired batch's enabling tool `raise_transplants` prunes the batch instead of recovering it, so the alert's "call raise_transplants" can read as a recovery hint when it is really a write-off-and-restart hint.

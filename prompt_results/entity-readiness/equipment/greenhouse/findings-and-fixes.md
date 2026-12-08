@@ -14,6 +14,8 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: in `advanceGreenhouseNight`, after the energy charge, compute a nightly irrigation demand from covered acres and crop stand and route it through the existing `ensureFieldWater`/`checkIrrigationFeasibility` seam used by `applyIrrigateCompletion` (or a dedicated `greenhouseWaterDraw` helper in `water-rights.ts`), posting the same electricity/water-right accounting; surface a `GREENHOUSE_WATER_SHORT` notice with `enablingTool: 'irrigate_field'` when supply is short.
 - **Positive regression scenario**: a greenhouse with a water right and a growing crop posts one water/energy line per night and its water-right usage rises; a fixed-seed run reconciles the water cost.
 - **Negative regression scenario**: a greenhouse with no water right or a burst pipe shows a specific shortfall notice and does not silently grow at full yield; the invariant does not allow a negative water balance.
+- **Re-verified**: `advanceGreenhouseNight` posts energy only (`greenhouse-climate.ts:454-462`); `waterSystemStatus` takes no greenhouse input and is herd/stock-water only (`water-operations.ts:247-297`) (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written, but implement it as a shared water-rights helper so `applyIrrigateCompletion` and the greenhouse draw from one authority rather than two cost paths.
 
 ---
 
@@ -27,6 +29,11 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: in `chargeGreenhouseEnergy`, when cash is insufficient, either (a) degrade the climate (fall back to `closed`/ambient and raise a `GREENHOUSE_ENERGY_UNPAID` notice with `enablingTool: 'manage_greenhouse action=climate'`), or (b) post the charge to accounts payable and keep a persisted arrears field. For scouting, return a non-OK code such as `INSUFFICIENT_FUNDS` rather than `OK` with `costCents: 0`.
 - **Positive regression scenario**: with cash below the heat charge, the climate degrades and a notice names the enabling tool; the ledger shows the unpaid energy.
 - **Negative regression scenario**: with adequate cash the charge posts exactly once and the climate holds the setpoint.
+- **Re-verified**: `chargeGreenhouseEnergy` returns the state unchanged when
+  `cashCents < energyCents` (`greenhouse-climate.ts:317`), while `advanceGreenhouseNight`
+  still integrates humidity/degree-hours afterward (`:444-472`); `scoutGreenhouse` still
+  updates sticky cards and reports `costCents: 0` when uncharged (`:551-567`) (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written. Option (a) - degrading the climate - avoids introducing a new payable account and matches the "caller cannot declare a perfect climate for free" intent; keep the scout fee as a hard `INSUFFICIENT_FUNDS` refusal.
 
 ---
 
@@ -40,6 +47,8 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: make the status view call `greenhouseSettlementDiseaseFactor` with the same persisted climate fields (mode, setpointC, degreeHours, humidityPct, releases), so status and settlement share one authority.
 - **Positive regression scenario**: on a cold heat-mode night, status shows the same disease factor that harvest will apply.
 - **Negative regression scenario**: a ventilated low-degree-hour seam shows no cold-night uplift in either view.
+- **Re-verified**: status uses `greenhouseDiseaseFactorForDay` (`registry/greenhouse.ts:234-241`); settlement uses `greenhouseSettlementDiseaseFactor` (`agronomy.ts:1664`, defined `greenhouse-climate.ts:265-289`) (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written; after the change, delete the status-only helper from the status path so there is one authority.
 
 ---
 
@@ -53,6 +62,10 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: charge owner/worker hours through the same wellbeing seam used by acquisition (`EQUIPMENT_ACQUISITION_OWNER_HOURS` precedent) or create a short work order bound to a worker for each scout/release, keeping the existing cooldown gates.
 - **Positive regression scenario**: a scout consumes the published hours and appears in the worker's day.
 - **Negative regression scenario**: a duplicate release the same day is still refused without consuming hours.
+- **Re-verified**: `scout` and `beneficials` handlers call no worker/owner-hours seam
+  (`registry/greenhouse.ts:112-213`); a release does post real cash (`beneficials.ts:172-178`),
+  so the defect is unpaid *labour*, not a free action (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written; prefer a short bound work order so the hours are observable, not just deducted.
 
 ---
 
@@ -66,6 +79,10 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: derive a bench capacity from `protectedCoverAcres(field)` and reject new transplant batches in `transplants.ts` when the sum of active batch cells for that field exceeds it, with code `GREENHOUSE_CAPACITY_EXCEEDED`.
 - **Positive regression scenario**: over-capacity batch creation is refused with a specific code.
 - **Negative regression scenario**: a batch within capacity proceeds unchanged.
+- **Re-verified**: the climate seam carries no bench counter (`field-state.ts:57-85`); the
+  transplant subsystem caps only per-batch cells (`MAX_TRANSPLANT_CELLS = 20_000`,
+  `transplants.ts:174,246-248`), not the number of batches on a field (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written; the cap must sum active batches per field, not per batch.
 
 ---
 
@@ -79,6 +96,9 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: either add persisted `lightingHours`/`co2Ppm`/`irrigationMmPerNight` fields with validated setters and night consumers, or amend the prompt to the implemented surface.
 - **Positive regression scenario**: a lighting setpoint changes the nightly energy factor.
 - **Negative regression scenario**: an out-of-range lighting value is refused.
+- **Re-verified**: the persisted climate type has mode/setpointC/humidity/targetHumidityPct/
+  degreeHours/sticky/releases/fault only (`field-state.ts:57-85`) (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written; amending the prompt is the cheaper option until lighting has a real energy model.
 
 ---
 
@@ -92,3 +112,18 @@ Severity order: Critical, High, Medium, Low. No Critical finding was established
 - **Exact fix**: move the crop/species gate into `releaseGreenhouseBeneficials` (or a shared `assertBeneficialTarget`) and have the registry handler call it.
 - **Positive regression scenario**: a direct engine call with no crop is refused.
 - **Negative regression scenario**: the registry path behaves identically for a valid crop.
+- **Re-verified**: `releaseGreenhouseBeneficials` checks only the seam and the active-record cap
+  (`greenhouse-climate.ts:571-601`); the crop/species gates remain in the registry
+  (`registry/greenhouse.ts:133-156`) (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written; no live exploit today.
+
+## Enhancement pass summary
+
+- GH-H1: Confirmed (High).
+- GH-M1: Confirmed (Medium).
+- GH-M2: Confirmed (Medium).
+- GH-M3: Confirmed (Medium; clarified that the release posts cash, so only labour is free).
+- GH-M4: Confirmed (Medium).
+- GH-L1: Confirmed (Low).
+- GH-L2: Confirmed (Low).
+- Counts: confirmed 7 / corrected 0 / invalidated 0 / new 0.

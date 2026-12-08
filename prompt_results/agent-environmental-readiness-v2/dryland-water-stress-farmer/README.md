@@ -7,10 +7,12 @@ Source prompt: `prompts/environmental-prompts/11-dryland-water-stress-farmer.md`
 
 ## Verdict
 
-**PASS WITH FINDINGS.** The soil-water balance, ET deficit formation and
+**PASS WITH FINDINGS** (original) -> **PASS WITH FINDINGS** (enhanced; no verdict change). The soil-water balance, ET deficit formation and
 stage-Ky yield factor are live and wired to harvest. Two **High** gaps remain:
 the `irrigated` flag is inert (it only discounts potential ET, never adds
 water), and `cropCoefficient` ignores the crop id despite its name.
+
+Enhancement pass: 7 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01: the crop coefficient scales potential ET but not actual ET or soil depletion, biasing the Ky ratio by `1/Kc`). Runtime not re-probed.
 
 ## Deliverables
 
@@ -28,7 +30,7 @@ water), and `cropCoefficient` ignores the crop id despite its name.
 
 ## Severity tally
 
-Critical 0 · High 2 · Medium 3 · Low 2 (7 findings).
+Critical 0 · High 2 · Medium 3 · Low 2 (7 findings). After the enhancement pass: High 2 · Medium 4 · Low 2 (NEW-01 added).
 
 ## Design docs read
 

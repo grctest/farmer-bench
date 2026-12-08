@@ -13,6 +13,7 @@ No Critical or High defect was found. The seam's core hand-offs are wired. The i
 - **Exact fix:** Either (a) document the two mechanisms explicitly and add an invariant that soil N after a soybean year equals `before − cornRemoval + fixedResidue`, or (b) if double-counting is confirmed, subtract the fixation-spared amount from the residue credit in `crop-completion-harvest.ts` before `applyNutrients`.
 - **Positive regression scenario:** Run corn→soy→corn twice with a fixed seed; soil N after each soybean year changes by exactly the documented residue credit, and the following corn's sufficiency reflects it.
 - **Negative regression scenario:** A consecutive soybean year must not stack a second credit (`crop-completion-harvest.ts:621` guard); assert the second soybean year adds 0 lb/ac.
+- **Re-verified:** `settleCropNutrientsAtHarvest` still credits fixation only for `alfalfa` (`crop-nutrients.ts:346-347`); the soybean 40 lb/ac residue credit is still banked separately after settlement (`crop-completion-harvest.ts:621-640`) (source-verified).
 
 ---
 
@@ -25,6 +26,7 @@ No Critical or High defect was found. The seam's core hand-offs are wired. The i
 - **Exact fix:** Remove `plantingRotationQuality`, `withPlantingHistoryQuality` and `initialQuality`, or wire them into planting and delete the agronomy duplicate.
 - **Positive regression scenario:** Rotation quality still shifts management quality after planting via the agronomy path.
 - **Negative regression scenario:** Removal must not change persisted `FieldState`; a before/after snapshot should be identical.
+- **Re-verified:** `plantingRotationQuality` (`field-history.ts:644`) and `withPlantingHistoryQuality` (`:669`) still have no caller outside their own file (source-verified).
 
 ---
 
@@ -37,6 +39,7 @@ No Critical or High defect was found. The seam's core hand-offs are wired. The i
 - **Exact fix:** Update the caveat/documentation.
 - **Positive regression scenario:** A second consecutive corn year yields `< 1.0 ×` the first with identical inputs.
 - **Negative regression scenario:** A soybean year between two corn years must restore the factor to 1.0.
+- **Re-verified:** `harvestedYield` still applies `continuousCornFactorForHistory` when rotation context is passed (`yield.ts:62-86`), and harvest still passes it (`crop-completion-harvest.ts:603-608`) (source-verified).
 
 ---
 
@@ -45,3 +48,17 @@ No Critical or High defect was found. The seam's core hand-offs are wired. The i
 - `withFieldHistory` bounds history to four rows (`field-history.ts:23-40`).
 - `settleCropNutrientsAtHarvest` debits corn removal (verified; the soybean-credit half is SEAM-01).
 - `FINAL_PLANTING_DAYS` merges canonical RMA profiles (`timing-curves.ts:940-980`).
+
+## Enhancement pass summary
+
+Re-verified against current source; no runtime probe was performed.
+
+| ID | Disposition | Evidence |
+|---|---|---|
+| SEAM-01 | Confirmed | `crop-nutrients.ts:346-347`; `crop-completion-harvest.ts:621-640` |
+| SEAM-02 | Confirmed | `field-history.ts:644`, `:669`; no external caller |
+| SEAM-03 | Confirmed | `yield.ts:62-86`; `crop-completion-harvest.ts:603-608` |
+
+Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. The overall verdict is unchanged (Partially functional; economic viability not established).
+
+Fixes reviewed: SEAM-01's two alternatives are both valid (document + invariant, or de-duplicate the credit); SEAM-02 and SEAM-03 are cleanup/documentation fixes with no cross-report collision.

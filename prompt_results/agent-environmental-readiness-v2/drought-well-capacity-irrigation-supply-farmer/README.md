@@ -6,7 +6,7 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original) -> **Partially functional** (enhanced; no verdict change).
 
 - **Technical result:** drought is a live supply constraint on capacity. `droughtSeverityForState` reads the active event's severity band (not a caller label) (`water-rights.ts:307-316`), `wellCapacityMm` discounts daily deliverable litres by `1 - 0.25*severity` (`water-rights.ts:283-298`), and `checkIrrigationFeasibility` refuses a pass above the remaining discounted capacity (`water-rights.ts:746-760`). The irrigation order passes state-derived severity into that check (`field-work-irrigation-gates.ts:70-84`). Two Medium gaps remain: drought never raises pumping energy, and the capacity refusal names no enabling tool.
 - **Economic result:** a refused pass leaves soil water short, feeding the ET-deficit yield path, so drought has a real yield cost when the well is near-sized. Pumping cost, however, is flat regardless of drought, so the "raises pumping energy" half of the lens is not implemented. No fixed-seed drought-vs-normal NAV counterfactual was run.
@@ -24,6 +24,8 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 ## Findings and evidence
 
 - [findings-and-fixes.md](findings-and-fixes.md) - 0 Critical, 0 High, 2 Medium, 1 Low.
+
+Enhancement pass: 3 confirmed, 0 corrected, 0 invalidated, 0 new (WD-01/WD-02/WD-03 re-verified in current source). Runtime not re-probed.
 - [verification.md](verification.md) - what was verified, what was not, rg queries, evidence summary.
 
 ## Design references

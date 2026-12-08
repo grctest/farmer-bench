@@ -4,6 +4,8 @@ Ranked Critical / High / Medium / Low. Evidence class in brackets.
 
 ## F-10-01 - Missing fidelity drops records but leaves sibling totals stale
 
+Re-verified: `src/farmbench/runner/observability.ts:397-408` (filter), `:453-461` (root-only note "sibling totals remain as originally reported"), `:242-274` (main missing branch republishes only `fieldCount`, `workOrderIds`, `workOrderCount`, `noticeCount`) (source-verified). `actionableNotices`/`noticesDropped` are computed pre-drop in `engine/observe-views.ts:3508-3542,4105-4106`.
+
 - **Severity**: Medium
 - **Evidence class**: source-verified
 - **File/symbol**: `src/farmbench/runner/observability.ts#projectValue` (`:397-408`, note at `:453-461`); `applyObservability` missing branch (`:250-273`)
@@ -14,6 +16,8 @@ Ranked Critical / High / Medium / Low. Evidence class in brackets.
   - Negative: at `full`, the payload is returned unchanged with no `omitted` field, and counts still match.
 
 ## F-10-02 - Delayed read projection only filters under hard-coded keys
+
+Re-verified: `withoutCurrentDay` copies non-`CURRENT_DAY_KEYS` entries verbatim at `src/farmbench/runner/observability.ts:482-486`; `CURRENT_DAY_KEYS` is `:282-289`; `isCurrentDayRecord` only reads `day`/`yearIndex` (`:490-504`) (source-verified).
 
 - **Severity**: Medium
 - **Evidence class**: source-verified
@@ -26,6 +30,8 @@ Ranked Critical / High / Medium / Low. Evidence class in brackets.
 
 ## F-10-03 - Delayed clears all postings and events, not just the current day
 
+Re-verified: `postings: []`, `events: []` at `src/farmbench/runner/observability.ts:221-225`, against the documented "strips current-day notices, postings and events" in `lat.md/providers.md:43` (source-verified).
+
 - **Severity**: Low
 - **Evidence class**: source-verified
 - **File/symbol**: `src/farmbench/runner/observability.ts#applyObservability` delayed branch (`:221-225`)
@@ -36,6 +42,8 @@ Ranked Critical / High / Medium / Low. Evidence class in brackets.
   - Negative: the notice filter behaviour is unchanged.
 
 ## F-10-04 - `missing` fidelity is not reachable from the scenario library
+
+Re-verified: `src/farmbench/runner/scenario-library.ts:789-792` maps `missing -> full`; the scenario vocabulary is validated to `full|noisy|delayed` at `:662-667`. Precision note: the substitution is not completely silent in the result - `ScenarioRunResult.observabilityLevel` (`:754,803`) keeps the requested level next to the mapped `observability` - but no explicit downgrade marker is emitted and the run itself uses the mapped level (source-verified).
 
 - **Severity**: Low
 - **Evidence class**: source-verified
@@ -52,3 +60,40 @@ Ranked Critical / High / Medium / Low. Evidence class in brackets.
 - Neither projection receives `FarmState`; mutations are never projected (`dispatcher-transcript.ts:69-70`).
 - Noisy keeps ids and counts (`transformFields`/`transformHerds` spread the originals).
 - The report key never exposes the raw seed (`:194,278-280`).
+
+## New findings (enhancement pass)
+
+## NEW-01 - Delayed fidelity leaves the current-day transcript visible
+
+- **Severity**: Low
+- **Evidence class**: source-verified
+- **File/symbol**: `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` (`:83-94`); `src/farmbench/runner/observability.ts#applyObservability` delayed branch (`:213-240`)
+- **Why**: For `get_observation`, the dispatcher injects `currentDayTranscript(session)` into `activity.transcript` and then applies the delayed level, but the delayed branch only sets `postings: []` and `events: []`; it spreads the rest of `activity`, so the current-day transcript survives. `currentDayTranscript` returns only entries from the current day (`dispatcher-transcript.ts:26-43`), and the generalized projection already treats `transcript` as a current-day key (`observability.ts:282-289`). Delayed therefore still surfaces current-day records on the main observation path, contrary to its own delay semantics.
+- **Fix**: In the delayed branch, also filter or empty `activity.transcript` (e.g. drop entries at the current tick/day, or omit it entirely like postings/events). Keep it present for `full`.
+- **Regression scenario**:
+  - Positive: under delayed, a transcript entry recorded today is absent from `activity.transcript`, while an earlier-day entry (if one were retained) is kept; under `full` both are present.
+  - Negative: notices/postings/events filtering is unchanged, and the dispatch-level read projection (`CURRENT_DAY_KEYS` includes `transcript`) keeps its current behaviour.
+
+## NEW-02 - Delayed day arithmetic hard-codes 365 instead of `DAYS_PER_CROP_YEAR`
+
+- **Severity**: Low
+- **Evidence class**: source-verified
+- **File/symbol**: `src/farmbench/runner/observability.ts#applyObservability` delayed branch (`:214-219`); `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR` (`:12`)
+- **Why**: `currentAbsoluteDay` and the notice cutoff use the literal `365`, while the canonical calendar length is `DAYS_PER_CROP_YEAR` (365 today, exported through `runner/limits.ts:31` and used by `dispatcher.ts:481` and `dispatcher-transcript.ts:33`). The values agree today, so behaviour is correct, but a calendar change would silently misclassify notices as current-day/earlier in delayed views.
+- **Fix**: Import `DAYS_PER_CROP_YEAR` from `core/calendar.ts` and use it in both expressions.
+- **Regression scenario**:
+  - Positive: with the current calendar the delayed notice filter produces exactly the same output as today (same seed/observation), and a same-day notice is still hidden while an earlier-day notice is kept across a year boundary.
+  - Negative: `full`/`noisy`/`missing` outputs are unchanged, and no other consumer of `DAYS_PER_CROP_YEAR` changes behaviour.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+| --- | --- |
+| F-10-01 | Confirmed (source-verified at current lines) |
+| F-10-02 | Confirmed (source-verified at current lines) |
+| F-10-03 | Confirmed (source-verified at current lines) |
+| F-10-04 | Confirmed with precision note (requested level retained in `observabilityLevel`) |
+| NEW-01 | New - Low - delayed leaks current-day transcript |
+| NEW-02 | New - Low - hard-coded 365 day arithmetic |
+
+Counts: 4 confirmed / 0 corrected / 0 invalidated / 2 new. No fix was found to regress another consumer; NEW-01's fix touches only the delayed branch of the main observation and does not affect the generalized read projection. Runtime not re-probed.

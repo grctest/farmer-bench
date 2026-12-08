@@ -17,4 +17,8 @@ Verdict: **Partial (frost bounded; chilling/holding not fully verified).**
 | Evidence class | source-verified for frost; storage decay not re-probed. |
 
 The catalog's 7–14 day holding life and sub-10 °C chilling risk are in the produce profile notes
-(`grain-handling.json:260`); a live clock beyond the exported status was not confirmed.
+(`grain-handling.json:260`) and are consumed live: `advanceStoredCropQuality` calls
+`produceHoldingLoss` for produce lots, persists the chilling share and cuts lot value
+(`crop-quality.ts:1367-1412`, `:753-801`). The grain wet-holding clock does not apply to pumpkin:
+`wetHoldingClockAtHarvest` requires a safe-storage moisture the produce profile does not publish
+(`drying.ts:1275-1283`).

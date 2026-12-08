@@ -4,10 +4,14 @@ Persona: a trace-mineral balancer whose edge is precision dosing - correcting de
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional, unchanged)
 
-- **Technical result:** mineral status, supplementation, copper assessment, poisoning consequences and withdrawal sale gates are wired in source. Caller-forged deficiency flags are refuted (the handler derives flags from state and echoes caller input as ignored). The confirmed gap is a detail-tier divergence in copper-attribution outcomes (MN-01); the `attributionCapped` sale-gate field now exists.
+- **Technical result:** mineral status, supplementation, copper assessment, poisoning consequences and withdrawal sale gates are wired in source. Caller-forged deficiency flags are refuted (the handler derives flags from state and echoes caller input as ignored). The confirmed gap is a detail-tier divergence in copper-attribution outcomes (MN-01); the `attributionCapped` sale-gate field now exists but is sticky (never cleared).
 - **Economic result:** **not established.** Fixed setup seed 42, `realism_v1`, "standard diversified farm", 365 days - **not re-probed**.
+
+### Enhancement pass
+
+Re-verified against current source: MN-01, MN-02 and MN-03 confirmed; 1 new finding - NEW-01 (Low: a capped individual copper dose can kill more head than it marks). Counts: confirmed 3 / corrected 0 / invalidated 0 / new 1. Runtime not re-probed.
 
 ## Evidence setup
 
@@ -37,7 +41,8 @@ Persona: a trace-mineral balancer whose edge is precision dosing - correcting de
 
 ## Finding counts
 
-Critical 0 / High 0 / Medium 1 / Low 2.
+- Original: Critical 0 / High 0 / Medium 1 / Low 2.
+- Enhanced: Critical 0 / High 0 / Medium 1 / Low 3 (adds NEW-01).
 
 ## Scope
 

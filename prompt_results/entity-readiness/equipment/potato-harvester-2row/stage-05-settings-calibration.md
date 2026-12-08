@@ -32,3 +32,4 @@ calibrate_equipment -> calibrationDays stamp -> Night applyCalibrationConsequenc
 
 - The model does not expose a digger-depth/web-speed/stone-separator routine, and none is invented - the prompt only asks that intervals apply where exposed (source-verified).
 - This trailed lifter takes no combine rotor loss because `applyCombineLoss` skips a non-combine catalog kind; the lifter's grade loss is booked through the harvest quality overlay.
+- Enhancement pass: the purchase stamp is `combine` (`deliveredCalibrationDays` maps `harvest`), yet `calibrationKindsForMachine` returns `[]` for kind `specialist`, so `calibrate_equipment` refuses every kind while the unconditional tyre branch emits a `TYRES_UNCALIBRATED` notice that cannot be cleared (NEW-01 in findings-and-fixes.md; source-verified).

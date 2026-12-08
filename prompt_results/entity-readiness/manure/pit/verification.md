@@ -69,6 +69,42 @@ Patterns: `MANURE_STORAGE_KINDS|WASTE_DUTY_REGULATIONS|MANURE_PROFILE_BANDS|MAX_
 | runtime-probed | None |
 | historical | Only the prompt's dated audit notes, each re-checked against source |
 
+## Enhancement pass
+
+Re-checked against current source on the same fixed setup (seed 42, current ruleset, "standard
+diversified farm", 365 days). Runtime **not re-probed**.
+
+Re-verified (source-verified):
+
+- `manure-storage.ts` (full): kind table `:89-93`, registration `:317-390`, Night pass
+  `:558-700`, compost `:856-1111`, freeboard alert `:1143-1168`, `mmpCadenceView` `:1233-1293`,
+  `mmpOverduePenaltyCents` `:1296-1301`.
+- `manure-management.ts` (full): `MMP_ANIMAL_UNIT_THRESHOLD` `:17`, `1/25` AU per kg `:38-39`,
+  `effectiveAnimalUnits` `:257-258`.
+- Filing/invariant: `registry/compliance.ts:131-136,174,192-199`; `manure-invariants.ts:214-215,222,344-347`.
+- Construction review: `compliance.ts:632-785`; `observe-alerts.ts:3360-3361`; `finance-filings.ts:32-76`.
+- Waste duty: `waste-system.ts:86,100,110-122,634-659,1018-1055`; `operations.ts:199-204,329-336`.
+- Wear/repair: `structure-wear-night.ts:12,33-52`; `scoring-nav-helpers.ts:58-70`; `machinery-repair.ts:437-579`.
+- Compost outlet gates: `registry/manure.ts:324-330,460-488,552-591` vs `manure-storage.ts:998-1051,1044`.
+- Herd-pool desync: `registry-livestock-sales.ts:1313-1322`; `manure-storage.ts:392-400,403-439,471-505,762-767,873-875`.
+
+Corrected: PIT-03 re-graded to High (canonical CW-01); PIT-05's named AU authority
+(`effectiveAnimalUnits` -> `animalUnitCapacity`); PIT-08 line refs and rejection code
+(`UNKNOWN_STRUCTURE`). Stage corrections: stage-05 AU authority, stage-08 wear lines, stage-04
+filing-year fields.
+
+Could not be verified: any runtime path, a fixed-seed 365-day run reaching a terminal state, or
+entity profitability (unchanged from the original pass).
+
+Queries used: `grep` for
+`MANURE_STORAGE_KINDS|MANURE_FACILITY_COST|manureStorageSafe|manureReconciliation|mmpCadenceView|
+mmpOverduePenaltyCents|advanceManureStorageNight|missedDuties|manure_storage|MAX_MANURE|
+MMP_RECORD_RETENTION_YEARS|manureKg|manureStorage`; direct reads of the files listed above plus
+`soil-amendments.json`, `input-schema-fallbacks.ts`, `registry.ts`.
+
+Evidence-class summary for this pass: all corrected/new claims are **source-verified**; no
+committed-artifact, runtime-probed or historical claim was added.
+
 ## What could not be verified
 
 - A fixed-seed 365-day run reaching a terminal state without harness faults.
@@ -78,4 +114,4 @@ Patterns: `MANURE_STORAGE_KINDS|WASTE_DUTY_REGULATIONS|MANURE_PROFILE_BANDS|MAX_
 
 ## Verdict
 
-Partially functional. 1 Critical, 0 High, 6 Medium, 3 Low.
+Partially functional. 1 Critical, 1 High, 6 Medium, 3 Low (enhanced counts; see the Enhancement pass summary in findings-and-fixes.md).

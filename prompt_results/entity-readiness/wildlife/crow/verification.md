@@ -43,3 +43,13 @@
 | committed-artifact | 2 |
 | runtime-probed | 0 |
 | historical | prompt premise (0.4 cap, 0.25 baseline, active days 40-140) |
+
+## Enhancement pass
+
+- **Re-verified:** every finding's cited symbol and number against the current tree (no dispatcher probe; runtime still not re-probed).
+- **Direct reads:** `src/farmbench/engine/wildlife.ts` (whole file), `src/farmbench/tools/registry/wildlife.ts` (whole file), `src/farmbench/engine/pests.ts:1000-1059`, `src/farmbench/engine/agronomy.ts:960-1071,1600-1689`, `src/farmbench/engine/phenology.ts:690-778,930-976`, `src/farmbench/engine/community.ts:1060-1111,1250-1315,1415-1474`, `src/farmbench/engine/state/invariants-extra.ts:510-551`, `src/farmbench/engine/crop-completion-harvest.ts:1085-1134`, `src/farmbench/engine/state/field-state.ts:200-239`, `src/farmbench/tools/registry.ts:260-399,440-619,735-789,905-943`, `src/farmbench/tools/input-schema-fallbacks.ts:80-121`, `src/farmbench/tools/registry/schema-extras.ts`.
+- **Grep queries:** `wildlifeFieldFactor|fieldPestQuality`; `cumulativeQuality`; `record_wildlife_observation`; `REQUIRED_TOOL_ARGS|requiredToolArgs|required.*alternative`; `scout_field|scoutingOwnerHours|ownerHoursError`; `wildlife` in `lat.md/`.
+- **Re-derived arithmetic:** `wildlifeExposureDaysForSpecies('crow') = min(120, 260-40) = 120`; band/window overlap = 160 positive days (101-260); `economicThresholdForSpecies('crow', bird_netting) = 3,400 / (100,000 x 0.18 x 0.7) = 0.270`; one-day peak preventable share = 1,750 c/acre.
+- **Evidence-class summary:** all re-checked claims remain source-verified; committed-artifact claims unchanged; runtime-probed 0; historical prompt premises unchanged. Source arithmetic cannot prove dispatcher success or a working 365-day season.
+- **Could not verify:** dispatcher success, a full 365-day fixed-seed run, second-season persistence or control profitability - no probe was authorized; runtime not re-probed.
+- **Stale references:** no finding line range had moved; all cited crow symbols still exist.

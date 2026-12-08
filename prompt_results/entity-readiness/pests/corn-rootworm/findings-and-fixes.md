@@ -28,6 +28,7 @@ Ranking: Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, L
 - **Negative regression:** same field with high gray-leaf-spot wetness but zero
   rootworm history; assert `pestValueFactor === 1` for the insect branch (no
   rootworm band priced from disease).
+- Re-verified: `crop-completion-harvest.ts:1235-1253` (profile chosen with `{weeds:0, insects:0, disease:diseasePressure}` plus `persistedProfileId`; value factor always fed `diseasePressure`) and `:1280-1289` (`pestEconomics` equally mis-attributed) - source-verified. Two additional precision notes from the re-read: `:1245-1249` also short-circuits the insect band to 1 when `diseasePressure <= 0` even with a persisted insect profile, and the same pressure is simultaneously priced as gray leaf spot in the disease branch (`:1004-1028`), so the loss can be charged twice.
 
 ## CR-L1 (Low) — Degree-day pressure band is advisory-only
 
@@ -40,6 +41,7 @@ Ranking: Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, L
   settlement; no code change required unless the band is promoted.
 - **Positive regression:** forecast alert still fires from the band.
 - **Negative regression:** removing the band must not change any harvested lot value.
+- Re-verified: `pestDegreeDayPressure` (`pests.ts:905-923`) is called only from `observe-alerts.ts:1930` and `field-work-advisory.ts:232`; `pestDailyGrowth` (`:1062-1108`) has no caller outside pests.ts/tests - source-verified.
 
 ## CR-L2 (Low) — Threshold alert collapses all guilds to one scalar
 
@@ -53,6 +55,7 @@ Ranking: Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, L
   them to `profileForCropState`.
 - **Positive regression:** a disease-dominant scout read alerts gray_leaf_spot.
 - **Negative regression:** an insect-dominant read still alerts corn_rootworm.
+- Re-verified: `pests.ts:667-677` passes the one accumulated scalar as weeds=insects=disease; `corn_rootworm` (`:349`) precedes `gray_leaf_spot` (`:377`) in registry order - source-verified.
 
 ## CR-L3 (Low) — `projectResistanceTrajectory` has no production caller
 
@@ -65,6 +68,7 @@ Ranking: Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, L
   advisory tool if a multi-season readout is wanted.
 - **Positive regression:** advisory tool prints projected trajectory.
 - **Negative regression:** removing it does not change `fieldMoaResistance`.
+- Re-verified: `projectResistanceTrajectory` (`pests.ts:1192-1227`) has no reference outside its definition (grep) - source-verified.
 
 ## CR-L4 (Low) — Treatment cost is advisory, not charged per acre
 
@@ -81,3 +85,16 @@ Ranking: Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, L
 - **Positive regression:** a completed rootworm spray debits the product lot and
   the advisory net benefit reconciles to the realised delta within the fee.
 - **Negative regression:** a below-threshold spray is refused and no charge posts.
+- Re-verified: `pestTreatmentChargeCents` (`pests.ts:304-312`) prices `pestTreatmentDecision` (`:963-1019`); the only ledger-side use is `weedCompletionCharges` for `operation === 'weed'` orders (`agronomy.ts:770-811`), while a rootworm spray is a `spray` order (`field-work.ts:173`) charged through product inventory - source-verified.
+
+## Enhancement pass summary
+
+| ID | Disposition | Evidence |
+|---|---|---|
+| CR-M1 | Confirmed | `crop-completion-harvest.ts:1235-1253,1280-1289` |
+| CR-L1 | Confirmed | `pests.ts:905-923,1062-1108`; only advisory callers |
+| CR-L2 | Confirmed | `pests.ts:667-677,349,377` |
+| CR-L3 | Confirmed | `pests.ts:1192-1227` no production caller |
+| CR-L4 | Confirmed | `pests.ts:304-312,963-1019`; `agronomy.ts:770-811` |
+
+No finding was corrected or invalidated and no new defect was established beyond CR-M1's scope; the two precision notes above are recorded under CR-M1 rather than as separate findings because they share its root cause.

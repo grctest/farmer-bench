@@ -9,7 +9,7 @@ Published rate × units, owner-hour conflicts, caps, direct costs, late liabilit
 | Exposed | Both revenue tools registered | source-verified | `market-channels.ts:1289`; `finance.ts:2383` |
 | Reachable | Requires published offer / published offer for ancillary | source-verified | `custom-job-market.ts:342-345`; `finance.ts:2335` |
 | Executed | `acceptCustomJob` posts cash/custom_work; `recordAncillaryIncome` shares `ancillary-income.ts` helpers | source-verified | `custom-job-market.ts:432-526`; `src/farmbench/engine/ancillary-income.ts:8` |
-| Effective | Rate/units come from the offer, not caller; phase cap and season cap applied | source-verified | `custom-job-market.ts:405-415`; `ancillary-income.ts#cappedAncillaryIncomeCents:71` |
+| Effective | Rate/units come from the offer, not caller; phase cap is applied per call (not cumulatively per phase - NEW-01) and season cap applied | source-verified | `custom-job-market.ts:405-415`; `ancillary-income.ts#cappedAncillaryIncomeCents:71` |
 | Observable/recoverable | Returned data includes gross, capped, liability, net | source-verified | `custom-job-market.ts:479-545` |
 | Settled/durable | One balanced entry; idempotent per offer | source-verified | `custom-job-market.ts:347-353,498-503` |
 | Repeatable/economical | Caps bound income; duplicate acceptance refused | source-verified / not re-probed | `custom-job-market.ts:411-415` |

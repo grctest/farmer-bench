@@ -30,3 +30,8 @@ Entity `gray_leaf_spot`. Seed 42, current ruleset, "standard diversified farm",
   settles at the sale outlet rather than only in a report. `pestEconomics` is
   additionally stored as metadata (it does not change price for disease - the
   `diseaseFactor` already does).
+- **Enhancement note (stage 6):** the 0.18 band is only reached when
+  `profileForCropState` resolves `gray_leaf_spot`. At `mature` the stage gate
+  excludes it, and the single persisted profile slot may name another guild, in
+  which case settlement uses the 0.25 default band instead (NEW-01 in
+  [findings-and-fixes.md](findings-and-fixes.md)).

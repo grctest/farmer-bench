@@ -52,3 +52,12 @@ No `bun test`, no full check chain, no `bun run reference:year`, no dispatcher p
 - Line numbers are from the tree at audit time and may drift after edits; symbols are the durable reference.
 - The catalog versus engine variety split (CR-F02) is the only place where two sources deliberately use the same id for different crops; it was verified by reading both registries.
 - No run was executed, so nothing in this audit depends on a seed. The fixed frame recorded for a future run is ruleset `realism_v1`, 365-day horizon, canonical opening, standard difficulty; a probe would need an explicit seed and operator authorisation.
+
+## Enhancement pass
+
+Re-verification against the current tree on 2026-12-08. No runtime probe was authorised or performed; runtime behaviour remains "not re-probed".
+
+- **What was re-verified:** all five findings. `greenSnapFactor` still has no production caller (`timing-curves.ts:266`; calibration script only at `scripts/calibration-report.ts:79,628`); the two variety registries still disagree and `get_crop_guide` still lists only engine varieties (`varieties.ts:30-74`, `varieties.json:5-23`, `observability.ts:1767`); `moistureDiscountCents` is still a preview consumed only by report/view paths (`harvest.ts:300`, `observe-views.ts:853`, `logistics.ts:2081`, `observability.ts:1930`, elevator settlement at `elevator.ts:636`); test weight still derives 54-60 from a 56 midpoint (`crop-quality.ts:2698-2748`); the final-stand fraction is still canola-only (`crop-completion.ts:1006-1010`). Prior items: `applyCombineLoss` exists (`machinery-system.ts:1449`, called `:669`), `waterStressKyDiagnostics` reaches observation/view/tool (`observe-alerts.ts:1472`, `observe-views.ts:2441`, `observability.ts:906`), and CR-08 provenance is still `low` (`corn.json:76-100`).
+- **What could not be re-verified:** any runtime outcome; no dispatcher probe was authorised.
+- **Queries used:** `grep greenSnapFactor`, `grep moistureDiscountCents`, `grep finalStandFraction|typical_final_stand_fraction`, `grep grainTestWeightBand`, `grep varietiesForCrop|rankVarietiesCanonical`, `grep applyCombineLoss`, `grep waterStressKyDiagnostics`, and direct reads around each hit (`timing-curves.ts:250-284`, `crop-quality.ts:2660-2749`, `crop-completion.ts:995-1056`, `observability.ts:1700-1779`, `harvest.ts`/`elevator.ts` moisture hits).
+- **Evidence classes:** source-verified for every disposition; committed-artifact where catalog JSON was read; none runtime-probed.

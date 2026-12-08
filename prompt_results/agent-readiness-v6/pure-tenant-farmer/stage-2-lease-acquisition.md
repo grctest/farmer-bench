@@ -32,4 +32,4 @@ Goal: acquire leased acreage under fixed, flex, crop-share or grazing terms and 
 
 ## Result
 
-Lease acquisition is exposed and engine-priced for all four structures. No defect found in the traced scope. Not re-probed at runtime.
+Lease acquisition is exposed and engine-priced for all four structures. No defect was found in the original traced scope; the enhancement pass adds **NEW-01** - acquisition posts no rent, and `leaseRentNight` only fires on days 1/215, so a lease signed after day 1 skips already-passed installments (rent-free after day 215). Not re-probed at runtime.

@@ -10,7 +10,7 @@ Executing the tools each duty names, recording audits only with a valid chain/du
 | Reachable | Pass | duties published from `LIFECYCLE_CHAINS` (`src/farmbench/engine/lifecycle-chains.ts`) |
 | Executed | Pass | `recordChainAudit` validates chain+duty and evidence-tool membership (`src/farmbench/engine/chain-audit.ts:117-146`) |
 | Effective | Partial | evidence is unscoped by year/field (finding V-A) |
-| Observable | Partial | invalid input returns state unchanged with no error code (finding V-D) |
+| Observable | Partial | invalid chain/duty/tool is rejected with `VALIDATION_ERROR` (`foundation.ts:1110-1162`); the response readout can echo the requested status (NEW-01) |
 | Settled | Pass | records persisted, capped (`chain-audit.ts:183-190`) |
 | Repeatable | Pass | same-day duplicate replaces the row (`:148-182`) |
 

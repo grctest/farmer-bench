@@ -43,3 +43,30 @@ committed-artifact. Economic verdict: **not established**.
 ## Fixed setup
 
 seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source (read/grep/glob only; no bash, no tests, no
+dispatcher probe; runtime not re-probed under the fixed setup):
+
+- CT-01: plant `registry-work-order-planting.ts:797-807` still checks cached
+  `field.trafficable` **and** live `soilTrafficabilityReason`; harvest
+  `registry-work-order-harvest.ts:302-304,689-691` and scheduler
+  `scheduler/index.ts:613-618,893,1156,1626,1706` still check cached only.
+- CT-02: `trafficOverride` remains an unbounded caller boolean whose only cost is
+  the 1.5x wear (`machinery.ts:187,214`) and +0.1 fuel (`:189,236`).
+- CT-03: the current open finding is `field?.trafficable ?? true` at
+  `scheduler/index.ts:613`. Clarification: the "CT-03 (prior) resolved" line
+  above refers to the earlier tile-drainage Night-caller issue; it is a
+  different defect that reused the same ID, not evidence that the open CT-03 is
+  fixed.
+
+Could not re-verify without runtime: whether the divergent gates change a
+365-day outcome, drainage payback, and Night mutation gating for
+`install_tile`/`apply_lime`. New findings: none.
+
+Search queries used (in addition to those above): `FIELD_NOT_TRAFFICABLE`,
+`trafficOverride` scoped to `src/farmbench/engine` and the work-order registry
+files, `trafficable`.
+
+Evidence classes: all enhancement claims source-verified; 0 runtime-probed.

@@ -7,7 +7,12 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+> **Enhancement pass:** all 9 findings re-derived from current source; confirmed 9
+> (F-08 handler half only), corrected 0, invalidated 0, new 1 (NEW-01, Low). Runtime not
+> re-probed. Counts after the pass: Critical 0, High 1, Medium 3, Low 6. See
+> `findings-and-fixes.md#enhancement-pass-summary`.
 
 - **Technical support: Partially functional.** Registration, the 140-day clock, seeded inspection, Night failure, repair, storm/flood damage, notices, NAV and the theft-exposure consequence are present and wired. Material gaps: the capacity bound is enforced only by the invariant (not at registration), the persisted general field derate has no live reader, and overdue-day arithmetic ignores the inspection day.
 - **Economic result: Not verifiable.** No fixed-seed entity-level economics evidence. Costs are 100,000c registration and 15,000c repair; the only quantified benefits are the theft-exposure uplift (`gate` +0.2, capped 2x) and pasture access. Whether that repays the outlay depends on theft frequency, not probed here.

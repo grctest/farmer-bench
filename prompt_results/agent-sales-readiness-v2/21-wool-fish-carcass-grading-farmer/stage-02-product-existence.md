@@ -16,10 +16,13 @@ Verify each documented product is catalogued and reachable by a public sale tool
 ## Trace
 
 Every documented animal product has a handler-level mapping and a public sale route. The
-catalog bundle JSON itself was not independently read in this environment, so catalog
-membership is inferred from the handler's `product.category === 'livestock'` guard
-(`registry-livestock-sales.ts:448-453`), which would reject an uncatalogued id.
+catalog was read in the enhancement pass: `catalog/data/products/livestock.json` contains
+wool (`:83-89`, 113 c/lb), pork (`:99`), graded-carcass (`:163`), lamb (`:211`) and
+meat-chicken (`:227`). Fish has **no** catalog row - it is an explicitly out-of-catalog id
+(`catalog/schemas.ts:343-348`) priced by `fishProvisionalPrice` (`catalog/provisional.ts:829`),
+and `sellFish` never consults the catalog, so the missing row does not block the fish outlet.
 
 ## Verdict
 
-Functional at the code level. Catalog-side membership is **not re-verified** (no catalog read).
+Functional at the code level. Catalog membership is now confirmed for wool/carcass products
+and documented as intentionally absent for fish.

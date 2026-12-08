@@ -30,6 +30,12 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3.
 - Negative regression: a state with an already-posted decommission payable must
   not have it counted twice.
 
+Re-verified (source-verified): `digesterNavDeltaCents` `diversified-enterprises.ts:927-933`
+still omits the decommission share; the 10% liability posts to
+`accounts_payable` at `:1013-1041`; `accounts_payable` is inside NAV
+obligations at `scoring.ts:1274-1304` (`:1279`, `:1296-1298`). The structure
+mark is 60% of capital at `diversified-enterprises.ts:1060-1070`.
+
 ---
 
 ## F2 (Medium) — Digestate nutrient hand-off is N-only and not area-normalised
@@ -53,6 +59,13 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3.
 - Negative regression: a forged or absent lot cannot inject a caller-supplied
   nutrient value (the handler still ignores nutrient args).
 
+Re-verified (source-verified): `diversified-enterprises.ts:1263-1266`
+(`appliedKg` tracks acres), `:1296` (`max(1, round(appliedKg * 0.075))`),
+`:1300-1301` (only `nitrogenKgHa` plus an acreage-scaled residue). The manure
+path computes per-acre rates then converts to kg/ha and passes N/P/K at
+`manure-application.ts:500-546`; the shared writer is `soil.ts:683-692`.
+The residue credit (`appliedKg * 0.25`) has the same area-scaling defect.
+
 ---
 
 ## F3 (Medium) — Digestate application books no labour, operator or work order
@@ -73,6 +86,11 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3.
   specific code and enabling tool.
 - Negative regression: completing the work order applies the lot exactly once.
 
+Re-verified (source-verified): the `apply_digestate` handler
+`diversification.ts:385-420` calls `applyDigestate` directly, and
+`diversified-enterprises.ts:1219-1327` books no work order, operator, machine
+capacity or labour posting anywhere on the path.
+
 ---
 
 ## F4 (Low) — Settlement tool reports gross flat revenue and a NAV-neutral coproduct as gains
@@ -92,6 +110,10 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3.
 - Negative regression: a settlement whose handling cost exceeds revenue reports a
   negative net, not a positive gross.
 
+Re-verified (source-verified): engine net at `diversified-enterprises.ts:1180`;
+the handler overwrites `revenueCents` with the gross constant and labels the
+inventory delta a coproduct gain at `diversification.ts:362-378` (`:373-376`).
+
 ---
 
 ## F5 (Low) — Status tool names `buy_livestock` as the enabler even when the herd gate is met
@@ -108,6 +130,12 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3.
   `build_digester`.
 - Negative regression: at 50 head it remains `buy_livestock` with a 50-head
   shortfall.
+
+Re-verified (source-verified): `diversification.ts:539-542` still branches only on
+`digester === undefined`, while `gateMet` is computed separately at `:525`.
+Same root cause, additional manifestation: once the year is already settled
+(`lastSettledYearIndex`, `:533`) the enabler still says `settle_biogas_revenue`,
+which will answer `ALREADY_SETTLED`.
 
 ---
 
@@ -126,3 +154,23 @@ Runtime not re-probed. Counts: Critical 0 · High 1 · Medium 2 · Low 3.
   refusal and does not alter cash.
 - Negative regression: with sufficient cash the digestate posts once and cash
   reconciles to the ledger.
+
+Re-verified (source-verified): cash credits at `diversified-enterprises.ts:1159-1161`
+and `:1172-1174` have no sufficiency check. Precision note: the 1,000,000c revenue
+credit posts first (`:1114-1130`), so negative cash needs extreme feedstock
+(digestate cost 1c/kg x 10 kg/head exceeds revenue above ~100,000 head) or
+pre-existing negative cash; severity stays Low.
+
+## Enhancement pass summary
+
+| id | disposition |
+| --- | --- |
+| F1 | Confirmed (High) - re-verified at `diversified-enterprises.ts:927-933`, `:1013-1041`, `scoring.ts:1274-1304` |
+| F2 | Confirmed (Medium) - re-verified at `diversified-enterprises.ts:1263-1266`, `:1296-1301`, `manure-application.ts:500-546` |
+| F3 | Confirmed (Medium) - re-verified at `diversification.ts:385-420`, `diversified-enterprises.ts:1219-1327` |
+| F4 | Confirmed (Low) - re-verified at `diversification.ts:362-378`, `diversified-enterprises.ts:1180` |
+| F5 | Confirmed (Low) - re-verified at `diversification.ts:525`, `:533`, `:539-542` |
+| F6 | Confirmed (Low) - re-verified at `diversified-enterprises.ts:1148-1176`; practical bound noted |
+
+Counts: 6 confirmed / 0 corrected / 0 invalidated / 0 superseded / 0 new.
+Runtime was not re-probed; all claims above are source-verified.

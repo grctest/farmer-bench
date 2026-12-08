@@ -6,6 +6,8 @@ Audit of same-tick producer-before-consumer ordering in the FarmBench tick, focu
 
 `runTick` is the single choke point and enforces one fixed order deterministically. But in `CANONICAL_SYSTEM_ORDER` the consumer (`scheduler`, index 3) runs **before** the producer (`agronomy`, index 4). The scheduler therefore acts on the trafficability written by the previous tick, not the value produced in the same tick. Determinism holds; the producer-before-consumer guarantee for this seam does not.
 
+Enhancement pass: `Partially functional` -> `Partially functional` (unchanged; all three findings reproduce). Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new. Severity of SEO-H1 retained at High as a contract violation, though its measured economic magnitude remains unproven (runtime not re-probed) and the machinery wear pass partly mitigates the unsafe-work window by re-checking frozen ground. The reorder fix is marked needs-improvement because `agronomy` itself reads scheduler-written work orders (`agronomy.ts:1418, 1630, 1653`), so a blind move creates the reverse stale read; splitting the trafficability write is the safer fix.
+
 ## Technical vs economic result
 
 - **Technical:** order is fixed and validated (`tick.ts:33-50`, `144-163`); scheduler reads `field.trafficable` (`scheduler/index.ts:893`); agronomy writes it (`agronomy.ts:1412-1416`, `1506`).

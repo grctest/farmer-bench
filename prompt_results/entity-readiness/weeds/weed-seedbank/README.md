@@ -5,8 +5,14 @@ Fixed evidence setup: seed **42**, **current ruleset**, opening scenario **stand
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (re-verified; verdict unchanged).
+
 - **Technical support: supported.** The seedbank is a real persisted field quantity (`FieldState.weedSeedbank`) with a bounded invariant, a Night-loop writer, control writers from mechanical and spray passes, a yield read and status/alerts. One ladder seam is incomplete (herbicide rung unreachable from the `weed` work order).
 - **Economic result: not verifiable from source.** Costs and yield effects are wired (`WEED_TOOL_ECONOMICS`, `soilMemoryYieldFactor`, Night charge settlement) but no fixed-seed reconciliation was run and none is committed.
+
+### Enhancement pass
+
+Every finding was re-derived from current source: **confirmed 4 / corrected 0 / invalidated 0 / new 0**. WS-02's proposed fix was improved: the `controlled` branch is not scaled by `days`, so wiring it into the per-tick loop would apply 4× the daily control. No runtime probe was performed; see [verification.md](verification.md).
 
 ## Stage documents
 - [stage-1-2-identity-dynamics.md](stage-1-2-identity-dynamics.md) — identity/state and live dynamics.

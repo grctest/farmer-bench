@@ -6,7 +6,11 @@ diversified farm", 365 days. Runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged after re-verification).
+
+### Enhancement pass
+
+Re-verified against current source: 2 confirmed / 0 corrected / 0 invalidated / 0 new, plus 2 findings kept as needs-runtime (SLB-03 friction magnitude, SLB-04 economics). No verdict change. Runtime not re-probed.
 
 - Technical support: the attachment is a distinct catalog machine with
   `construct`, a loader suitability row (`dig/lift/carry`), a 0.5 h / 8 kph

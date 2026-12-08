@@ -23,6 +23,13 @@ becomes a violation, complaint, cash cost or NAV change.
 - Economic: no yard-runoff cost can settle in a fixed-seed wet year, so there is no
   contained-vs-uncontained counterfactual to price. Not runtime-probed.
 
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Not functional -> Not functional** (unchanged; all five
+findings re-verified, F78-5 re-graded Medium, one new Medium added: drainage Night reads
+regime-blind `dailyWeather`). Counts: **4 confirmed / 1 corrected / 0 invalidated / 1 new**.
+Runtime not re-probed; see `verification.md`.
+
 ## Stage index
 
 | Stage | Document | Verdict |
@@ -35,7 +42,9 @@ becomes a violation, complaint, cash cost or NAV change.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 1 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 0 Low
+(original header said 1 Low; F78-5 was labelled Low/Medium and is re-graded Medium), plus 1 new
+Medium from the enhancement pass.
 
 ## Verification
 

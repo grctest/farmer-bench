@@ -33,5 +33,7 @@ tool reads a caller-supplied amount.
 
 The rate (6,000) and pool (1,500,000) are exactly half the feed figures
 (`disaster-aid.ts:22-40`), confirming a distinct program rather than a copy of feed aid.
-`DISASTER_PROGRAMS.grazing_disaster` (`programs.ts:101-113`) is unreachable after the
-`apply_grant` gate, like its feed twin.
+`DISASTER_PROGRAMS.grazing_disaster` (`programs.ts:101-113`) is gated out of
+`apply_grant`, like its feed twin, but is not dead: `close_program_documents` reads it at
+`programs.ts:1301-1303` to derive required documents (enhancement-pass correction of
+FD-05/GR-01 notes; see the findings file).

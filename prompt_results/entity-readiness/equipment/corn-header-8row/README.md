@@ -7,9 +7,11 @@
 
 ## Overall verdict
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+**Partially functional -> Partially functional** (technical support), **Not verifiable -> Not verifiable** (economic viability). Both verdicts are unchanged by the enhancement pass.
 
 The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/service/breakdown, repair, resale/auction/NAV and invariant paths are wired end to end for `corn_header_8row`. The gaps are documented below: they are mostly partial mechanics and prompt drift rather than a broken core loop. A seeded 365-day run was not performed, so profitability and repeatability remain Not verifiable.
+
+**Enhancement pass:** 6 findings re-checked - 5 confirmed, 1 corrected (CH-04's citation `machinery-repair.ts:558 -> 588`), 0 invalidated, 0 new. CH-06 (cold-exposure cap) is confirmed but was omitted from the top-5 list below. Catalog values and the shared cold-wear/cold-exposure paths were re-derived from current source; runtime not re-probed.
 
 ## Stage matrix
 
@@ -33,7 +35,7 @@ The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/
 1. CH-01 Medium - Combine setting windows are a module constant, not persisted configuration (src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS (1615))
 2. CH-02 Medium - Header loss input is settings/order-derived, not a persisted stand condition (src/farmbench/engine/machinery-system.ts#applyCombineLoss (1449))
 3. CH-03 Medium - Storm damage does not reach stored machine implements (src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage (1233))
-4. CH-04 Low - Prompt cites `repairStructureToolEntries` for header repair, but it is structure-only (src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (558))
+4. CH-04 Low - Prompt cites `repairStructureToolEntries` for header repair, but it is structure-only (src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries (588))
 5. CH-05 Low - Cold-season wear multiplier is 4, not the documented 2 (src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER (line 181))
 
 See `findings-and-fixes.md` and `verification.md`.

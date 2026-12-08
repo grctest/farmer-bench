@@ -14,6 +14,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** in `applyMachineColdExposure`, read `exposureCount` and return the machine unchanged when `exposureCount >= 6`; export a named constant `MACHINE_MAX_COLD_EXPOSURES_PER_YEAR = 6` beside `COLD_START_UPSET_PCT`.
 - **Positive regression:** a machine left unlaid for 10 freezing nights takes exactly six losses and the seventh night leaves condition unchanged.
 - **Negative regression:** a laid-up machine still takes zero loss; a machine in a warm year still takes zero; the six-night machine still loses the same amounts as today for nights 1-6.
+- Re-verified: `src/farmbench/engine/machinery-system.ts:2534-2611` (source-verified). The decay factor is `Math.max(0.1, 1/(1+exposureCount*0.25))` at `:2579-2582`; `coldExposureCount` is written unbounded at `:2592`. No cap constant exists anywhere in `src/farmbench` (grep for `coldExposure`). Note the claim originates in the audit prompt: `lat.md/machinery-labor.md` does not state a six-exposure cap, so the design-doc half of the claim is prompt-only; the source-side absence is confirmed.
 
 ---
 
@@ -27,6 +28,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** in `applyMachineLayUp`, set `automatic` from a machine flag (e.g. `layUpRequested`) or an options field, and skip the post when `state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS` with a `MAINTENANCE_DEFERRED`-style notice.
 - **Positive regression:** with no request and no cash, no lay-up ledger line is posted and a notice explains why.
 - **Negative regression:** a requested lay-up still posts exactly one 8,500¢ line and protects against cold exposure; the tool path still sets `layUpThroughYearIndex` so the Night pass does not double-charge.
+- Re-verified: `src/farmbench/engine/machinery-system.ts:2404-2407` (`const automatic = true`) and `:2457-2474` (unconditional `applyEffects` post) (source-verified). The tool path is the contrasting guard: `src/farmbench/tools/registry/machinery-logistics.ts:1485-1491` refuses with `INSUFFICIENT_FUNDS`. Cash may legitimately go negative in this engine (`finance.cashCents` is only required to be a safe integer, `state/invariants.ts:210-214`), so this is hidden spend, not a crash.
 
 ---
 
@@ -40,6 +42,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** in `buy_machine`, stamp new units through `realisticResaleValueCents(machineDraft, 100, state.clock)` (as used units already do), or document that NAV is a carrying value distinct from the sale quote and expose both consistently.
 - **Positive regression:** a new machine's `resaleValueCents` equals `machineSaleQuoteCents` on the same tick.
 - **Negative regression:** the equipment ledger and purchase basis are unchanged; a used unit still mints at condition 58 and the same haircut.
+- Re-verified: `src/farmbench/tools/registry/machinery.ts:1147-1149` (full-condition basis) and `:1163-1181` (`resaleValueCents: used ? realisticResaleValueCents(...) : costCents`) (source-verified). `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` at `engine/machinery.ts:1765`; `scoreFarmRun` sums `machine.resaleValueCents` at `engine/scoring.ts:574-577`.
 
 ---
 
@@ -53,6 +56,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** add an optional over-power diagnostic to `ConfigureCheck` (e.g. `overPowerHp`) and surface it in `configure_machine` data without refusing; or amend the documentation to say "minimum power only".
 - **Positive regression:** a 75 hp implement on a 300 hp tractor returns `ok: true` with an `overPowerHp: 225` diagnostic.
 - **Negative regression:** a 150 hp implement on a 75 hp tractor is still refused with `IMPLEMENT_INCOMPATIBLE`.
+- Re-verified: `src/farmbench/engine/machinery.ts:832-922` (source-verified). The minimum-power branch is `:896-910`; the capability branch `:911-922`; the header-mount guard `:923-937`. No upper-power or tier branch exists. The cited line range is still current.
 
 ---
 
@@ -66,6 +70,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** either export the four functions or update the prompt's symbol references to `createMachinerySystem`.
 - **Positive regression:** a grep for the exported symbol resolves.
 - **Negative regression:** the Night pass still calls each function exactly once.
+- Re-verified: all four are still non-exported `function` declarations at `src/farmbench/engine/machinery-system.ts:1166` (`applyCalibrationConsequences`), `:2323` (`applyMachineOdometer`), `:2404` (`applyMachineLayUp`), `:2614` (`runScheduledMaintenance`) (source-verified). `MACHINE_LAY_UP_COST_CENTS` is exported at `:2318`.
 
 ---
 
@@ -79,6 +84,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** update the prompt reference (or move the function and re-export).
 - **Positive regression:** the cited path resolves.
 - **Negative regression:** all call sites (`observe.ts`, `scheduler/index.ts`, `inputs.ts`, `machinery-logistics.ts`) keep the same quote.
+- Re-verified: `src/farmbench/engine/machinery.ts:1329` (source-verified); `fuel-pricing.ts` holds the constants and delivery math only.
 
 ---
 
@@ -92,6 +98,7 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** reconcile the prompt/design text with `COLD_WEAR_MULTIPLIER`, or change the constant if 2 was intended.
 - **Positive regression:** a test pins the freezing multiplier to the published constant.
 - **Negative regression:** warm work remains 0.5 and weather multipliers are unchanged.
+- Re-verified: `src/farmbench/engine/machinery.ts:181` (`export const COLD_WEAR_MULTIPLIER = 4`), consumed at `machinery-system.ts:449-451` (source-verified).
 
 ---
 
@@ -105,3 +112,23 @@ Severity: Critical / High / Medium / Low. No Critical findings. Every location w
 - **Exact fix:** either wire contractor hauling to the grain-movement settlement used by transport orders, or narrow the prompt claim to spray/till/harvest.
 - **Positive regression:** an out-of-service tractor with a booked hauling contractor still moves the contracted grain.
 - **Negative regression:** a spray contractor pass still posts the same product consumption and crop effect.
+- Re-verified: `src/farmbench/tools/registry/machinery/hire-contractor.ts:60-64` (`RECORDED_ONLY_CONTRACTOR_SERVICES = {baling, hauling, trucking}`), `:1162-1165` (`recordedOnly` plus `nextEnablingTool: 'haul_load'`), and `:785-829` (hauling now requires a real `lotId`/`bushels` but still moves no grain) (source-verified). The tool description is at `:199`; the originally cited `:193` is stale by six lines.
+
+---
+
+## Enhancement pass summary
+
+Re-verified against the current tree (source-verified; runtime not re-probed; fixed setup seed 42, current ruleset, "standard diversified farm", 365 days).
+
+| ID | Original severity | Disposition | Note |
+|----|-------------------|-------------|------|
+| UT-01 | High | Confirmed | No six-exposure cap; decay floor 0.1 still allows large seasonal condition loss. The cap is prompt-only, not in `lat.md`. |
+| UT-02 | Medium | Confirmed | `automatic = true`; no cash guard on the Night post. |
+| UT-03 | Medium | Confirmed | New-unit `resaleValueCents = costCents`; sale quote applies the 0.25 haircut. |
+| UT-04 | Low | Confirmed | Minimum-power gate only; no over-power/tier branch. |
+| UT-05 | Low | Confirmed | Four functions remain module-private. |
+| UT-06 | Low | Confirmed | `dieselQuoteCentsPerL` is in `machinery.ts:1329`. |
+| UT-07 | Low | Confirmed | `COLD_WEAR_MULTIPLIER = 4`, not the prompt's 2. |
+| UT-08 | Medium | Confirmed | Hauling/trucking remain recorded-only; line reference updated 193 -> 199. |
+
+Counts: **8 confirmed / 0 corrected / 0 invalidated / 0 new**. No additional defect in the tractor's acquisition, wear, service, repair, lay-up, cold-exposure, sale or auction paths survived re-derivation; no finding was superseded by another canonical issue.

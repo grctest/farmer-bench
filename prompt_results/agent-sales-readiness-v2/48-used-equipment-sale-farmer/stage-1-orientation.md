@@ -10,7 +10,7 @@ Does `buildObservation` surface machine condition, book value and resale estimat
 | Resale quote | 1371 `realisticResaleValueCents(machine, condition, clock)` | source-verified | Works |
 | Book value | 1372 `machineBookValueCents(machine)` | source-verified | Works |
 | Enabling tool | 1373 `'sell_machine'` | source-verified | Correct |
-| Condition / in-use / lien | not included in the slice | source-verified | Missing |
+| Condition / in-use / lien / delivered | not included in the slice | source-verified | Missing (delivered status added by enhancement NEW-01) |
 
 ## Trace
 

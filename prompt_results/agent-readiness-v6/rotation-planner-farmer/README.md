@@ -5,7 +5,8 @@ diversity, dodge tight-rotation penalties, and keep every field acceptable.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (re-verified against current source; no
+change warranted).
 
 - **Technical result:** Field history, plan recording/readout, planting-time
   rotation acceptance (opt-in strict), and live rotation quality/penalty
@@ -34,4 +35,13 @@ Setup for every claim: seed 42, current ruleset, "standard diversified farm",
 ## Findings
 
 See [findings-and-fixes.md](findings-and-fixes.md): Medium R-01, R-06; Low
-R-07, R-08, R-09. R-02 was not reproduced at current source.
+R-07, R-08, R-09. R-02 was not reproduced.
+
+## Enhancement pass
+
+Verdict: `Partially functional -> Partially functional`. Counts: confirmed 5
+(R-01, R-06, R-07, R-08, R-09), corrected 0, invalidated 0, new 0; R-02 re-confirmed not
+reproducible. Runtime not re-probed. Note: the prompt's "Still open (High) R-01" and its
+`agronomy.ts:1507` reference are stale; current source shows advisory-by-default
+(Medium) and the live call at `agronomy.ts:2035`. See
+[findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).

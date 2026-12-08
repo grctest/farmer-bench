@@ -9,7 +9,7 @@
 | Exposed | Pass | source-verified |
 | Reachable | Pass | source-verified |
 | Executed | Pass | source-verified |
-| Effective | Partial — resale ignores hours | source-verified |
+| Effective | Pass | source-verified |
 | Observable & recoverable | Pass | source-verified |
 | Settled & durable | Pass | source-verified |
 | Repeatable & economical | Not re-probed | — |
@@ -30,4 +30,4 @@ Sale/auction → quote/settlement → ledger → machine removed → `scoreFarmR
 
 ## Specifics and gaps
 
-- WEEDER-06: private resale ignores hours while auction uses them.
+- WEEDER-06 [INVALIDATED in the enhancement pass]: `sell_machine` prices through `machineSaleQuoteCents` -> `realisticResaleValueCents` (`machinery.ts:1773-1778`; handler `registry/machinery.ts:1495-1497`), which includes hours/age. `resaleValueAtCondition` is only the condition component of that quote, not the sale authority.

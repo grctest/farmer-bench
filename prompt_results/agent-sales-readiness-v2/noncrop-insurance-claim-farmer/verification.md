@@ -34,3 +34,12 @@ The environment's directory-wide grep returned incomplete results for some patte
 
 - source-verified: all material claims.
 - runtime-probed: none.
+
+## Enhancement pass
+
+- Re-verified from current source: encode/decode/find and the settled-claim key (src/farmbench/engine/non-crop-insurance.ts:378-508), coinsurance/notice/payout helpers (:35-151), asset value and loss derivation (:574-698), premium Night pass (:734-831), status helper (:846-883), read/claim/enroll tools (src/farmbench/tools/registry/insurance.ts:912-1024, 1035-1101, 1153-1374), Night caller (src/farmbench/engine/finance/lending-night.ts:127).
+- New: NEW-01 (enrollment accepts unclaimable terms; the lifecycle driver enrolls carried=0) - source-verified at registry/insurance.ts:1051-1066, non-crop-insurance.ts:140-149, runner/lifecycle-drivers.ts:1081-1084.
+- Fixes improved: F68-2 (penalty must reach payout for existing policies) and F68-4 (private accessor; settled key).
+- Could not verify: any 365-day cash/NAV delta and whether a given seed produces a claimable event (no dispatcher probe; runtime not re-probed).
+- Queries used: grep for `coinsurancePenaltyFactor`, `nonCropPolicyStatus`, `settleDueNonCropPremiums`, `enroll_non_crop_policy|carriedCents`; reads of the listed source and stage files.
+- Evidence-class summary: source-verified for all re-checked and new claims; runtime-probed none.

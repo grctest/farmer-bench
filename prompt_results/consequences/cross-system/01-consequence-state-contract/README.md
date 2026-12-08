@@ -31,6 +31,13 @@ live writer and reader. Two medium gaps remain in idempotency/omission bookkeepi
 `findings-and-fixes.md`), and four implementation-map documents named by the evidence contract are
 absent from `lat.md/`.
 
+## Enhancement pass
+Verdict unchanged: Partially functional (technical support) / Fully functional (economic basis).
+Counts: 4 confirmed / 1 corrected / 0 invalidated / 1 new. F4 was corrected to its current line
+(`care.ts:712-719`) and widened to partial stamp pairs; NEW-01 records that a caller-supplied
+distance can override persisted zone distance (latent: no live caller). See
+`findings-and-fixes.md`.
+
 ## Technical-support result
 - Persisted truth exists for every contract surface: `HerdState`, `FieldState`, `InventoryLotState`,
   `HealthEpisodeState`, `NoticeState` (`src/farmbench/engine/state/*`).

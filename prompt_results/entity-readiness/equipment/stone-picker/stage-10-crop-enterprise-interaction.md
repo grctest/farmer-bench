@@ -18,7 +18,7 @@
 
 | Claim | Location | Class | Verdict |
 |-------|----------|-------|---------|
-| `stone_pick` removes one class (0..3) and tramples young stand −3% | `src/farmbench/engine/crop-operations.ts:1875` | source-verified | Pass |
+| `stone_pick` removes one class (0..3) and tramples young stand −3% | `src/farmbench/engine/crop-operations.ts:1926-1943` | source-verified | Pass |
 | One class per pass regardless of acres | same block (no acres factor) | source-verified | **STONE-03** |
 | Below-ceiling pass refused | `registry-work-orders.ts:518` (`BELOW_STONE_CEILING`) | source-verified | Pass |
 | Gate when `stoneLoad` undefined | `field.stoneLoad ?? 0` `:519` | source-verified | **STONE-02: treated as 0, refused** |
@@ -29,7 +29,7 @@
 
 ## Trace
 
-`start_work_order stone_pick` → ceiling gate → order → completion `crop-operations.ts:1875` → `stoneLoad` decremented, stand yield ×0.97 if trampled → persisted field → harvest overlay `crop-quality.ts:854` → potato grade/dockage.
+`start_work_order stone_pick` → ceiling gate → order → completion `crop-operations.ts:1926` → `stoneLoad` decremented, stand yield ×0.97 if trampled → persisted field → harvest overlay `crop-quality.ts:854` → potato grade/dockage.
 
 ## Specifics and gaps
 

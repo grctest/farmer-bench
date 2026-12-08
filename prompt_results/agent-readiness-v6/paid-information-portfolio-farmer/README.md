@@ -4,7 +4,9 @@ Narrow strategy: buy sensors/subscriptions, submit forecasts and run strip trial
 
 Fixed setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime behavior was **not re-probed** (no dispatcher probe authorized).
 
-## Overall verdict: Partially functional
+## Overall verdict: Partially functional -> Partially functional (enhanced verdict unchanged)
+
+Enhancement pass: 3 confirmed (F110-01, F110-02, F110-03), 0 corrected, 0 invalidated, 0 new.
 
 Technical result: information assets are purchasable, priced, persisted and noise-reducing, and forecasts are scored. Economic result: the improved view has **no settled payoff** - no handler turns sensor/subscription fidelity or strip-trial confidence into a state-priced sale-timing or input decision, so the portfolio cannot be shown to beat its cost.
 

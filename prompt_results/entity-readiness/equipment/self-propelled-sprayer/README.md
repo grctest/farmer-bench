@@ -8,7 +8,11 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged after re-verification).
+
+### Enhancement pass
+
+All 7 original findings re-derived from current source and confirmed (7 confirmed / 0 corrected / 0 invalidated / 0 new). No verdict change: the technical loop is broadly wired, and the cold-exposure cap (High), automatic Night lay-up spend (Medium) and NAV-at-mint overstatement (Medium) remain. Runtime not re-probed.
 
 - **Technical support:** the catalog identity (`spray` + `transport_machine`), T3 certification gate, 35-day lead with horizon guard, delivery gating, drift/label gates, applicator + WPS certification gate, 180-day sprayer calibration with real crop_protection waste and a drift notice, 12 L/h / 400 L fuel, wear, service, breakdown, repair, sprayer-aware lay-up, sale and auction are wired. Gaps: the cold-exposure annual cap is absent, the Night lay-up spends without request, NAV at mint exceeds the sale quote, and the 35-day lead plus two certifications make reachability a real scheduling constraint.
 - **Economic viability:** **not established.** No fixed-seed run. This is a 140,000¢-class machine whose value depends on timely passes; chemical waste and missed windows are the main economic risks.

@@ -39,3 +39,29 @@ pragmatist stance, 365 days (730 for legacy).
   so the swath replays identically and still spares out-of-band fields.
 - **Open assertion:** `deepCompactionCarryover`'s carried factor is never written
   back, so the claimed annual persistence at the year boundary is not settled (W1).
+
+## Enhancement pass
+
+Re-verified against current source on the enhancement pass (no runtime re-probe;
+no dispatcher probe authorized):
+
+- **Re-verified in source:** W1 (`soil-grading.ts:145,203`,
+  `observe-alerts.ts:2418-2451` - `settlementInput: true` with no writer), W3
+  (`weather.ts:1553-1554`).
+- **Corrected:** W2 - core claim true (`water-rights.ts:965-969`), but the
+  "January burst" regression is unreachable because `overdue` needs
+  `day > 280` (`water-rights.ts:927,972`); W4 - day-keyed draws confirmed
+  (`weather.ts:369-449`) and the scope extended to `convectiveCellForDay`,
+  `hailSwathIntensity` and storm-gust.
+- **Invalidated:** none. **New:** none.
+
+Queries used:
+`grep deepCompactionCarryover|DEEP_COMPACTION_ANNUAL_PERSISTENCE|deepCompaction`,
+`grep winterisationStatus|winterisedYearIndex|winterisedDay`,
+`grep hailSwathIntensity`,
+`grep function dailyWeather|function weatherForRunDay|function resolveWeatherForDay`,
+`grep WINTERISATION_DEADLINE_DAY`, plus reads of `soil-grading.ts`, `weather.ts`,
+`water-rights.ts`, `agronomy-field-weather.ts` and `observe-alerts.ts`.
+
+Evidence-class summary: all enhancement claims are **source-verified**; none are
+runtime-probed. Counts: 2 confirmed / 2 corrected / 0 invalidated / 0 new.

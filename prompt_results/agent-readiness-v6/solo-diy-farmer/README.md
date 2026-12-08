@@ -4,10 +4,11 @@ Narrow-strategy audit of FarmBench for an AI agent that runs the whole farm alon
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: Partially functional -> Partially functional).
 
 - **Technical support:** Owner-only capacity is genuinely derived, not faked: `capacityResourcesForState` sets crew to `1 + employed` (`engine/scheduler/capacity.ts:331-372`), `phaseCapacity` multiplies owner hours by the fatigue multiplier (`:446-477`), and `autoResumeDecision` never auto-resumes an operator pause (`engine/scheduler/carry-over.ts:714-723`). Two localized capacity-readout inconsistencies remain (SOLO-A, SOLO-B), and the full solo year was not executed.
 - **Economic viability:** **Not verifiable.** No fixed-seed no-hire margin exists (historically SOLO-01); the dated mixed-enterprise reference is not persona evidence. Runtime is **not re-probed**.
+- **Enhancement pass:** 2 confirmed, 1 corrected, 0 invalidated, 0 new. The verdict is unchanged.
 
 ## Index
 

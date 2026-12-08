@@ -29,4 +29,6 @@
 
 Corn-after-soybean vs corn-after-corn, embedded soybean credit (never double-subtracted, `:645-652`), alfalfa bands, cereal-rye immobilization (`:653-659`) and nitrate/manure/organic-matter credits are all reconciled through the same authoritative function the builder uses.
 
+Enhancement pass: the shared-function claim holds, but the nitrate-credit input differs between the readout (`observe.ts:764-773`, crop-stand-dependent freshness) and the builder (`registry-work-orders.ts:1449-1464`, unconditional decay) - see NEW-01. The stage stays fully functional for exposure/execution; read/write parity is qualified.
+
 Verdict: **Fully functional** (source-verified).

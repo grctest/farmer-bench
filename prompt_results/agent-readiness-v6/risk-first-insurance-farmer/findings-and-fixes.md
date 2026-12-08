@@ -28,8 +28,26 @@ proven in this window.
 - **Negative regression:** fully contain an incident before its deadline; the alert
   reports `lossCount: 0` and no unmitigated-loss posting exists.
 
+Re-verified: `src/farmbench/engine/emergency-response.ts:556-650` still posts per
+deadline window (dedupe at `:601-604`, cap at `:595-596`, `lossCount + 1` at `:633`)
+and `#incidentAlerts` (`:653-679`) still returns only id/kind/message/severity/
+enablingTool/remainingActions/deadlineDay. (source-verified) Fix assessed **valid as
+written**; the optional `get_incident_status` part is **already implemented** because
+that tool returns the raw incident records (`tools/registry/emergency-response.ts:111`),
+which carry `lossCount`/`lossPosted`/`lastLossAbsoluteDay`.
+
 ## Resolved / not reproducible
 
 - **F16-01 (state-derived claim documents):** `report_crop_loss` now derives
   document completeness from `claimDocumentsFiledForCrop(state, …)` and ignores the
   caller's `documentsComplete` (insurance.ts:403-409, 507-511). Confirmed in source.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| F16-A | Confirmed (source-verified; alert fix valid, status-tool part already implemented) |
+| F16-01 | Confirmed resolved |
+| F16-02 carried note | Merged into F16-A (same observation gap; ledger recurrence is real) |
+
+Counts: confirmed 1 / corrected 0 / invalidated 0 / new 0.

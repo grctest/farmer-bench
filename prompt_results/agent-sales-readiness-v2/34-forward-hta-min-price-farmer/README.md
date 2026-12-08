@@ -4,7 +4,9 @@ Lens: four contract variants settle at locked, spot, spread or floor price with 
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (original verdict -> enhanced verdict: **Partially functional -> Partially functional**, unchanged).
+
+**Enhancement pass:** 4 findings confirmed (F34-1 to F34-4), 0 corrected, 0 invalidated, 1 new (NEW-01: the scheduled `contract_buyback_lien` has no consumer and is hidden from the obligation wall). Fixes for F34-1, F34-2 and F34-4 were improved for double-charge and input-derivation hazards; F34-3 is better handled by documentation than by a pricing change. No runtime probe was run.
 
 - **Technical result:** signing persists each variant (`pricingVariant`), `price_hta` locks an HTA once, settlement dispatches locked/spot/spread/floor correctly, moisture shrink and drying are applied, and shortfalls post a real buyback payable that is then settled to cash.
 - **Economic result:** the settlement price is persisted contract truth, not a caller label. However, two published fee bands (HTA lock, basis lock) are displayed and used in advice but never charged, and the deferred-pay storage fee helper has no caller.

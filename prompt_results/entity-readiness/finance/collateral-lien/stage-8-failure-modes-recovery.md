@@ -20,7 +20,7 @@ Each rejection carries a specific code and returns the original state; recovery 
 
 ## Gap
 
-`whatIf` in `get_lender_status` accepts caller `rating`, `guaranteePct` and `baseRateBps` (`tools/registry/finance.ts:1326-1336`) and returns them in top-level fields (via `lenderReadoutExtras`, `finance.ts:1355-1364`). The response is marked `basis: 'hypothetical'`, but the top-level rate fields are not individually labelled, so a caller can make the readout show a better rate than the recorded one.
+`whatIf` in `get_lender_status` accepts caller `rating`, `guaranteePct` and `baseRateBps` (`tools/registry/finance.ts:1326-1336`) and returns them in top-level fields (via `lenderReadoutExtras`, `finance.ts:1355-1364`, spread at `:1422-1424` and `:1462-1464`). The response is marked `basis: 'hypothetical'`, but those top-level fields are not individually labelled. Correction from the enhancement pass: the echoed fields are `rating`, `standingBand` and `guarantee` (plus `lineLimit`/`rollover` from caller `tierCapCents`/`day`); top-level `rateBps` at `:1474-1478` is computed from the persisted rating and is not caller-influenced.
 
 ## Stage verdict
 

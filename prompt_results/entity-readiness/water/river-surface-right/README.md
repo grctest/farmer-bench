@@ -39,3 +39,9 @@ The purchase dominates; under drought the surface right's *advertised* availabil
 ## Finding counts
 
 High 3 · Medium 4 · Low 4.
+
+## Enhancement pass
+
+- Verdict: `Partially functional -> Partially functional` (unchanged).
+- Counts: 11 confirmed / 0 corrected / 0 invalidated / 0 new. Every finding, including RS-05 (`selectWaterSource` ignores drought-deliverable annual volume), reproduces in current source.
+- Runtime not re-probed. Details in [verification.md](verification.md).

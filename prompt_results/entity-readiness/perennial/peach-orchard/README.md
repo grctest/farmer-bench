@@ -25,4 +25,10 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Finding counts
 
-Critical 0, High 0, Medium 4, Low 8 (see findings-and-fixes.md).
+Critical 0, High 0, Medium 5, Low 7 (see findings-and-fixes.md).
+
+## Enhancement pass
+
+Verdict: **Partially functional** (unchanged; no stage verdict changed).
+
+Re-verified against current source: of the 12 original findings, 10 confirmed, 1 corrected (`L-06` scope), 1 invalidated (`L-08` - monthly structure wear does touch `PERENNIAL-` structures), and 2 new findings added (`NEW-01`, `NEW-02`). Counts: 10 confirmed / 1 corrected / 1 invalidated / 2 new. Runtime not re-probed (no dispatcher probe authorized); all dispositions are source-verified.

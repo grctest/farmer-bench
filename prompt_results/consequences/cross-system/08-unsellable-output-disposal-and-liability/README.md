@@ -41,6 +41,21 @@ source-verified (file/symbol cited), committed-artifact (`lat.md` design text), 
   than minting cash, and unpaid fines become obligations, but the flat disposal fee can
   under-price the liability of a very large condemned lot.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (no severity change warranted; two
+Medium findings added).
+
+Counts: 1 confirmed, 0 corrected, 0 invalidated, 2 new.
+
+- F-01 re-verified: `LOT_DISPOSAL_COST_CENTS = 2_500` is reused unchanged by postharvest and
+  value-added processing.
+- NEW-01: spill liability is stamped once per spill-year with `alreadyPostedCents: 0`, so the
+  per-tick cap neither accrues the remainder within a year nor remembers what was posted in
+  earlier years.
+- NEW-02: `postEvasionFine` caps the fine at available cash and sets the permanent evasion
+  marker on any partial payment, forgiving the remainder.
+
 ## Coverage caveats
 
 - Dead-stock, spill, insurance and donation paths were traced to anchors, not executed.

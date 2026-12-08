@@ -16,6 +16,10 @@ Evidence labels: `source-verified`, `committed-artifact`, `runtime-probed`, `his
 
 **Partially functional.**
 
+Enhancement pass: original verdict `Partially functional` -> enhanced verdict
+`Partially functional` (unchanged). Counts after re-verification: confirmed 3,
+corrected 0, invalidated 0, new 1.
+
 The produce holding loop is wired: harvest stamps a produce storage record, `hold_produce` records real temperature and humidity, and the Night agronomy pass applies the catalog-derived decay to persisted grade and value. The consolidated observation still does not publish a produce holding row with holding hours and projected grade, and the Night write-down does not post a matching ledger entry. No paired clamp counterfactual exists.
 
 ## Technical vs economic result
@@ -40,7 +44,7 @@ See [findings-and-fixes.md](findings-and-fixes.md).
 - Critical: 0
 - High: 0
 - Medium: 2
-- Low: 1
+- Low: 2
 
 ## Verification
 

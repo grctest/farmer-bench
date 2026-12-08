@@ -32,3 +32,28 @@
 ## Fixed setup
 
 Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified against the current tree:
+
+- `activeDomains` still ignores `state.land` (`active-domains.ts:11-35`) while
+  `buy_land` mutates parcels/tenure (`leases.ts:738`, `:893-914+`).
+- `domainCapabilityMap` still has no `bees` (or `land`) row
+  (`active-domains.ts:54-106`).
+- `assertSameSystemSet` is still called only from `runTick`
+  (`tick.ts:94-96`), whose only caller is `facade.ts:344`; systems are still
+  assembled from immutable options (`systems.ts:163-231`).
+- `recordFarmPlan`/`latestFarmPlan` still amend and supersede
+  (`farm-plan.ts:94-224`).
+
+Queries/reads used: grep `activeEnterpriseDomains`, `assertSameSystemSet`,
+`runTick\(`, `capacityResourcesForState`; reads of `engine/active-domains.ts`,
+`engine/tick.ts`, `engine/systems.ts`, `engine/farm-plan.ts`,
+`tools/registry/leases.ts`.
+
+Could not re-verify: a seeded 365-day pivot run (no dispatcher probe
+authorized; runtime not re-probed).
+
+Evidence-class summary: all enhancement claims **source-verified**; none
+runtime-probed. Counts: confirmed 3, corrected 0, invalidated 0, new 0.

@@ -3,7 +3,7 @@
 Does each alert name a callable tool that refreshes or replaces the stale item?
 
 - Stage gate: Reachable + Executed
-- Verdict: Functional
+- Verdict: Functional, except the year-end wrap window (NEW-01)
 
 ## Evidence matrix
 
@@ -35,3 +35,5 @@ The alert's named tool exists, is callable, and produces a fresh dated record; t
 ## What is broken or missing for an AI agent
 
 The alert does not pass the arguments the tool needs (`fieldId`, `productId`), so the refresh is not one-step from the alert alone. Tracked as [F05-03](findings-and-fixes.md#f05-03).
+
+In the last 7-14 days of a crop year (window per product revisit), `order_imagery` builds an order whose expiry wraps into the next year; `assertImageryState` compares only day-of-year and rejects it, so the named refresh tool returns `VALIDATION_ERROR`/`INVARIANT_VIOLATION`. Tracked as NEW-01.

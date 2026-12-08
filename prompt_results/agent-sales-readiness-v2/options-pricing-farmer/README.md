@@ -6,6 +6,8 @@ Lens: flat catalog premium versus intrinsic plus square-root time value, marks, 
 - **Technical support result: Partially functional.** Premium is intrinsic plus a sqrt-of-time term (not a flat catalog number), Night marks are live-close derived, and short margin calls post real cash. The named suspect seam is **stale**. Short-option risk management is incomplete: margin ignores the option's mark/liability (especially puts), there is no forced liquidation, and a settlement loss can overdraw cash with no payable fallback.
 - **Economic result: Unsound for short options.** A deep in-the-money short put can accrue almost no margin while carrying a large settlement liability (source-verified; not runtime-probed).
 
+Enhancement pass: original verdict **Partially functional -> enhanced verdict Partially functional** (unchanged). Counts: 8 confirmed, 0 corrected, 0 invalidated, 2 new findings (see [findings-and-fixes.md](findings-and-fixes.md)).
+
 Fixed evidence setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime behaviour is **not re-probed**.
 
 ## Stage documents

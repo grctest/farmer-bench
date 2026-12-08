@@ -46,3 +46,10 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+- **Re-verified against current source**: hub entry and delegation (`invariants.ts:117-203`, summary tier `:206-219`); tool boundary (`dispatcher.ts:1518-1535`); Night cadence (`facade.ts:333-339`, `tick.ts:116-118`); summary gate (`tick.ts:17-18,109-115`); persisted read (`snapshot-storage.ts:328-350`); canonical codec and its internal-only callers (`canonical.ts:17-67`, `model-canonical.ts:49-77`); authority classification (`authority-map.ts:119-126`).
+- **Could not re-verify**: no fixed-seed 365-day run, no dispatcher probe, no `bun test`, no provider, no lat CLI. Runtime **not re-probed**.
+- **Queries used**: grep `toCanonical|parseCanonicalEnvelope`, `roundTripCanonical|encodeCanonical|hashCanonical`, `toModelCanonical|encodeModel|hashModel|roundTripModel`, `clock.day|DAYS_PER_CROP_YEAR`; reads of `tick.ts`, `facade.ts` (runTick region), `dispatcher.ts:1500-1535`, `snapshot-storage.ts:315-350`, `canonical.ts`, `model-canonical.ts`, `authority-map.ts:110-139`.
+- **Evidence classes**: all enhancement claims source-verified; no new committed-artifact or runtime-probed claims.

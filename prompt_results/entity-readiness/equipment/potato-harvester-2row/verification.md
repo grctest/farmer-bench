@@ -44,3 +44,19 @@ No `bun test`, full check chain or live model provider was run; no fixed-seed pu
 ## Uncertainty
 
 Line numbers cite the current tree at audit time. Shared-engine findings (cold wear multiplier, six-night cap) apply to the whole fleet and are reported per entity with the same location.
+
+## Enhancement pass
+
+Re-verified against the current tree (read/grep only, no runtime):
+
+- Catalog row: T2 specialist, 150 hp, 1.8 m, 2 ac/h, 6,800,000 / 3,570,000 / 153,000¢, lead 35, `crop_scope: ['potato']`, `working_speed_kph: null`.
+- PH2-01: `CONTRACTOR_SERVICES` (`registry/machinery.ts:409-419`) still has no potato/beet lift service - confirmed.
+- PH2-02: `BIN_FULL` preflight still requires `expectedLotBushels !== null` and a bushel structure (`crop-completion-harvest.ts:448-509`); root lots stay on the legacy path - confirmed.
+- PH2-03: `working_speed_kph` null; `FALLBACK_TRAVEL_SPEED_KMH = 8` (`machinery.ts:782`) - confirmed.
+- PH2-04: `COLD_WEAR_MULTIPLIER = 4` - confirmed.
+- PH2-05: `applyMachineColdExposure` (`machinery-system.ts:2534-2611`) has an 8% per-night cap and attenuating count, no six-night stop - confirmed.
+- New: a bought harvester is stamped `combine` (`registry/machinery.ts:332-347`, `:1223-1233`) but `calibrationKindsForMachine` returns `[]` for kind `specialist` (`machinery-logistics.ts:86-105`), and the unconditional tyre branch (`machinery-system.ts:1401-1411`) then emits an unclearable `TYRES_UNCALIBRATED` (NEW-01).
+
+grep/read queries used: `CONTRACTOR_SERVICES`, `BIN_FULL`, `working_speed_kph|FALLBACK_TRAVEL_SPEED_KMH`, `COLD_WEAR_MULTIPLIER`, `machineColdExposureLossPct|coldStartFailureRisk`, `calibrationKindsForMachine|deliveredCalibrationDays|TYRES_UNCALIBRATED`, plus reads of `crop-completion-harvest.ts:420-509`, `machinery-system.ts:1390-1412,2530-2611`, `machinery-logistics.ts:60-307`, `registry/machinery.ts:300-359,409-432`.
+
+Evidence-class summary: every enhancement-pass disposition is **source-verified**; nothing was runtime-probed (fixed setup for any future probe: seed 42, current ruleset, "standard diversified farm", 365 days).

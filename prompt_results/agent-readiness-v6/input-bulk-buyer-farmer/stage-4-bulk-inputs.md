@@ -31,19 +31,22 @@ settlement.
   `unitPriceCents`.
 - **Ledger/NAV.** Prepaid then inventory at the discounted cost.
 - **Source symbols.** `bulkDiscountCents`, `placeInputOrder`, `INPUT_STOCK_CAPS`.
-- **Evidence class.** source-verified.
+- **Evidence class:** source-verified.
 
 ## Finding
 
-**IB-03 (Medium, still open).** In
+**IB-03 (Medium -> Low, enhancement pass).** In
 `src/farmbench/catalog/data/products/manifest.json`, `chemical_dealer`
 (line 80) and `fuel_terminal` (line 100) are declared with `"bulk_discounts": []`
 (lines 84, 104). Chemicals come from `chemical_dealer`
 (`catalog/data/products/crop_protection.json:11+`) and diesel from
 `fuel_terminal` (`catalog/data/products/fuel.json:11`). So bulk chemical and bulk
-diesel purchases through `order_input` earn **no supplier bulk discount**; only
-yard `refuel` has its own tiers. The "buy in bulk" edge for these two families is
-absent. Fix and regressions in
-[findings-and-fixes.md](findings-and-fixes.md#ib-03).
+diesel purchases through `order_input` from these suppliers earn **no supplier
+bulk discount**. Yard `refuel` has its own 2%/5% tiers (`fuel-pricing.ts:15-18`),
+and the co-op publishes 4%/7%/10% tiers and also supplies `crop_protection` and
+`fertilizer` (`manifest.json:49-74`), so the family-wide edge is not dead - the
+gap is a specialist-supplier catalog inconsistency. Severity corrected from
+Medium to Low. Fix and regressions in
+[findings-and-fixes.md](findings-and-fixes.md).
 
 Stage verdict: **partial**.

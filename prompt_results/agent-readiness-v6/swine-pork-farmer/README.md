@@ -6,7 +6,9 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+Enhancement pass: 1 confirmed, 1 corrected (scope extended), 0 invalidated, 0 new findings. Technical support is unchanged; economic result remains not established.
 
 - Technical support: the swine species is registered across acquisition, ration, growth, breeding, health, housing, manure, processing and sale paths in source. Two Low findings remain (published FCR helper without a live caller; duplicated market-weight constant). No High/Critical defect was reproduced.
 - Economic result: **not established**. No runtime probe was run; source support does not prove profitability.

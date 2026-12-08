@@ -6,7 +6,9 @@ Grounding docs: [[crops#Soil]], [[land-water#Drainage]], [[community-welfare]], 
 
 ## Verdict
 
-**Partially ready.** Erosion and P/K runoff are computed from real slope, cover, residue and rain, debited from soil pools at night, and can become a neighbour runoff complaint. The cover-management lever (`set_tillage_system`) and the `get_erosion_status` read are reachable. But the persona's profit lens is again a soil-fertility proxy, and several read/settle surfaces disagree about what erosion actually is.
+**Partially ready -> Partially ready.** Erosion and P/K runoff are computed from real slope, cover, residue and rain, debited from soil pools at night, and can become a neighbour runoff complaint. The cover-management lever (`set_tillage_system`) and the `get_erosion_status` read are reachable. But the persona's profit lens is again a soil-fertility proxy, and several read/settle surfaces disagree about what erosion actually is.
+
+Enhancement pass: all six findings re-verified against current source; F-4's scope was extended to the second read (`get_drainage_risk`), F-1/F-2/F-3/F-5/F-6 confirmed, and two new Low findings were added (residue double count; wrong enabling tool). No runtime probe was run.
 
 ## Findings by severity
 
@@ -14,7 +16,9 @@ Grounding docs: [[crops#Soil]], [[land-water#Drainage]], [[community-welfare]], 
 |---|---|
 | High | 1 |
 | Medium | 3 |
-| Low | 2 |
+| Low | 4 |
+
+Dispositions: confirmed 5, corrected 1, invalidated 0, new 2.
 
 See [findings-and-fixes.md](findings-and-fixes.md).
 

@@ -45,3 +45,11 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+- **Re-verified against current source**: hub id sweep (`invariants.ts:1253-1340`), `assertUnique` (`:1404-1408`), ledger posting uniqueness (`:1129-1167`); notice id helpers (`ids.ts:134-143`, `:185-203`), `nextSequenceAfter` (`:226-242`); pond allocator (`animal-enterprises.ts:1176-1180`); high-water allocators (`value-added-processing.ts:780`, `apiary-gates.ts:48-73`); `length + 1` minting sites (grep).
+- **Corrected**: additional minting sites `compliance.ts:920`, `nutrient-timing.ts:578`, `operations-log.ts:225`; pond fix needs a persisted high-water.
+- **Could not re-verify**: no fixed-seed 365-day sell/re-buy pivot, no dispatcher probe, no `bun test`, no provider, no lat CLI. Runtime **not re-probed**.
+- **Queries used**: grep `\.length \+ 1|length\+1` over `src/farmbench/engine`; grep `nextPostingSequence`, `export function nextSequence`; reads of `invariants.ts:1115-1174,1248-1347,1400-1410`, `ids.ts:60-270`, `animal-enterprises.ts:1165-1189`, `value-added-processing.ts:770-789`, `apiary-gates.ts:30-79`, `operations-log.ts:210-239`, `ledger.ts:180-239`.
+- **Evidence classes**: all enhancement claims source-verified; no new committed-artifact or runtime-probed claims.

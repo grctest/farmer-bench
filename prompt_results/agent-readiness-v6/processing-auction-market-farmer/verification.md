@@ -37,3 +37,26 @@ Seed 42, ruleset `realism_v1`, "standard diversified farm", 365 days, detail `in
 ## Verdict
 
 **Partially functional** overall. Technical outlet support is strong and no open functional defect was confirmed; economic viability and a full 365-day outlet-discipline cycle are **not established**.
+
+## Enhancement pass
+
+Re-verified both original findings and hunted for missed defects in the outlet loop (no runtime
+probe; setup unchanged: seed 42, `realism_v1`, standard diversified farm, 365 days, detail
+`individual`).
+
+What was re-verified:
+
+- PA-01: `markets.ts:1328`, `:1356-1398`. Confirmed - the "still open" note is stale.
+- PA-W1: `market-rhythm.ts:167-182`, `tools/registry/market-rhythm.ts:181-269`. Confirmed advisory only.
+
+What could not be re-verified: profitability, a second sale cycle and terminal state (need a
+fixed-seed 365-day run; not authorized).
+
+Queries used in this pass: `livestockResidueTest`, `lotFoodSafetyBlock`, `recordWelfareViolation`,
+`processorDeliveryAcceptance`, `settleDueProcessing`, `dueYearIndex`, `kind === 'processing'`,
+`processorPickupFromSale`, plus direct reads of `markets.ts` (send_to_processing),
+`registry-livestock-depth.ts` (auction/processor branches), `livestock-processing.ts`,
+`livestock-sale-gate.ts`, `market-system.ts`, `invariants-extra.ts` and `foundation.ts`.
+
+Evidence-class summary for this pass: 4 findings source-verified (2 confirmed, 2 new);
+0 committed-artifact; 0 runtime-probed; 0 historical used as proof.

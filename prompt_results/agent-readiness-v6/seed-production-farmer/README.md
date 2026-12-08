@@ -16,9 +16,13 @@ Evidence classes: **source-verified** (file:line), **committed-artifact**, **his
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
 Seed identity and purity machinery exist and are partially wired: approved-SKU checks run at planting, refuge compliance is priced into specialty terms, isolation distance is checked at specialty sampling, saved-trait-seed planting is blocked, and `relicense_seed` exists. But the gates are porous: the SKU gate fails open with no programme id, the activation path trusts caller-supplied saved-seed flags, the stewardship fine has no per-lot idempotency, and isolation is not enforced at planting.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-only; runtime not re-probed): 5 confirmed (SP-03, SP-04, SP-05, SP-06, SP-07), 1 corrected (SP-01: a third non-idempotent fine path at settlement was missing), 0 invalidated, 1 new (NEW-01, Medium: relicensing never clears `stewardshipAuditPassed`, so a lot refused at settlement stays blocked after paying). SP-02 remains historical/unverified. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Technical vs economic result
 
@@ -39,5 +43,5 @@ Seed identity and purity machinery exist and are partially wired: approved-SKU c
 
 - Critical: 0
 - High: 0
-- Medium: 5
+- Medium: 6
 - Low: 1

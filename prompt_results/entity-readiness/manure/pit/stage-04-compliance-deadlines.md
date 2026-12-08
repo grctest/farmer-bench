@@ -29,8 +29,8 @@ notice points at a tool that silently no-ops (PIT-02).
 - `get_mmp_status` computes design AU plus herd AU, takes the max, and decides
   applicability. Above 500 AU a filing is required.
 - `file_report` `report_type=mmp|mmp_initial|mmp_annual_update` charges the fee,
-  writes a `ManureManagementPlanFiling`, and sets `anniversaryDayOfCropYear` and
-  `lastAnnualFeePaidYearIndex`.
+  writes a `ManureManagementPlanFiling`, sets `anniversaryDayOfCropYear` on the
+  initial filing and `lastAnnualFeePaidYearIndex` on an annual update.
 - Night `sweepMmpDeadlines` posts a dated `MMP_ANNUAL_UPDATE_LATE` notice and
   fine once per due year (marker `mmp_penalized:<year>`), and a one-time
   construction-review penalty when capacity is at least 1,000 AU and no pass is

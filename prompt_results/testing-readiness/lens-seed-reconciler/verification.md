@@ -35,3 +35,12 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. No live model provider or dispatcher probe was used.
+
+## Enhancement pass
+
+Re-checked each finding against the current tree with read-only file access (no harness replay, no lat CLI, no provider).
+
+- **Re-verified:** `scenario-library.ts:821-868` (seed list, fallback constant, `lensSeedProfitable`, `selectLensCounterfactualSeed`), `:929` (`pass = metric.delta > 0`), `:934` and `:946-949` (repeat "profitable seed" comments); `docs/reference/scripted-year-baseline.json:14-44` (attempts; corrected from `:14-41`), `:411-420` and `:1489-1498` (first/last lens entries); `engine/scoring.ts:1028-1104` (`profitable: profitCents > 0` at `:1091`); `validity/gates.ts:439-481` (missing evidence fails closed); `lat.md/validity-evidence.md:11-17`; `lat.md/scoring.md:83`; `lat.md/scripts-and-tooling.md:29`.
+- **Could not be re-verified:** replaying the 120 lens pairs and matching `carefulHash`/`controlHash`, recomputing the profitability flags from a live season, and whether a published claim passes V-gates in a release run - all need the scripted harness ("runtime not re-probed").
+- **Queries used:** grep for `selectLensCounterfactualSeed|lensSeedProfitable|LENS_COUNTERFACTUAL_SEEDS|LENS_COUNTERFACTUAL_FALLBACK_SEED|V6_PERSONA_COUNTERFACTUAL_SEED`; grep for `profitable` in scoring/validity docs; targeted reads of the ranges above.
+- **Evidence-class summary:** committed-artifact (baseline JSON) and source-verified (code/docs). No runtime-probed evidence. Counts: confirmed 2, corrected 2, invalidated 0, new 1.

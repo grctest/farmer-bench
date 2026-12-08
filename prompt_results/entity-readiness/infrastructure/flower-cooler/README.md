@@ -8,7 +8,12 @@ Grep tool / `grep -rn` with equivalent patterns (recorded in `verification.md`).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional
+-> Partially functional)
+
+> **Enhancement pass:** all 10 findings re-derived from current source; confirmed 10,
+> corrected 0, invalidated 0, new 0. Runtime not re-probed. See
+> `findings-and-fixes.md#enhancement-pass-summary`.
 
 - **Technical support:** the cooler is a real, buildable, uniquely identified
   structure with bunch capacity, a live Night decay caller, operating cost,

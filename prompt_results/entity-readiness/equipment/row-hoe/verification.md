@@ -39,3 +39,22 @@
 
 ## Design docs read
 `lat.md/machinery-labor.md`, `lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`.
+
+## Enhancement pass (2026-12-08)
+
+Re-derived every finding from current source. No runtime probe (no `bun test`, harness, provider or lat CLI). Fixed setup if runtime is ever used: seed 42, current ruleset, "standard diversified farm", 365 days.
+
+Source-verified re-checks:
+
+- RH-01: activation now refuses a closed-canopy hoe pass with `CANOPY_CLOSED` (`tools/registry-work-order-activation.ts:888-905`); the completion-side efficacy/injury is `application-constraints.ts:1053-1075`. **Invalidated.**
+- RH-02: `ROW_SPACING_MISMATCH` is refused at activation for `rowSpacingM < 0.3` (`registry-work-order-activation.ts:872-887`); spacing is still read only from zones (`:873-875`; `crop-operations.ts:1617-1619`) and there is no hoe-width fit check. **Corrected (partially fixed).**
+- RH-03: `HOE_NON_ROW_CROP` is refused at activation before binding (`registry-work-order-activation.ts:845-871`). **Invalidated.**
+- RH-04: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:181`) vs warm 0.5, consumed at `machinery-system.ts:449-451`. **Confirmed.**
+- RH-05: no annual cold-exposure cap (`machinery-system.ts:2574-2592`); automatic lay-up (`:2405,2457-2474`). **Corrected, Low -> High** for the cap component (same defect as RC150-01/RC300-01), Medium for the auto-spend component.
+- WEED-01 caveat: the resistance stamp is persisted on both weed paths (`crop-operations.ts:1632-1641,1688,1707`), so the prompt caveat is stale, not a defect.
+
+What could not be re-verified: an authorised dispatcher run, capacity derivation in `registry-work-orders.ts`, and season profitability. These remain "runtime not re-probed" / unread.
+
+Queries used in the pass: `read` of `application-constraints.ts`, `crop-operations.ts`, `registry-work-order-activation.ts`, `machinery.ts`, `machinery-system.ts`, `machinery-logistics.ts`, `catalog/equipment.ts`, `catalog/data/equipment.json`; `grep` for `weedToolDecision|LATE_CANOPY_STAGES|tightRows|HOE_NON_ROW_CROP`, `COLD_WEAR_MULTIPLIER`, `exposureCount|coldExposure`, `row_hoe|mechanical_weeder`.
+
+Evidence-class summary of the pass: source-verified for all re-checked claims; committed-artifact for catalog literals; runtime-probed none; historical none. Counts: 1 confirmed, 2 corrected, 2 invalidated, 0 new.

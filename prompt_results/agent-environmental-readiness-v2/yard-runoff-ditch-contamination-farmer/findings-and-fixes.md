@@ -1,6 +1,7 @@
 # Findings and fixes — yard-runoff ditch-contamination farmer
 
-Counts: 0 Critical, 2 High, 3 Medium, 1 Low.
+Counts: 0 Critical, 2 High, 3 Medium, 0 Low (F78-5 re-graded Low/Medium -> Medium; see below).
+Enhancement pass: all five re-verified, one severity corrected, plus **1 new Medium** (NEW-01).
 
 The prompt's central suspicion is confirmed: containment is hardcoded at the only live Night
 caller, so yard routing never fires and never produces a complaint.
@@ -26,6 +27,11 @@ caller, so yard routing never fires and never produces a complaint.
   `contaminationRisk > 0`, and a consequence posts.
 - Negative regression: contained yard on the same day → no routing notice and no consequence.
 
+Re-verified: `scheduler/index.ts:2100-2106` calls `runNightAutomations(state, clock, seed)` with no
+fourth argument; `advanceDrainageNight` defaults `yardRunoffTowardDitch: false, contained: true`
+(`automation.ts:312-313`); a repo-wide grep for `yardRunoffTowardDitch|useRunoffAuthority|
+DrainageContainmentInput` finds only the type and the internal branches (source-verified).
+
 ---
 
 ## F78-2 — High — Routed yard runoff has no consequence: risk is discarded and only a notice is posted
@@ -47,6 +53,11 @@ caller, so yard routing never fires and never produces a complaint.
   neighbour runoff complaint the next night, and a standing delta.
 - Negative regression: risk 0 (contained) → no violation and no complaint.
 
+Re-verified: `routedFieldIds` only feeds the `YARD_RUNOFF_TO_DITCH` notice
+(`automation.ts:321,373-390`); `contaminationRisk` has no reader; the runoff complaint signal
+reads only `manure_runoff` violations or field erosion (`community.ts:1017-1037`)
+(source-verified).
+
 ---
 
 ## F78-3 — Medium — No orientation readout for yard containment, ditch proximity or last rain event
@@ -61,6 +72,10 @@ caller, so yard routing never fires and never produces a complaint.
 - Positive regression: `get_farm_status` shows containment and proximity; setting containment
   flips the readout.
 - Negative regression: a farm with no yard returns an empty array rather than a zero-valued entry.
+
+Re-verified: `EnvironmentalDerivedReadout` (`observe-views.ts:448`) and
+`drainageRetentionReadout` (`:556,716-726`) still publish only field drainage retention; no
+`yardRunoff` readout exists (`observe-views.ts:2491`) (source-verified).
 
 ---
 
@@ -77,9 +92,13 @@ caller, so yard routing never fires and never produces a complaint.
 - Positive regression: high nutrient loss raises `contaminationRisk`.
 - Negative regression: zero loss leaves risk at the rain-only base.
 
+Re-verified: `runoffForField` is only reached when `containment?.useRunoffAuthority === true`
+(`automation.ts:297-304`), and no caller passes `DrainageContainmentInput`
+(source-verified).
+
 ---
 
-## F78-5 — Low/Medium — Yard routing is not carried into the waterway by the conveyance helpers
+## F78-5 (Low/Medium -> Medium) — Yard routing is not carried into the waterway by the conveyance helpers
 
 - Evidence class: source-verified.
 - File/symbol: `src/farmbench/engine/tile-drainage.ts#waterwayConveyanceShare` (`:361-365`),
@@ -91,3 +110,46 @@ caller, so yard routing never fires and never produces a complaint.
   routed mass; pass it into `waterwaySedimentLossKgHa` so the ditch receives a real load.
 - Positive regression: a degraded waterway conveys less and routes more sediment.
 - Negative regression: a sound waterway routes less.
+
+Re-verified: `waterwaySedimentLossForField` (`tile-drainage.ts:643-658`) is consumed only by
+field erosion (`agronomy.ts:1462`, `observability.ts:2437`); `yardRunoffRouting`
+(`tile-drainage.ts:686-708`) still takes no waterway input (source-verified). Re-graded Medium
+because the conveyance stage is central to this lens, not a localized helper drift.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01 - Drainage Night uses raw `dailyWeather`, ignoring the run's climate regime
+
+- **Severity:** Medium
+- **Evidence class:** source-verified
+- **File / symbol:** `src/farmbench/engine/automation.ts:291`
+- **Why:** `advanceDrainageNight` computes rain with `dailyWeather(seed, clock.day)`, whose
+  regime defaults to `'normal'` (`weather.ts:369-373`), while every other live consumer resolves
+  weather through `weatherForStateRead`/`weatherForRunDay` (`weather.ts:1927-2025`). In a wet,
+  drought or heat-regime year the yard routing (and drainage maintenance/ponding) sees a
+  different rain path than the weather the agent observes and agronomy applies - the same
+  weather-source split that was fixed elsewhere (e.g. the worker-heat Night roll uses
+  `weatherForStateRead`).
+- **Exact fix:** replace with `weatherForStateRead({ seed, climate: state.climate, yearIndex:
+  clock.yearIndex, day: clock.day })` (falling back to `dailyWeather` only when undefined), and
+  pass `state.climate.regime` through.
+- **Positive regression:** in a wet-regime seed the drainage rain equals `get_weather`'s
+  precipitation for the same day.
+- **Negative regression:** neutral-regime runs are byte-identical to today.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Note |
+|---|---|---|---|
+| F78-1 | High | Confirmed | No caller supplies containment |
+| F78-2 | High | Confirmed | Risk discarded; notice only |
+| F78-3 | Medium | Confirmed | No yard readout |
+| F78-4 | Medium | Confirmed | Authority never enabled |
+| F78-5 | Low/Medium | Corrected (Medium) | Conveyance link absent; severity made definite |
+| NEW-01 | - | New (Medium) | Drainage uses regime-blind `dailyWeather` |
+
+Counts: confirmed 4, corrected 1, invalidated 0, new 1. Runtime not re-probed.

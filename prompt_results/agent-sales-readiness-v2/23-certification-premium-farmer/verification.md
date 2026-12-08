@@ -32,3 +32,40 @@ No dispatcher probe or live model provider was run; runtime behaviour is **not r
 
 source-verified: all technical claims. committed-artifact: none. runtime-probed: none.
 historical: none.
+
+## Enhancement pass
+
+Re-verified this pass against current source (no bun test, harness, dispatcher probe or lat
+CLI):
+
+- `apply_certification` tool and engine call (`registry/certification.ts:80-239`) - reproduced,
+  including the fee posting and persisted application.
+- `certificationPremiumPct` (`certifications.ts:223-266`) and its two calls inside
+  `resolveCertificationSale` (`:1026`, `:1041`) - reproduced.
+- `resolveCertificationSale` (`certifications.ts:965-1129`) is called from six outlets:
+  `registry-livestock-sales.ts:800`, `market-channels.ts:1082`, `markets.ts:785`,
+  `markets-tool-sell-spot.ts:388`, `markets-specialty.ts:1756`, `logistics.ts:1812`. The
+  original "five" omitted the forage sale; the premium is multiplied into five outlet prices
+  (the four listed plus `markets.ts:798`).
+- Effective status (`certifications.ts:68-95`, `:104-130`) vs the stored-label quote gate
+  (`quotes.ts:322-328`) - reproduced (F23-1).
+- `createCertificationApplication` zero-transition path (`certifications.ts:778-815`) and
+  `suspendCertification` (`:856-878`) - reproduced (F23-2, F23-3).
+- Audit loop (`certifications.ts:1060-1094`): audit only runs for incomplete records, premium
+  forced to zero on a caught fraud, fine settled at `:1111-1117` - reproduced.
+- Catalog read this pass: `catalog/data/certifications/certifications.json` contains
+  `organic_transitional` (`:33-60`), so `certificationsWithTransitional` is currently a no-op
+  and the one-outlet-only use of it (NEW-01) is latent, not live.
+
+What could not be re-verified: the realised seed-1 premium across a full year (no dispatcher
+probe authorized). Runtime remains **not re-probed** (fixed setup would be seed 42, standard
+diversified farm, 365 days).
+
+Queries used in this pass:
+
+- `rg 'certificationPremiumPct|resolveCertificationSale|createCertificationApplication|ORGANIC_TRANSITIONAL_DEFINITION' src/farmbench`
+- `rg 'get_certifications' src/farmbench/tools/registry/certification.ts`
+- `rg 'organic_transitional|transition_years' src/farmbench/catalog/data/certifications/certifications.json`
+
+Evidence-class summary for the pass: source-verified - all dispositions; committed-artifact -
+catalog certification rows; runtime-probed - none; historical - none.

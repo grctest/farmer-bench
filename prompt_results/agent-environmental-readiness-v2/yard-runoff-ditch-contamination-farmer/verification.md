@@ -39,3 +39,27 @@ horizon 365 days. Runtime: **not re-probed**.
 All findings are source-verified with file:line. The yard-runoff profit stage is provably
 zero in current code (no containment input, no priced consequence), but a full-season NAV
 counterfactual was not run.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no bun test, no lat CLI; runtime not re-probed):
+
+- **Re-verified:** F78-1 (`scheduler/index.ts:2100-2106`, `automation.ts:284-318`), F78-2
+  (`automation.ts:321,373-390`, `community.ts:1017-1037`), F78-3 (`observe-views.ts:448,556,716-726,2491`),
+  F78-4 (`automation.ts:297-304`), F78-5 (`tile-drainage.ts:361-365,618-658,686-708`,
+  `agronomy.ts:1462`, `observability.ts:2437`).
+- **Corrected:** F78-5 was labelled "Low/Medium"; re-graded Medium so the severity and the header
+  counts are definite (0 Low).
+- **New:** NEW-01, `advanceDrainageNight` uses `dailyWeather(seed, day)` with the default
+  `'normal'` regime (`automation.ts:291`, `weather.ts:369-373`) instead of the regime-aware
+  `weatherForStateRead` used elsewhere.
+- **Could not be verified:** a fixed-seed wet-year NAV counterfactual (runtime not re-probed).
+
+Queries used: `useRunoffAuthority|yardRunoffTowardDitch|DrainageContainmentInput`;
+`waterwaySedimentLossForField|waterwayConveyanceShare`; `yardRunoff|drainageRetentionReadout|
+EnvironmentalDerivedReadout` in `observe-views.ts`; reads of `automation.ts:270-399`,
+`tile-drainage.ts:340-479,590-788`, `scheduler/index.ts:2070-2119`, `community.ts:1010-1049`,
+`weather.ts:355-414`.
+
+Evidence classes: 6 source-verified findings (5 original + 1 new); 0 runtime-probed. Summary:
+confirmed 4, corrected 1, invalidated 0, new 1.

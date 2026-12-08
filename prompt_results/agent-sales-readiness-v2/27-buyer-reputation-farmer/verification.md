@@ -34,3 +34,12 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime **not r
 | committed-artifact | F-27-1 (`lat.md/marketing-channels.md:37`) |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against the current tree (no harness, dispatcher probe, model provider or lat CLI run; runtime not re-probed; fixed setup unchanged: seed 42, current ruleset, "standard diversified farm", 365 days).
+
+- **Re-verified (source-verified):** F-27-1 (`marketing-contracts.ts:151-153,309-321,836-838,941-948`; repo-wide `buyerDefaultKey` grep has no writer), F-27-2 (`reputation.ts:99-106,205-253,266-278`; `buyer-standing.ts:115-144`), F-27-3 (`apiary-quality.ts:963-993`; `registry-livestock-sales.ts:1004`; `buyer-standing.ts:148-155`), F-27-4 (`marketing-contracts.ts:1334-1368`), plus price/terms reach (`market-system.ts:1321-1342`; `markets-tool-sell-spot.ts:266-275`).
+- **Could not be verified:** a fixed-seed run showing reputation in NAV/cash, real band transitions after defaults, and whether any external script writes `buyerDefaultKey` (searched `src/farmbench`; still none).
+- **Queries used:** grep for `reputationPriceMultiplier|reputationTermsMultiplier|recordDefaultReputation|recordSaleReputation|reputationBand|adjustReputation|COUNTERPARTY|DEFAULT_REPUTATION_SCORE` in `reputation.ts`; `blacklistedBuyers|buyerDefaultKey` over `src/farmbench`; reads of `reputation.ts` (60-304), `buyer-standing.ts`, `marketing-contracts.ts` (140-289, 820-1009, 1310-1389), `apiary-quality.ts` (955-999), `registry-livestock-sales.ts` (980-1029), `market-system.ts` (1310-1354), `market-channels.ts` (215-408).
+- **Evidence-class summary:** F-27-1..F-27-4 confirmed; NEW-01 and NEW-02 are source-verified. F-27-1 keeps its committed-artifact component (`lat.md/marketing-channels.md:37`). No runtime-probed or historical claims were added.

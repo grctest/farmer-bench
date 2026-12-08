@@ -48,3 +48,26 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe):
+
+- `supply-shocks.ts:21-73` (record + duration draw), `:112-123` (price multiplier),
+  `:142-154` (rationing), `:237-255` (annual roll), `:278-348` (`advanceSupplyShocks`),
+  `:391-525` (revalidation and refunds).
+- `advanced-systems-state.ts:326-353` (category union, severity); `market-rhythm.ts:210-246`
+  (`salePriceEffect: 'none'`); `shocks.json:3-106`; `manifest.json:107` (only fuel shocks).
+- `input-market.ts:660-758`, `:906-1022`; `market-input-quote.ts:60-159`; `machinery.ts:1337-1346`;
+  `systems.ts:95-112`, `:207-211`; `state/types.ts:324-327`.
+- All five original findings reproduced. One new finding: the duration draw is keyed without the
+  shock id, correlating same-day durations.
+- Could not verify: which shocks a seed-42 run actually rolls and the resulting cash/NAV deltas.
+  Runtime not re-probed.
+
+Queries used: `grep` for `supplyShockPriceMultiplier`, `rationedSupplyQuantity`,
+`rollSupplyShocks`, `createSupplyShockRecord`, `advanceSupplyShocks`, `severityOverride`,
+`price_shock_events`, `INPUT_STOCK_CAPS`, `inputMarket`; direct reads of the files above.
+
+Evidence-class summary: source-verified 6 findings (5 confirmed, 1 new); runtime-probed 0;
+committed-artifact 0; historical 0.

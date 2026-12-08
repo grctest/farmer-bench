@@ -14,7 +14,7 @@
 | Per-cut posting `postFlowerCutLabour` (hours, shift cap, pay) | `src/farmbench/engine/labor.ts:233` | source-verified |
 | Completion uses posting hours or acreage fallback | `src/farmbench/engine/crop-completion.ts:1527` | source-verified |
 
-Per-cut hours are real and durable (posting keyed by `crop:year:cut`, `src/farmbench/engine/labor.ts:210`). Verdict: **fully functional** for hour derivation; the binding defect is that the posting does not require a qualified cutter (FCC-02).
+Per-cut hours are real and durable, but the posting is keyed by `crop:year:cut` only (`src/farmbench/engine/labor.ts:210-216`), not by field: a second field of the same flower crop at the same cut number reuses the first posting and books no hours or pay (NEW-01). Verdict: **functional for hour derivation within one field; partial across fields**; the binding defect is that the posting does not require a qualified cutter (FCC-02).
 
 ## Stage 5 - Fatigue, recovery and overtime
 

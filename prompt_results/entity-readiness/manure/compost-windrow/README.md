@@ -30,6 +30,17 @@ and the fact that a windrow is not a `MANURE_STORAGE_KINDS` entry at all.
   plus cure labour; no fixed-seed 365-day run was executed, so profitability is
   unproven.
 
+## Enhancement pass
+
+Verdict: **Partially functional -> Partially functional** (technical support unchanged; the
+same-day nutrient mint and the unsupported-species loss are still reproduced in current source,
+while CW-08 was invalidated).
+
+- Confirmed: 6
+- Corrected: 2
+- Invalidated: 1
+- New: 2
+
 ## Documents
 
 - [stage-01-identity-registration.md](stage-01-identity-registration.md)
@@ -51,6 +62,6 @@ and the fact that a windrow is not a `MANURE_STORAGE_KINDS` entry at all.
 | Critical | 0 |
 | High | 1 |
 | Medium | 4 |
-| Low | 4 |
+| Low | 5 |
 
 See [findings-and-fixes.md](findings-and-fixes.md) for ids and fixes.

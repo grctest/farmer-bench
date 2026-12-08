@@ -8,8 +8,14 @@ Evidence mode: **source-only**; no probe authorized, so runtime behaviour is **n
 
 **Partially functional.**
 
+`Partially functional -> Partially functional` (unchanged after the enhancement pass).
+
 - **Technical support: supported.** Both products are catalog-backed, purchasable into inventory, applicable through real work orders, converted to elemental P/K soil pools, drawn by the uptake curve, settled through the ledger, and observed.
 - **Economic result: not evidenced.** P/K sufficiency and response magnitudes are provisional; no committed fixed-seed reconciliation exists.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **4 confirmed, 2 corrected, 0 invalidated, 1 new** finding (NEW-01, Low). PK-3 was narrowed: a pool-threshold P/K alert exists, but no runoff/sufficiency projection alert does. See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary).
 
 ## Stage index
 

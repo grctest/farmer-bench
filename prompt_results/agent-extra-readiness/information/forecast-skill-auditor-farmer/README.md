@@ -4,7 +4,11 @@ Lens: forecast **intervals and skill scoring cover everything the docs promise, 
 
 ## Overall verdict
 
-**Partially functional** (source-verified). Price forecasts are implemented end-to-end in the current code, so the prompt's "suspected dead seam" (a weather-only `ForecastVariable`) is **historical and no longer reproduced**. Two correctness defects remain in how forecasts are scored: weather truth ignores the target year and climate regime, and one legacy coverage readout scores price intervals against a weather proxy.
+**Partially functional -> Partially functional** (re-confirmed; no severity change). Price forecasts are implemented end-to-end in the current code, so the prompt's "suspected dead seam" (a weather-only `ForecastVariable`) is **historical and no longer reproduced**. Correctness defects remain in how forecasts are scored: weather truth ignores the target year and climate regime in both the calibration report and the interval-coverage scorer, and the portfolio read's legacy coverage readout mixes price intervals into a weather-only scorer.
+
+## Enhancement pass
+
+Re-verified against current source: confirmed 3 (F08-01, F08-02, F08-04), corrected 1 (F08-03), invalidated 0, new 1 (NEW-01, interval coverage shares F08-01's year/regime defect). Verdict unchanged: the submission path works, but skill scoring is still biased. Evidence classes: all source-verified; runtime not re-probed (no dispatcher probe authorized). See [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary) and [verification.md](verification.md#enhancement-pass).
 
 - Technical result: `ForecastVariable` includes `price` (`info-state.ts:128-133`); `submit_forecast` accepts and validates price submissions; `forecastCalibrationReport` resolves price against recorded market closes. Scoring truth is inconsistent with the live weather path.
 - Economic result: a forecast is advisory and cannot change farm physics, but a mis-scored forecast misleads the agent's marketing/agronomy decisions. Since scoring can use the wrong series, the skill signal is not yet trustworthy.
@@ -27,5 +31,5 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 | [stage-6-calibration-report.md](stage-6-calibration-report.md) | Calibration report | Partially functional |
 | [stage-7-decision-effect.md](stage-7-decision-effect.md) | Decision effect | Functional (weather), advisory (price) |
 | [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Evidence and settlement | Not verifiable |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 2 Medium, 2 Low |
+| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 2 Medium, 2 Low -> 3 Medium, 2 Low |
 | [verification.md](verification.md) | Verification | — |

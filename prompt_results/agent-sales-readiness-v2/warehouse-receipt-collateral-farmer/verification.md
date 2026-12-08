@@ -42,3 +42,28 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe):
+
+- `lender.ts:169-189` (receipt), `:233-305` (eligible collateral), `:308-335` (borrowing base),
+  `:632-651` (pledge), `:653-681` (pending pledge), `:699-706` (payoff), `:746-784`
+  (funds/release), `:815-867` (sale guard).
+- `finance-credit.ts:755-857` (pledge), `:860-949` (release), `:952-1064` (payoff),
+  `finance.ts:771-788` (disbursement converts a pending pledge).
+- `observe.ts:2866-2912`; `transaction-friction.ts:362-390`; `scoring.ts:14-15` (LC-16).
+- Sale-guard call sites re-grepped: 17 external `lienSaleGuard(` call sites (plus one inside
+  `fishLienSaleGuard`). The original verification list
+  is now incomplete - `perennial-blocks.ts:1058` also calls the guard; the rest match.
+- All six original findings reproduced. One new finding: a pending pledge neither reserves the lot
+  nor re-checks it at disbursement.
+- Could not verify: a full seed-1 run (whether a receipt is pledged in practice, the exact limit
+  change, NAV at runtime). Runtime not re-probed.
+
+Queries used: `grep` for `lienSaleGuard(`, `marketPriceForLot`, `recordPendingPledge`,
+`pendingPledgeFor`, `COLLATERAL_PLEDGE_PENDING_PREFIX`, `collateral_value`, `INPUT_STOCK_CAPS`,
+`policy.fields`; direct reads of the files above.
+
+Evidence-class summary: source-verified 7 findings (6 confirmed, 1 new); runtime-probed 0;
+committed-artifact 0; historical 0.

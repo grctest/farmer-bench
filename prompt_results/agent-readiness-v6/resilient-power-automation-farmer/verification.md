@@ -35,3 +35,40 @@
 
 seed 42, current ruleset, opening scenario `standard diversified farm`, horizon 365 days,
 runtime **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against current source (all **source-verified**; runtime not re-probed):
+
+- **M-39-A:** `power-system.ts#advancePowerNight` (342-415) still sets `carrying` from
+  `generatorUsable` only (`:351`) while `#powerAvailable` (`:215-224`) enforces
+  `generatorKw * generatorInfrastructureFactor >= installedAutomationLoadKw`; burn/ledger
+  `:353-372`; Night caller `automation.ts:797`. Confirmed; fix valid as written.
+- **L-39-B:** `automation-assets.ts#serviceAutomationAsset` (462-503) debits `equipment`
+  (`:476-484`); `#sellAutomationAsset` credits `equipment` for condition-priced proceeds
+  (`:515-530`). Corrected the NAV claim: `scoring.ts#automationCapitalCents` (221-231) is
+  condition-based and `#assembleNav` (674) applies it at `:692`; the machinery bucket is
+  machine resale value (`:574-577`), so the `equipment` ledger balance is not a NAV input.
+  The profit/income-statement defect stands.
+- **M-39-1 carried lead:** `power-system.ts#generatorUsable` (`:132-152`) still returns true
+  when `automationAssets` exists with no `generator_auto_transfer` asset (`:143-147`); it
+  only fails on a present-but-worn transfer asset (`:148-151`). Does not reproduce.
+- **NEW-01:** `automation-assets.ts#automationLoadWithinBackup` (289-293) omits
+  `generatorInfrastructureFactor`, consumed at `tools/registry/operations.ts:766` and
+  `observe-views.ts:1588`.
+
+Could not re-verify: runtime power/automation/carry-over behaviour and 365-day economics
+(no dispatcher probe authorized).
+
+Reads/greps used in this pass:
+
+- read `src/farmbench/engine/power-system.ts` (full), `src/farmbench/engine/automation-assets.ts`
+  (full), `automation.ts:470-812`, `scheduler/carry-over.ts:80-119,620-780`,
+  `scoring.ts:200-250,460-505,540-610,595-705`, `tools/registry/operations.ts:700-894`,
+  `tools/registry/infrastructure.ts:100-240`, `lat.md/land-water.md`
+- grep `advancePowerNight|runNightAutomations`, `automationLoadWithinBackup`,
+  `automationCapitalCents|sensorCapitalCents|assembleNav`,
+  `paused_operator|paused_weather|paused_zone_blocked`, `get_power_status`
+
+Evidence-class summary for this pass: source-verified for every re-checked claim;
+committed-artifact 0; runtime-probed 0; historical = M-39-1.

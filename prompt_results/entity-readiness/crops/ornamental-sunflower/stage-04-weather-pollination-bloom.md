@@ -26,7 +26,7 @@ Is GDD Celsius (Fahrenheit ×1.8, never ±32), does `predictedFloweringDayFor` p
 | `fs25_boosted` sensitivity = 0.5 | `src/farmbench/engine/bees.ts:604-609,646` | source-verified | true |
 | Pollination factor is live in the daily tick | `src/farmbench/engine/agronomy.ts:2047`; `bees.ts:690-720`; aggregated at `phenology.ts:711-712` | source-verified | true |
 | Pollination status observable | `src/farmbench/engine/observe-alerts.ts:2934,3051` | source-verified | true |
-| Flowering-heat rule (32 C) | `src/farmbench/engine/timing-curves.ts:689-695` | source-verified | true |
+| Flowering-heat rule (32 C) | `src/farmbench/engine/timing-curves.ts:689-694` defined, but `floweringHotDays` is never passed by the only `evaluateFlowerQuality` caller (`crop-quality.ts:872-884`) | source-verified | dead input (NEW-01) |
 | Rain/wind bloom damage reaches grade | `crop-completion.ts:1440-1443` passes `rainDamagePct:0`; flower branch `crop-quality.ts:875-884` ignores rain | source-verified | gap (Medium, OS-RAIN-01) |
 | Oilseed grain-fill not applied to flower | flower branch returns before grain-fill logic (`crop-quality.ts:875-905`); stage held at flowering (`phenology.ts:678-694`) | source-verified | true |
 

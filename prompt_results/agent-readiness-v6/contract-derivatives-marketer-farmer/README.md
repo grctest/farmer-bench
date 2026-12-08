@@ -16,6 +16,15 @@ Holds no co-op equity, earns no patronage, runs no livestock.
 
 **Overall: Partially functional.**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional.**
+
+### Enhancement pass
+
+Re-verified against current source: **3 confirmed, 0 corrected, 0 invalidated,
+1 new** (NEW-01 High). The resolved V35-01 money-mint stays resolved. The
+verdict is unchanged; the new duplicate-`positionId` finding is a state-corruption
+risk rather than a money mint.
+
 - Technical: **Partially functional.** Contract signing prices from the engine
   mark with clamped floors/basis and fees; option settlement is once-only and
   ignores caller marks. The advertised physical-grain hedge constraint is not
@@ -39,4 +48,4 @@ Method: [verification.md](verification.md)
 
 ## Counts
 
-- Critical 0, High 0, Medium 1, Low 2.
+- Critical 0, High 1, Medium 1, Low 2 (High 1 is NEW-01 from the enhancement pass).

@@ -41,3 +41,9 @@ Method and limits: [verification.md](verification.md).
 ## Counts
 
 - Critical 0, High 1, Medium 1, Low 3.
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional -> Partially functional**. Re-verified
+counts: 4 confirmed / 1 corrected (L2 error-code line `:126` -> `:127`) /
+0 invalidated / 0 new. Severity counts unchanged.

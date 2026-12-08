@@ -50,3 +50,52 @@ were run, and no dispatcher probe was authorized.
 Realism mechanics are present and bounded. The configuration layer is the weak
 point: livestock detail selection is dead, ruleset selection is hardcoded, and
 several prompt symbols are stale.
+
+## Enhancement pass
+
+Re-verified by direct file reads against the current tree:
+
+- `run-config.ts`: `SPATIAL_DEFAULTS` `:89-93`, `resolveSpatialConfig`
+  `:119-131` (validates 1/5/10), `resolveLivestockDetail` `:135-147` (only
+  definition; no caller), `resolveRunConfig` `:210` with `rulesetId:
+  'realism_v1'` `:241` and `livestock: { detail: 'individual' }` `:243`,
+  `applyRunConfigToState` `:413`.
+- `facade.ts`: `CreateRunOptions extends RunConfigSelection` `:96`,
+  `createRun` forwards `livestockDetail` `:154-156`, `mergeRunConfig` `:231`,
+  `assertStateInvariants` `:218`.
+- `tick.ts`: `CANONICAL_SYSTEM_ORDER` `:33-50` (16 slots), `runTick` `:87`,
+  clock advance `:102-105`, `validateSystemOrder` `:97,144`,
+  `assertSameSystemSet` `:127-141`, invariant re-run `:116-118`.
+- `work-orders.ts`: caps `:875,877`, `coverageGridForOrder` `:911`, cell-cap
+  `null` `:957`, run/cell fallbacks `:1257,1268`, `assertCoverageInvariants`
+  `:1379`, encode-time call `:1292`; invariant-hub call
+  `engine/state/invariants.ts:168`.
+- `zone-commit.ts`: `zoneFactor` `:43`, `applyProportionalFieldEffect` `:99`.
+- Livestock: `ensureIndividuals` `livestock-cohorts.ts:233`, SEIR `:537`,
+  `expressEpd` `:1014`, caps `:66,68,72`, sentinel `:266-270`;
+  `advanceHerdDetail` `livestock-detail-tick.ts:221`; herd-mode skip
+  `livestock-tick.ts:1865-1876`; `pedigreeInbreedingPct`
+  `livestock-genetics.ts:467`.
+- Persistence: `persistGridSnapshots` `snapshot-storage.ts:104`, replay reads
+  `cli/commands/replay.ts:231,355`, `getGridStatus`
+  `persistence/grid-snapshots.ts:160-161`.
+
+Corrected: none of the four findings. Stale references recorded: the
+`ANIMAL_PAGE_LIMIT` citation is now `tools/registry/foundation.ts:288,1056`
+(was `:259,1027`); the stage doc was updated. `resolveRunConfig`'s
+`zonesEnabled/gridEnabled` flags: the live gate `gridTickEnabled`
+(`spatial/grid-tick.ts:328-332`) keys on field data, so the flags' runtime
+effect remains unproven.
+
+Not re-verified: any runtime hash comparison (grid on/off), replay of grid
+deltas, NAV comparability, or observation-size bounding under a large herd.
+
+Queries used: `resolveLivestockDetail|parseRulesetId|STANDARD_SPATIAL|REALISM_SPATIAL|SPATIAL_DEFAULTS|resolveSpatialConfig`;
+`livestockDetail`; `FULL_INDIVIDUAL_TABLE_CAP|SENTINEL_SAMPLE_CAP|ANIMAL_PAGE_LIMIT`;
+`ensureIndividuals`; `persistGridSnapshots`; `advanceHerdDetail`;
+`WORK_ORDER_MASK_CELL_CAP|WORK_ORDER_MASK_RUN_CAP|assertCoverageInvariants|coverageGridForOrder|zoneFactor|applyProportionalFieldEffect`;
+`mixedRulesetRejection`.
+
+Evidence-class summary: all enhancement evidence is source-verified with
+file:line. No committed-artifact or runtime-probed evidence was added. Runtime
+not re-probed.

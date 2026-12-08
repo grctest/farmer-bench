@@ -8,9 +8,11 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (verdict unchanged by the enhancement pass).
 
-The class-9 combine shares the same machinery loops as the class-7 unit and they are wired: catalog identity, acquisition (new/used/lease, 35-day new lead, absent from the starting fleet), header matching, combine settings and loss, wear/fuel/service/breakdown/repair, lay-up/cold, unload, sale/auction and NAV. Its distinct properties are real: a T2 tier that requires an `equipment_training` certificate before purchase, a 35-day new lead that cannot be bypassed, a 700 L tank at 45 L/h, and a 420 bu grain tank. The same two Medium defects as the class-7 unit (grain-tank reconciliation and grain-tank observability) apply, and the economic gate is not established without an authorised run.
+The class-9 combine shares the same machinery loops as the class-7 unit and they are wired: catalog identity, acquisition (new/used/lease, 35-day new lead, absent from the starting fleet), header matching, combine settings and loss, wear/fuel/service/breakdown/repair, lay-up/cold, unload, sale/auction and NAV. Its distinct properties are real: a T2 tier that requires an `equipment_training` certificate before purchase, a 35-day new lead that cannot be bypassed, a 700 L tank at 45 L/h, and a 420 bu grain tank. The same two Medium defects as the class-7 unit (grain-tank reconciliation and grain-tank observability) apply, the enhancement pass adds the shared High NEW-01 partial-unload defect, and the economic gate is not established without an authorised run.
+
+**Enhancement pass**: 5 original findings confirmed, 0 corrected, 0 invalidated, 1 new (**NEW-01 High** - a partial `unload_grain` request moves the whole lot but decrements only the requested bushels, leaving a permanent stale grain tank; on a 420 bu tank it effectively bricks the machine). T2 certification, the 35-day lead, the 700 L tank and the absent-from-fleet fact were re-derived from current source; economic viability remains not established (runtime not re-probed).
 
 ### Technical-support result
 
@@ -38,6 +40,8 @@ Partially supported. Stages 1-11 pass their source-verifiable gates with the cla
 | 12 | Profit, invariants, repeatability | Not verifiable | Repeatable & economical gate unproven | source-verified wiring only |
 
 ## Top findings
+
+Enhancement pass added: **NEW-01 High** - a partial `unload_grain` request binds the whole lot to the bin but decrements the tank by only the requested bushels, leaving a stale tank that can never be cleared (`src/farmbench/tools/registry/machinery-logistics.ts:702-725`).
 
 1. **C9-F01 Medium** - Grain tank is not reconciled when an onboard lot leaves by a non-unload path; the class-9 tank is 420 bu so a stale tank blocks more work. `src/farmbench/engine/crop-completion-harvest.ts:1586`, `src/farmbench/tools/registry/machinery-logistics.ts:724`.
 2. **C9-F02 Medium** - `get_machinery_status` does not publish grain tank level/capacity. `src/farmbench/tools/registry/machinery.ts:685-812`.

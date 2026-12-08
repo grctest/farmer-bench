@@ -27,7 +27,9 @@ settlement?
 - **Whether `frostQualityRisk` reaches price is unverified here.** The risk is
   stamped on the work-order effect; a static read did not confirm every
   settlement consumer prices it. If it is only recorded, the gate is a soft
-  warning.
+  warning. [Enhancement pass: RESOLVED - `frostQualityRisk` is read at
+  `crop-completion-harvest.ts:1187-1191`, multiplies `settledValueFactor`
+  (`:1254-1266`) and the lot price (`:1358`); see FR-06.]
 - **Perennial blocks may not be gated at the tool.** `frostHarvestGateForField`
   handles `perennialBlock`, but the direct call sites pass `cropId` from the
   annual stand, so a block-only field could slip past.

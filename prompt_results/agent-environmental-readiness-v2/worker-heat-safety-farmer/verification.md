@@ -41,3 +41,28 @@ Scoped to `src/farmbench` with include filters. Some `lat.md` lines are very lon
 | 5 Outcome | Forge rejection works; hot-week delta not verifiable; no owner exposure | source-verified / not verified |
 
 Verdict: **Partially functional**.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no bun test, no lat CLI; runtime not re-probed):
+
+- **Re-verified:** F-58-01 (`observe.ts:1453-1500`, `labor-system.ts:811-834,1093`), F-58-02
+  (`labor-system.ts:666-679,347-379`), F-58-03 (`safety.ts:6-8`, `safety-system.ts:32-34`),
+  F-58-04 (`labor-system.ts:254`, `safety-system.ts:73-76`), F-58-05
+  (`labour-compliance.ts:159-175,178-189`), F-58-06 (`labor-system.ts:264-270`), F-58-07
+  (`safety-system.ts:60-65`, `labor-system.ts:781-804`), F-58-08 (`bin-entry.ts:219-224`,
+  `safety.ts:164-228`).
+- **New:** NEW-01, heat never enters `ergonomicInjuryRate` (`labor-system.ts:228-255`).
+- **Prompt-note check:** the "status heat factor uses raw dailyWeather" caveat is stale -
+  `weatherForRunDay` delegates to `weatherForStateRead` (`weather.ts:1927-1944`); the status and
+  Night roll share one resolution.
+- **Could not be verified:** the fixed-seed hot-week incident, cash and owner-workload deltas
+  (runtime not re-probed).
+
+Queries used: `heatInjuryFactor|safetyIncidentRate|ergonomicInjuryRate|workerStrainExposure`;
+`labourManagement|\.injuries`; `weatherForRunDay|weatherForStateRead|dailyWeather`; reads of
+`safety-system.ts`, `safety.ts:1-240`, `labor-system.ts:200-340,640-1146`,
+`labour-compliance.ts:120-249`, `observe.ts:1440-1509`, `bin-entry.ts:200-239`, `weather.ts:1920-2039`.
+
+Evidence classes: 9 source-verified findings (8 original + 1 new); 0 runtime-probed. Summary:
+confirmed 8, corrected 0, invalidated 0, new 1.

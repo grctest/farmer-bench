@@ -8,6 +8,13 @@ Lens: initial/maintenance margin, mark-to-market P&L and forced liquidation must
 
 Fixed evidence setup: seed 42, current ruleset (single mode), opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was run; runtime behaviour is marked **not re-probed**.
 
+## Enhancement pass
+
+- **Original verdict -> enhanced verdict: Partially functional -> Partially functional.**
+- Re-verified against current source (no probe): 7 confirmed, 0 corrected, 0 invalidated,
+  2 new (both Low: futures position-id collisions after a close, and a self-inconsistent
+  observation row that mixes a live mark with last Night's unrealized P&L).
+
 ## Stage documents
 
 | Stage | Document | Short verdict |

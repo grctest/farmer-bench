@@ -34,3 +34,15 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source: tool registration (`advanced-systems.ts:2554-2577`), roll pricing and posting (`advanced-systems.ts:1039-1184`), cancel pricing and posting (`advanced-systems.ts:1338-1481`), claim gating (`advanced-systems.ts:1483-1574`), roll/cancel/claim helpers (`marketing-contracts.ts:1480-1638`), force-majeure filing (`marketing-contracts.ts:225-294`; `compliance.ts:750-861`), safety inspection (`safety.ts:230-360`; `labor.ts:2099-2214`), and the read-side claim preview (`quotes.ts:715-755`).
+
+Corrected: F36-3 (Medium -> Low; the fee is returned in the tool result). Invalidated: F36-1 (the evidence tools exist). New: NEW-01 (HTA re-lock via roll). Confirmed: F36-2, F36-4 (canonical F34-1), F36-5.
+
+Could not be re-verified: any executed trade, probe comparison or 365-day result; the arbitrage remains an arithmetic consequence (source arithmetic may prove an impossibility, never a runtime success). No dispatcher probe was authorized (runtime not re-probed).
+
+Queries used in this pass: `contractRollOutcome|contractCancelOutcome|forceMajeureClaimStatus|CONTRACT_FEE_BANDS|roll_forward_contract|cancel_forward_contract|claim_force_majeure`, `fileForceMajeureRecord|file_force_majeure`, `SAFETY_INSPECTION_DONE|safety_inspection_done`, `completeSafetyInspection|scheduleSafetyInspection`, plus reads of `advanced-systems.ts`, `marketing-contracts.ts`, `calibrated-finance.ts`, `compliance.ts`, `safety.ts`, `labor.ts`, `quotes.ts` and `market-system.ts`.
+
+Evidence-class summary for the pass: source-verified for every material claim; 0 committed-artifact, 0 runtime-probed, 0 historical.

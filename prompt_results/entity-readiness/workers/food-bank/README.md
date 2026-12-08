@@ -23,3 +23,12 @@ and the non-cash donation outlet it provides.
 - [verification.md](./verification.md)
 
 Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+
+## Enhancement pass
+
+- Verdict unchanged: Fully functional (technical) -> Fully functional (technical); economic
+  viability still not verifiable from source.
+- FB-L1 re-verified (`TRADE_COUNTERPARTY_KINDS` excludes `food_bank`; the donation allow-list
+  includes it). FB-L2 corrected in mechanism (`ignoredArgs` is never computed on the `donate` path,
+  not computed-and-dropped) with severity unchanged at Low.
+- Counts: confirmed 1 · corrected 1 · invalidated 0 · new 0. Runtime not re-probed.

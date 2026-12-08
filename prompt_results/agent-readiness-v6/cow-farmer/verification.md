@@ -34,3 +34,40 @@
 ## Fixed setup
 
 Seed 42, current ruleset (`realism_v1`, `individual`), opening scenario "standard diversified farm", horizon 365 days.
+
+## Enhancement pass
+
+Re-verified against current source:
+
+- COW-B: `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` still `'disabled'`
+  (`manure-management.ts:86`), also disclosed at `:82`, `:325`, `:453-455`.
+  Confirmed; severity depends on whether the compliance model requires the
+  threshold (source comment and `lat.md` say it does not).
+- COW-A: corrected scope. `shouldDryOff` defaults to 305
+  (`dairy-operations.ts:1000-1005`) while production stops at 245
+  (`calibrated-livestock.ts:318-327`, `livestock-tick-helpers.ts:511`), and the
+  alert at `observe-alerts.ts:1728` uses the former - but a `DRY_OFF` notice is
+  emitted at day 245 (`livestock-tick.ts:1072-1088`) and unbred cows have the
+  lactation clock held at 245 (`livestock-breeding.ts:275-281`).
+- COW-C: `lactationCurveFraction` has exactly one occurrence, its definition
+  (`dairy-operations.ts:141`). Confirmed.
+- COW-D: the four prompt-named docs are absent from `lat.md/`; archived copies
+  live under `latest_plans/archive/`. Confirmed.
+
+Corrected: COW-A (scope). Invalidated: none. New: none.
+
+Not re-verified: runtime behaviour (no dispatcher probe), full ledger/NAV
+postings, persona economics. No `bun test`, check chain, provider or lat CLI
+was run.
+
+Queries used: grep `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT|syntheticNmpThresholdEnforcementStatus`,
+`shouldDryOff|dryOff`, `dairyDryOffDue`, `lactationCurveFraction`; globs
+`lat.md/*.md`, `lat.md/**/agent-readiness.md`, `lat.md/**/remediation-state.md`,
+`lat.md/**/navigation.md`, `latest_plans/**/*remediation*`; direct reads of
+`dairy-operations.ts`, `calibrated-livestock.ts`, `observe-alerts.ts`,
+`livestock-tick.ts`, `livestock-breeding.ts`, `manure-management.ts`.
+
+Evidence classes: all enhancement claims source-verified; no committed-artifact,
+runtime-probed or historical claim added. Setup unchanged: seed 42,
+`realism_v1` (`individual`), "standard diversified farm", 365 days (runtime not
+re-probed).

@@ -19,6 +19,15 @@ persisted paddock load that drives the consequence, and the Night rest clock doe
 parasite load (only the explicit rotation-rest path does). So an agent can graze load up
 and see real cost, but cannot manage it down through the drench it is told to use.
 
+## Enhancement pass (enh-006)
+
+Verdict: **Partially functional -> Partially functional** (unchanged). Re-derivation
+in current source confirmed the drench, Night-rest and readout gaps and found one
+further Medium gap: cover-crop grazing accumulates `coverGrazingPaddock.parasiteLoad`
+but `parasiteLoadForHerd` never reads it, so that graze path has no health reach.
+Counts: 4 confirmed, 1 corrected, 0 invalidated, 3 new findings. Runtime not
+re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+
 ## Technical vs economic result
 
 - Technical: accumulation, persistence, readout and health reach are source-verified.
@@ -39,7 +48,8 @@ and see real cost, but cannot manage it down through the drench it is told to us
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 2 Medium, 3 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 2 Medium, 3 Low
+(original) -> 0 Critical, 0 High, 3 Medium, 5 Low (enhanced).
 
 ## Verification
 

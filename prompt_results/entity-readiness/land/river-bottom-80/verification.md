@@ -73,3 +73,33 @@ Direct reads: `lat.md/land-water.md`, `parcels.json`, `land-auctions/auctions.js
   excluded.
 - No source, test, catalog, config or `lat.md` file was modified; only files
   under `prompt_results/entity-readiness/land/river-bottom-80/` were written.
+
+## Enhancement pass
+
+Re-verified against current source under the same fixed setup; runtime not
+re-probed.
+
+- **Re-verified (source-verified):** RB-01 at `leases.ts:875-883,904,
+  1122-1167` + `invariants.ts:1158-1164`; RB-02 via `grep flood_risk|floodRisk`
+  (only `parcels.ts:17`, `water-rights.ts:1419`, `scenario.ts:458`,
+  `observability.ts:567-572`, `land-auctions.ts:190-197`, catalog row);
+  RB-04 at `land-auctions.ts:307-309,346,522-530,552-563`; RB-05 via
+  `lease-engine.ts:769-790` arithmetic (520,000 × 0.032 × 1.07 = 17,805);
+  RB-06 at `scoring.ts:252`; RB-07 at `leases.ts:888-892,1103-1121` +
+  `parcel-transfers.ts:94-105`.
+- **Corrected:** RB-03 - `lease-engine.ts:1462-1468` terminates on a timely
+  notice; a missed notice auto-renews with no penalty terms (`:696-715,
+  1436-1451`).
+- **Regression scenario corrections:** RB-01's below-LTV case is clamped, not
+  rejected (`leases.ts:819-848,980-981`).
+- **Not re-verified:** runtime paths, live neighbour bids, 365-day profit.
+
+Queries used in this pass: `grep flood_risk|floodRisk`, `grep term_loan`,
+`grep mortgageBalanceCents`, `grep landBasisKey`, `grep SOIL_RENT_MULTIPLIER`,
+`grep leaseAuctionReserveCentsPerAcre`; direct reads of `leases.ts`,
+`land-auctions.ts`, `lease-engine.ts`, `parcel-transfers.ts`, `scoring.ts`,
+`scenario.ts`, `water-rights.ts`, `observability.ts`, `invariants.ts`,
+`parcels.json` and `auctions.json`.
+
+Evidence-class summary: source-verified for all dispositions;
+committed-artifact for catalog rows and auction bands; runtime-probed none.

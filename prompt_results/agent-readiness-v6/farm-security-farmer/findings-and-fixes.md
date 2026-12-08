@@ -25,6 +25,12 @@ runtime-probed (none), historical.
 - Regression, positive: a fresh patrol at the robbed site lowers the posted
   loss by 10% (and a stale patrol does not).
 - Regression, negative: no patrol leaves the factor unchanged.
+- Re-verified: `src/farmbench/engine/finance/transfers-night.ts:179` and
+  `src/farmbench/engine/farm-security.ts:498-500` (source-verified; theft
+  events still carry no site field).
+- Fix assessment: Needs improvement - prefer the documented farm-wide
+  fallback (most recent patrol) until theft events carry a site, because
+  adding a site to events touches event generation and persistence.
 
 ### S2 - High - controls expire after 365 days and cannot be renewed
 
@@ -44,6 +50,10 @@ runtime-probed (none), historical.
 - Regression, positive: an expired control can be renewed and contributes
   again.
 - Regression, negative: a live duplicate is still rejected.
+- Re-verified: `src/farmbench/engine/farm-security.ts:22-51`, `:210-216`,
+  `:482-488` (source-verified).
+- Fix assessment: Valid as written; renewing in place also needs the cap
+  count to ignore expired records (`:214-216`).
 
 ### S3 - Medium - status and theft path disagree on patrol and alarm counts
 
@@ -63,6 +73,10 @@ runtime-probed (none), historical.
   the theft path uses, and `openAlarms` equals the open alarm count.
 - Regression, negative: a failed fence still raises its separate alert
   without inflating `openAlarms`.
+- Re-verified: `src/farmbench/engine/farm-security.ts:527-548` (patrol
+  display), `:542` (`openAlarms`), `:560-596` (`securityAlerts` includes the
+  perimeter alert) (source-verified).
+- Fix assessment: Valid as written.
 
 ### S4 - Low - powered-control power check is farm-wide, not per site
 
@@ -77,6 +91,11 @@ runtime-probed (none), historical.
 - Regression, positive: a site-backed generator keeps that site's powered
   controls active during a grid outage.
 - Regression, negative: a full outage still disables unbacked controls.
+- Re-verified: `src/farmbench/engine/farm-security.ts:490`,
+  `src/farmbench/engine/power-system.ts:215-224` (source-verified;
+  `powerAvailable` takes no site argument).
+- Fix assessment: Valid as written if per-site power is intended; otherwise
+  document the farm-wide rule.
 
 ### S5 - Low - control condition never changes
 
@@ -93,3 +112,22 @@ runtime-probed (none), historical.
 - Regression, positive: condition decays and a repair restores deterrence.
 - Regression, negative: a new control starts at 100 and contributes full
   coverage.
+- Re-verified: `src/farmbench/engine/farm-security.ts:227` (the only
+  `conditionPct` writer for controls), `:430-464`, `:482-491`, and
+  `src/farmbench/engine/state/invariants-extra.ts:1604-1641`
+  (source-verified).
+- Fix assessment: Valid as written.
+
+## Enhancement pass summary
+
+- S1 - Confirmed High (source-verified, `transfers-night.ts:179`).
+- S2 - Confirmed High (source-verified, `farm-security.ts:210-216`).
+- S3 - Confirmed Medium (source-verified, `farm-security.ts:542,527-548`).
+- S4 - Confirmed Low (source-verified, `power-system.ts:215-224`).
+- S5 - Confirmed Low (source-verified; `conditionPct` only written at
+  `farm-security.ts:227`).
+- Carried F4 alarm cap - Confirmed resolved (`farm-security.ts:323-344`).
+- Carried F3 theft receivable - Confirmed resolved (`transfers-night.ts:209-218`).
+- New findings: none.
+- Not re-checked: 365-day economics, protected-vs-unprotected loss comparison
+  (runtime not re-probed).

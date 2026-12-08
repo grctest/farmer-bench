@@ -45,3 +45,21 @@ None. No `bun test`, no full check chain, no live provider, no dispatcher probe.
 ## Prompt-drift notes
 
 - The prompt says the `extendedSystems.power.availabilityFactor` NAV bucket is "documented as neutral with no producer". Current source has an opt-in producer (`derivePowerAvailabilityFactor` via `applyPowerAvailabilityBucket`, enabled by `runConfig.enablePowerAvailabilityBucket`), read by `computeNav` (`scoring.ts` 474-479). With the flag off it is absent and neutral; it was not credited here.
+
+## Enhancement pass
+
+**Re-verified (source-verified):**
+
+- PE-01: `power-system.ts:624` gates on `powerAvailable`; `powerAvailable` (215-224) is true during an outage with a usable automatic-transfer generator. Shared canonical issue with EN-SOL-01/EN-WIN-01.
+- PE-02: no caller of `settleEnergyContracts`/`settlePowerExport` outside `tools/registry/diversification.ts`; no export-meter alert in `observe-alerts.ts` or any Night system.
+- PE-03: `invariants-extra.ts#assertLeverageState` 350-363 covers only outage days, generator kW and fuel; `assertDiversifiedState` 244-331 does not cover `PowerState`.
+- PE-04: `diversification.ts:83-96` lien block runs at `:110` before settlement at `:126`; `lender.ts:824` returns `pay_off_lien`.
+- PE-05: `operations.ts:879, 885` advertise `settle_power_export` unconditionally.
+- PE-06: `power-system.ts:635-655` requires a positive meter for `ALREADY_SETTLED`; `:698` zeroes the meter, so an immediate repeat is `NO_POWER_EXPORT`.
+- NEW-01: `observe-views.ts:1267-1277` gate is `exportableKwh > 0 || digesterNavDeltaCents() > 0`; the second term is the constant 200,000 (`diversified-enterprises.ts:927-933`), so the slice is always emitted.
+
+**Read queries used:** `power-system.ts` (full), `diversified-enterprises.ts` 750-940, `tools/registry/diversification.ts` 1-180, `tools/registry/operations.ts` 800-894, `engine/state/invariants-extra.ts` 240-399, `engine/observe-views.ts` 1220-1310, `engine/profit-opportunities.ts` 330-370/620-660/860-960, `engine/lender.ts` (`lienSaleGuard`, `pay_off_lien`), `tests/unit/energy-fixes-export.test.ts` 1-105. Greps: `settleEnergyContracts|settlePowerExport`, `exportMeterKwh|exportCreditSequence|lastExportSequence|lastExportYearIndex`, `powerExportLienBlock|settlePowerExportTool|sell_power_export|settle_power_export|settle_energy_contracts`.
+
+**Not re-verified:** any seeded 365-day export total; dispatcher behaviour (no probe authorised); pass/fail of committed tests. Runtime remains **not re-probed**.
+
+**Evidence-class summary:** all enhancement dispositions are **source-verified**; committed test contents are **committed-artifact**; no **runtime-probed** claim was added.

@@ -20,6 +20,15 @@ Recorded probe context for a future authorised run: seed `farmbench`, ruleset `s
 - **runtime-probed:** none.
 - **historical:** prior audit conclusions - not used to establish current status.
 
+## Enhancement pass
+
+Re-verification against the current tree, source-only.
+
+- **Re-verified:** every SUF finding: `crop-zone-commit.ts:488-500` and `crop-zones.ts:1071-1155` (zoned harvest bypass, null moisture, default test weight, lot id), `crop-completion.ts:1006-1010` (canola-only stand fraction), `REPLANT_TRIGGERS` (no sunflower), `seed.json:102-116` + `crop-valuation.ts:26-43` (seed-cost authorities), `markets.ts:318-322` (2,000 fallback), `yield.ts:203,266-271` + `sunflower.json:70` (Ky vs catalog peak), `crop-completion-harvest.ts:1312-1321` (no ceiling clamp), `storage-logistics.ts:1048` (uncalled helper).
+- **Could not be re-verified:** runtime behaviour (payment, loss, yield, second-season replay) - no run was executed. Fixed setup if authorised: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+- **Queries used:** `grep settledValueFactor|stateFactor`, reads of `crop-zones.ts`, `crop-zone-commit.ts`, `crop-completion.ts`, `yield.ts`, `markets.ts`, `timing-curves.ts`, `storage-logistics.ts`, `sunflower.json`, `seed.json`; grep for `siloHeatingRiskLots`.
+- **Evidence-class summary:** source-verified for all ten findings (SUF-09's impact is needs-runtime); committed-artifact for catalog values; no runtime-probed claim. Two line ranges were refreshed (SUF-02, SUF-05); no severity or claim changed.
+
 ## Unverified claims / uncertainty
 
 - Exact line ranges inside large functions (e.g. `contractSettlementMode` region) were cross-checked where cited; symbol-level references are used where a precise line could not be confirmed.

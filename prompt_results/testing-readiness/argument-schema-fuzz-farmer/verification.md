@@ -30,3 +30,23 @@ Counts: Medium 1 (SCH-01), Low 3 (SCH-02, SCH-03, SCH-04), Critical/High 0. All 
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime "not re-probed".
+
+## Enhancement pass
+
+- Re-verified: `validationSchemaFor` (`registry.ts:242-261`),
+  `VALIDATION_ARG_KEYS` (`:596-611`), `validationInputSchema` assignment
+  (`:783-810`); `tool-validation.ts:66-94`, `:106-156`;
+  `dispatcher.ts:1273-1283`, `:161-186`; `DRY_RUN_DOMAINS`
+  (`registry.ts:218-230`, `input-schema-fallbacks.ts:317-329`) and its importer
+  `registry/schema-extras.ts:9-13`; `toolArgSchema`
+  (`input-schema-fallbacks.ts:1413-1431`).
+- Corrected: SCH-01 citations/scope; SCH-03 "no importer" claim.
+- New: NEW-01 (`dry_run` admission vs advertisement).
+- Could not re-verify: runtime behaviour of any tool call (no dispatcher probe),
+  the full registry enumeration, and handler-level bounds for oversized inputs.
+- Queries: reads of `tools/registry.ts`, `tools/input-schema-fallbacks.ts`,
+  `tools/registry/schema-extras.ts`, `runner/tool-validation.ts`,
+  `runner/dispatcher.ts`; greps for `DRY_RUN_DOMAINS`, `validationInputSchema`,
+  `CALLER_ATTESTATION_ARG_KEYS`, `readOnly: true`.
+- Evidence classes: source-verified only. Counts: confirmed 2, corrected 2,
+  invalidated 0, new 1.

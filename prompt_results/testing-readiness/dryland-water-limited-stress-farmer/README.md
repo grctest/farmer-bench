@@ -19,6 +19,15 @@ be determined without running the simulation, so that question is
 - Technical result: constraints are perceivable and enforceable in source.
 - Economic result: not re-probed; no dryland profit path was measured.
 
+## Enhancement pass
+
+Verdict: `Partially functional -> Partially functional` (unchanged).
+
+Counts: confirmed 2 · corrected 1 · invalidated 0 · new 0. WLF-01 and WLF-03
+reproduce at their citations; WLF-02's consumer list was completed with
+`engine/agronomy.ts:1942`. All claims remain source-verified; dryland
+survivability stays Needs-runtime (no run authorized).
+
 ## Documents
 
 | File | Area |

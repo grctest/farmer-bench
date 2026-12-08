@@ -34,3 +34,12 @@ Source-first audit. I read the prompt in full, grepped `lat.md` for rotation/car
 - **CS-03** (dedupe helper has no external caller) – `withFieldHistoryOncePerCropYear` has live callers at `crop-completion.ts:1562` and `crop-operations.ts:1438`; the once-per-year guard `hasHistoryRecordForCropYear` is used at `crop-completion-harvest.ts:159`. The "no external caller" caveat is stale for these helpers, though `plantingRotationQuality` remains dead (SEAM-02).
 - "`withFieldHistory` bounds history to four rows" – confirmed (`field-history.ts:23-40`).
 - "`FINAL_PLANTING_DAYS` merges canonical RMA profiles" – confirmed (`timing-curves.ts:940-980`).
+
+## Enhancement pass
+
+Re-verification against the current tree on 2026-12-08. No runtime probe was authorised or performed.
+
+- **What was re-verified:** all three findings. SEAM-01: `settleCropNutrientsAtHarvest` still special-cases only `alfalfa` for fixation (`crop-nutrients.ts:346-347`), while the soybean residue credit is still applied separately (`crop-completion-harvest.ts:621-640`). SEAM-02: `plantingRotationQuality`/`withPlantingHistoryQuality` still have no caller outside `field-history.ts` (`:644`, `:669`). SEAM-03: `harvestedYield` still prices continuous corn when rotation context is supplied (`yield.ts:62-86`) and harvest still supplies it (`crop-completion-harvest.ts:603-608`), so the prompt caveat is indeed stale.
+- **What could not be re-verified:** whether growth-time fixation and the residue credit double-count soybean N (still needs a fixed-seed multi-season run or an invariant test); all runtime and economic outcomes.
+- **Queries used:** `grep plantingRotationQuality|withPlantingHistoryQuality`, direct reads of `crop-nutrients.ts:330-413`, `crop-completion-harvest.ts:595-649` and `yield.ts:45-94`.
+- **Evidence classes:** source-verified for every disposition; none runtime-probed.

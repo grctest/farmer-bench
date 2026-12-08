@@ -33,3 +33,19 @@ Seed 42, current ruleset (`realism_v1`), "standard diversified farm", 365 days. 
 | Setback and incorporation cut efficacy | source-verified |
 | Omitted incorporation hours default to on-time | source-verified |
 | Credited nutrients are efficacy-scaled | source-verified |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no `lat` CLI):
+
+- **Variance authority:** `manureVarianceActive` (`manure-application.ts:183-193`) reads `extendedSystems.manureVariances`; repo-wide grep finds only type reads (`manure-application.ts:168-175`, `manure-storage.ts:55,1036`) - no writer (`FGV-1`).
+- **Incorporation timing:** `manureIncorporationTiming` (`manure-application.ts:717-740`) uses `hoursToIncorporation ?? 0` at `:731`; `calculateManureNutrients` (`:493-499`) instead uses the worst-case surface-broadcast volatilization fraction when hours are omitted (`FGV-2`).
+- **Caller snow/ground:** validated at `tools/registry/manure.ts:310-320,373-394`, shadowed at `:466-469`, absent from the `ignoredArgs` loop at `:533-548` (`FGV-3`).
+- **Multiple violations:** `manure.ts:489-526,583-604`; `recordViolation` always appends (`compliance.ts:906-939`) (`FGV-4`).
+- **New boundary bug:** `manure.ts:460-462` selects the calibrated path at `>= 500` AU, while `manureWinterSpreadAssessment` is applicable only at `> 500` (`manure-application.ts:234-238`); the provisional `else if` (`manure.ts:498-506`) is then skipped. `manure-storage.ts:1049-1051` does it correctly (`NEW-01`).
+
+Not re-verified: actual efficacy products for a specific weather day, and whether exactly 500.0 AU is reachable at runtime.
+
+Queries used: `manureVariances`, `manureVarianceActive|manureIncorporationTiming|manureSetbackCheck`, `recordViolation|isWithinProvisionalWinterManureBan`, `ProvisionalWinterManureBan` over `src/farmbench`; reads of `src/farmbench/tools/registry/manure.ts`, `engine/manure-application.ts`, `engine/manure-storage.ts`, `engine/compliance.ts`, `engine/state/invariants.ts` and `lat.md/environmental-systems.md`.
+
+Evidence classes: every enhancement claim is source-verified; runtime was not re-probed.

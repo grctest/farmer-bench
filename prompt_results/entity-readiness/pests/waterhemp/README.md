@@ -11,7 +11,14 @@ diversified farm", horizon 365 days. Runtime behavior was **not re-probed**
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict:
+**Partially functional -> Partially functional**)
+
+**Enhancement pass:** 5 confirmed, 0 corrected, 0 invalidated, 0 new findings.
+All five findings were re-derived from current source; runtime was not
+re-probed (fixed setup: seed 42, current ruleset, "standard diversified farm",
+365 days). One stage-document claim was corrected: no beneficial release can
+target waterhemp.
 
 - **Technical result:** waterhemp is a normal (non-provisional) weed profile.
   Weed pressure, seedbank, resistance, beneficial/wildlife suppression and the

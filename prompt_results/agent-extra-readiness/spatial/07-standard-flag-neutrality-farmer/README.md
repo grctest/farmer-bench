@@ -9,10 +9,20 @@ the lat CLI were not run).
 
 ## Overall verdict
 
-**Not verifiable (lens no longer applicable).** The current architecture has a single
+**Not verifiable (lens no longer applicable)** -> **Not verifiable (lens no longer
+applicable)** (unchanged after re-verification). The current architecture has a single
 realism mode. There is no standard/realism toggle and no `STANDARD_SPATIAL`,
 `REALISM_SPATIAL` or `parseRulesetId` symbol to drive. The intended invariant is instead
 enforced structurally: one ruleset, one frozen system order, and an exact system-set check.
+
+### Enhancement pass
+
+Re-verified against current source: 2 confirmed, 0 corrected, 0 invalidated, 1 new
+(`NEW-01`, Low). One material claim was corrected: `gridTickEnabled` has no `standard`
+branch (see Technical result and [stage-05-physics-gating.md](stage-05-physics-gating.md)).
+Runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days
+recorded; no dispatcher probe authorized). See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Technical result
 
@@ -24,9 +34,10 @@ enforced structurally: one ruleset, one frozen system order, and an exact system
   `RunConfigSelection` has no ruleset switch (`lat.md/architecture.md:29`).
 - `CANONICAL_SYSTEM_ORDER` is fixed (`engine/tick.ts:33`) and `runTick` throws when the
   assembled set diverges via `assertSameSystemSet` (`tick.ts:87-97`, `:127-141`).
-- Grid physics is gated by field data presence, not a flag: `gridTickEnabled` is false for
-  `standard` and otherwise requires a grid ref plus zones (`grid-tick.ts`; see
-  `lat.md/spatial-realism.md:5`).
+- Grid physics is gated by field data presence, not a flag: `gridTickEnabled`
+  (`grid-tick.ts:328-332`) is true only when some field carries both a grid ref and zones.
+  `lat.md/spatial-realism.md:5` still says it "returns false for `standard`", but current
+  source has no ruleset/standard branch (see NEW-01).
 
 ## Economic result
 

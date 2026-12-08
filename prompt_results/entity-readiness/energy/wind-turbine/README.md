@@ -12,6 +12,12 @@
 
 The wind site is catalog-backed, converts through the same structure seam as solar, settles annually from a persisted wind multiplier, and feeds the shared export meter. The wind generation branch is genuinely separate from the solar day helper. It is not fully functional for the same gate/coverage reasons as the shared energy seam (grid-down export gate, non-monotonic floor, incomplete field-occupancy guard, whole-field staged conversion, manual settlement, meter invariants) plus the documented WI-02 observability caveat for wind regime multipliers.
 
+## Enhancement pass
+
+**Verdict:** Partially functional -> Partially functional (unchanged; EN-WIN-01 remains High and is shared with PE-01/EN-SOL-01).
+
+Counts: **10 confirmed / 0 corrected / 0 invalidated / 1 new**. All EN-WIN findings were re-derived from current source. New: NEW-01 (Medium) - regime weather has two authorities: the legacy path omits the heat wind multiplier while the persisted-regime path applies the published table scaled by severity, so the same wind input yields different generation depending on hidden climate state. No runtime probe was performed.
+
 ## Technical support vs economics (reported separately)
 
 - **Technical support:** **Partially functional.** All wind tools are registered once and the wind branch is wired (`settleEnergyContracts` line 811), but the shared gate defects and WI-02 remain.

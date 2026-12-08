@@ -6,7 +6,7 @@ enterprise consumes it must compensating-undo completely.
 
 ## Verdict
 
-**Fully functional.** The batch snapshot/restore in
+**Fully functional.** Original verdict -> enhanced verdict: **Fully functional -> Fully functional** (re-verified, unchanged). The batch snapshot/restore in
 `src/farmbench/runner/session-snapshot.ts` captures every mutable seam required by the
 probe (run identity, round counters, reflection tracker, idempotency map, transcript
 length, deep-cloned grid store, durable store checkpoint) and restores them together on
@@ -53,3 +53,11 @@ horizon 365 days. Runtime **not re-probed**; findings are source-verified.
 
 None. See [findings-and-fixes.md](findings-and-fixes.md) for the ranked (empty) list and
 the deliberate non-rollback seams recorded as observations.
+
+## Enhancement pass
+
+Re-derived the rollback path against current source (`dispatcher.ts#invokeBatch`,
+`session-snapshot.ts#snapshotSessionMutable/#restoreSessionMutable`,
+`run-store.ts#truncateRunAfterImpl`, `snapshot-storage.ts#persistLedgerAndEvents`).
+Counts: confirmed 3 (the three observations), corrected 0, invalidated 0, new 0. All
+five probe points remain satisfied by source; runtime not re-probed.

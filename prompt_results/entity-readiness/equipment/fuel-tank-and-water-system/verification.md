@@ -55,3 +55,29 @@
 Diesel delivered cost for L litres at quote Q: `L × (max(120,Q) + 15) ×
 (1 − tier(L))`. Burn is `hours × rate × (1 + uplifts)`. These prove
 consistency, not dispatcher success.
+
+## Enhancement pass
+
+Re-verified in current source (runtime not re-probed; seed 42, current ruleset,
+"standard diversified farm", 365 days):
+
+- Pricing floor/discount: `fuel-pricing.ts:15-23,42-55` (FTW-05).
+- Yard capacity gate: `machinery.ts:1292` and `machinery-logistics.ts:1267-1286`
+  (FTW-02).
+- Delivery scheduling: `machinery-logistics.ts:1165-1244` with callers
+  `:1039`, `:1296` (FTW-04).
+- Module-private structures: `scenario.ts:119` (FTW-03).
+- Water failure message: `livestock-tick.ts:409-448`,
+  `water-operations.ts:247-297`, `machinery-repair.ts:460-499`, and the direct
+  repair action `registry-livestock.ts:2311-2362` (FTW-01 corrected).
+
+Could not verify: delivery settlement, repair-after-construct, a freeze winter
+and a flood year (runtime not re-probed); profitability and second-year
+repeatability.
+
+Queries used: `YARD_TANK_CAPACITY_L`, `scheduleFuelDelivery`,
+`fuelDeliveryCostCents`, `waterSystemStatus`, `repair_structure`,
+`waterAction`, `STRUCTURES`, `DIESEL_PRICE_CENTS_PER_L`.
+
+Evidence classes: source-verified (all re-checked claims); runtime-probed
+none; committed-artifact none; historical none.

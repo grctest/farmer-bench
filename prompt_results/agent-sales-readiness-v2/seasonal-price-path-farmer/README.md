@@ -39,3 +39,11 @@ diversified farm", horizon 365 days. Runtime behaviour is **not re-probed**
 
 `lat.md/events-markets.md#Markets and prices`, `lat.md/marketing-channels.md`,
 `lat.md/validity.md`, `lat.md/catalog-domains.md`, `README.md`.
+
+## Enhancement pass
+
+Verdict re-derived from current source: **Partially functional -> Partially functional**
+(unchanged; all four original findings reproduced).
+
+Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new (Medium 1).
+Runtime behaviour was **not re-probed**; every claim remains source-verified.

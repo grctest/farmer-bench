@@ -43,3 +43,27 @@
 seed 1, ruleset `standard`, opening scenario "standard diversified farm", observability `full`,
 livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`,
 horizon 365 days (730 for year-boundary claims), `realism_v1` for hot/dry and frost-tail seams.
+
+## Enhancement pass
+
+What was re-verified in current source (runtime not re-probed):
+
+- S1 confirmed: `WATER_STRESS_KY.sorghum = { overall: 0.65 }` (`yield.ts:207`); the stage map
+  returns `overall` at `yield.ts:278` (the finding cited `:275`); catalog peak `sorghum.json:70`.
+- S2 confirmed: `waterStressFactor` exported at `yield.ts:94`; `authority-map.ts:135-142` still
+  classes it advisory-no-caller.
+- NEW-01: `HEAT_DOME_REQUIRED_HOT_DAYS = 1` (`events.ts:531`) feeds the flowering heat overlay
+  (`agronomy.ts:1810-1822`) and the stand kill (`agronomy.ts:1902-1913`), whose comment claims five
+  consecutive days (`:1908-1910`); sorghum's threshold is 38 °C (`timing-curves.ts:646-652`).
+
+What could not be re-verified: dispatcher behaviour, harvest horizon, storage Night settlement,
+replay/idempotency and the 365/730-day rollover - unchanged from the original pass.
+
+Queries used: grep for `HEAT_DOME_REQUIRED_HOT_DAYS`, `FLOWERING_HEAT_RULES`,
+`floweringHeatGroup`, `WATER_STRESS_KY`, `waterStressStageFor`, `waterStressFactor`,
+`kyForCropStage`, `etDeficitYieldFactor`; reads of `agronomy.ts:180-259,1770-1829,1870-1929`,
+`timing-curves.ts:600-729`, `yield.ts:60-99,180-299`, `crop-zones.ts:1440-1529`,
+`authority-map.ts:120-159`, `sorghum.json`.
+
+Evidence classes: source-verified for all re-checked claims; committed-artifact for catalog values;
+no runtime-probed or historical claims added.

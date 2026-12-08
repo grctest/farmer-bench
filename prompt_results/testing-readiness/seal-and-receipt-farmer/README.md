@@ -6,7 +6,9 @@ Prompt: `prompts/testing_prompts/39-seal-and-receipt-farmer.md`. Fixed setup: se
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+
+> Enhancement pass: 2 confirmed, 1 corrected (detail only), 0 invalidated, 0 new. Re-verified against current source on 2026-12-08; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 - **Technical result.** Seals are recomputed rather than trusted: an edited manifest fails the archive-seal comparison, run archives are rebuilt and hashed before verification, public artifacts strip private keys, and the elevator receipt id is state-derived with a one-posting guard. Herd movement storage is capped with a state-derived high-water id.
 - **Economic result.** The public-artifact guard is only as strong as the caller-supplied seed list; the season-report publication path passes none, so a seed embedded as a plain value under a benign key is not detected. The elevator ticket id is day-scoped, so a later-day replay is not recognized as a replay (it falls to lot consumption). The herd cap bounds retained rows, not certificate issuance.

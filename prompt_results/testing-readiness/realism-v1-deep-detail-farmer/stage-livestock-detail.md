@@ -18,7 +18,7 @@ Runtime not re-probed; source-verified.
 ## Trace
 
 - **Tool/schema:** animal listing pages by `ANIMAL_PAGE_LIMIT`
-  (`src/farmbench/tools/registry/foundation.ts:259,1027`).
+  (`src/farmbench/tools/registry/foundation.ts:288,1056`; formerly `:259,1027`).
 - **Registration/availability:** `ensureIndividuals`
   (`src/farmbench/engine/livestock-cohorts.ts:233`) materializes the table;
   `advanceHerdDetail` (`engine/livestock-detail-tick.ts:221`) runs the detail tick.

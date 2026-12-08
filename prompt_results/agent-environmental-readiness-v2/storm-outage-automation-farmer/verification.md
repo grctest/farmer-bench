@@ -46,3 +46,25 @@
 
 Seed 42, current ruleset, "standard diversified farm", 365 days. No model
 provider, no dispatcher probe, no lat CLI.
+
+## Enhancement pass
+
+Re-derived every material claim from current source. No runtime probe; the fixed
+setup above is recorded as runtime not re-probed.
+
+- Re-verified: H1's core claim - `get_power_status` has no multi-day/season
+  outage-cost projection (`operations.ts:855-890`); M1 - `extend` bound
+  (`power-system.ts:284-286`) and undocumented forwarding (`operations.ts:787-795`);
+  L1 - `powerAvailable` returns true without a power seam (`power-system.ts:215-217`).
+- Corrected: H1 cited `powerSystemSummary`, which no longer exists; the current
+  symbol at `power-system.ts:741-756` is `powerLoadSheddingPolicy`. M1's proposed
+  cause cap is already implemented (`power-system.ts:278-283`).
+- Could not verify: whether seed 42 produces an outage, measured fuel cost, or a
+  season score (all require a dispatcher/season run, not authorized).
+- Queries used: read `power-system.ts:90-330,330-450,720-799`,
+  `tools/registry/operations.ts:760-894`, `automation.ts:480-620,690-812`,
+  `events.ts:415-440,1130-1160`, `weather-compound-disasters.ts:30-60`;
+  grep `powerSystemSummary`, `MAX_OUTAGE_DAYS`, `reportGridOutage`,
+  `advancePowerNight`, `powerAvailable`, `runNightAutomations`, `power_outage`.
+- Evidence classes: source-verified for H1/M1/L1; committed-artifact 0;
+  runtime-probed 0 (runtime not re-probed); historical 0.

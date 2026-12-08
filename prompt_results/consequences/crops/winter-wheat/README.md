@@ -22,7 +22,12 @@ source-verified (default), committed-artifact (catalog), historical (none), runt
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (`original verdict -> enhanced verdict`: Partially functional -> Partially functional.)
+
+Enhancement pass: 6 confirmed / 1 corrected / 0 invalidated / 1 new. W-01 is scoped to the
+whole-field harvest path: the default zoned path skips the year-offset window entirely. The new
+Critical is that the default zoned harvest bypasses winter-wheat settlement (straw lot, DON,
+moisture, nutrient export). No runtime was re-probed.
 
 ### Technical support
 

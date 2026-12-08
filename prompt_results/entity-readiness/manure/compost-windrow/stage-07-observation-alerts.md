@@ -18,5 +18,5 @@ than a compost view.
 ## Trace
 
 - Turn-due fires when `turnCount < 3` and `now - lastTurn >= 7`, so it is exactly aligned with the `turnCompost` prerequisite.
-- The freeboard `else if` cannot fire (see the stockpile audit SP-04 and CW-06 framing); it is recorded here as CW-04.
+- The freeboard `else if` cannot fire (see the stockpile audit SP-04 and the CW-04 framing); it is recorded here as CW-04.
 - `observe.ts` manure readiness exposes MMP cadence and storage fill but not windrow state; windrow state is only available through `manage_manure action:status`.

@@ -5,7 +5,13 @@ are the published moisture-discount helpers live or advisory?
 
 ## Verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
+
+> **Enhancement pass:** re-verified against current source. Counts:
+> confirmed 4, corrected 1, invalidated 0, new 2 (NEW-01 Medium: the pre-sale
+> quote omits shrink/drying despite claiming the exact settlement chain;
+> NEW-02 Low: buyer-terms moisture discount is ranking-only). Runtime
+> magnitudes remain not re-probed.
 
 - **Technical result:** the money-moving path works. `sell_spot` computes scale
   shrink (`elevatorScaleShrink`) and a drying fee (`elevatorDryingFeeCents`) from

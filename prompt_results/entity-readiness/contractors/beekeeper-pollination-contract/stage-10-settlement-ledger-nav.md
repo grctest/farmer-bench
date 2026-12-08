@@ -33,5 +33,10 @@
 
 The invariant validates the contract's own settlement field, not that the
 agent received the quoted per-hive fee. An agent budgeting `fee × hiveCount`
-can be paid materially less (forage floor 0.4, coverage, fallout) and is always
-out the 25% deposit before settlement.
+can be paid materially less (forage floor 0.4, coverage, fallout). The 25%
+booking amount is posted at acceptance as a `cash` debit / `custom_work` credit
+(`registry-apiary-contracts.ts:490-509`); a cash debit increases the asset
+(`ledger.ts:371-373`), so it is an advance received. `nightPayable` floors at
+zero (`bees.ts:1673-1676`), so when the priced settlement is below the advance
+the excess is never reconciled and the invariant (`invariants-livestock.ts:579-604`)
+never sees it.

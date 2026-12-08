@@ -41,3 +41,29 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. Runtime: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source on 2026-12-07:
+
+- `assertLedger` still checks only global balance, cash equality, posting ids
+  and `term_loan` (`invariants.ts:1129-1167`); no receivables or
+  operating-line reconciliation exists.
+- Deferred-pay delivery still posts `receivables` (`marketing-contracts.ts:1233`)
+  and settlement still debits cash and credits receivables
+  (`marketing-contracts.ts:843-877`).
+- `postLedgerEntry` still ends at `assertLedgerBalanced` with no finance mirror
+  (`ledger.ts:147-257`); `applyEffects` mirrors cash for `post` effects
+  (`effects.ts:127-141`).
+- The hub is still called at tool commit (`dispatcher.ts:1518-1535`), Night
+  (`facade.ts:337`) and persisted read (`snapshot-storage.ts:344`).
+- Receivables writers re-confirmed: grants (`transfers-night.ts:256`) and
+  processing (`market-system.ts:1032`).
+- Stage-3's settlement leg direction was corrected (debit cash, credit
+  receivables).
+
+Queries used: `assertLedger|assertStateInvariants`, `receivables`,
+`postLedgerEntry`, `operatingLineCents|debtCents`, `syncDebt`.
+
+Evidence-class summary: all enhancement claims are source-verified; the
+365-day runtime behaviour remains not re-probed.

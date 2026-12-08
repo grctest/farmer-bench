@@ -16,10 +16,14 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
 - **Technical support:** partially functional. Hiring, ramp, morale, payroll and comp are wired and bounded, but declared reliability/no-show are caller-authored without a market ceiling, the Night emergency resolver settles no cost or loss, and the reserve bond is not actually escrowed.
 - **Economic viability:** **not verifiable** from source; no fixed-seed run was executed.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-only; runtime not re-probed): 3 confirmed (H-A, H-B, H-C), 1 corrected (H-02: it also misses the index-present skill bypass and the false `seasonPhase` `ignoredArgs` echo), 0 invalidated, 1 new (NEW-01, High: declared skill bypasses the market ceiling when `index` is supplied). H-01 remains resolved - the Night resolver caller exists at `labor-system.ts:523`. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Document index
 
@@ -32,9 +36,9 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 | 5 | [Payroll](stage-5-payroll.md) | Fully functional |
 | 6 | [Emergencies](stage-6-emergencies.md) | Partially functional |
 | 7 | [Profit](stage-7-profit.md) | Not verifiable |
-| — | [Findings and fixes](findings-and-fixes.md) | 4 findings |
+| — | [Findings and fixes](findings-and-fixes.md) | 5 findings |
 | — | [Verification](verification.md) | source-only |
 
 ## Finding counts
 
-Critical 0 · High 2 · Medium 2 · Low 0.
+Critical 0 · High 3 · Medium 2 · Low 0.

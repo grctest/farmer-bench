@@ -51,3 +51,23 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source: campaign definitions and schedule
+(`weather-compound-disasters.ts:37-245`), arming/overwrite (`events.ts:674-728`), firing and dedup
+(`events.ts:866-907`), compound counting and factor (`events.ts:909-915,1395-1448`), status tool
+(`tools/registry/events.ts:180-225`), replant chain (`water-operations.ts:752-785`) and playbook tools
+(`emergency-response.ts:36-151`, `tools/registry/emergency-response.ts`).
+
+Corrections: the status tool is `get_disaster_campaign`, not `get_compound_disaster_status`
+(`tools/registry/events.ts:182`); F20-4's "both false" is now "first false, second imprecise".
+
+Could not be verified: realized P&L of respond-vs-neglect under a seeded campaign; year-2 re-firing
+(inferred from code, not run).
+
+Queries used: `activeDisasterCampaign`, `startDisasterCampaign|armDisasterCampaign`,
+`applyReplantFieldCompletion|replantFieldWorkOrderAlias`, `compoundFactor`, plus direct reads.
+
+Evidence classes added: none beyond source-verified; runtime not re-probed (seed 42 fixed setup,
+"standard diversified farm", 365 days).

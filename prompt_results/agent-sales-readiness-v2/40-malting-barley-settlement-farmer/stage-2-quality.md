@@ -13,7 +13,7 @@ Does `maltingBarleyQuality` compute the spec from real crop state, not a display
 | Germination origin | persisted at harvest, decayed in storage (`crop-quality.ts:1519`, `:1584`) | source-verified |
 | DON/Fusarium | `donAdjustedMycotoxinRisk` (`:1873-1885`), `MALTING_DON_REJECT_RISK_PCT = 50` (`:1864`) | source-verified |
 | Band | `MALTING_PROTEIN_BAND_PCT = { min: 9, max: 12.5 }` (`:1862`) | source-verified |
-| valueFactor consumed | **no** (F40-02) | source-verified |
+| valueFactor consumed | **yes** at harvest (`crop-completion-harvest.ts:782`, `:1254-1266`); settlement does not read it (F40-02, corrected to Low) | source-verified |
 
 ## Trace
 
@@ -21,4 +21,4 @@ Does `maltingBarleyQuality` compute the spec from real crop state, not a display
 
 ## Result
 
-Functional as a state-derived quality gate. Its `valueFactor` output is dead (F40-02).
+Functional as a state-derived quality gate. Its `valueFactor` output feeds harvest lot valuation (`crop-completion-harvest.ts:782`) but not settlement, which re-derives the spec through `maltingContractClaimStatus` (F40-02, corrected to Low).

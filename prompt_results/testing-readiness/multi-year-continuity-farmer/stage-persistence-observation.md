@@ -43,3 +43,9 @@ Runtime not re-probed; source-verified.
   (`docs/reference/scripted-year-baseline.json`, `lat.md/runner-scripts.md:11`).
   There is no committed multi-year golden, so a silent year-boundary reset would
   not be caught by the existing reference artifact.
+
+  Enhancement pass correction: a 730-day boundary baseline does exist
+  (`docs/reference/consequence-wheat-730d-baseline.json`, winter wheat, boundary at
+  day ordinal 365, backed by `tests/unit/wheat-730d-replay.test.ts`). It covers the
+  wheat consequence scenario only; there is still no general full-farm 2-year
+  golden, so the conclusion holds with that narrower scope.

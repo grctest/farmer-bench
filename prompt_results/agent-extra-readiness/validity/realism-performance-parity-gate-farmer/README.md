@@ -36,5 +36,13 @@ Economic result: not applicable.
 | 4 Regression detection | [stage-04-regression-detection.md](stage-04-regression-detection.md) | Partially functional |
 | 5 Evidence | [stage-05-evidence.md](stage-05-evidence.md) | Partially functional |
 
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Counts: 3 confirmed,
+0 corrected, 0 invalidated, 3 new. Verdict:
+`Partially functional -> Partially functional` (unchanged). New:
+`REQUIRED_PROFILE_LABELS` is unenforced (NEW-01), `verifyNightCloseParity` is
+dead (NEW-02), and `--profile` exits 0 on a p95 breach (NEW-03).
+
 Findings: [findings-and-fixes.md](findings-and-fixes.md)
 Verification: [verification.md](verification.md)

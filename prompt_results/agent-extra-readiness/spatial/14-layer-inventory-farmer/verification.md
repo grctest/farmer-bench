@@ -33,3 +33,17 @@
 ## Fixed setup
 
 seed 42, `realism_v1`, standard diversified farm, 365 days. Runtime not re-probed.
+
+## Enhancement pass
+
+Re-verified every material claim against current source using `read`/`grep`/`glob` only (no bash, no runtime, no `bun test`, no lat CLI).
+
+- Confirmed: LI-1 (`tools/registry/grid.ts:97-130`), LI-3 (`grid-tick.ts:497-500`, `:261-264`; `io.ts:66-79`), LI-4 (`grid.ts:134-138`, `observability.ts:457`).
+- Corrected: LI-2 scope - `ph` is not written by the reserved seam (`reserved-kernels.ts:141-173`); the seam writes only `emergence01`/`gddAccum`/`sprayDeposit`/`weedSeedbank01`/`damage01` and the six `q*` rasters (`grid-tick.ts:862-876`).
+- New: NEW-01 (`grid-tick.ts:738-765` discards `nutrientCellTick` uptake; no N/P/K layer writes anywhere), NEW-02 (`compaction01` read at `grid-tick.ts:716` but never written; `ph` never read; `organicMatterPct` read at `:756` but never written).
+- Stale references: `accumulateQualityTick`/`closeDayCell` now live in `engine/spatial/kernels.ts:240`/`:271` (the report's `grid-tick.ts:798`/`:969-984` are call sites); `refreshChecksum` (496), `updateDirtyChunks` (573) and `closeNightChunks` (885) are module-private.
+- Not re-probed: the fixed-seed 365-day season; no dispatcher probe was authorized.
+
+Queries used: `layers\.[A-Za-z0-9_]+\s*\[[^\]]*\]\s*=`, `\.layers\[`, `nitrogenKgHa|phosphorusKgHa|potassiumKgHa` in `engine/spatial`, `compaction01|emergence01|gddAccum|weedSeedbank01` in `engine/spatial`, `readCell\(`, `reservedRasterKernelsEnabled`, `refreshChecksum|closeNightChunks|updateDirtyChunks`.
+
+Evidence-class summary: source-verified 6 (3 confirmed + 1 corrected + 2 new); committed-artifact 0; runtime-probed 0; historical 0.

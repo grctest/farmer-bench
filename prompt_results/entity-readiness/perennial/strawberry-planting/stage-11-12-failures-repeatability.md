@@ -22,8 +22,10 @@ No failure path appends a lot or posts cash; all return before mutation.
 
 - **Invariants:** `invariants-extra.ts:485-502` (crop, training, day 1..365, load 0..100, history
   length/score). Malformed blocks throw before persistence.
-- **Persistence:** block state lives on `FieldState` and survives ticks/phases/years; the biennial
-  series is kept honest by skipped-year backfill (`perennial-blocks.ts:822-847`).
+- **Persistence:** block state lives on `FieldState` and survives ticks/phases/years; skipped-year
+  backfill (`perennial-blocks.ts:822-847`) marks gaps, but enhancement finding NEW-01 shows it can
+  also evict the current-year real record after four missed bearing years, so the series is not
+  fully honest.
 - **Repeatability:** second-year harvest is the same path with a higher age factor (clamped 1.2);
   lot ids are per-year so no duplicate-lot collision. Runtime not re-probed.
 - **Economics (arithmetic):** first-year per-acre gross ≈ 14,000 × 110 × 0.917 ≈ 1.41M¢, haircut

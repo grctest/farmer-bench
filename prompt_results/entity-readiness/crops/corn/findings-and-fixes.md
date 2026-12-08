@@ -16,6 +16,7 @@ No Critical or High finding was established from source. Five Medium/Low finding
 - **Exact fix**: in `src/farmbench/engine/agronomy.ts`, where `lodgingPct` and `physicalQuality` are computed (`:1681,1732-1767`), fold `greenSnapFactor(localWeather.windMs * 3.6, stage === 'vegetative')` into the stand's daily quality product (or into `physicalQuality`), and record the loss in the stand telemetry. Alternatively delete the helper and remove the claim from the prompt/calibration report - but the prompt asks for the mechanic, so wiring is the intended fix. Add a unit test asserting a 120 km/h wind at `vegetative` reduces quality and a 60 km/h wind does not.
 - **Positive regression scenario**: plant corn, drive a wind event of 120 km/h during V8-V12, assert `cumulativeQuality` and harvested yield are lower than an identical no-wind run and a `GREEN_SNAP` telemetry field is present.
 - **Negative regression scenario**: same wind at `flowering`/`mature` or below 90 km/h leaves quality unchanged (`greenSnapFactor` returns 1).
+- **Re-verified**: `src/farmbench/engine/timing-curves.ts:266` (source-verified). The only other reference is the calibration script (`scripts/calibration-report.ts:79` import, `:628` use), so no production loop consumes it.
 
 ---
 
@@ -29,6 +30,7 @@ No Critical or High finding was established from source. Five Medium/Low finding
 - **Exact fix**: make one authority. Either (a) merge `catalog/data/varieties/varieties.json` into `varietiesForCrop` (or have `varietiesForCrop` read the catalog for rows with no engine counterpart) and resolve cold tolerance through `resolveVarietyTraits` in the seedbed assessment; or (b) delete the catalog-only rows and keep the engine list as the single registry. Whichever is chosen, `get_crop_guide` must list exactly the set `plant_field` accepts for that crop.
 - **Positive regression scenario**: `get_crop_guide {crop: 'corn'}` returns every variety id that `plant_field {crop: 'corn', variety: <id>}` accepts, and `corn_early_95rm` resolves to one crop owner consistently in guide, planting and `resolveVarietyTraits`.
 - **Negative regression scenario**: an unknown variety id still returns `UNKNOWN_VARIETY` with the available list; `corn_early` planting is unchanged.
+- **Re-verified**: `src/farmbench/engine/varieties.ts:30-74` (`corn_early_95rm` still `cropId: 'corn_early'`) vs `src/farmbench/catalog/data/varieties/varieties.json:5-23` (both rows `crop_id: "corn"`); `get_crop_guide` still lists only `varietiesForCrop` at `src/farmbench/tools/registry/observability.ts:1767` (source-verified).
 
 ---
 
@@ -42,6 +44,7 @@ No Critical or High finding was established from source. Five Medium/Low finding
 - **Exact fix**: no engine change is required if the elevator terms are intended. Update the prompt/lat docs to describe `moistureDiscountCents` as a preview and point settlement at `elevatorDryingFeeCents`/`elevatorScaleShrink`. If unification is wanted, have `moistureDiscountCents` delegate to the same elevator fee/shrink helpers and publish the result on the sale ticket.
 - **Positive regression scenario**: a 22% corn lot sells at the elevator and the ticket's drying fee + shrink equal the published elevator terms for the profile; the field-status preview differs from the ticket but is labelled preview.
 - **Negative regression scenario**: a 14% dry lot pays zero drying fee and zero shrink, and its preview is zero.
+- **Re-verified**: defined at `src/farmbench/engine/harvest.ts:300`; consumers are preview/report views only (`src/farmbench/engine/observe-views.ts:853`, `src/farmbench/tools/registry/logistics.ts:2081`) with the preview-only note at `src/farmbench/tools/registry/observability.ts:1930`; actual settlement reads elevator buyer terms (`src/farmbench/engine/elevator.ts:636`) (source-verified).
 
 ---
 
@@ -55,6 +58,7 @@ No Critical or High finding was established from source. Five Medium/Low finding
 - **Exact fix**: in `src/farmbench/engine/crop-quality.ts#grainTestWeightBand`, derive symmetrically around the published value and clamp to its max (e.g., `base - 2 + quality * 2` for a 54-56 band), or publish a real min/max band and use it directly.
 - **Positive regression scenario**: quality 1.0 yields exactly the catalog max (56), quality 0 yields the lower band, and a poor stand still grades `light test weight` only below the published minimum.
 - **Negative regression scenario**: sorghum's calibrated 56 band and oilseed weight bands are unchanged.
+- **Re-verified**: `src/farmbench/engine/crop-quality.ts:2698-2748`, derived value at `:2733` (source-verified). Sorghum now clamps to its published band; corn still derives 54-60 lb/bu from the 56 midpoint.
 
 ---
 
@@ -68,6 +72,7 @@ No Critical or High finding was established from source. Five Medium/Low finding
 - **Exact fix**: decide one owner. Either apply `typical_final_stand_fraction` in `crop-completion.ts` for corn (and any crop not already modelling emergence mortality), or document at `seed-populations.ts:253` that it is an advisory band value and remove the implication from the guide. Add a unit test pinning the chosen behaviour.
 - **Positive regression scenario**: planting 33,500 seeds/ac at warm soil yields a stand consistent with the chosen rule (31,992 plants/ac if the fraction is applied), and the replant trigger uses that same population.
 - **Negative regression scenario**: canola's existing 0.65 haircut is unchanged, and a crusting event still reduces the stand independently.
+- **Re-verified**: `src/farmbench/engine/crop-completion.ts:1006-1010` still applies `finalStandFraction` only when `crop.id === 'canola'` (source-verified).
 
 ---
 
@@ -76,3 +81,19 @@ No Critical or High finding was established from source. Five Medium/Low finding
 - **"`applyCombineLoss` is not a symbol"** (older corn README): **Resolved.** `applyCombineLoss` now exists at `src/farmbench/engine/machinery-system.ts:1449` and is consumed at `:669`; the harvest lot is stamped `combineLossApplied: true` at `crop-completion-harvest.ts:1324` so it is charged once.
 - **"advisory-only legacy stress-helper"**: **Resolved for `waterStressKyDiagnostics`** - it is called from `observe-alerts.ts:1472`, `observe-views.ts:2441` and `observability.ts:906`. The legacy `waterStressFactor` remains advisory by explicit documentation (`yield.ts:88-99`, `timing-curves.ts:1164-1175`), which is not a regression.
 - **CR-08 (published magnitudes carry `confidence: low`)**: **Still open** - `corn.json:73-102` marks calendar, GDD, seeding, yield, economics and nitrogen provenance `low`. This audit keeps every magnitude labelled provisional.
+
+## Enhancement pass summary
+
+Re-verified against current source; no runtime probe was performed.
+
+| ID | Disposition | Evidence |
+|---|---|---|
+| CR-F01 | Confirmed | `timing-curves.ts:266`; no production caller |
+| CR-F02 | Confirmed | `varieties.ts:30-74`; `varieties.json:5-23`; `observability.ts:1767` |
+| CR-F03 | Confirmed | `harvest.ts:300`; preview-only at `observability.ts:1930` |
+| CR-F04 | Confirmed | `crop-quality.ts:2698-2748` (derived `:2733`) |
+| CR-F05 | Confirmed | `crop-completion.ts:1006-1010` |
+
+Counts: 5 confirmed, 0 corrected, 0 invalidated, 0 new. The overall verdict is unchanged (Partially functional).
+
+Fixes reviewed: all five proposed fixes remain valid as written. CR-F05 shares its target branch with corn-early F-04 and must be applied once in `crop-completion.ts` (canola's 0.65 must not be double-applied); CR-F01 shares its helper with corn-early NEW-01.

@@ -3,8 +3,9 @@
 Question: does the climate readout disclose the probability and band of a spike before the
 hot day?
 
-Verdict: **Functional**, with a Low caveat that the disclosure is climatological, not a
-per-day spike marker.
+Verdict: **Functional** for the published band, with a Medium caveat: the disclosure is
+climatological, and the public forecast temperature omits the spike entirely (F79-4, Low -> Medium;
+NEW-01).
 
 ## Evidence matrix
 
@@ -35,6 +36,10 @@ per-day spike marker.
 
 - The published probability/band are hard-coded literals in `observe-views.ts` rather than
   imported from `weather.ts`, so they can drift from the real draw (F79-1).
-- The forecast path resolves the same seeded weather, so a 0-7 day temperature forecast will
-  reflect an approaching spike, but no explicit "heat spike" flag is emitted; the agent must
-  infer it from the temperature (F79-4).
+- The public forecast path does **not** resolve the spiked truth: `get_weather_forecast` calls
+  `forecastWeatherWithConfidence` with no field and no catalog
+  (`src/farmbench/tools/registry/observe.ts:551-556`), so `forecastWeather` reads raw
+  `dailyWeather` (`weather.ts:597-598`), which has no heat spike. Only field/catalog callers go
+  through `weatherForField` -> `weatherForRunDay`. There is also no explicit "heat spike" flag
+  (F79-4, NEW-01). This corrects the earlier note that the forecast "will reflect an approaching
+  spike".

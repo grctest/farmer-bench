@@ -4,6 +4,8 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 ## Overall verdict: Partially functional
 
+Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Counts: confirmed 2, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
 The contract surface (offers, accept, inspect, cancel), colony reservation, calibrated fee authority and yield contribution all trace to live handlers. However, cancellation does not reverse the booking-fee deposit that acceptance posts as income, and because cancellation deletes the contract it also clears the duplicate guard, so accept -> cancel -> accept can post the deposit repeatedly. That is an economic money-mint loop.
 
 - **Technical result:** mostly functional; `cancel_contract` is now routed through `invokeApiaryTool` (the prior Medium F100-02 is **resolved**). One Critical economic defect remains.
@@ -23,7 +25,7 @@ The contract surface (offers, accept, inspect, cancel), colony reservation, cali
 
 - Critical: 1
 - High: 0
-- Medium: 0
+- Medium: 1 (NEW-01, enhancement pass)
 - Low: 1
 
 See [findings-and-fixes.md](./findings-and-fixes.md) and [verification.md](./verification.md).

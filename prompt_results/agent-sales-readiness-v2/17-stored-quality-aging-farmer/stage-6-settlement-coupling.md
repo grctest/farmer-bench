@@ -7,7 +7,7 @@ Question: does the elevator price use the regraded value, not the original harve
 | Item | Symbol | Evidence | Class |
 |---|---|---|---|
 | Quote chain | `markets.ts#spotQuoteForLot` (763) | Builds the quote from market state and `effectiveGradeForLot(lot)` (785). | source-verified |
-| Grade gate | `drying.ts#effectiveForLot` (970) | Reads persisted `lot.grade` plus refusal/bruise/chilling caps. | source-verified |
+| Grade gate | `drying.ts#effectiveGradeForLot` (970) | Reads persisted `lot.grade` plus refusal/bruise/chilling caps. | source-verified |
 | Settlement | `markets.ts#sellSpotLot` (851, 946) | Validates against the engine quote; sample grade settles at engine quote. | source-verified |
 | Caller price rejection | `markets.ts#sellSpotLot` | Caller prices above 2× quote are overridden unless marked state-derived. | source-verified |
 | NAV/value | `market-sale-paths.ts#settledLotPriceCents` | Payable price is the lower of booked value and quote; grade discounts apply. | source-verified |

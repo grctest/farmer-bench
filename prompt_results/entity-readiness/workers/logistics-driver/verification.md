@@ -18,10 +18,37 @@
 ## Not verified
 
 - Any 365-day run, driver profitability, second-season persistence.
-- Whether the 5 L reserve hard-refuses a haul (it is a reserve floor/alert in the code read).
+- CONTRACTOR hauling economics (out of scope and deliberately not merged).
 - Generated fallback schema parity for logistics-domain tools (minified JSON table not
   inspectable without a shell) - unconfirmed, not found missing.
-- CONTRACTOR hauling economics (out of scope and deliberately not merged).
+
+## Enhancement pass
+
+Re-verified against current source (fixed setup unchanged: seed 42, current ruleset, "standard
+diversified farm", 365 days; runtime not re-probed):
+
+- LG-01: `SPECIALTY_FOR_OPERATION.haul/transport_machine = 'machine_operator'`
+  (`scheduler/index.ts:249-250`) and the specialty refusal at `:344-358`. **Confirmed.**
+- LG-02: `DEFAULT_BUSHEL_WEIGHT_LB = 56` is used at `scheduler/index.ts:452`, `crop-haul.ts:407,416`,
+  `registry-work-order-activation.ts:590,594` and `observe-views.ts:3006`, while `elevator.ts:42`
+  documents 60 lb/bu for soybeans. **Confirmed, scope corrected.**
+- LG-03: `AXLE_FROST_LIMIT` (`scheduler/index.ts:471`) vs `SPRING_FROST_AXLE_LIMIT`
+  (`crop-haul.ts:436`). **Confirmed.**
+- LG-04: owner fallback at `logistics.ts:1144-1146`. **Confirmed.**
+- The previously unverified 5 L reserve question is now settled from source:
+  `scheduler/machine-capability.ts:285-300` returns `FUEL_EMPTY` at `tank <= FUEL_TANK_RESERVE_L`
+  before binding. The stage-2 "floor/alert only" claim was corrected.
+
+What could not be re-verified: runtime behaviour of any dispatch path, a 365-day economics run,
+second-season persistence, and the generated fallback schemas (minified JSON not readable without a
+shell). Queries used: `FUEL_TANK_RESERVE_L`, `DEFAULT_BUSHEL_WEIGHT_LB`, `haulComplianceVerdict`,
+`haulLoadGate`, `machineCapabilityVerdict`, `SPECIALTY_FOR_OPERATION`, `cdlGateForHaul`,
+`machineServiceOverdue`, plus direct reads of `scheduler/index.ts`, `scheduler/machine-capability.ts`,
+`crop-haul.ts`, `elevator.ts`, `registry-work-order-activation.ts`, `tools/registry/logistics.ts`
+and `observe-views.ts`.
+
+Evidence-class summary for this pass: source-verified - 3 confirmed, 1 corrected, 0 invalidated,
+0 new; no committed-artifact, runtime-probed or historical claims relied on.
 
 ## Queries used
 

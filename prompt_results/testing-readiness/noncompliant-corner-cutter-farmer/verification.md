@@ -38,3 +38,12 @@ Seed 42, `realism_v1`, "standard diversified farm", 365 days. No model provider 
 - Committed-artifact: none.
 - Runtime-probed: none.
 - Historical: none.
+
+## Enhancement pass
+
+Re-checked each finding against the current tree with read-only file access (no run, test, provider or lat CLI; no dispatcher probe authorized).
+
+- **Re-verified:** `tools/work-order-label-checks.ts:276-313,337-348,463-464,499`; `tools/registry/field-work.ts:349-357`; `tools/tool-codes.ts:72-80,185,684`; `tools/registry/insurance.ts:540-584`; `engine/crop-operations.ts:1288-1317`; `engine/sprayer-hygiene.ts:270-284,585-596`; `engine/programs.ts:570-619`; `engine/insurance-engine.ts:545-564`; `engine/compliance.ts:307-419`; `engine/finance/compliance-night.ts:30-123`; `lat.md/error-model.md:15,21-23`.
+- **Could not be re-verified:** runtime gate behaviour, actual fine/penalty magnitudes, whether the strict default is intentional, and the full waste/labour internals - all need an owner decision or a runtime probe ("runtime not re-probed").
+- **Queries used:** grep for `labelPolicy`, `CLAIM_LATE`, `isBlockingLabelReason|strictLabelPolicy|BLOCKING_LABEL_REASONS`, `HARNESS_ERROR`, `harnessErrors`; targeted reads of the ranges above.
+- **Evidence-class summary:** source-verified only. Counts: confirmed 1, corrected 1, invalidated 0, new 1.

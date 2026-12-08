@@ -42,8 +42,9 @@ storm-driven blowout probability.
   `waterwaySedimentLossForField` (`src/farmbench/tools/registry/observability.ts:2437`), so it is
   reachable elsewhere but not in the drainage status row.
 - When there is no blowout, `enablingTool` is `'manage_water'` (`infrastructure.ts:958`), but the
-  registered water-operations tool is `manage_water_ops` (`lat.md/land-water.md:103`). See finding
-  F-49-L1.
+  tool that owns drainage/outlet work is `manage_water_ops` (`lat.md/land-water.md:103`).
+  `manage_water` is a real tool (`tools/livestock/livestock.ts:142`) - the livestock water actions -
+  so the hint routes to the wrong domain rather than a dangling name. See finding F-49-L1.
 
 ## Fix
 

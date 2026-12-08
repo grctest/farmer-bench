@@ -59,3 +59,32 @@ direct reads of `dairy-operations.ts`, `livestock-tick.ts`, `livestock-reportabl
 ## Non-re-probed statement
 
 Runtime was not re-probed. Bounds are source-derived arithmetic; no dispatcher path is claimed to succeed at runtime.
+
+## Enhancement pass
+
+Re-verified in current source (source-verified):
+
+- F-01: `finance/lifecycle-night.ts:51`; `enableDisposalCompounding` only at
+  `livestock-husbandry.ts:54` (legacy/unread `:50-53`, always-on `:1667-1669`);
+  `lat.md/livestock-systems.md:79`.
+- F-02: `livestock-tick.ts:1020` decay expression and the calving reset at
+  `:1013-1017`; `milkOutletBlock` (`dairy-operations.ts:768`),
+  `milkSettlementMultiplier` (`:1089`), `mastitisSccUplift` (`:851`).
+- `perHeadDairyAuthority` is now confirmed in source at `livestock-detail-tick.ts:124`
+  (the earlier report had it only from `lat.md/livestock.md:23`).
+- Milk hold cannot be shortened by a caller: `dairyHpaiMilkHoldTicks`
+  (`livestock-reportable.ts:159-161`), `milkHoldStatus` (`:176-198`).
+- Opening state layer-only `H-001` (`scenario.ts:228-242`); livestock forced haircut
+  (`scoring.ts:803`).
+
+Not re-verified: end-to-end dispatch and 365/730-day terminal state (runtime not
+authorized, not re-probed); milkhouse fire/spill runtime consequences.
+
+Queries used: `grep` over `src/farmbench` for `enableDisposalCompounding`,
+`advanceDisposalCompounding`, `milkHold`, `perHeadDairyAuthority`, `mastitisSccUplift`,
+`holdingTempC`; direct reads of `livestock-tick.ts`, `dairy-operations.ts`,
+`livestock-reportable.ts`, `livestock-husbandry.ts`, `finance/lifecycle-night.ts`.
+
+Evidence-class summary: source-verified - both findings and the stage re-checks;
+committed-artifact - the `lat.md` contract F-01 compares against; runtime-probed - 0;
+historical - 0.

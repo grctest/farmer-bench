@@ -20,7 +20,12 @@ source-verified (default), committed-artifact (catalog), historical (none), runt
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged).**
+
+Enhancement pass: 7 findings re-verified against current source - 4 confirmed, 3 corrected,
+0 invalidated, 1 new (NEW-01, Medium). O-03 was re-graded Medium -> Low; O-01's scope was extended
+(the unharvested marker path is unreachable for every crop until a planting row is written). No
+runtime re-probe.
 
 ### Technical support
 

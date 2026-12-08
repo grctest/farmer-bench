@@ -12,6 +12,8 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - Exact fix: give the gauge an explicit public kind (e.g. add `'rain_gauge'` to `SensorState['kind']`, or map it to a non-moisture kind), exclude it from `moistureNoiseMultiplier` unless rainfall is deliberately an input, and key `sensorResidualCents` off the catalog id rather than the aliased kind.
 - Positive regression: after buying a gauge, irrigation advice `noiseMultiplier` is unchanged (no probe/station), while pest scouting noise falls.
 - Negative regression: a soil probe still lowers irrigation advice noise; the gauge still lowers pest scouting noise.
+- Re-verified: `info-records.ts:29-38` (rain_gauge -> `soil_moisture`), `sensor-irrigation.ts:171-173` (accepts `soil_moisture`), `info-sensors.ts:209-211` (`moisture` includes `field_sensor`), `:254-266` (residual keyed by kind) (source-verified).
+- Fix assessment: **valid as written**; the `sensorId`-keyed residual also fixes MT-03's fragile remap in the same change, so land them together.
 
 ---
 
@@ -23,6 +25,8 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - Exact fix: persist/derive expiry on `SensorState` and filter both readers; add a Night expiry pass or a derived predicate.
 - Positive regression: advance past day 1,825; gauge excluded from multipliers and NAV.
 - Negative regression: day 1,824 still included.
+- Re-verified: `info-records.ts:39-50` (`active: true`), `scoring.ts:234-240`, `sensor-irrigation.ts:162-193`, `info-sensors.ts:156-169` (source-verified).
+- Fix collision: same root cause as WST-13 and MT-02; one fix in the shared sensor owner.
 
 ---
 
@@ -34,6 +38,8 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - Exact fix: validate uniqueness per generated unit, or reject `quantity > 1` for sensors; dedupe `moistureNoiseMultiplier` by `${sensorId}:${fieldId ?? '*'}`.
 - Positive regression: second gauge on the same field in one call → `DUPLICATE_SENSOR`.
 - Negative regression: gauges on two different fields each apply once.
+- Re-verified: `info-economy.ts:295-302` (quantity 1..10), `:329-342` (one guard), `:367-374` (loop), `info-sensors.ts:171-182`, `sensor-irrigation.ts:167-191` (no dedupe) (source-verified).
+- Fix collision: same root cause as WST-14 and MT-06; one fix, one test.
 
 ---
 
@@ -45,6 +51,7 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - Exact fix: pass field acres and scale the benefit by `min(1, coverageAcres / acres)` (or refuse install when coverage is below field acres).
 - Positive regression: gauge on a 160-acre field gets half the nominal benefit.
 - Negative regression: a field at or below 80 acres gets the full 0.72.
+- Re-verified: `coverageAcres: 80` is `SENSOR_CATALOG` `info-sensors.ts:41` and is copied at `createInstalledSensor` `:150`, but neither `sensorNoiseMultiplier` `:185-202` nor `moistureNoiseMultiplier` `sensor-irrigation.ts:162-193` reads it (source-verified).
 
 ---
 
@@ -56,6 +63,8 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - Exact fix: add `buy_sensor: ['sensor','sensor_id']` to `CROSSFIX_HANDLER_ARG_KEYS` or read only `sensorId`.
 - Positive regression: `{ sensor: 'rain_gauge', fieldId }` validates.
 - Negative regression: unknown id still `UNKNOWN_ID`.
+- Re-verified: `info-economy.ts:281` reads the aliases; `TOOL_ARG_ALIASES` `registry-types.ts:274-351` has no `sensor`/`sensor_id` key (source-verified).
+- Fix collision: same alias gap as WST-15 and MT-04; fix the alias table once.
 
 ---
 
@@ -67,6 +76,7 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - Exact fix: correct the caveat and stage text, and update the `lat.md` index references.
 - Positive regression: every path and scope statement in the prompt matches source.
 - Negative regression: a wrong path is reported missing.
+- Re-verified: `duplicateActiveSensor` called at `info-economy.ts:330`; `sensorKindsForFocus('moisture')` includes `field_sensor` (`info-sensors.ts:209-211`) and the public kind is `soil_moisture` (`info-records.ts:29-38`); `lat.md/` has no `agent-readiness.md`, `remediation-state.md`, `plan-prompts.md` or `navigation.md` (source-verified / committed-artifact).
 
 ---
 
@@ -76,3 +86,17 @@ Counts: **0 Critical · 0 High · 4 Medium · 2 Low**.
 - RG-02/RG-03: public field scope matches the focus map and residual uses the installed public kind
   (the residual/scope coupling itself is RG-10's naming concern, not a re-report of the resolved drift).
 - Field existence is validated before cash and install ids are unique.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| RG-10 | **Confirmed** - `info-records.ts:29-38`, `sensor-irrigation.ts:171-173`, `info-sensors.ts:209-211`. |
+| RG-11 | **Confirmed** - same root cause as WST-13/MT-02. |
+| RG-12 | **Confirmed** - same root cause as WST-14/MT-06. |
+| RG-13 | **Confirmed** - coverage stored at `info-sensors.ts:150`, read by no multiplier. |
+| RG-14 | **Confirmed** - same alias gap as WST-15/MT-04. |
+| RG-15 | **Confirmed** - stale prompt caveat and stage text; four lat.md files absent. |
+
+Counts: confirmed 6 · corrected 0 · invalidated 0 · new 0. Runtime not re-probed; all dispositions are
+source-verified.

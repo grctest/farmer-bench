@@ -46,3 +46,19 @@ I did not modify source, tests, catalogs, config or `lat.md`. I wrote only insid
 - Line numbers are from the current tree and may drift; symbols are the stable citations.
 - The DB-02 finding depends on the intended generic-vs-crop ceiling split: `MAX_DRYING_AIR_TEMP_C` is 60 while `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` is 35, and the committed test appears written against an earlier single-35 design. I report the contradiction rather than guessing which is intended.
 - The `store_grain`/`dry_batch` pound rejection could be an intentional design choice (only bushel grain is bin-managed) rather than a bug. If so, dry bean should be documented as a sell-direct short-holding crop and the 35 °C/storage_sensitive machinery on its profile is misleading; either way the current pair of facts is inconsistent for a `storage_sensitive` grain-profile crop.
+
+## Enhancement pass
+
+**Re-verified (source-verified, current tree):** DB-01 (`storage.ts:821-832`; `drying.ts:467-469`), DB-02 (`storage.ts:897-911,950,1059`; `drying.ts:1467,1476,1482-1486,1530-1551`), DB-03 (`storage.ts:1919-1936`), DB-04 (`timing-curves.ts:522-580,592-605`), DB-05 (`timing-curves.ts:624-694`), DB-07 (`markets.json:30`; `logistics.ts:963-973`).
+
+**Corrected:** DB-06 Medium -> Low. A dedicated `get_field_harvest_outlook` tool already publishes per-field predicted harvest moisture (`quotes.ts:1076-1135`); the original claim that the preview exists only for stored lots was wrong. The remaining gap is its absence from `get_field_status`.
+
+**Invalidated:** none.
+
+**New:** none (checked neighbours: pollination map, market channels, replant callers, dryer seam; nothing met the evidence standard without speculation).
+
+**Could not be re-verified:** every executed/repeatable gate (no runtime, no dispatcher probe). The committed `tests/unit/entity-readiness/crops-dry-bean.test.ts:141-166` expectations (`MAX_DRYING_AIR_TEMP_C === 35`, `dry_batch` OK on a wet bean lot) contradict current source but were not run.
+
+**Queries used:** `grep maxDryingAirTempCForCrop|effectiveDryingAirTempC|cropHeatDamageShare`, `grep predictedFloweringDay`, `grep projectedHarvestMoisture|estimateFieldHarvestMoisture|drydown`, direct reads of `dry_bean.json`, `grain-handling.json`, `storage.ts`, `drying.ts`, `timing-curves.ts`, `infrastructure.ts`, `observability.ts`, `quotes.ts`, `logistics.ts`, `markets.json`, `market-sale-paths.ts`, `crop-quality.ts`, and the committed dry-bean test.
+
+**Evidence classes:** source-verified for re-checked claims; committed-artifact for catalog/test facts; no runtime-probed evidence. `lat` CLI was not run.

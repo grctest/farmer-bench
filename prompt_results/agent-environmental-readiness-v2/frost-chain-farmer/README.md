@@ -35,10 +35,6 @@ exist. Edge = chaining the whole frost response, not one gate.
 
 ## Headline verdict
 
-**Partially ready.** The chain is mostly wired: gates fire, frost can kill
-stands, protection arms and resolves, and structures buffer. But the gates and
-protection resolve against **regional** weather while stand kill uses
-field-local frost, protection has an **opaque double benefit** with a survival
-factor that is never 1, and the parity-pinned harvest delegate is **bypassed**
-by the actual tool call sites. The persona can chain the steps, but not trust
-that they act on the same night it sees.
+**Partially ready.** -> **Partially ready (unchanged).** The chain is mostly wired: gates fire, frost can kill stands, protection arms and resolves, and structures buffer. But the gates and protection resolve against **regional** weather while stand kill uses field-local frost, protection has an **opaque double benefit** with a survival factor that is never 1, and the parity-pinned harvest delegate is **bypassed** by the actual tool call sites. The persona can chain the steps, but not trust that they act on the same night it sees.
+
+Enhancement pass: 7 confirmed, 0 corrected, 1 invalidated (FR-06 now reaches lot price), 0 new against the pre-enhancement report. Enhanced severity tally: 0 Critical, 3 High, 3 Medium, 1 Low.

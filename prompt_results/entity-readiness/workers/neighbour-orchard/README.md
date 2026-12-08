@@ -21,3 +21,10 @@ Entity: `neighbour-orchard` ("Orchard Ridge", kind `farm`, 45 acres of pumpkin, 
 - [verification.md](./verification.md)
 
 Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; runtime not re-probed.
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional**. Counts across the 4 original findings: confirmed 3,
+corrected 0, invalidated 1 (ORC-L1), new 1 (NEW-01). Details in
+[findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary) and
+[verification.md](./verification.md#enhancement-pass).

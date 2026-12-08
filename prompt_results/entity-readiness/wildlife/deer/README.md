@@ -33,3 +33,9 @@ observation and the economics of control for this one animal.
 ## Finding counts
 
 Critical 0 | High 1 | Medium 3 | Low 4
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe). Overall verdict: **Partially functional -> Partially functional** (unchanged). Technical support: Partially functional (unchanged); economic result: Not established (unchanged).
+
+Findings: 6 confirmed / 2 corrected / 0 invalidated / 0 new (8 original). See `findings-and-fixes.md#Enhancement pass summary` and the appended section in `verification.md`.

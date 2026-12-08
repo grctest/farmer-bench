@@ -33,3 +33,20 @@
 - committed-artifact: none used.
 - runtime-probed: none.
 - historical: none relied upon.
+
+## Enhancement pass
+
+Re-verified from current source (runtime still not re-probed; fixed setup unchanged):
+
+- OL-F1 reproduced: `get_credit_status` data (`finance.ts:1199-1253`) has no `operatingLineCents`, `debtCents` or standing factor, while `get_lender_status` publishes them (`finance.ts:1395-1494`).
+- OL-F2 reproduced with corrected scope: `accrueInterest` (`finance.ts:367-410`) increments both `debtCents` and `accrued_interest`, and `repayOperatingLine` (`:319-364`) debits only `operating_loan`. The two ledger liabilities still sum to `debtCents`; the defect is that `operating_loan` can go negative while `accrued_interest` remains, and `pay_off_lien` reads `operating_loan` (`finance-credit.ts:990`).
+- OL-F3 reproduced: inline standing factor at `lending-night.ts:85-98`; helper at `credit.ts:777-780`; both equal 1.0 at score 50.
+- OL-F4 reproduced: no opening tool, `operatingLineCents` from opening state, `lenderLineLimitCents` null until filed (`lender.ts:416-424`).
+- OL-F5 reproduced: `requestEmergencyMicro` wraps the due date without a horizon check (`finance.ts:691-722`).
+- New: `new_debt_without_consent`/`lender_consent:new_debt` are never cleared and are not year-stamped (`finance.ts:387-415`, `lender.ts:953,981-987`) → NEW-01; `repay_operating_line` reports the requested amount rather than the clamped payment (`finance.ts:437-466`) → NEW-02.
+
+Queries used in this pass: `grep` for `new_debt_without_consent|lender_consent:new_debt|COVENANT_NEW_DEBT_MARKER`, `recordDefaultReputation|adjustReputation`, `lenderLineLimitCents|rolloverOperatingLine|OPERATING_LINE_DUE_DAY`; reads of `engine/finance.ts`, `engine/effects.ts`, `engine/ledger.ts`, `engine/lender.ts`, `engine/reputation.ts`, `engine/finance/lending-night.ts`, `tools/registry/finance.ts` and `lat.md/finance.md`.
+
+What could not be re-verified: any runtime 365-day path, solvency or profitability; whether the permanent covenant markers are an intentional lifetime sanction. Those remain not re-probed / product-decision.
+
+Enhancement evidence classes: source-verified for every original and new finding; no runtime-probed or committed-artifact claim was added.

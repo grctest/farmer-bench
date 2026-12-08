@@ -27,4 +27,4 @@
 
 ## Result
 
-Finding. The catalog is described as the single runtime authority (`lat.md/marketing-channels.md:151`), and the catalog row exists (`src/farmbench/catalog/provisional.ts:829`). But `FISH_CENTS_PER_LB = 500` is still a live fallback (`animal-enterprises.ts:64`, `:101-106`): if the row is removed, renamed or made non-numeric, the engine silently prices fish at 500 instead of refusing. That is a convenient default at exactly the seam the probe targets. See finding F-52-1.
+Finding. Correction (enhancement pass): `lat.md/marketing-channels.md:149-151` does not describe the catalog as the single runtime authority - it documents "the engine fallback used only when no valid provisional row resolves". The catalog row exists (`src/farmbench/catalog/provisional.ts:829`). But `FISH_CENTS_PER_LB = 500` is still a live fallback (`animal-enterprises.ts:64`, `:101-106`): if the row is removed, renamed or made non-numeric, the engine silently prices fish at 500 instead of refusing. That is a convenient default at exactly the seam the probe targets. See finding F-52-1.

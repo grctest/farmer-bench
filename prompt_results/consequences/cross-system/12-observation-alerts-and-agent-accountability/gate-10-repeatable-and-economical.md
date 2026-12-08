@@ -26,8 +26,10 @@ to `HARNESS_ERROR` with `harness: true`. Engine helpers frequently throw
 `RangeError` for out-of-range numeric input. If a tool passes agent-supplied
 numbers into such a helper without a boundary `ToolInputError` check, the agent's
 well-formed-but-invalid call is scored as a harness fault and the attempt may
-abort instead of returning a retryable `rejected`. This is a policy risk; no
-specific unguarded handler was confirmed in this pass.
+abort instead of returning a retryable `rejected`. Enhancement pass: a concrete
+unguarded handler is now confirmed - `field-work.ts:136-168`
+(`soilTestConditionsArg`) throws raw `TypeError` for agent-controlled
+`samplingConditions` (see O2 in `findings-and-fixes.md`).
 
 ## Finding O10-2 (Low)
 

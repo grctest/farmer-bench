@@ -4,10 +4,21 @@ Persona: a compliant mover whose edge is paperwork that moves - logging every he
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
 
-- **Technical result:** movement logging, certificate issuance, bounded history and the all-outlet sale gate are wired in source. The one confirmed gap is that no public verification action samples `herd.movements` against chain-audit evidence (MV-02).
+- **Technical result:** movement logging, certificate issuance, bounded history and the all-outlet sale gate are wired in source. The one confirmed gap is that no public verification action samples `herd.movements` against chain-audit evidence (MV-02). The enhancement pass adds a cap-boundary defect that can strand a herd (NEW-01, High) and a cash-capped evasion fine (NEW-02, Medium).
 - **Economic result:** **not established.** Fixed setup seed 42, `realism_v1`, "standard diversified farm", 365 days - **not re-probed**.
+
+### Enhancement pass
+
+| Disposition | Count |
+|---|---|
+| Confirmed | 2 (MV-02, MV-04) |
+| Corrected | 0 |
+| Invalidated | 0 |
+| New | 2 (NEW-01 High, NEW-02 Medium) |
+
+Both resolved carryovers (MV-01, MV-03) were re-confirmed resolved at their current symbols.
 
 ## Evidence setup
 
@@ -37,7 +48,7 @@ Persona: a compliant mover whose edge is paperwork that moves - logging every he
 
 ## Finding counts
 
-Critical 0 / High 0 / Medium 1 / Low 1.
+Critical 0 / High 1 / Medium 2 / Low 1.
 
 ## Scope
 

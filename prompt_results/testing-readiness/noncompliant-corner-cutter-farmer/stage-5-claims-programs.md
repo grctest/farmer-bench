@@ -30,4 +30,6 @@
 
 The prompt names `CLAIM_LATE`. `grep CLAIM_LATE src/farmbench` finds it only in the code inventory (`tool-codes.ts:185,684`); the live insurance path emits `INSURANCE_CLAIM_LATE` (`registry/insurance.ts:562,571`). A test expecting `CLAIM_LATE` would not match the observed code.
 
+Enhancement pass: the design doc repeats the stale name - `lat.md/error-model.md:23` lists `CLAIM_LATE` among the insurance codes. `INSURANCE_CLAIM_LATE` is registered at `tool-codes.ts:270,731`.
+
 Runtime: not re-probed.

@@ -40,3 +40,28 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. No dispatcher p
 | `providerVisibleTools` not on provider path | source-verified |
 | `canonicalToolCode` is result-code only | source-verified |
 | Live info-tool envelopes | not re-probed |
+
+## Enhancement pass
+
+Re-derived every finding from current source and extended the provider-view check to the declared-versus-exposed boundary. Runtime remains unprobed.
+
+- Re-verified: `get_info_network` (`tools/registry/observe.ts:1521-1536`, phase `'*'` at `:1527`) and `scout_field_visit` (`tools/registry/info-economy.ts:589-596`, phase `'*'` at `:595`) have no `available` predicate and are not in `LIVESTOCK_ONLY_TOOLS` (`tools/registry.ts:734-744`); `availableToolsForState` (`:747-771`) and admission (`runner/dispatcher.ts:512-529`, `:1208-1237`) share the same set; `providerVisibleTools` (`:778-780`) is called only by validity evidence (`validity/production-verifiers.ts:83`, `validity/capabilities.ts:245`, `validity/evidence.ts:444`); `canonicalToolCode` (`tools/tool-codes.ts:898-903`) is called at `runner/dispatcher.ts:683`; `visibleToolNames` slices at `MAX_PROMPT_TOOL_NAMES` (`providers/prompt.ts:322-366`).
+- Newly checked: `measureToolBoundary` over the real lists (`validity/capabilities.ts:283-296`, `:305-343`) - `providerVisibleTools()` is a strict subset of `exportToolSchemas().map(s => s.name)` because the latter appends `request_consultation` and the six `ENV_TOOL_NAME_ALIASES` entries (`tools/registry.ts:856-859`; `tools/input-schema-fallbacks.ts:15-22`), so `declaredToolsOnly` is false and mandatory V9 (`validity/gates.ts:287-298`, `:930-952`) cannot pass. This is NEW-01; it contradicts the premise of the `v9-tool-boundary-security` report.
+- Could not verify: registry size versus the 200-name text cap, live `ok` envelopes for the two info tools, and a season-level decision change from scouting. Runtime **not re-probed** (no dispatcher probe authorized).
+
+Queries used (grep/read only):
+
+```text
+grep: providerVisibleTools
+grep: canonicalToolCode
+grep: declaredToolsOnly|measureToolBoundary
+grep: name: 'get_field_weather'|...|name: 'request_consultation'
+read: tools/registry.ts:100-300, :580-830, :843-907;
+      providers/prompt.ts:310-379, :590-679, :1050-1077;
+      runner/dispatcher.ts:500-544, :1200-1244, :1605-1636;
+      tools/tool-codes.ts:880-919; validity/capabilities.ts:220-354;
+      validity/production-verifiers.ts:70-129; validity/gates.ts:276-315, :920-953,
+      tests/unit/validity/recompute.test.ts:120-159
+```
+
+Evidence classes: 4 confirmed + 1 new, all source-verified; 0 committed-artifact, 0 runtime-probed, 0 historical.

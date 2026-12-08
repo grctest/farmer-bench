@@ -52,3 +52,8 @@ season was executed (no dispatcher probe authorized), so no economic result is c
 
 See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 3 Medium, 1 Low. Verification
 notes and rg queries are in [verification.md](verification.md).
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: Partially functional -> Partially functional.
+Re-verified against current source: 5 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01, Low), 0 superseded. Line references were re-checked: `assertProvisionalCoverage` is at `provisional.ts:965` (the README's `:939` cites the adjacent `assertProvisionalRegister`, still valid). No dispatcher probe was authorized; runtime not re-probed.

@@ -19,4 +19,4 @@ clears after the penalty while the fee is still unpaid.
 
 - Near-capacity alert fires at `fill >= 0.8` or `daysToFull <= 7`; the freeboard branch is an `else if`, and at `fill < 0.8` the freeboard (`capacity-level > 0.2*capacity`) always exceeds the 10% requirement, so it can never fire -> SP-04.
 - `mmpCadenceView` excludes a due year once `mmp_penalized:<year>` is recorded (`manure-storage.ts:1277`), so `manure:mmp_overdue` disappears after the Night penalty although `lastAnnualFeePaidYearIndex` is still behind -> SP-04 (shared with the management-plan audit).
-- `get_waste_status` exposes the state-derived Night due day alongside the caller schedule (`registry/operations.ts:111-143`), so an overdue pickup cannot look current by accident.
+- `get_waste_status` exposes the state-derived Night due day alongside the caller schedule (`registry/operations.ts:111-143`), so an overdue pickup cannot look current by accident - within the crop year. After the year rolls over, a pickup recorded in the prior year makes the Night due flag read false (see NEW-03 in the waste-duty audit).

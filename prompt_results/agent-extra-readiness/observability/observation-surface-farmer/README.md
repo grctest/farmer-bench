@@ -4,7 +4,7 @@ Lens: every actionable `Observation` slice appears on a seeded run and names a t
 
 ## Verdict
 
-**Partially functional.** The observe surface is exposed and the main actionable slices (readiness, pending inputs, cash flow, active domains, opportunities, notices) are projected by `buildObservation`. Three defects remain: readiness declares alternative-path fields that no producer ever fills, the two pending-input views in one observation disagree, and synthetic cold-exposure notices are appended after the notice cap so counts no longer reconcile.
+**Partially functional -> Partially functional (unchanged by the enhancement pass).** The observe surface is exposed and the main actionable slices (readiness, pending inputs, cash flow, active domains, opportunities, notices) are projected by `buildObservation`. Three defects remain: readiness declares alternative-path fields that no producer ever fills, the two pending-input views in one observation disagree, and synthetic cold-exposure notices are appended after the notice cap so counts no longer reconcile.
 
 ## Technical vs economic result
 
@@ -27,3 +27,5 @@ Lens: every actionable `Observation` slice appears on a seeded run and names a t
 | `verification.md` | what was and was not verified |
 
 Fixed setup: seed 42 (audit default), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime **not re-probed**.
+
+Enhancement pass: OS-01 and OS-02 re-derived from current source and confirmed; OS-03 superseded by notice-cap NC-02 (same root cause); 0 corrected, 0 invalidated, 1 new Low finding (cache key misses transcript phase/fingerprint). Counts: 2 confirmed / 0 corrected / 0 invalidated / 1 new; 1 superseded. Runtime not re-probed.

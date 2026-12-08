@@ -4,11 +4,15 @@
 - Prompt: `prompts/plan-prompt/equipment-01-utility-tractor-75.md` (FarmBench individual-entity audit)
 - Repo root: `/workspace/farmer-bench`
 - Evidence base: direct reads of current `src/farmbench` source and `src/farmbench/catalog/data/equipment.json`; `lat.md` used as design intent only. No `bun test`, no check chain, no live model provider, no dispatcher probe (not authorised).
-- Fixed persona record for any arithmetic: seed `1`, ruleset `standard`, opening scenario `realism` starting farm, horizon 365 days. No fixed-seed run was executed in this audit; all conclusions are source-derived.
+- Fixed persona record for any arithmetic (original audit): seed `1`, ruleset `standard`, opening scenario `realism` starting farm, horizon 365 days. The enhancement pass records the brief's fixed setup instead: seed `42`, current ruleset, `standard diversified farm`, 365 days. No fixed-seed run was executed in either pass; all conclusions are source-derived.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional)
+
+### Enhancement pass
+
+Re-verified every finding against current source (runtime not re-probed; fixed setup seed 42, current ruleset, "standard diversified farm", 365 days). Counts: **8 confirmed / 0 corrected / 0 invalidated / 0 new**. UT-08's tool-description line moved from `hire-contractor.ts:193` to `:199`; all other cited symbols still resolve at or near their original lines. No verdict change.
 
 - **Technical support:** the tractor's catalog identity, acquisition, wear, fuel, grounding, service, breakdown, repair, lay-up, cold-start refusal, sale and auction paths are wired end to end in source. Material gaps remain: the annual cold-exposure cap described by the prompt is not implemented, the Night lay-up pass spends money without an agent request or cash gate, and over-power implement pairing is accepted silently.
 - **Economic viability:** **not established.** Source arithmetic can price the machine, but no fixed-seed 365-day run was performed, and neither seed-1 nor generic reference profitability proves this entity profitable. The utility tractor is a $28,000-class capital item with a 7 L/h burn and a 25% resale haircut at mint.

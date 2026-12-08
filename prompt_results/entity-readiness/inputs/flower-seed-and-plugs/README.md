@@ -2,10 +2,14 @@
 
 Fixed evidence setup: seed **42**, current ruleset, opening scenario **standard diversified farm**, horizon **365 days**. Runtime behaviour is **not re-probed** (no dispatcher probe authorized); findings are source-derived.
 
-## Overall verdict: **Partially functional**
+## Overall verdict: **Partially functional -> Partially functional** (unchanged after the enhancement pass)
 
-- **Technical support: Partial.** Flower crops and `seed-*` flower SKUs exist and are plantable end to end (order → deposit/prepaid → delivery → named seed lot → plant-order seed gate → stand population → bunch-basis revenue). The `plug-*` SKUs are catalog-only and cannot feed a plant order, and the flower variety rows are catalog data that the engine's planting/ranking path never reads.
+- **Technical support: Partial.** Flower crops and `seed-*` flower SKUs exist and are plantable end to end (order → deposit/prepaid → delivery → named seed lot → plant-order seed gate → stand population → bunch-basis revenue). The `plug-*` SKUs are catalog-only and cannot feed a plant order, and the flower variety rows are catalog data that the engine's `VARIETIES`/`rankVarieties` path never reads (catalog variety selection does work).
 - **Economic result: Not evidenced.** Every flower seed price, population band, yield and cost is `estimate/low`; no seed/season shows these inputs profitable. No runtime probe was run.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe). Counts: **5 confirmed, 2 corrected, 0 invalidated, 1 new** finding. F-09-03 re-graded High → Medium; NEW-01 (High) records a named-lot identity bypass on the zoned planting path. See [findings-and-fixes.md](./findings-and-fixes.md#enhancement-pass-summary).
 
 ## Index
 
@@ -23,5 +27,6 @@ Fixed evidence setup: seed **42**, current ruleset, opening scenario **standard 
 
 - **F-09-01 (High)** `plug-cut_flowers` / `plug-sunflower_flowers` are dead SKUs: `isSeedProductId` rejects them, `seedProductIdForCrop` only maps `seed-<crop>`, and no code understands the `cell` unit.
 - **F-09-02 (Medium)** `isSeedProductId` prefix heuristic splits seed-vs-plug economics (deposit/restock fee, diversified-enterprise seed branch).
-- **F-09-03 (High)** Flower variety rows exist in `catalog/data/varieties/varieties.json` but not in engine `VARIETIES`, so `varietiesForCrop('cut_flowers')` is empty at planting and variety ranking is dead for flowers.
+- **F-09-03 (Medium)** Flower variety rows exist in `catalog/data/varieties/varieties.json` but not in engine `VARIETIES`, so engine `varietiesForCrop('cut_flowers')` is empty and engine variety ranking is dead for flowers (catalog variety ids are still accepted at planting).
+- **NEW-01 (High)** Zoned planting accepts any named `seedLotId` without crop-identity or unit checks (`registry-work-order-planting.ts:2064-2102,2119`; `input-market.ts:1383`).
 - See [findings-and-fixes.md](./findings-and-fixes.md) for the full list, exact fixes and regression scenarios.

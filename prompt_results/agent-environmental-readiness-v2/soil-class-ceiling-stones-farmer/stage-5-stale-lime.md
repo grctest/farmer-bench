@@ -16,8 +16,8 @@ Question: is stale lime tracked and does it drag pH response?
 ## What is broken or missing for an AI agent
 
 - The within-horizon window (274 days) is shorter than the published three-season rule, so a field can be flagged stale inside one season even though the "real" rule is three seasons; the disclosure exists but only when the caller explicitly requests the three-season rule.
-- Lime state and the stale drag are not in the compact observation; an agent must call `get_soil_report`.
+- Lime state and the stale flag ARE in the compact observation: `limeStatus` (`src/farmbench/engine/observe-views.ts:2229-2231`) and `limeStale` (`src/farmbench/engine/observe-alerts.ts:2917-2990`, merged at `observe.ts:3285`); the reason string is not published.
 
 ## How to fix
 
-- Default the agent-facing status to the disclosed within-horizon reason, and surface `limeStale` plus the enabling `soil_test` tool in the compact observation.
+- Publish the `limeStaleStatus` reason beside `limeStale`; the beyond-horizon disclosure only applies when the three-season rule is explicitly requested (`src/farmbench/engine/soil-grading.ts:453-464`).

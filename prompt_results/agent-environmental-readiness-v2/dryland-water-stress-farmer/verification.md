@@ -32,3 +32,11 @@ was absent, so the prompt's §6 spec was the authority.
 bun run dev -- --seed 1
 # compare a rainfed field against one with a forced drought event; log ETa/ETm
 ```
+
+## Enhancement pass
+
+Re-verified against current source: `etWaterQualityFactor`/`etWaterQualityCounterfactual` (`agronomy.ts:166-245`), `irrigated` flag (`:1934-1947`), `cropCoefficient` and stage bands (`weather.ts:1661-1676`), `waterStress` (`soil.ts:667-674`), `updateSoilWithFlux` ET (`soil.ts:518-589`), soil-flux call (`agronomy-field-weather.ts:321-328`), spatial ET (`spatial/grid-tick.ts:708-722`, `:1228`), `WATER_STRESS_KY`/`waterStressCropIdFor`/`etDeficitYieldFactor` (`yield.ts:195-324`).
+
+Queries: `updateSoilWithFlux\(|et0Mm` (scoped to `agronomy.ts`); `dayEt0Mm`; `export function waterStress|WATER_STRESS_KY|waterStressCropIdFor|etDeficitYieldFactor|kyForCropStage`; `waterStressFactor` (all scoped to `src/farmbench`).
+
+Dispositions: W-01-W-07 all confirmed; NEW-01 added (Medium: `cropKc` scales ETm but not ETa or the soil-water demand, biasing the Ky ratio by `1/Kc`). No invalidation. Not re-probed: seed-1 water-vs-nutrient profit split, whether the default seed expresses drought. Evidence classes: source-verified for every claim; no runtime probe.

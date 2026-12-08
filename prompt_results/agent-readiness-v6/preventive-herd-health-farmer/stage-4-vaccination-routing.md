@@ -37,3 +37,7 @@ Three public routes can administer a vaccination: `run_herd_diagnostic kind=vacc
 - **PHH-D (Low)** - `call_vet` does not stamp the care ledger (PHH-11).
 - **PHH-E (Low)** - the care route stores every successful dose with efficacy 1, ignoring the
   cold-chain factor that decided it.
+- **NEW-01 (Medium, enhancement pass)** - the Repeatable row above is incomplete: `vaccinateHerd`
+  refuses a dose within 30 days, but the programme route still stamps the task complete and charges
+  2500 cents (and the care route still charges 5000). The interval is enforced on the dose, not on
+  the charge. See [findings-and-fixes.md](findings-and-fixes.md#new-01).

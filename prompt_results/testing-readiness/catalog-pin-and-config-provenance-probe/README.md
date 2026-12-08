@@ -13,6 +13,12 @@ from disk and never checks it against the recorded hash. Behaviour-affecting kno
 than read from configuration, and the adapter-config digest omits stance, inspection
 probability, difficulty, observability, perturbation and cell size.
 
+`original verdict -> enhanced verdict`: Partially functional -> Partially functional (verdict held on
+re-verification).
+
+**Enhancement pass:** 5 original findings re-verified: 5 confirmed, 0 corrected, 0 invalidated, 1 new
+(NEW-01 Low). See `findings-and-fixes.md`.
+
 ## Technical result
 
 - Pin recorded: `facade.ts:223` stores `catalogHash: catalog.hash`.
@@ -51,4 +57,5 @@ horizon 365 days. Runtime **not re-probed**.
 
 ## Findings
 
-High 1, Medium 2, Low 2. See [findings-and-fixes.md](findings-and-fixes.md).
+High 1, Medium 2, Low 2 (original) -> High 1, Medium 2, Low 3 (enhanced: +NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md).

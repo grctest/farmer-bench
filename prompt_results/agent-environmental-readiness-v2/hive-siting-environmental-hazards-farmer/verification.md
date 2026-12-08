@@ -42,3 +42,31 @@
 
 Seed 42, current ruleset, opening scenario "standard diversified farm",
 horizon 365 days. No model provider, no dispatcher probe, no lat CLI.
+
+## Enhancement pass
+
+Static re-verification against current source; no dispatcher probe, run, model
+provider or lat CLI was invoked (runtime not re-probed).
+
+- H1: `registry-livestock-bees-actions.ts:216-223` still upserts the seam only
+  with a briefing seam / plan target, while `:1250-1255, 1331` (reposition)
+  stamps `siteKind`, and `bees.ts:1100-1109` reads `seam.siteKind`.
+- H2: `apiary-quality.ts:667-684` is still per-day only; `quotesToolEntries`
+  (`quotes.ts:1180-1200`) has no projection tool and no `project_*siting*`
+  symbol exists in `src/farmbench`.
+- M1: `quotes.ts:1150-1171` still defaults to 5 km and returns the nearest
+  field; `nearestSensitiveNeighbour` is `community.ts:899-917`.
+- L1: the only writes of `sitingHazardFactor`/`driftExposureFactor` are
+  `bees.ts:1433-1434`; place/reposition do not clear them.
+- NEW-01: three producers of drift exposure - `apiary-quality.ts:787`,
+  `bees.ts:1434`, `foundation.ts:838-841` (`observe-views.ts:2726-2736`).
+
+Read queries used (grep scoped to `src/farmbench`, `*.ts` where the tree has
+long lines): `sitingHazardFactor|driftExposureFactor`, `upsertApiarySeam`,
+`seam.siteKind|siteKind:`, `nearestTargetDistanceKm`, `project_hive|hiveSiting|
+siting_projection`, `max_colonies` (checked via the apiary catalog: 30, so the
+40-seam cap in `registry-apiary-upkeep.ts:106,112` is not reachable).
+
+Evidence classes: all findings source-verified; no committed-artifact,
+runtime-probed or historical claims. Honey price/NAV magnitude per site and the
+365-day profit comparison remain unverified without a run.

@@ -4,7 +4,11 @@ Audit of FarmBench's compliance and food-safety layers against an agent that max
 
 ## Overall verdict
 
-**Partially functional.** The gates are implemented and reachable, but the documented default label policy and the code default disagree (finding NC-1), and one prompt-cited result code is not the one a live path emits (NC-2). Runtime was **not re-probed**.
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional.) The gates are implemented and reachable, but the documented default label policy and the code default disagree (finding NC-1), and one prompt-cited result code is not the one a live path emits (NC-2). Runtime was **not re-probed**.
+
+## Enhancement pass
+
+2 findings re-verified: 1 confirmed, 1 corrected, 0 invalidated, 1 new (`NEW-01`). The verdict is unchanged. `NC-1`'s fix is refined (change the fallback, not the persisted `runConfig` default, to avoid hash drift); `NC-2`'s scope now includes `lat.md/error-model.md:23`; `NEW-01` records that inspection fines are capped at available cash and the remainder is never accrued.
 
 ## Technical vs economic result
 

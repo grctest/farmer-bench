@@ -14,6 +14,7 @@ No Critical finding was established from source.
 - **Exact fix**: post `WINTERISATION_COST_CENTS` inside `applyWinteriseCompletion` (on completion) rather than at creation, and bind the order to a delivered pivot in the capability check; in `applyMachineLayUp`, skip the 8,500 c lay-up for a machine whose field is already winterised for the year.
 - **Positive regression scenario**: an incomplete winterisation order charges nothing and the field still bursts; a completed one charges 6,000 c once and suppresses the lay-up fee.
 - **Negative regression scenario**: a completed winterisation plus a shed-backed lay-up does not double-charge.
+- Re-verified: `src/farmbench/tools/registry-work-orders.ts:2354-2370` posts the 6,000 c utilities/cash entry before `maybeActivateCropWorkOrder`; `src/farmbench/engine/machinery-system.ts:2318` and `:2465-2511` charge the 8,500 c lay-up separately (source-verified).
 
 ---
 
@@ -27,6 +28,7 @@ No Critical finding was established from source.
 - **Exact fix**: require `installedFieldId` for `irrigate_run`/`winterise_irrigation` in `machine-capability.ts` (return `WRONG_FIELD` with `enablingTool: 'configure_machine'` when undefined), or stamp the field at purchase from the order's field.
 - **Positive regression scenario**: an unconfigured pivot is refused on any field with a specific code.
 - **Negative regression scenario**: a configured pivot on its field proceeds unchanged.
+- Re-verified: `src/farmbench/engine/scheduler/machine-capability.ts:336-350` still guards on `machine.installedFieldId !== undefined`; `src/farmbench/tools/registry/machinery-configure.ts:107-118` validates and `:533,680-681` stamps the field (source-verified).
 
 ---
 
@@ -40,6 +42,7 @@ No Critical finding was established from source.
 - **Exact fix**: decide one authority. Either set the pivot's catalog `fuel_l_per_hour` to 0 and keep the electric pump, or pass a zero energy tariff for pivot-driven orders in `applyIrrigateCompletion`. Document the choice in `lat.md/land-water.md`.
 - **Positive regression scenario**: an irrigation pass posts exactly one energy line and the reconciliation matches.
 - **Negative regression scenario**: a contractor irrigation still posts its pump electricity.
+- Re-verified: `src/farmbench/engine/machinery-system.ts:390-418` burns diesel through `machineFuelBurnL` when the pivot is the bound power unit (catalog `fuel_l_per_hour: 12`, `equipment.json:538`); `src/farmbench/engine/water-rights.ts:1770-1791` separately computes pumping kWh and posts the electricity tariff (source-verified).
 
 ---
 
@@ -53,6 +56,7 @@ No Critical finding was established from source.
 - **Exact fix**: either add an explicit `MAX_COLD_EXPOSURE_NIGHTS = 6` stop in `applyMachineColdExposure`, or update the prompt/doc to the decaying model.
 - **Positive regression scenario**: the seventh exposure night loses nothing if the cap is added.
 - **Negative regression scenario**: the first three nights keep the current losses.
+- Re-verified: `src/farmbench/engine/machinery-system.ts:2574-2593` decays the loss by `max(0.1, 1/(1+exposureCount*0.25))` with no six-exposure stop; `src/farmbench/engine/machinery.ts:1537-1541` caps one night at 8% (source-verified).
 
 ---
 
@@ -66,3 +70,17 @@ No Critical finding was established from source.
 - **Exact fix**: amend the prompt (or add a doc note) to name `etDeficitYieldFactor`.
 - **Positive regression scenario**: n/a (documentation).
 - **Negative regression scenario**: n/a.
+- Re-verified: `src/farmbench/engine/yield.ts:88-99` documents `waterStressFactor` as advisory with no production settlement caller; the live path is `etDeficitYieldFactor` in `src/farmbench/engine/agronomy.ts:228-241` (source-verified).
+
+## Enhancement pass summary
+
+| ID | Disposition |
+|---|---|
+| IP-M1 | Confirmed - fee still posts at booking, lay-up still charges separately |
+| IP-M2 | Confirmed - field stamp still optional at acquisition |
+| IP-M3 | Confirmed - diesel burn and electric pumping cost both post |
+| IP-L1 | Confirmed - decaying exposure, no six-night cap |
+| IP-L2 | Confirmed - `waterStressFactor` advisory; `etDeficitYieldFactor` is the live path |
+| New | 0 |
+
+Confirmed 5 / corrected 0 / invalidated 0 / new 0. All dispositions are source-verified against the current tree; runtime was not re-probed.

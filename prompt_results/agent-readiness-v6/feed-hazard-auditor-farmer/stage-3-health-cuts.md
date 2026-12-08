@@ -12,7 +12,7 @@ reach herd health, dairy product dumps and named notices through persisted
 | Reachable | Pass | Active feed lot persists after a feed |
 | Executed | Pass | Tick probes the active lot (`livestock-tick.ts:1410-1462`) |
 | Effective | Pass | `feedQuality *= factor`, `hazardHealthPenalty`, `hazardMortality` (`:1443-1449`) |
-| Observable/recoverable | Partial | Notice is pushed, but no alert projection (F3 in findings) |
+| Observable/recoverable | Partial | Notice is pushed only when the amount table matches; no alert projection (F3, NEW-01) |
 | Settled/durable | Pass | `feedLot`/`feedQuality` persist to the next tick |
 | Repeatable/economical | Pass | First-night notice is idempotent by id (`:1452-1460`) |
 

@@ -8,12 +8,15 @@ source-verified.
 
 ## Overall verdict
 
-**Fully functional for the cash-equality lens.** Every posting path posts a
+**Fully functional for the cash-equality lens.** Original verdict -> enhanced
+verdict: **unchanged** (Fully functional). Every posting path posts a
 balanced double-entry pair, every handler that posts derives
 `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`, and the invariant
-hub asserts equality at every tool commit and Night close. Two Low gaps remain in
-the surrounding reconciliation (receivables are not tied to deferred-pay
-contracts, and the posting primitive itself does not assert the cash mirror).
+hub asserts equality at every tool commit and Night close. Three Low gaps remain
+in the surrounding reconciliation (receivables are not tied to deferred-pay
+contracts, the posting primitive itself does not assert the cash mirror, and
+the operating-line/accrued-interest balances are not tied to
+`finance.debtCents`).
 
 Technical result: cash equality is live, enforced and fail-fast. Economic
 result: not assessed at runtime; no source evidence that reconciliation blocks a
@@ -26,9 +29,17 @@ profitable year.
 | Critical | 0 |
 | High | 0 |
 | Medium | 0 |
-| Low | 2 |
+| Low | 3 |
 
 See `findings-and-fixes.md`.
+
+## Enhancement pass
+
+Re-verified against current source (2026-12-07). Counts: confirmed 2,
+corrected 0, invalidated 0, new 1 (NEW-01). Both original findings still hold at
+their cited symbols; the receivables fix was improved to cover every receivable
+writer, and one new Low covers the unreconciled operating-line debt counter.
+Runtime not re-probed.
 
 ## Stage index
 

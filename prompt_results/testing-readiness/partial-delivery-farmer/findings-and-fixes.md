@@ -26,6 +26,17 @@ Ranked by severity.
   head or cash moves.
 - **Negative regression:** with normal standing, the sale settles and the
   commission band is unchanged.
+- **Re-verified:** `registry-livestock.ts:2759` and `buyer-standing.ts:148-155`
+  (source-verified); the comparative call sites at `market-channels.ts:436`,
+  `markets-tool-sell-spot.ts:322`, `logistics.ts:1513` and `markets.ts:1315`
+  are still current.
+- **Improved fix:** the block must run before `priceCentsPerHead` is computed
+  (`registry-livestock.ts:2740-2745`), not merely after the standing read at
+  `:2759`, so a suspended buyer never has a quote built. Close the parallel
+  live-head outlet too: `cull_livestock` (`animal-care.ts:1044`, after
+  `liveHeadSaleGateBlock`) settles without any buyer-standing read. Regression
+  scenarios: the original two, plus `cull_livestock` with a blacklisted
+  `livestock_buyer` returns `BUYER_SUSPENDED` and moves no head or cash.
 
 ---
 
@@ -50,6 +61,15 @@ Ranked by severity.
   `VALIDATION_ERROR` with `harness: false` and no state change.
 - **Negative regression:** an internal conservation failure still surfaces as a
   fault (that is a genuine programming error), and a valid integer sale is unchanged.
+- **Re-verified:** `livestock-value.ts:147-149` and `tool-codes.ts:942-955`
+  (source-verified); `classifyToolError` still documents raw `RangeError` as a
+  harness fault.
+- **Improved fix:** prefer boundary validation in the handler that accepts head
+  (already the pattern at `markets.ts:1329` and `animal-care.ts:1009`) over
+  changing `removeHeadAndValue`'s internal `RangeError` contract. If the engine
+  check is kept, throw `ToolInputError` only for the caller-input branch
+  (`livestock-value.ts:147-149`) and leave herd-state corruption
+  (`:150-152`) as `RangeError`.
 
 ---
 
@@ -68,3 +88,25 @@ Ranked by severity.
   for the sale authority).
 - **Positive regression:** `lat check` resolves every named symbol.
 - **Negative regression:** no runtime change; docs still point at the right owner.
+- **Re-verified:** `apportionHead` is still module-local at
+  `livestock-value.ts:61`; `apiary-quality.ts:497` is the apiary
+  `buyerStanding` and `reputation.ts` has no `buyerStanding`.
+- **Improved fix:** change `lat.md/scoring.md` to link
+  `[[src/farmbench/engine/livestock-value.ts#removeHeadAndValue]]` (do not
+  export an internal helper for a doc link) and point the prompt's
+  `reputation.ts#buyerStanding` reference at
+  `[[src/farmbench/engine/buyer-standing.ts#getBuyerStanding]]`. The apiary
+  `buyerStanding` is a separate honey-contract authority, not the sale
+  standing accessor.
+
+---
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+| --- | --- |
+| F19-1 | Confirmed (Medium); fix improved |
+| F19-2 | Confirmed (Low); fix improved |
+| F19-3 | Confirmed (Low); fix improved |
+
+Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new.

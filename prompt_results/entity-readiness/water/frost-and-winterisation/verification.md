@@ -50,3 +50,25 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: prior finding ids only (WF-01), re-derived from source before use.
+
+## Enhancement pass
+
+Re-verified against the current tree (source-verified, read-only):
+
+- `engine/water-rights.ts`: `frostPlantingGate` `:1230-1282`; `FROST_PROTECTION_COST_CENTS`
+  `:1290`; `frostProtectionEligibility` `:1316-1332`; `frostProtectionOutcome` `:1335-1348`;
+  `fieldWaterSetbackCheck` `:1363-1399`; burst outcome/stamp/gate `:991-1107`;
+  `frostGuardActiveOn` `:1959-1968`.
+- `engine/water-operations.ts:104-157` (`WaterOpsState` seam), `:299-319` (`pay`),
+  `:322-414` (`armFrostProtection`), `:417-490` (Night resolution), `:718-750`
+  (`frostHarvestGateForField`); `engine/labor-system.ts:512`; `engine/agronomy.ts:1824-1848`.
+- `tools/registry/water-operations.ts:95-163`, `:310-330`;
+  `tools/registry/water.ts:267-300`; `tools/registry/observability.ts:597`;
+  `tools/registry-work-order-harvest.ts:537`; `tools/registry-work-orders.ts:682`.
+
+Could not re-verify: mm-level drainage/irrigation interaction magnitude, realized yield
+effect of frost guard or burst outage, dispatcher success of each path (no runtime probe
+authorised).
+
+Evidence classes: source-verified for all enhanced claims; committed-artifact none; runtime-probed
+none; historical none relied on. Enhancement counts: confirmed/corrected/invalidated/new = 4/1/0/0.

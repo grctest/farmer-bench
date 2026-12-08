@@ -48,3 +48,36 @@
 - committed-artifact: design docs (`lat.md/land-water.md`, `lat.md/scoring.md`).
 - runtime-probed: none.
 - historical: none relied upon.
+
+## Enhancement pass
+
+Re-verified against current source under the same fixed setup; runtime not
+re-probed.
+
+- **Re-verified (source-verified):** IRR-F01 - `leases.ts:875-883` posts the
+  `term_loan` credit, `:904` stores only `mortgageBalanceCents`, `:1122-1167`
+  sells without a payoff; `scoring.ts:618-622,1281-1284` reads
+  `finance.termLoans` for debt and the parcel mortgage for obligations.
+  IRR-F02 - `finance/obligations-night.ts:138-150` iterates
+  `finance.termLoans`, which `buy_land` never creates. IRR-F03 -
+  `scoring.ts:252` is still an unexported `const`.
+- **Corrected:** IRR-F04 - `lease-engine.ts:769-783` accepts an optional
+  `capRate` argument on the exported reserve function, so the "no caller can
+  pass a custom capRate" regression is wrong; the clamp is only a range check.
+  IRR-F05 - the prompt note "parcel acquisition basis is purchase-only in the
+  catalog" describes `parcelCostBasisCents` (`parcel-transfers.ts:113-136`),
+  not tenure; the catalog's single starting lease is not contradicted by it.
+- **New:** NEW-01 - `land-auctions.ts:93-115,298-309` prices the
+  `irrigated_120` rent lot from `purchasePrice × 0.032 × 1.12 × cycle`
+  (~24,371¢/ac) while `auctions.json` publishes 28,000¢/ac.
+- **Not re-verified:** dispatcher execution, 365-day profitability, live
+  auction outcomes.
+
+Queries used in this pass: `grep mortgageBalanceCents`, `grep term_loan`,
+`grep capRate`, `grep leaseAuctionReserveCentsPerAcre`,
+`grep SOIL_QUALITY_CENTS_PER_ACRE`, `grep starting_lease`; direct reads of
+`leases.ts`, `parcel-transfers.ts`, `scoring.ts`, `lease-engine.ts`,
+`land-auctions.ts`, `obligations-night.ts`, `parcels.json` and `auctions.json`.
+
+Evidence-class summary: source-verified for all dispositions;
+committed-artifact for catalog rows and auction bands; runtime-probed none.

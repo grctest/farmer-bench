@@ -38,3 +38,31 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not 
 | historical | 0 |
 
 Verdict: **Partially functional**.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified, no runtime):
+
+- F-52-M1: free dryer fuel confirmed at `storage.ts:998-999` and the duplicated
+  `storage.ts:1101-1102`; `dryerIsServiced(undefined) === true` (`storage.ts:395-401`) so the
+  no-dryer path is intentionally reachable.
+- F-52-L1: `aerateGrainLot` caller air interface confirmed (`drying.ts:1703-1710`, default RH 50 at
+  `:1751`); the only caller sanitizes (`storage.ts:1232-1242`) via `storageAirForDay`
+  (`storage-logistics.ts:276-309`).
+- NEW-01: `planDryerBatch` is called without options at every site (`storage.ts:898`,
+  `automation-effects.ts:467`, `infrastructure-assets.ts:2442`); `dryGrainLot` without
+  `dryingTempC` (`storage.ts:950`, `:1076`); `dryingHeatShare` uses the generic 60 C onset
+  (`infrastructure.ts:99-109`, `drying.ts:1517-1522`).
+- NEW-02: partial heat value uses `plan.acceptedBu` while merged quantity uses
+  `partial.lot.quantity` (`storage.ts:1142-1164`).
+
+Not re-verified: equilibrium-curve calibration against an EMC table, and 365-day fan/fuel
+economics (runtime not re-probed; fixed setup would be seed 42, current ruleset, "standard
+diversified farm", 365 days).
+
+Queries used: `persistedDryer|fuelCostCents|dryerFuelCostCents` in `storage.ts`;
+`export function dryerBatchFuelGallons|aerateGrainLot|aerationEquilibriumMoisturePct|aeratedMoisturePct|heatDamageShare|estimateDrying`
+in `drying.ts`; `planDryerBatch\(` and `dryGrainLot\(` across `src/farmbench`; `cropHeatDamageShare|maxDryingAirTempCForCrop`.
+
+Evidence classes: 4 source-verified (2 confirmed, 2 new); 0 committed-artifact; 0 runtime-probed;
+0 historical.

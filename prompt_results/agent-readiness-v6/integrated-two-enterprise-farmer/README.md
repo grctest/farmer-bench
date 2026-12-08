@@ -14,6 +14,11 @@ cattle-forage (forage → herd → manure → fields) as the parallel path.
 
 ## Overall verdict: **Not verifiable**
 
+Enhancement pass: original verdict -> enhanced verdict: **Not verifiable -> Not
+verifiable** (unchanged). Re-verification confirmed F19-A and the F19-02
+resolution, corrected one citation in the F19-01 resolution note, and found no new
+source-proven defect. Counts: confirmed 2, corrected 1, invalidated 0, new 0.
+
 Technical support: both domains coexist in one `FarmState`, the bees placement is
 persisted and read by crop pollination, honey harvest feeds a graded saleable lot,
 manure returns to the shared nutrient ledger, and the scheduler owns shared

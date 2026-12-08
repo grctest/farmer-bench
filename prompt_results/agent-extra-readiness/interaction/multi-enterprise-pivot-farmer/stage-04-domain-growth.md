@@ -13,7 +13,7 @@ Trace `activeDomains` and `domainCapabilityMap`; do the livestock, bee, machiner
 | Handler | `activeDomains`, `domainCapabilityMap` |
 | Engine mutation | none (derived) |
 | Scheduler/Night caller | n/a |
-| Persisted state/invariants | reads `livestock`, `apiary`, `machinery`, `structures`, `land` |
+| Persisted state/invariants | reads `livestock`, `apiary`, `machinery`, `structures`, manure plan, aquaculture ponds (never `land`) |
 | Observation/alert | `domains`, `capabilities` |
 | Ledger/NAV | none |
 | Source symbol | `src/farmbench/engine/active-domains.ts:11-35`, `49-107` |

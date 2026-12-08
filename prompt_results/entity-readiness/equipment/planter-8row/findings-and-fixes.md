@@ -56,3 +56,42 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Stop applying loss when `coldExposureCount >= 6` for the year.
 - **Positive regression:** The 7th cold night changes nothing.
 - **Negative regression:** Nights 1-6 each lose at most 8%.
+
+## New findings (enhancement pass)
+
+### NEW-01 (Medium) - The `calibration_kit` factory option is a no-op
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/machinery.ts:1223-1233` (purchase stamp: `kitCalibrationDays(...) ?? deliveredCalibrationDays(...)`), `:323-347` (`kitCalibrationDays` and `deliveredCalibrationDays`), `src/farmbench/engine/machinery.ts:1160-1165` (`calibration_kit`, 35,000¢, 30 kg).
+- **What the prompt claims:** the dealer calibration kit calibrates the machine at purchase.
+- **What the source does:** `kitCalibrationDays` returns `deliveredCalibrationDays(capabilities, ordinal)`, and the fallback calls the identical function with the identical arguments. A planter is stamped `planter` whether or not the kit is bought, so the option buys only 30 kg of extra compaction weight for 35,000¢. On the lease path no calibration is stamped at all, so the kit is inert there too. The existing test (`tests/unit/entity-readiness/contractors-equipment-dealer.test.ts:631-655`) asserts the stamp exists, not that the kit changes it.
+- **Why it matters:** a priced factory option advertises a benefit that is already free, which is materially misleading when the buy tool description lists it among real options.
+- **Exact fix:** make the kit the authoritative source of the purchase stamp (drop the unconditional fallback), or give it a distinct effect (e.g. stamp `tyres` as well, or extend the interval) and document it. Check every consumer of `deliveredCalibrationDays` first: the same helper stamps sprayers and combines, so removing the fallback changes their day-0 state too.
+- **Positive regression:** buying a planter without the kit leaves `calibrationDays.planter` absent (or overdue after 365 days); buying with the kit stamps it.
+- **Negative regression:** the kit never stamps a kind the machine cannot use; price and weight are still posted exactly once.
+
+### NEW-02 (Medium) - `TYRES_UNCALIBRATED` is emitted for the planter but cannot be cleared
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/engine/machinery-system.ts:1401-1411` (unconditional tyre branch), `src/farmbench/tools/registry/machinery-logistics.ts:86-105` (`calibrationKindsForMachine`; planter maps to `['planter']` only), `:149-163` (`CALIBRATION_NOT_APPLICABLE`), `src/farmbench/tools/registry/machinery.ts:1223-1233` (purchase stamps `planter`).
+- **What the prompt claims:** a bad setting is disclosed and the enabling tool fixes it.
+- **What the source does:** for every operating order, `applyCalibrationConsequences` checks `overdue('tyres')` regardless of the machine's applicable kinds. A bought planter has `calibrationDays = { planter }`, so the tyres check is overdue and a `TYRES_UNCALIBRATED` notice is added on every plant pass. `calibrate_equipment {kind:'tyres'}` is then refused with `CALIBRATION_NOT_APPLICABLE` because the planter's mapping omits `tyres`.
+- **Why it matters:** a permanent false alert that the agent cannot act on, which also trains the agent to ignore a code that is real on tractors.
+- **Exact fix:** gate the tyre branch on the machine's actual calibration mapping (`calibrationKindsForMachine(...).includes('tyres')`), or add `tyres` to the planter mapping if that routine is intended. Resolve the mapping once and share it between the calibrate tool and `applyCalibrationConsequences`. Shared with `planter-16row` and `potato-harvester-2row` (same root cause); fix once centrally.
+- **Positive regression:** after calibrating the planter, no `TYRES_UNCALIBRATED` notice is emitted for it.
+- **Negative regression:** a tractor (tyres mapped) still gets the notice when overdue and stops getting it after `calibrate_equipment {kind:'tyres'}`.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Enhanced severity |
+|---|---|---|---|
+| P8-01 | Medium | Confirmed | Medium |
+| P8-02 | Medium | Confirmed | Medium |
+| P8-03 | Medium | Confirmed | Medium |
+| P8-04 | Low | Confirmed | Low |
+| P8-05 | Low | Confirmed | Low |
+| NEW-01 | - | New (`calibration_kit` no-op) | Medium |
+| NEW-02 | - | New (unclearable tyre notice; shared) | Medium |
+
+Counts: confirmed 5, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 2.
+No runtime probe was performed; every disposition above is source-verified.

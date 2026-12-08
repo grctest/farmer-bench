@@ -8,6 +8,9 @@ horizon 365 days. Runtime behaviour is **not re-probed** (no dispatcher probe au
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Enhancement pass counts: 5 confirmed / 1 corrected / 0 invalidated / 0 new (CH-A re-graded Medium -> Low).
+
 - **Technical support: Partially functional.** Establishment, paid pruning/thinning, persisted
   block state, harvest gating, fruit-lot minting, sale, NAV structure and removal all exist and
   are wired to live registry tools (`src/farmbench/tools/registry/perennial-blocks.ts:137-590`).
@@ -34,4 +37,4 @@ horizon 365 days. Runtime behaviour is **not re-probed** (no dispatcher probe au
 
 ## Finding counts
 
-Critical 0 · High 0 · Medium 2 · Low 4
+Critical 0 · High 0 · Medium 1 · Low 5 (CH-A re-graded Medium -> Low in the enhancement pass; CH-06 is the canonical owner of the wear/NAV caveat, which supersedes apple-orchard L-08)

@@ -52,3 +52,25 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe): profile and hosts
+(`pests.ts:489-503`), telemetry stickiness (`agronomy.ts:1973-1975`,
+`crop-zones.ts:1534-1545`), harvest sclerotinia settlement and timing
+(`crop-completion-harvest.ts:1029-1073`), head-rot and window alerts
+(`observe-alerts.ts:1259-1299`), profile treatment charge
+(`agronomy.ts:770-812`, `pests.ts:304-312`), wetness fallback
+(`pests.ts:569-590`), and sunflower readouts (`observability.ts:658-667`,
+`:2818-2830`).
+
+Not re-verified: any dispatcher/runtime outcome, 365-day economics or
+year-boundary invariants; no probe was authorised.
+
+Queries/reads used: grep `dry_bean_sclerotinia`,
+`infectionPressure|leafWetnessHours`, `weedCompletionCharges|pestTreatmentChargeCents`,
+`CROP_SPRAY_WINDOWS`, `settledPestProfileId`, `sclerotiniaPressure`; direct
+reads of the cited ranges.
+
+Evidence-class summary: source-verified for all enhancement dispositions; 0
+committed-artifact, 0 runtime-probed, 0 historical.

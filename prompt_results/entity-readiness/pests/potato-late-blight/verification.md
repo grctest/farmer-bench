@@ -35,3 +35,26 @@
 
 ## Overall verdict
 **Partially functional.** Technical support partial; economic viability **not verifiable** from source.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime re-probe): profile row and stage
+gate (`pests.ts:422-436`), first-match/provisional exclusion
+(`pests.ts:437-472`, `:537-560`), the parallel settlement model
+(`crop-quality.ts:63-109`, `agronomy.ts:1485-1514`), protectant window and
+timing (`crop-completion.ts:1316-1358`, `crop-quality.ts:1996-2030`), pest
+economics (`crop-completion-harvest.ts:1245-1253`, `:1280-1289`, `:1468`), the
+constant-value live alert (`observe-views.ts:3428`, `pests.ts:593`), scouting
+provisional selection (`field-work-advisory.ts:97-113`) and the `cropQuality`
+replacement at `agronomy.ts:1511-1514`.
+
+Not re-verified: 365-day economics, second-season persistence and any
+dispatcher outcome; no probe was authorised.
+
+Queries/reads used: grep `potato_late_blight`, `blightPressure`,
+`potatoBlightPressure|potatoBlightTimingAdjustment|potatoBlightProtectantWindow`,
+`settledPestProfileId`, `CROP_SPRAY_WINDOWS`, `pestObservationAlerts`,
+`fieldCropQuality`; direct reads of the cited ranges.
+
+Evidence-class summary: source-verified for all enhancement dispositions; 0
+committed-artifact, 0 runtime-probed, 0 historical.

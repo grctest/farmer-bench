@@ -4,7 +4,7 @@ Do lost topsoil and nutrients reduce pools and settled yield?
 
 ## What works
 
-- Nightly topsoil loss calls `applyErosionSoilDebt(soil, nightlySoilLossKgHa, 2, lossFraction)`, which caps losses by available pools and returns `soilLostKgHa`, `organicMatterLostPct` and a nutrient `losses` record (`src/farmbench/engine/soil.ts:1472-1499`, `src/farmbench/engine/agronomy.ts:1471-1484`).
+- Nightly topsoil loss calls `applyErosionSoilDebit(soil, nightlySoilLossKgHa, 2, lossFraction)`, which caps losses by available pools and returns `soilLostKgHa`, `organicMatterLostPct` and a nutrient `losses` record (`src/farmbench/engine/soil.ts:1472-1532`, `src/farmbench/engine/agronomy.ts:1471-1484`).
 - `erosionLossKgHa` also enters `soilMemoryYieldFactor` in the yield product (`src/farmbench/engine/agronomy.ts:1752-1761`), so erosion drags yield as well as pools.
 - P/K runoff is applied to the pools through `applyNutrientFlux`, and `get_nutrient_status` exposes the resulting N/P/K pools (`src/farmbench/tools/registry/observability.ts:2597-2602`).
 

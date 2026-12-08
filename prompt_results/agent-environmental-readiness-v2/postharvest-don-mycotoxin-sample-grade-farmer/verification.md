@@ -37,3 +37,24 @@ Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 
 ## Conclusion
 
 Stages 2, 3 and 4 are fully functional; Stages 1 and 5 are partially functional because the displayed/composed index is not always the settlement index (MYC-01, MYC-02), with a Low consistency issue (MYC-03). The suspected advisory-only seam is resolved: the grade gate runs at every outlet and field DON composes into the index.
+
+## Enhancement pass
+
+Re-verified the 3 findings against current `src/farmbench`; no runtime, provider, test suite or
+lat CLI was run.
+
+- **Re-verified:** MYC-01 (`observe-views.ts:809-814`, `observe-views-slices.ts:318-320`,
+  `market-channels.ts:137-142` vs `drying.ts:1144-1159`), MYC-02 (`logistics.ts:1673-1678`,
+  `1693`, `2074-2076`), MYC-03 (`20`/`25` fallbacks at the cited sites) - all source-verified.
+- **New:** NEW-01 - `grainStorageRiskReadout` (`drying.ts:1366-1369`) omits the handling profile
+  and `donRiskPct`, so the storage view's risk and `sampleGradeSuspected` can disagree with
+  `effectiveGradeForLot`.
+- **Corrected citation (not a finding):** stage-1's literal-20 row pointed at
+  `observe-views-slices.ts:811`, a file with 331 lines; it is `observe-views.ts:811`.
+- **Could not be re-verified:** the fixed-seed sample-vs-cool-dry counterfactual and the realized
+  elevator ticket - runtime not re-probed (seed 42, current ruleset, "standard diversified farm",
+  365 days).
+- **Queries used:** `grep` for `mycotoxinRiskIndex|donAdjustedMycotoxinRisk|effectiveGradeForLot|ownMycotoxinRiskIndexForCoStorage|grainStorageRiskReadout`
+  in `src/farmbench`, plus reads of `drying.ts`, `observe-views.ts`, `observe-views-slices.ts`,
+  `market-channels.ts` and `logistics.ts`.
+- **Summary:** confirmed 3, corrected 0, invalidated 0, new 1.

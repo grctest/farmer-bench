@@ -20,8 +20,19 @@ No prior audit used as proof; no gap re-asserted from old text.
 - **Positive regression:** spray A then B on a registered unit → `UNCLEANED_CHANGEOVER`.
 - **Negative regression:** spray A then B on an unregistered unit must NOT silently
   pass; assert a refusal or auto-registered residue.
+- **Re-verified:** `recordSprayResidue` still returns `state` unchanged when the
+  machine is not registered (`sprayer-hygiene.ts:229-250`), `registerSprayer` is
+  a separate action (`:192-226`), and `createSprayWorkOrder` explicitly lets
+  unregistered machines skip the changeover check
+  (`registry-work-orders.ts:1859-1873`) (source-verified).
 
-## FB-EQ03-02 — Resistance-accrual helpers named by the prompt were not found
+## [INVALIDATED] FB-EQ03-02 — Resistance-accrual helpers named by the prompt were not found
+
+**Invalidated:** the helpers exist and are live in `application-constraints.ts`:
+`RESISTANCE_SAME_MODE_TRIP` (:1794), `resistanceFactorAfterSpray` (:1805),
+`RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` (:1835), `resistanceStampAfterPass`
+(:1842) and `crossFieldResistanceUplift` (:1880), consumed by
+`crop-operations.ts:208,234` (source-verified).
 
 - **Severity:** Low (doc/design drift; needs confirmation)
 - **Evidence:** source-verified search (rg), no match
@@ -36,7 +47,13 @@ No prior audit used as proof; no gap re-asserted from old text.
 - **Positive regression:** repeated same-mode sprays raise resistance factor.
 - **Negative regression:** a mode change resets the same-mode trip without caller override.
 
-## FB-EQ03-03 — Label/resistance anchors moved out of `application-constraints.ts`
+## [INVALIDATED] FB-EQ03-03 — Label/resistance anchors moved out of `application-constraints.ts`
+
+**Invalidated:** the anchors never moved: `checkApplicationLabel` is still at
+`application-constraints.ts:521`, `CROP_PROTECTION_LABELS` at `:696`,
+`reiUntilTickFromHours` at `:1390` and `resistanceFactorAfterSpray` at `:1805`;
+`spatial-nutrients-spray-health.ts:16-34` simply imports them from there
+(source-verified). No stale path to fix.
 
 - **Severity:** Low (stale reference / moved symbol)
 - **Evidence:** source-verified
@@ -52,3 +69,14 @@ No prior audit used as proof; no gap re-asserted from old text.
 - Duplicate rinsate/fine posting idempotency.
 - Neighbour/water drift economic settlement end to end.
 - Runtime at seeds 1/2/3 (not re-probed).
+
+## Enhancement pass summary
+
+| Finding | Disposition | Current evidence |
+|---|---|---|
+| FB-EQ03-01 | Confirmed | `sprayer-hygiene.ts:192-226`, `:229-250`; `registry-work-orders.ts:1859-1873` |
+| FB-EQ03-02 | Invalidated | `application-constraints.ts:1794-1880`; `crop-operations.ts:208,234` |
+| FB-EQ03-03 | Invalidated | `application-constraints.ts:521`, `:696`, `:1390`, `:1805`; `spatial-nutrients-spray-health.ts:16-34` |
+
+Counts: 1 confirmed / 0 corrected / 2 invalidated / 0 new. Runtime was not
+re-probed.

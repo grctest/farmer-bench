@@ -4,9 +4,13 @@ Documentation-versus-artifact audit of the counterfactual lens harness: which se
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (original verdict -> enhanced verdict: Partially functional -> Partially functional.)
 
 The committed artifact is internally consistent: 120 lens counterfactuals, all recorded on seed 3, all `pass: true` with positive deltas. The current docs mostly agree with it: `lat.md/validity-evidence.md#Counterfactual lens harness` and `lat.md/scoring.md#NAV and counterfactual evidence` both state that all three reference seeds are unprofitable and that seed 3 is the fallback. The gaps are stale doc references named by the prompt and code comments that still call seed 3 "profitable".
+
+## Enhancement pass
+
+4 findings re-verified: 2 confirmed, 2 corrected (scope), 0 invalidated, 1 new (`NEW-01`). The verdict is unchanged. `F-51-2` and `F-51-4` now also cover the repeat claims at `scenario-library.ts:934` and `:949`; `NEW-01` records that `lat.md/scripts-and-tooling.md:29` still calls seed 3 "the shared profitable seed". The artifact's attempts (`scripted-year-baseline.json:14-44`) still mark all three seeds unprofitable - the originally cited `:14-41` stops inside the seed-3 attempt. Runtime not re-probed.
 
 ## Technical vs economic result
 

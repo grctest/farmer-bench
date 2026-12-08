@@ -42,3 +42,44 @@ No `bun test`, full check chain or live model provider was run; no fixed-seed pu
 ## Uncertainty
 
 Line numbers cite the current tree at audit time. Shared-engine findings (cold wear multiplier, six-night cap) apply to the whole fleet and are reported per entity with the same location.
+
+## Enhancement pass
+
+Re-verified source-first against the current tree. No runtime probe was run; if one is ever run the fixed setup is seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+**Re-verified claims**
+
+- Catalog row `potato_planter_4row`: `equipment.json:837-862` - purchase 2,600,000, used 1,365,000, lease 58,500, lead 28, required power 150 hp, width 3 m, 3 ac/h, capability `plant`, scope `[potato]`, `working_speed_kph: null` (source-verified).
+- `travelSpeedKphFor` / `FALLBACK_TRAVEL_SPEED_KMH`: `machinery.ts:782, 790-801` (source-verified).
+- Order quote vs scheduler scaling: `registry-work-orders.ts:986-997`; `scheduler/index.ts:1028-1034`; `machineWorkRateFactor` `machinery.ts:374-381` (source-verified).
+- Cold wear: `COLD_WEAR_MULTIPLIER = 4` `machinery.ts:181`; `machinery-system.ts:449-450` (source-verified).
+- Cold exposure attenuation: `machinery-system.ts:2574-2582`; per-night cap `machinery.ts:1525-1542` (source-verified).
+- Automatic lay-up: `machinery-system.ts:2404-2407, 2457-2498` (source-verified).
+- Acquisition/lease/used: `equipment-acquisition.ts:53, 107`; `registry/machinery.ts:1142-1181`; `USED_MACHINE_CONDITION` `machinery.ts:639` (source-verified).
+- Calibration: `CALIBRATION_KINDS` `calibration.ts:47-60`; interval 365 at `:87`; `planterSeedErrorPct` `:335-337`; consumed at `crop-completion.ts:909-920`; canola-only final stand `:1006-1009` (source-verified).
+- Potato catalog: `potato.json` `typical_final_stand_fraction: null`, `nitrogen_reference_lb_ac: 200` (source-verified).
+- Fuel: `FUEL_TANK_RESERVE_L` `machinery.ts:1298`; `fuelBurnAgainstReserve` `:1399-1414`; `machineFuelBurnL` `:1458-1489`; `deliveredFuelPriceCentsPerL` `:1276-1287` (source-verified).
+- Wear/service/repair/resale: `applyMachineWear` `machinery.ts:276-306`; service interval `:252`; distance `:642`; `machineMaintenanceCostCents` `:267-273`; `runScheduledMaintenance` `machinery-system.ts:2614`; `repairQuoteCents` `:1025`; `repairDowntimeDays` `:994`; `repairToolEntries` `machinery-repair.ts:44`; `completeReadyRepairs` `machinery-system.ts:1034`; `resaleValueAtCondition` `machinery.ts:488`; `auctionRealisedGrossCents` `:1822`; auction constants `:1689-1691` (source-verified).
+
+**Not re-verifiable from source**
+
+- Dispatcher success, profitability and repeatability of a full 365-day potato-planter season (no runtime probe authorised).
+- Whether the 8 kph fallback or 3 ac/h catalog figure matches a real machine's measured performance (catalog provenance is estimate/low).
+
+**Queries used (read/grep/glob only, no lat CLI)**
+
+- `grep COLD_WEAR_MULTIPLIER|FALLBACK_TRAVEL_SPEED_KMH|travelSpeedKphFor|machineColdExposureLossPct|coldStartFailureRisk|USED_MACHINE_CONDITION|machineWorkRateFactor|breakdownHazard|machineGrounded|GROUNDED_CONDITION|machineLaidUpForYear|ATTACH_SWITCH_HOURS|...` over `src/farmbench/engine/machinery.ts`.
+- `grep applyMachineColdExposure|applyMachineLayUp|MACHINE_LAY_UP_COST_CENTS|applyCalibrationConsequences|runScheduledMaintenance|completeReadyRepairs|createMachinerySystem|applyMachineOdometer` over `machinery-system.ts`.
+- `grep CALIBRATION_KINDS|CALIBRATION_INTERVAL_DAYS|planterSeedErrorPct|UNCALIBRATED_SEED_ERROR_PCT` over `calibration.ts`; `grep acresPerHour|acres_per_hour` over `src/farmbench`.
+- `read equipment.json:825-862`; `read machinery.ts:150-399, 760-819, 1480-1619`; `read machinery-system.ts:2310-2609`; `read crop-completion.ts:900-1019`; `read scheduler/index.ts:990-1069`; `read registry-work-orders.ts:860-1019`.
+
+**Evidence-class summary**
+
+- source-verified: all five findings and every re-checked stage claim.
+- committed-artifact: catalog JSON literals (provenance estimate/low).
+- runtime-probed: none.
+- historical: none relied on.
+
+**Line drift (not material)**
+
+Several cited line numbers have drifted by a few lines while the symbols resolve unchanged: `CALIBRATION_KINDS` is now `calibration.ts:47` (stage 05 said 51); `CALIBRATION_INTERVAL_DAYS` is `:84` (said 90); `potatoExcessNitrogenGradeFactor` is `crop-quality.ts:118` (said 117); `repairToolEntries` is `machinery-repair.ts:44` (said 43); `CROP_SCOPE_MISMATCH` is `machine-capability.ts:546, 818` (stage 03 said 541, 818). No claim changes.

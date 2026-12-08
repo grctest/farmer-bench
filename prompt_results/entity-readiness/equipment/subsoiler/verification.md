@@ -31,3 +31,28 @@ None authorised; seed/ruleset/scenario/horizon recorded in the README for reprod
 | Deep-till settings/fuel seam | Resolved: `INVALID_TILL_SETTINGS`, `deepTillFuelUpliftPct`, `deep_till` reduces `deepCompaction` |
 | COMMON-08 lay-up no-op | Resolved: explicit codes and one 8,500¢ line |
 | F-EQ-02 odometer | Resolved: unconditional Night pass |
+
+## Enhancement pass
+
+Re-verified against the current tree (read/grep only, no dispatcher):
+
+- Catalog row: `equipment.json:357-383` (tillage, T1, tractor, 150 hp, 3 m,
+  5 kph, `till`, 900000/472500/20250, lead 7, null fuel).
+- Deep-arg parsing and bounds: `registry-work-orders.ts:805-851`.
+- Deep completion branch: `crop-completion`/`crop-operations.ts:1795-1832`;
+  shallow condition terms `:1760-1788`.
+- Calibration: `calibration.ts:47-60`, `:84-99`.
+- Winter exposure: `machinery-system.ts:2555-2593`; `machineColdExposureLossPct`
+  `machinery.ts:1525-1542`; `winterExposureEligible` stamped at
+  `tools/registry/machinery.ts:1158`, `:1836` and `scenario.ts:600`.
+- No-till refusal: `registry-work-orders.ts:531-540`; `set_tillage_system`
+  `field-work.ts:1667`.
+- Breakage: `tillageImplementBreakageHazard` `machinery-system.ts:1685-1705`.
+
+Queries used: `"id": "subsoiler"`, `deepDepth|shankSpacing|deep_till`,
+`deep_till|deepCompaction|rootingDepthCm`, `CALIBRATION_KINDS`,
+`winterExposureEligible`, `set_tillage_system`, `TILLAGE_SYSTEM_CONFLICT`.
+
+Evidence-class summary: all re-checked claims source-verified. One finding
+corrected (SS-03), one new (NEW-01), three confirmed (SS-01, SS-02, SS-04).
+No runtime probe was performed.

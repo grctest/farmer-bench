@@ -9,7 +9,13 @@
 
 **Partially functional** (technical support), **Not verifiable** (economic viability).
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (technical support); **Not verifiable -> Not verifiable** (economic viability).
+
 The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/service/breakdown, repair, resale/auction/NAV and invariant paths are wired end to end for `potato_planter_4row`. The gaps are documented below: they are mostly partial mechanics and prompt drift rather than a broken core loop. A seeded 365-day run was not performed, so profitability and repeatability remain Not verifiable.
+
+### Enhancement pass
+
+Re-verified every finding against the current tree (no runtime probe, no `bun test`, no lat CLI): **5 confirmed, 0 corrected, 0 invalidated, 0 new**. All five cited symbols still exist at their cited locations. Shared machinery issues (cold wear multiplier, six-night cold cap, automatic Night lay-up) are the same canonical defects reported by the sprayer (S60-04), roller (RL-03, NEW-01) and other machinery entities; they must be fixed once in the shared helpers.
 
 ## Stage matrix
 

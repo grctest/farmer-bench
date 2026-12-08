@@ -42,3 +42,13 @@
 - No runtime probe of configure→construct→repair→sale.
 - Economic value of the attachment, given base-loader redundancy.
 - Configure-before-bind behaviour in the current dispatcher (historical only).
+
+## Enhancement pass
+
+Re-checked the four findings against current source (read/grep only; runtime not re-probed).
+
+- **Re-verified (source-verified):** SLB-02 (`application-constraints.ts:1996,1999`; `machinery.ts:879`; `machine-capability.ts:435`), SLB-01 (`equipment.json:451,467`; `machinery.ts:1440-1455`), catalog row `equipment.json:441-468`, used mint `machinery.ts:639` / `tools/registry/machinery.ts:1154-1156`, switch `machinery.ts:761,766`.
+- **Needs-runtime:** SLB-03 (the `IMPLEMENT_INCOMPATIBLE` + `configure_machine` refusal exists at `machine-capability.ts:380-418`, but the extra-day cost is unproven) and SLB-04 (economic).
+- **Corrected:** none. **Invalidated:** none. **New:** none.
+- **Queries used:** grep `suitableConstructTasks`, `requiredAttachmentId|WRONG_ATTACHMENT|construct`; direct reads of `application-constraints.ts:1950-2056`, `machine-capability.ts:360-514`, `machinery.ts:820-959,1400-1455`, `catalog/data/equipment.json:441-468`.
+- **Evidence-class summary:** source-verified for catalog/gate claims; committed-artifact for the economics note; historical for SLB-03's day cost; runtime-probed: none. Stage documents were left unchanged because no stage verdict or material claim is now wrong.

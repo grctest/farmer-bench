@@ -37,3 +37,23 @@
 - committed-artifact: none used.
 - runtime-probed: none.
 - historical: prior F27-01 treated as a lead and reproduced in current source.
+
+## Enhancement pass
+
+Re-read every report document against the prompt
+(`prompts/scenario-prompts/27-irrigation-water-rights-farmer.md`) and current
+source. No runtime was executed; no lat CLI, harness, model provider or test
+runner was invoked.
+
+- **Re-verified (source-verified):** F27-01 at
+  `water-rights.ts:1749-1791` + `variable-irrigation.ts:100-124`; F27-02 at
+  `water-rights.ts:819-849,1724-1762`; F27-03 via the `lat.md/*.md` glob (the
+  four named implementation-map files are absent).
+- **Could not be re-verified without runtime:** whether the accounting split
+  shows up as a real cash loss in a season, and the frost/winterisation paths the
+  original report already marked unverified.
+- **Grep/read queries used:** `applyIrrigateCompletion|settleVariableIrrigation|irrigationStageWeight|IRRIGATION_STAGE_WEIGHTS`;
+  direct reads of `water-rights.ts:810-879`, `:1594-1933`;
+  `variable-irrigation.ts:60-149`.
+- **Evidence-class summary:** all enhancement claims are source-verified; no
+  committed-artifact, runtime-probed or historical claim was added.

@@ -29,9 +29,10 @@ available, and whether a dryland year can be profitable. Runtime not re-probed.
   `validity/authority-map.ts:136-140` both mark as a legacy advisory calculator
   with no production caller.
 - **Soil read:** `soil.ts#waterStress` (`:667`) converts soil moisture to a
-  0..1 depletion index used by automation (`engine/automation.ts:544`) and
-  observability (`tools/registry/observability.ts:872-883`) — it is not itself a
-  yield multiplier.
+  0..1 depletion index used by automation (`engine/automation.ts:544`), the
+  legacy water-quality channel (`engine/agronomy.ts:1942`) and observability
+  (`tools/registry/observability.ts:872-883`) — it is not itself a yield
+  multiplier.
 - **Insurance:** `preventedPlantingCentsForCrop` (in `engine/insurance-engine.ts`,
   re-exported into `tools/registry/insurance.ts:25`) prices prevented planting;
   the claim path is at `tools/registry/insurance.ts:679`.

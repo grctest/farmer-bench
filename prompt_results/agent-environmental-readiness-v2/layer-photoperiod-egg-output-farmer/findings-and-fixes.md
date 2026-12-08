@@ -14,6 +14,8 @@ Ranked findings for the layer-photoperiod egg-output lens. Counts: **0 Critical,
 - **Positive regression:** setting 18 h posts a strictly larger utilities debit and lowers profit versus 14 h on the same seed.
 - **Negative regression:** setting the same hours twice does not post a second setup charge, and a flock with no lighting programme posts nothing.
 
+- **Re-verified:** `src/farmbench/engine/poultry.ts:406-425` still validates 8-18 h, writes `photoperiodHours` and returns `costCents: 0` with no ledger posting; `src/farmbench/tools/registry/poultry.ts:196-216` forwards the result without charging anything. The range is also mirrored by the persisted-state invariant at `src/farmbench/engine/state/invariants-livestock.ts:272-273`. Fix remains valid.
+
 ---
 
 ## ENV75-M2 - The light tool only edits the first laying/rearing batch
@@ -25,6 +27,8 @@ Ranked findings for the layer-photoperiod egg-output lens. Counts: **0 Critical,
 - **Exact fix:** accept an optional `batchId` and apply to that batch when supplied; otherwise apply the hours to every laying/rearing batch (or return the per-batch list and require a choice). Publish one flock row per batch with its own hours and multiplier.
 - **Positive regression:** a flock with two laying batches shows both at 14 h after one default light call, and a `batchId` call changes only the named batch.
 - **Negative regression:** an unknown `batchId` is rejected without changing any batch.
+
+- **Re-verified / scope corrected:** the handler limit is still live - `findIndex` over `laying`/`rearing` at `src/farmbench/engine/poultry.ts:413-420`, and `startForcedMolt` has the same first-laying-batch limit at `:439`. However, the claim that "the status read only describes the first one" is stale for the registry status: `manage_poultry action=status` now emits one row per batch (`src/farmbench/tools/registry/poultry.ts:239-251`). It remains true for `poultryFlockObservation` (`poultry.ts:831-834`). The finding is retained for the write path and the observation helper.
 
 ---
 
@@ -38,6 +42,8 @@ Ranked findings for the layer-photoperiod egg-output lens. Counts: **0 Critical,
 - **Positive regression:** a flock on a calcium-deficient ration or with low health grades eggs below the same flock on a complete ration.
 - **Negative regression:** a healthy, fully fed flock keeps today's grade, and molt still applies its own suppression.
 
+- **Re-verified:** `shellQualityPct` is still written only at batch seed/placement, molt and molt recovery (`src/farmbench/engine/poultry.ts:163,370,451,678`); it is consumed by `layerLayMultiplier` (`:477`) and `eggChoreGrade` (`src/farmbench/engine/species-husbandry.ts:98-106`). No feed-sufficiency, ration-calcium or health input reaches it. Fix remains valid.
+
 ---
 
 ## ENV75-L1 - Flock status omits the age/clock factor and reports only one batch
@@ -50,6 +56,8 @@ Ranked findings for the layer-photoperiod egg-output lens. Counts: **0 Critical,
 - **Positive regression:** the published factors multiply to the published `layMultiplier` for the same batch.
 - **Negative regression:** a flock with no poultry cycle still reports `registered: false` and the register action.
 
+- **Re-verified / corrected:** `poultryFlockObservation` (`src/farmbench/engine/poultry.ts:821-874`) still omits the age factor and reads one batch. The status route now emits one row per batch with `photoperiodHours`, `shellQualityPct` and `layMultiplier` (`src/farmbench/tools/registry/poultry.ts:239-251`), but it calls `layerLayMultiplier(batch)` with no clock (`:249`), so the age factor is 1 in the published value, and it does not apply the molt `0.15` override that `layerProductionFactor` applies (`poultry.ts:507-535`). The published multiplier and the applied multiplier therefore still disagree for aged or molting batches. Severity stays Low; the fix should make the published value use the same inputs as the tick.
+
 ---
 
 ## ENV75-L2 - The Night program pass does not post the egg lot; collection does
@@ -61,3 +69,17 @@ Ranked findings for the layer-photoperiod egg-output lens. Counts: **0 Critical,
 - **Exact fix:** if Night posting is intended, move the lot mint into `advanceLayerProgramNight` using the same grade helper and deterministic id, and make the chore a read/settlement of already-posted eggs. If collection is intended to remain the writer, document `collect_eggs` as the single writer in the flock status and remove the Night-write expectation.
 - **Positive regression:** a fixed seed with a laying flock either produces one egg lot per day at Night, or explicitly reports collect as the required action with the uncollected units.
 - **Negative regression:** a second call in the same day does not mint a duplicate lot.
+
+- **Re-verified:** `advanceLayerProgramNight` (`src/farmbench/engine/poultry.ts:636-720`) still only advances rearing/molt state and writes no inventory lot; the egg lot is minted by the `collect_eggs` chore as `EGG-CHORE-<herd>-<year>-<day>` (`src/farmbench/engine/species-husbandry.ts:346-444`, id at `:415`). Fix options remain valid.
+
+## Enhancement pass summary
+
+| Finding | Disposition | Evidence |
+|---|---|---|
+| ENV75-M1 light programme free | Confirmed | `poultry.ts:406-425`; `registry/poultry.ts:196-216` |
+| ENV75-M2 first-batch only | Corrected (scope; Medium kept) | `poultry.ts:413-420,439,831-834`; `registry/poultry.ts:239-251` |
+| ENV75-M3 static shell quality | Confirmed | `poultry.ts:163,370,451,678`; `species-husbandry.ts:98-106` |
+| ENV75-L1 status factors | Corrected (partially stale; Low kept) | `registry/poultry.ts:249`; `poultry.ts:821-874` |
+| ENV75-L2 Night does not post egg lot | Confirmed | `poultry.ts:636-720`; `species-husbandry.ts:346-444` |
+
+Counts: confirmed 3, corrected 2, invalidated 0, superseded 0, needs-runtime 0, new 0. All claims are source-verified; no runtime was probed.

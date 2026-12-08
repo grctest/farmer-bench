@@ -8,6 +8,7 @@ Lens: rumours carry a usable trust signal and event knowledge flags actually cha
 
 - Technical result: rumour generation, reliability metadata, event attendance and flag persistence are live; flag effect is narrow and misdescribed.
 - Economic result: attending an event costs cash and owner hours; its payoff is limited to advice noise. Not re-probed at runtime.
+- Enhanced verdict: Partially functional -> **Partially functional** (unchanged). Enhancement pass: 3 confirmed, 1 corrected, 0 invalidated, 0 new. F4 was corrected (`rumourTruthRate` has one caller, `info-network.ts:236`; `:295` is `rumourReliability`); the F1/F2/F3 fixes were flagged as incomplete.
 
 ## Stage index
 

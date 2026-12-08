@@ -50,3 +50,13 @@
 `lat.md/machinery-labor.md`, `lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`
 (plus the prompt file). The remaining `lat.md/*` map was listed but not all read in full;
 no claim here depends on an unread doc.
+
+## Enhancement pass
+
+Re-verified the four findings and the stage claims against current source (read/grep/glob only; no bash, no test run, no dispatcher probe; runtime not re-probed).
+
+- **Re-verified (source-verified):** SL-01 (`application-constraints.ts:1999`, `machinery.ts:879`, `machine-capability.ts:435`), SL-02 (`machinery.ts:181`, `machinery-system.ts:449-451`), SL-03 (`machinery-system.ts:2574-2582`, `machinery.ts:1539`), SL-04 (`machinery-system.ts:2404-2474`, `machinery-logistics.ts:1485`), plus catalog identity/prices (`equipment.json:411-439`), used lead 0 (`tools/registry/machinery.ts:882`), service/maintenance/breakdown helpers (`machinery.ts:252-327`).
+- **Corrected:** SL-03 and SL-04, severity Low -> Medium (reasons in the findings file). **Invalidated:** none. **New:** NEW-01 (`suitableConstructTasks` has no engine consumer).
+- **Could not be re-verified:** any end-to-end dispatcher path, second-season persistence and loader construction economics; they need a runtime probe.
+- **Queries used:** grep `suitableConstructTasks`, `requiredAttachmentId|WRONG_ATTACHMENT|construct` (machine-capability), `ColdExposure|MAX_COLD`, `applyMachineLayUp|layUpRequested`, `winterDiesel`, `laidUp`, `self_propelled`; direct reads of `application-constraints.ts:1950-2056`, `machinery.ts:250-349,690-738,820-959,1400-1542`, `machinery-system.ts:420-469,630-709,2340-2611`, `tools/registry/machinery.ts:830-889`, `catalog/data/equipment.json:411-439`.
+- **Evidence-class summary:** all enhancement-pass claims are source-verified; committed-artifact, runtime-probed and historical: none. Stage documents were left unchanged because no stage verdict or material claim is now wrong.

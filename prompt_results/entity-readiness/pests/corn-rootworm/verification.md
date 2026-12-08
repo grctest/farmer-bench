@@ -32,6 +32,13 @@
 - runtime-probed: none.
 - historical: none relied upon for current status.
 
+## Enhancement pass
+Re-verified every material claim of the 5 original findings: 5 confirmed, 0 corrected, 0 invalidated, 0 new.
+- Re-verified: harvest settlement profile/value-factor/economics (`crop-completion-harvest.ts:1235-1253,1280-1289`; the same pressure is also priced as gray leaf spot at `:1004-1028`); degree-day band advisory-only (`pests.ts:905-923,1062-1108` called only from `observe-alerts.ts:1930`, `field-work-advisory.ts:232`); alert scalar collapse (`pests.ts:667-677`); advisory resistance projection (`pests.ts:1192-1227`); advisory treatment cost versus inventory-based spray (`pests.ts:304-312,963-1019`; `agronomy.ts:770-811`; `field-work.ts:173`).
+- Could not be re-verified: economic viability of a 365-day rootworm season, dispatcher runtime success, second-season resistance impact. Runtime not re-probed; no lat CLI was run.
+- Queries used: grep over src for `pestDegreeDayPressure`, `pestDailyGrowth`, `projectResistanceTrajectory`, `pestTreatmentChargeCents`, `persistedProfileId`, `settledPestProfileId`, `weedCompletionCharges`; direct reads of `pests.ts`, `crop-completion-harvest.ts`, `agronomy.ts`, `field-work-advisory.ts`, `info-economy.ts`, `beneficials.ts`, `application-constraints.ts`.
+- Evidence classes this pass: source-verified only.
+
 ## Queries used (rg patterns)
 - `rg -n "corn_rootworm" src/farmbench --include=*.ts`
 - `rg -n "<symbol>" src/farmbench --include=*.ts` for `advancePestPressure`,

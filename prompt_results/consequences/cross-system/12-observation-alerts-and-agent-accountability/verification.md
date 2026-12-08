@@ -39,3 +39,33 @@ difficulty, pragmatist stance, 365 days (730 for long deadlines).
   `presentInPrompt:false` rather than silently dropped.
 - **Open assertion:** duplicate notices are not collapsed at allocation (O1), so
   the prompt slice's dedupe is not guaranteed for re-emitted events.
+
+## Enhancement pass
+
+Re-verified against current source on the enhancement pass (no runtime re-probe;
+no dispatcher probe authorized):
+
+- **Re-verified in source:** O1 (`ids.ts:134-143,192-203`; the only stable-id
+  check is `tick.ts:109-115`, env-gated and synthetic-keyed), O3
+  (`enabling-tool-integrity.ts:139`, no caller), O4
+  (`dispatcher-transcript.ts:192-250`, `limits.ts:28`).
+- **Corrected:** O2 - a concrete unguarded handler is confirmed:
+  `field-work.ts:136-168` throws raw `TypeError` for agent-controlled
+  `samplingConditions`, classified `HARNESS_ERROR` at `tool-codes.ts:942-955`.
+  O5 - `truncatePromptToFloor` does preserve dropped nearest-deadline and
+  first-8 warning enabling tools (`prompt.ts:399-435,467-468`); the residual gap
+  is retained-but-cut alerts and items beyond those slices (`:477`).
+- **Invalidated:** none. **New:** none.
+
+Queries used:
+`grep function uniqueNoticeId|function uniqueId|function stableNoticeId`,
+`grep function classifyToolError|HARNESS_ERROR`,
+`grep validateRegisteredToolReferenceStrict`,
+`grep decisionCriticalPreview|MAX_CRITICAL_RESULT_PREVIEW_CHARS|function boundToolResultData`,
+`grep function truncatePromptToFloor|function selectPromptAlerts`,
+`grep stableNoticeId`, `grep uniqueNoticeId`, `grep assertNoticeStableIdReemission`,
+plus reads of `ids.ts`, `tool-codes.ts`, `dispatcher-transcript.ts`,
+`prompt.ts`, `compliance.ts`, `field-work.ts` and `invariants-notice-dedup.ts`.
+
+Evidence-class summary: all enhancement claims are **source-verified**; none are
+runtime-probed. Counts: 3 confirmed / 2 corrected / 0 invalidated / 0 new.

@@ -39,3 +39,52 @@ no bash/test runner used in this audit).
 
 All findings `source-verified`. No runtime or committed-artifact claims.
 `lat.md/` was not modified; `lat check` is unavailable in this environment.
+
+## Enhancement pass
+
+### Re-verified (source-verified)
+
+- F1: `src/farmbench/engine/scoring.ts:424-447`, neutralizer at 435-446
+  (`min(donatedPoints, max(0, standing - NEUTRAL_STANDING_POINTS))`). At standing
+  38 with 8 donated points the removal is 0, so NAV is 3,200 cents above the
+  pre-gift mark. Confirmed; the original fix's extra floor was rejected because
+  it re-creates the credit.
+- F2: `src/farmbench/tools/registry/community.ts:335-384`; stored points capped
+  at 100 (`:358`) while `mirrorNeighbourStanding` applies the full gain
+  (`:372-383`). Confirmed.
+- F3: `donate.invoke` disposes a refused fruit/flower lot at `:1390-1394` before
+  `donationPreconditions` at `:1401-1407`. Confirmed for the `actingAs`
+  authority bypass; the phase-bypass claim was corrected because `donate` is
+  registered `phase: 'M/A/E'` (`:1349`) and `FOOD_BANK_INTAKE_PHASES` is the same
+  three phases (`engine/state/community-state.ts:61-65`).
+- NEW-01: neutralizer duplicated at `engine/community.ts:464-473` and consumed
+  by `communityReport` (`:556`), versus `scoring.ts:435-446`.
+- Supporting seams unchanged: `deriveDonationTransferId`
+  (`engine/community.ts:266-272`), `resetFoodBankIntake` (`:341-357`) wired at
+  `engine/finance/lifecycle-night.ts:29`, `assertFoodBankIntake`
+  (`engine/state/invariants-community.ts:71-132`), `FOOD_BANK_DAILY_INTAKE_CAP_UNITS
+  = 1_000` (`engine/state/community-state.ts:58`).
+
+### Not re-verified
+
+- No runtime, test runner, provider or lat CLI was used (brief constraint). NAV
+  cents are source arithmetic, not a probed run.
+- The intake cap's unit semantics for non-bushel lots (raw `quantity` counted as
+  "units") were not judged a defect without a runtime counterexample.
+
+### Read/grep queries used
+
+- `grep environmentalQualityBreakdown|NEUTRAL_STANDING_POINTS|STANDING_CENTS_PER_POINT|donationStandingPoints` in `engine/scoring.ts`.
+- `grep commitDonation|mirrorNeighbourStanding|donationPreconditions|disposeRefusedLotForDonation|deriveDonationTransferId|FOOD_BANK_DAILY` in `tools/registry/community.ts` and `src/farmbench`.
+- `grep deriveDonationTransferId|donationOutletDecision|resolveDonationLot|resetFoodBankIntake|DONATION_COUNTERPARTY_KINDS` in `engine`.
+- `grep resetFoodBankIntake` and `grep FOOD_BANK|donationStandingPoints` in state/Night files.
+- Full reads: `tools/registry/community.ts:130-409,440-559,1330-1609`;
+  `engine/scoring.ts:240-469`; `engine/community.ts:80-359,360-579`;
+  `engine/state/community-state.ts:40-106`;
+  `engine/state/invariants-community.ts:55-144`;
+  `engine/finance/lifecycle-night.ts:1-52`.
+
+### Evidence-class summary
+
+source-verified 4 findings (F1, F2, F3, NEW-01); runtime-probed 0;
+committed-artifact 0; historical 0. Runtime not re-probed.

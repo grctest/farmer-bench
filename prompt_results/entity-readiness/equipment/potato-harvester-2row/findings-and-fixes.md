@@ -56,3 +56,30 @@ Severity-ranked; all locations from the current tree.
 - **Exact fix:** Either add a six-night annual guard in `applyMachineColdExposure`, or update the prompt to describe the attenuating curve.
 - **Positive regression scenario:** A seventh freezing night adds zero loss.
 - **Negative regression scenario:** A laid-up machine takes zero loss on every night.
+
+## New findings (enhancement pass)
+
+### NEW-01 (Medium) - Calibration seams disagree: a `combine` stamp, no applicable routine, and an unclearable `TYRES_UNCALIBRATED` notice
+
+- **Evidence class:** source-verified
+- **Location:** `src/farmbench/tools/registry/machinery.ts:332-347` (`deliveredCalibrationDays` maps `harvest` -> `combine` and runs for every purchase at `:1223-1233`); `src/farmbench/tools/registry/machinery-logistics.ts:86-105` (`calibrationKindsForMachine` has no `specialist` entry -> `[]`), `:149-163` (`CALIBRATION_NOT_APPLICABLE`); `src/farmbench/engine/machinery-system.ts:1401-1411` (unconditional tyre branch).
+- **What the prompt claims:** a harvest set is calibrated at purchase and a disclosed bad setting has an enabling tool.
+- **What the source does:** a bought `potato_harvester_2row` (kind `specialist`) is stamped `calibrationDays.combine`, but the calibrate tool offers it no kind at all, so the stamp can never be renewed. Because a calibration record now exists, `applyCalibrationConsequences` runs the unconditional `overdue('tyres')` branch and emits `TYRES_UNCALIBRATED` on every harvest pass; `calibrate_equipment {kind:'tyres'}` is refused with `CALIBRATION_NOT_APPLICABLE`. `applyCombineLoss` correctly skips the non-combine kind (`:1477-1482`), so the `combine` stamp itself has no effect.
+- **Why it matters:** a false, permanent alert on the main harvest operation, with no enabling tool, and a purchase stamp that implies a calibration the machine cannot use.
+- **Exact fix:** resolve the applicable kinds once and share them between the buy stamp, the calibrate tool and `applyCalibrationConsequences`; stamp only kinds the machine can actually hold, and gate the tyre notice on `tyres` being applicable. This is the same root cause as `planter-8row` NEW-02 (canonical); fix once centrally.
+- **Positive regression:** a bought potato harvester carries no `combine` stamp, and no `TYRES_UNCALIBRATED` notice is emitted for it.
+- **Negative regression:** a combine still gets its `combine` stamp and tyre notice; a tractor still clears the tyre notice by calibrating.
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition | Enhanced severity |
+|---|---|---|---|
+| PH2-01 | Medium | Confirmed | Medium |
+| PH2-02 | Medium | Confirmed | Medium |
+| PH2-03 | Low | Confirmed | Low |
+| PH2-04 | Low | Confirmed | Low |
+| PH2-05 | Low | Confirmed | Low |
+| NEW-01 | - | New (calibration stamp/mapping/notice mismatch; shared canonical: planter-8row NEW-02) | Medium |
+
+Counts: confirmed 5, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 1.
+No runtime probe was performed; every disposition above is source-verified.

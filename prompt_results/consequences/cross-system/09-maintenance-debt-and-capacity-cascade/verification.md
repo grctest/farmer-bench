@@ -39,3 +39,32 @@ debt/replacement/year-boundary claims).
 - Fire and spill postings carry `onceKey`s that survive reflection and replay.
 - **Open assertion:** `lastRepairKey` is never written, so repair replay safety is
   not proven (F2).
+
+## Enhancement pass
+
+Re-verified against current source on the enhancement pass (no runtime re-probe;
+no dispatcher probe authorized):
+
+- **Re-verified in source:** F1 (`machinery-system.ts:2683-2689`,
+  `machinery.ts:253-273`), F2 (`machinery.ts:2445-2461`, no external caller),
+  F3 (`shop.ts:357-370,423-438`, `machinery-system.ts:1034-1055`), F5
+  (`machinery.ts:565-580` vs `:1822-1878`), F6 (`carry-over.ts:93,413-425,714-723`).
+- **Corrected:** F4 - `upkeep.ts:394-405` posts only `weighted - base`, so the two
+  Night postings do not double-count; the time-weighted leg is nonetheless
+  uncapped and has no per-tick marker (`obligations-night.ts:608-610`).
+- **New:** NEW-01 - `schedule_maintenance` accepts an out-of-service machine and
+  the Night service clears `outOfService` and restores condition 100
+  (`machinery.ts:1590-1646`, `machinery-system.ts:2620-2626,2683-2689`).
+- **Invalidated:** none.
+
+Queries used: `grep runScheduledMaintenance|completeReadyRepairs|machineMaintenanceCostCents`,
+`grep applyIdempotentRepair|repairCompletionKey|isRepairDuplicate|lastRepairKey|lastRepairTick`,
+`grep applyUpkeepDeferredAccrual|postUpkeepTimeWeightedAccrual`,
+`grep machineSaleQuoteCents|auctionRealisedGrossCents|auctionSettlement`,
+`grep PROVISIONAL_SERVICE_PARTS_RATE|PROVISIONAL_SERVICE_FEE_CENTS|GROUNDED_CONDITION`,
+`grep REPAIR_ALREADY_PENDING`, plus reads of `machinery-system.ts`,
+`machinery.ts`, `shop.ts`, `carry-over.ts`, `finance-upkeep.ts`, `upkeep.ts`,
+`machinery-auction.ts` and `obligations-night.ts`.
+
+Evidence-class summary: all enhancement claims are **source-verified**; none are
+runtime-probed. Counts: 5 confirmed / 1 corrected / 0 invalidated / 1 new.

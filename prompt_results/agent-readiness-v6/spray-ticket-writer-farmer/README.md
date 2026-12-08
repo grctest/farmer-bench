@@ -18,7 +18,7 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 
 **Partially functional.**
 
-- **Technical support:** partially functional. Ticket fields are parsed, persisted and consumed by drift and stop-breach pricing, but a blank or vague ticket books and runs exactly like a complete one unless the caller opts into `ticketPolicy=strict`, and one advertised rework term has no live caller.
+- **Technical support:** partially functional. Ticket fields are parsed, persisted and consumed by drift and stop-breach pricing, but a blank or vague ticket books exactly like a complete one unless the caller opts into `ticketPolicy=strict` (only the settlement drift odds differ, and strict mode is what arms the scheduler stop-rule pause), and one advertised rework term has no live caller.
 - **Economic viability:** **not verifiable** from source; no fixed-seed run was executed.
 
 ## Document index
@@ -32,9 +32,18 @@ Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**
 | 5 | [Stop breaches](stage-5-stop-breaches.md) | Partially functional |
 | 6 | [Execution](stage-6-execution.md) | Partially functional |
 | 7 | [Profit](stage-7-profit.md) | Not verifiable |
-| — | [Findings and fixes](findings-and-fixes.md) | 4 findings |
+| — | [Findings and fixes](findings-and-fixes.md) | 5 findings |
 | — | [Verification](verification.md) | source-only |
 
 ## Finding counts
 
-Critical 0 · High 1 · Medium 2 · Low 1.
+Critical 0 · High 1 · Medium 3 · Low 1.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged). Re-verified against current source: 4 findings
+confirmed, 0 corrected, 0 invalidated, 1 new (`NEW-01` caller-supplied ticket
+buffer can zero out drift exposure). T-01's scope was corrected: blank/vague
+tickets book identically, but drift odds differ at settlement and strict mode
+also arms scheduler stop-rule pauses. Runtime remains **not re-probed**.

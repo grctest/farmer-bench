@@ -13,6 +13,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** thread the persisted rainfall since application (or the field's rain record for the window) into the completion call instead of the literal `0`; keep 0 only when no record exists.
 - **Positive regression:** unincorporated urea completed after 20 mm rain → retention factor includes 0.55 and a `urea_unincorporated_before_rain` warning.
 - **Negative regression:** incorporated urea, or <15 mm rain → factor stays 1 or 0.8 respectively.
+- **Re-verified:** `crop-operations.ts:508-515` (literal `rainMmBeforeIncorporation: 0`); `nutrient-timing.ts:305-331`. The history-based helper `ureaIncorporationEfficacyFromHistory` already exists (`nutrient-timing.ts:102-126`), so the fix can call it with the field weather history instead of new plumbing (source-verified).
 
 ## N-2 (Low) Dead `expiredOverride` field; F-I1 bypass not reproducible
 
@@ -22,6 +23,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** remove `expiredOverride` from the input type, or implement and gate it explicitly.
 - **Positive regression:** an expired lot (expiryDay < currentDay) → `EXPIRED_PRODUCT`.
 - **Negative regression:** a non-expired lot with a caller-supplied `expiryDay` → order accepted and the caller value echoed as ignored.
+- **Re-verified:** `nutrient-timing.ts:379-396` (`expiredOverride` declared, never read); `registry-work-orders.ts:1196-1214,1370-1397` (source-verified). Scope note: `expiredStock` is echoed as ignored yet actually consumed at `:1374-1382`; `expiryDay`/`productExpiryDay` on inventory lots (`state/storage-state.ts:198-200`) are never populated by input delivery, so `EXPIRED_PRODUCT` is triggered only by the caller's own flag or an `EXPIRED` lot id, not by lot age.
 
 ## N-3 (Low) F-I2 "no max application rate" is stale
 
@@ -31,6 +33,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** none in source; retire the stale caveat. Optionally make the cap crop-specific rather than a flat 250.
 - **Positive regression:** rate 251 on corn → `RATE_ABOVE_MAX`.
 - **Negative regression:** rate 250 → accepted.
+- **Re-verified:** `nutrient-timing.ts:418-463`; `registry-work-orders.ts:1304-1320` (source-verified).
 
 ## N-4 (Low) All applied N is booked as nitrate
 
@@ -40,6 +43,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** split applied N between `ammoniumNitrogenKgHa` and `nitrateNitrogenKgHa` by form/nitrification rate, then nitrify over time.
 - **Positive regression:** a fall application shows a larger ammonium share and less immediate leaching.
 - **Negative regression:** total mineral N after application is unchanged.
+- **Re-verified:** `soil.ts:777-787` (source-verified).
 
 ## N-6 (Medium) No direct over-application burn penalty for corn
 
@@ -49,6 +53,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** add a crop-general excess-N burn/lodging factor applied when applied N far exceeds the credited recommendation, settled in `applyCropNutrientUptake`.
 - **Positive regression:** 250 lb/ac on corn after soybean → quality below an MRTN-rate application.
 - **Negative regression:** 148 lb/ac → no burn penalty.
+- **Re-verified:** `crop-nutrients.ts:92-125` (the cited range ended at 110 but the corn VT branch is at `:121-123`), `nutrient-timing.ts:418-430` (source-verified).
 
 ## N-7 (Low) No standing N-sufficiency alert
 
@@ -58,6 +63,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** emit a field alert when soil N sufficiency projects below a published threshold at the current stage.
 - **Positive regression:** a deficient corn field raises an alert naming `fertilise_field`.
 - **Negative regression:** an adequately supplied field stays quiet.
+- **Re-verified:** `registry-work-orders.ts:1494-1498`; no N-sufficiency alert found in `observe-alerts.ts` (source-verified).
 
 ## N-8 (Low) No duplicate-application guard
 
@@ -67,6 +73,7 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** reject an identical open order on the same field/product/day/rate, or accept an idempotency key.
 - **Positive regression:** a second identical call → `DUPLICATE_ORDER`.
 - **Negative regression:** a deliberate split at a different stage → accepted.
+- **Re-verified:** `registry-work-orders.ts:1190,1603-1629` (source-verified).
 
 ## N-9 (Medium) Economics not evidenced
 
@@ -76,3 +83,16 @@ All findings are source-verified. Runtime behaviour is **not re-probed** (no pro
 - **Exact fix:** add a committed, fixed-seed N-response benchmark (cost vs realized yield) with a published band, or explicitly mark the entity non-evaluable economically.
 - **Positive regression:** a committed report reproduces the same net return for seed 42.
 - **Negative regression:** a zero-N control yields a lower return by a documented margin.
+
+## Enhancement pass summary
+
+- N-1: Confirmed, Medium kept; the rain-history helper already exists (`nutrient-timing.ts:102-126`), so the fix is smaller than stated.
+- N-2: Corrected, Low kept; scope fixed (`expiredStock` is consumed despite being echoed as ignored; no inventory lot carries expiry metadata).
+- N-3: Confirmed, Low kept.
+- N-4: Confirmed, Low kept.
+- N-6: Corrected, Medium kept; cited line range fixed to `crop-nutrients.ts:92-125`.
+- N-7: Confirmed, Low kept.
+- N-8: Confirmed, Low kept.
+- N-9: Confirmed, Medium kept (economics not evidenced).
+- New findings: none (no additional defect met the evidence standard).
+- Counts: confirmed 6, corrected 2, invalidated 0, new 0.

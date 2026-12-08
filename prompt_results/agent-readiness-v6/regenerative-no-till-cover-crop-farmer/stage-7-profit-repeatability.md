@@ -30,3 +30,5 @@ Goal: reconcile cover seed, amendment, field-work, storage and sale costs; test 
 ## Result
 
 The plan/ledger reconciliation is advisory and structurally attributed. Multi-year amendment persistence is invariant-checked. Persona profitability and a second-cycle economic result are not established without a fixed-seed run.
+
+Enhancement pass: the "structured posting attribution" row is only partly right. Postings are matched by structured `fieldId`, but only harvest repair postings carry one (`crop-completion-harvest.ts:284`, `:325`) and realized lot value is not field-scoped (`crop-plan.ts:276-278`). See NEW-01 in [findings-and-fixes.md](findings-and-fixes.md). The advisory-readout verdict is unchanged.

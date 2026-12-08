@@ -26,3 +26,11 @@
 - source-verified: AC-1, AC-2, AC-3, AC-0 (no-defect).
 - committed-artifact: AC-4 (provisional comment) and lat `machinery-labor.md`.
 - runtime-probed: none.
+
+## Enhancement pass
+Re-verified the AC findings against current source (no harness, model provider or lat CLI run; no dispatcher probe authorized).
+- Re-verified: `machineAgeYears`/`machineAgeYearsAt` (`machinery.ts:1712-1758`); `withRecomputedResale` and its callers (`machinery.ts:295,454,541-554,2378`; `machinery-system.ts:2588`; `infrastructure-assets.ts:1396`; `crop-completion-harvest.ts:316`; `machinery-configure.ts:564`; `events.ts:1029`); `realisticResaleValueCents`/`appraisalResaleCents` (`machinery.ts:565-580`, `transaction-friction.ts:127-142`); NAV bucket (`scoring.ts:574-577`); repair quotes and returns (`machinery-repair.ts:293-312,414-419`); `repairValueGainCents`/`repairNetNavCents` (`machinery.ts:1066-1090`); `sell_machine` (`tools/registry/machinery.ts:1445-1577`); age constant (`machinery.ts:1697-1705`).
+- Could not verify: any 365-day repair-and-resell outcome; dispatch availability per state. Runtime **not re-probed**.
+- Grep/read queries used: `machineAgeYears|fullConditionValueCents|USED_MACHINE_CONDITION|AUCTION_AGE_DEPRECIATION_PER_YEAR`; `withRecomputedResale\(`; reads of `machinery.ts:270-306,440-699,1050-1109,1680-2019`, `machinery-repair.ts:230-419`, `machinery-system.ts:2575-2599`, `events.ts:1020-1039`, `scoring.ts:540-599`.
+- Evidence-class summary: source-verified - AC-0, AC-1, AC-2, AC-3; committed-artifact - AC-4; runtime-probed - none.
+- Dispositions: 3 confirmed / 2 corrected (AC-1, AC-2) / 0 invalidated / 0 new.

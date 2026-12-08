@@ -44,3 +44,22 @@ Seed 42, current ruleset, "standard diversified farm", 365 days. Runtime: **not 
 | historical | 0 |
 
 Verdict: **Partially functional**.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe, no bash):
+
+- `WINTERISATION_DEADLINE_DAY`, `winterisationStatus`, `burstPipeOutcome`, `hasIrrigationSystem`,
+  `applyWinteriseCompletion` - `src/farmbench/engine/water-rights.ts:926-1161`.
+- Night burst wiring - `src/farmbench/engine/agronomy-field-weather.ts:253-302`;
+  `src/farmbench/engine/agronomy.ts:2120-2164`.
+- Automatic charge and repair guard - `src/farmbench/engine/agronomy-charges.ts:29-63`;
+  `src/farmbench/tools/registry/infrastructure.ts:596-694`.
+- `servicePivot` and its route - `src/farmbench/engine/water-operations.ts:599-634`;
+  `src/farmbench/tools/registry/water-operations.ts:209-247`.
+
+Could not be verified: a full 365-day profit outcome; that a specific seed produces a post-day-280 freeze; runtime scheduling of the winterise work order (runtime not re-probed).
+
+Queries used (grep tool): `servicePivot|PIVOT_SERVICE_COST_CENTS|PIVOT_SERVICE_GAIN`.
+
+Evidence-class summary: 3 source-verified findings (2 confirmed + 1 new); 0 committed-artifact; 0 runtime-probed; 0 historical.

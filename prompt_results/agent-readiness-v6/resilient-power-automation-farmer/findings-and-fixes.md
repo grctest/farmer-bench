@@ -22,6 +22,11 @@ Fixed setup for every regression: seed 42, current ruleset, opening scenario
 - **Positive regression:** outage, generator 20 kW, load 10 kW → fuel burns, automation runs.
 - **Negative regression:** outage, generator 2 kW, load 10 kW → no fuel burn (currently burns).
 
+Re-verified: `src/farmbench/engine/power-system.ts:351` still has no load-coverage term while
+`powerAvailable` at `:219-223` requires `generatorKw * generatorInfrastructureFactor >=
+installedAutomationLoadKw`; burn/ledger block `:353-372`; Night caller
+`src/farmbench/engine/automation.ts:797`. (source-verified) Fix assessed **valid as written**.
+
 ---
 
 ## L-39-B (Low, source-verified) — Maintenance capitalised into the equipment asset
@@ -39,6 +44,17 @@ Fixed setup for every regression: seed 42, current ruleset, opening scenario
 - **Positive regression:** service an asset → expense increases, equipment unchanged, NAV unchanged.
 - **Negative regression:** (current) equipment increases by the service fee.
 
+Re-verified: `src/farmbench/engine/automation-assets.ts:476-484` debits `equipment` and
+credits `cash`; sale proceeds are condition-priced and credit `equipment`
+(`:515-530`). (source-verified)
+
+Correction (mechanism, not severity): NAV is **not** overstated through the inflated
+`equipment` account. The automation NAV bucket is a condition-based residual,
+`capitalCents * conditionPct / 100` (`src/farmbench/engine/scoring.ts:221-231`), applied by
+`assembleNav` (`:692`); the machinery bucket is machine resale value (`:574-577`), so the
+ledger `equipment` balance never feeds NAV. The profit/income-statement half stands: the
+service fee never reaches an expense account, so profit is overstated. Severity stays Low.
+
 ---
 
 ## Stale lead: M-39-1 does not reproduce in current source
@@ -53,3 +69,39 @@ It only returns false when a `generator_auto_transfer` asset is present with
 trusting the prior report; I do not re-report it as open. (If the intended behavior is that
 a missing auto-transfer asset should disable backup, the current code is permissive and
 could be tightened, but that is a design question, not the stated defect.)
+
+---
+
+## New findings (enhancement pass)
+
+### NEW-01 (Low, source-verified) - Backup-load readout ignores generator infrastructure condition
+
+- **File/symbol:** `src/farmbench/engine/automation-assets.ts#automationLoadWithinBackup`
+  (289-293); consumed by `src/farmbench/tools/registry/operations.ts:766`
+  (`get_automation_status.loadWithinBackup`) and
+  `src/farmbench/engine/observe-views.ts:1588` (`withinBackup`).
+- **Why:** the helper returns `power.generatorKw >= automationLoadKw(state)` without the
+  `generatorInfrastructureFactor(state)` derate that `powerAvailable` applies
+  (`power-system.ts:219-223`). During an outage with a failed generator the automation
+  status reports `loadWithinBackup: true` while `get_power_status.available` is false. The
+  execution gates also check `powerAvailable`, so no work wrongly runs; the observation is
+  misleading about whether backup can actually carry the load.
+- **Fix:** multiply the capacity side by `generatorInfrastructureFactor(state)` in
+  `automationLoadWithinBackup` (one derate authority for gate and readout).
+- **Positive regression:** failed generator + outage → `loadWithinBackup` false, status names
+  the repair path.
+- **Negative regression:** healthy 20 kW generator, 10 kW load, outage → `loadWithinBackup`
+  remains true.
+
+---
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| M-39-A | Confirmed (source-verified; fix valid as written) |
+| L-39-B | Corrected (NAV mechanism wrong; ledger/profit defect confirmed; severity Low) |
+| M-39-1 carried lead | Confirmed not reproducible in current source |
+| NEW-01 | New (Low, source-verified) |
+
+Counts: confirmed 1 / corrected 1 / invalidated 0 / new 1.

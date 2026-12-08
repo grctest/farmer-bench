@@ -21,5 +21,5 @@ Every purchase and rejection path is deterministic from source (price, cash gate
 ## Findings
 
 - **WA-02 (High):** the reset breaks the second-cycle allocation identity.
-- **WA-06 (Low):** one extra year of validity.
+- **WA-06 (Low -> Medium):** one extra year of validity.
 - Not established: terminal-state completion and one-seed profitability.

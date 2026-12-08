@@ -10,7 +10,7 @@
 | Reachable | Pass | always visible |
 | Executed | Pass | `recordChainAudit` → `chainAuditReport` |
 | Effective | Partial | evidence unscoped by year/field (V-A) |
-| Observable | Partial | invalid chain/duty/tool is a silent no-op (V-D) |
+| Observable | Partial | invalid chain/duty/tool is rejected with `VALIDATION_ERROR` (`foundation.ts:1110-1162`); the response readout can mismatch the persisted row (NEW-01) |
 | Settled | Partial | cap = 2 × total duties (`chain-audit.ts:34-37`, `:186`) |
 | Repeatable | Pass | same-day duplicate is replaced in place |
 

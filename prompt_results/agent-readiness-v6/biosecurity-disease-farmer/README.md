@@ -6,8 +6,14 @@ Narrow-strategy audit of FarmBench for an AI disease-containment officer: quaran
 
 **Partially functional.**
 
+Verdict: original **Partially functional** -> enhanced **Partially functional** (unchanged).
+
 - **Technical support:** The containment loop is substantially wired. `livestockSaleGate` is the single authoritative gate and is called before mutation at the live-head, product and processor outlets (`engine/livestock-sale-gate.ts:405`; call sites in `tools/livestock/registry-livestock.ts:2599`, `registry-livestock-sales.ts:363,1257`, `registry-livestock-depth.ts:283,517`, `tools/registry/markets.ts:1419`, `tools/registry/animal-care.ts:1293`). Movement certificates are minted from persisted history (`engine/livestock-movements.ts#issueMovementCertificate`), disease advances at Night (`engine/livestock-disease.ts#advanceHerdDisease` from `engine/livestock-tick.ts:1103`), and report/order/depopulation actions are live (`tools/livestock/registry-livestock-followups.ts:388-622`). Caller-trusted reportable declarations, an overwrite of a live order, an evasion-fine gap and a cold-chain disconnect remain (BF-01…BF-05).
 - **Economic viability:** **Not verifiable.** No fixed-seed 365-day containment/outbreak margin exists. Indemnity is 50% of book value (`DEPOPULATION_INDEMNITY_RATE`), not a profit path, and generic reference profitability is not persona evidence.
+
+### Enhancement pass
+
+Re-verified against current source: original 7 findings -> 6 confirmed, 1 corrected (BF-04 stale caller claim; the Night path still omits vaccine efficacy), 0 invalidated, 1 new (NEW-01 Medium: the HPAI report gate only length-checks the evidence artifact id). Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
 
 ## Index
 

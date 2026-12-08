@@ -22,7 +22,7 @@ Traces the vaccine fridge from generator power to the persisted excursion count 
 - **Engine mutation:** writes `fridgeTempC` and `fridgeExcursions` (`herd-work.ts:574-578`).
 - **Scheduler/Night caller:** `labor-system.ts:513`.
 - **Persisted state/invariants:** `HerdWorkState` (`herd-work.ts:74-82`); `assertHerdWorkState` (`invariants-extra.ts:949-955`).
-- **Observation/alert:** `herdWorkAlerts` (`herd-work.ts:632-641`); foundation status exposes `excursions` (`tools/registry/foundation.ts:362`) and `herd-work.ts:233`.
+- **Observation/alert:** `herdWorkAlerts` (`herd-work.ts:600-643`, fridge alert at `632-641`); `manage_herd_work` exposes `fridgeTempC`/`fridgeExcursions` (`tools/registry/herd-work.ts:232-233`). The foundation status no longer exposes excursions (`tools/registry/foundation.ts:362` is now `beddingDryFor`).
 - **Ledger/NAV:** no direct ledger entry; efficacy feeds disease risk and therefore herd NAV indirectly.
 - **Source symbols:** `herd-work.ts#advanceHerdWorkNight`, `herd-work.ts#VACCINE_FRIDGE_EXCURSION_C`, `vaccine-efficacy.ts#vaccineEfficacy`, `power-system.ts#powerAvailable`.
 

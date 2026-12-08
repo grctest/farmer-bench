@@ -19,6 +19,6 @@ Does a fixed-seed 365-day year show ordered passes and fail-closed review in the
 
 ## Trace
 
-Source shows the passes are ordered in the shipped composition and that the failure Night withholds pay. A fixed-seed year would settle these into the ledger and worker state deterministically (canonical hash + golden/reference checks, `README.md:3,47`), but this audit did not run it and cannot report realized values. Because the withholding decays after the failure Night (F16-1), a full year would not show a durable fail-closed hold, only a one-night one.
+Source shows the passes are ordered in the shipped composition and that the failure Night withholds pay. A fixed-seed year would settle these into the ledger and worker state deterministically (canonical hash + golden/reference checks, `README.md:3`), but this audit did not run it and cannot report realized values. Because the withholding decays after the failure Night (F16-1), a full year would not show a durable fail-closed hold, only a one-night one.
 
 This stage is partially functional.

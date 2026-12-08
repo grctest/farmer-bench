@@ -10,7 +10,7 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime 
 | --- | --- |
 | Public tool/action | `get_herd_status`, `get_processor_queue`, `manage_markets action=enable/calendar/bid/weight`. |
 | Schema | tool-specific; `manage_markets` action enum is the discriminator. |
-| Registration/availability | `marketsToolEntries` (`src/farmbench/tools/registry/markets.ts`); herd/processor read tools in `w3-read-tools.ts`. |
+| Registration/availability | `manage_markets` is registered by `marketRhythmToolEntries` (`src/farmbench/tools/registry/market-rhythm.ts:46-50`); `marketsToolEntries` (`markets.ts:256`) owns the market read/sale entries; `get_herd_status` is a `PLACEHOLDER_TOOLS` read in `foundation.ts:136`; `get_processor_queue` is in `markets.ts:1938`. (Corrected in the enhancement pass: the original cited `w3-read-tools.ts` for the herd/processor reads.) |
 | Handler | read-only status views plus market-option setters. |
 | Engine mutation | market options persist on `state.market`; read tools do not mutate. |
 | Scheduler/Night caller | Market system consumes options during the tick. |

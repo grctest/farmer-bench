@@ -13,7 +13,7 @@ Do cold-driven demand raises consume reserves and drive losses through `reserveC
 
 - **Confined heated-water assumption suppresses the reserve pressure.** Because `winterRationForHousing` defaults `heated = true` for confined housing (`grazing.ts:559`), the frozen-water fraction that should raise water need and mortality for unheated confined herds is zero.
 - **Mid-season cold snap misses the uplift.** When `winterActive` is false, the cold uplift block is skipped (`livestock-tick.ts:1336`), so reserves are not drawn down faster even though `dailyMortality` still sees thermal stress from the cold band. Demand and mortality disagree on the same day.
-- `reserveCoverageDays` returns `Infinity` when daily need is 0 (`livestock-reserves.ts:284`); the sentinel `UNBOUNDED_DAYS_SENTINEL` exists (`:352`) but coverage values must be sanitised before an agent reads them.
+- `reserveCoverageDays` returns `Infinity` when daily need is 0 (`livestock-reserves.ts:284`), but it is already sanitised: `roundDays` maps non-finite values to `999` (`:702-704`) on every published path (`:346-347,354-356,401-405`; `livestock-ration.ts:1558-1559`). Correction from the enhancement pass: no unsanitised coverage value reaches the agent.
 
 ## Evidence
 

@@ -27,6 +27,8 @@
 
 `assertDomainCapabilities` (`src/farmbench/engine/active-domains.ts:110-117`) throws a plain `Error` when `enabled && !present`. This violates the documented throw-kind taxonomy (`lat.md/error-model.md:15`: `TypeError` shape, `RangeError` domain, `FarmBenchError` refusal). `classifyToolError` maps an unexpected plain `Error` to `HARNESS_ERROR` with `harness: true` (`src/farmbench/tools/tool-codes.ts:942-955`), so a capability misconfiguration is attributed to the harness instead of the domain. Recorded as `INV-03`.
 
+Enhancement pass correction: `domainCapabilityMap` computes `enabled` and `present` from the same state fields (`active-domains.ts:50-107`), so `enabled && !present` cannot occur for well-typed state - the throw is latent. A `TypeError` replacement would still classify as `HARNESS_ERROR` (`tool-codes.ts:953-955`); only a registered `FarmBenchError` code (added to `ERROR_CODES` and `ERROR_MESSAGES`) yields a non-harness rejection. See `INV-03` in `findings-and-fixes.md`.
+
 ## Evidence class
 
 Source-verified (file:line). Runtime not re-probed.

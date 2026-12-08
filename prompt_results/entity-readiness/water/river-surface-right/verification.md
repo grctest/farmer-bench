@@ -33,3 +33,17 @@
 - committed-artifact: none relied on.
 - runtime-probed: none.
 - historical: none relied on.
+
+## Enhancement pass
+
+Re-verified every finding against current source (read/grep only; no runtime probe).
+
+- Confirmed: RS-01..RS-11 (all 11). RS-05's scope was narrowed precisely: the filter's daily-capacity term (`catalog/water.ts:141-143`) is drought-aware when `requiredDailyLpm` is supplied; the annual-volume term (`:139`) is not.
+- Corrected: none. Invalidated: none. New: none - the surface-specific surface is covered.
+- Fix review: all fixes valid as written. RS-01/02/03/04/06/07/08/09/10 share their fixes with WI-01/02/03/04/05/06/08/09/10 in `irrigation-window-and-energy`; apply each once. RS-05 (`selectWaterSource` deliverable-volume filter) also affects the recommendation in that report's stage 4.
+- Could not re-verify: runtime drought severity for seed 42, one-seed profitability and terminal-state completion (no run).
+- stage-05-volume-energy-stage-weights.md and stage-09-drainage-interaction.md could not be opened in this environment (i/o error) and were left unedited.
+
+Queries used: reads of `catalog/water.ts`, `engine/water-rights.ts`, `tools/registry/water.ts`, `tools/registry/field-work-irrigation-gates.ts`, `engine/scenario.ts`, `engine/scoring.ts`; grep for `fieldWaterBudgetView|frostGuardActiveOn`, `pivotUniformity`.
+
+Evidence-class summary of the enhancement pass: all re-verified claims are **source-verified**; none are runtime-probed.

@@ -4,7 +4,9 @@ Audit of the seeded temporary worker illness path: onset, availability, reassign
 
 ## Overall verdict
 
-**Partially functional.** Onset, availability, reassignment and observation are implemented and source-verified; recovery has one Low ordering edge case where recovery and a new onset can occur in the same Night (WI-1). Runtime **not re-probed**.
+**Partially functional -> Fully functional.** Onset, availability, reassignment, recovery and observation are implemented and source-verified. WI-1 (same-Night recovery and re-onset) was invalidated in the enhancement pass: `rollWorkerIllness` guards on `worker.illness !== undefined` (`labor-system.ts:289`) and the worker object passed to it at `:838` still carries the pre-decrement illness, so a worker whose illness expires this Night is not re-rolled. Runtime **not re-probed**.
+
+Enhancement pass: confirmed 0, corrected 0, invalidated 1, new 0 findings (WI-1 invalidated; all guarded items re-verified).
 
 ## Technical vs economic result
 
@@ -22,7 +24,7 @@ Seed 42, `realism_v1`, "standard diversified farm", 365 days. Runtime not re-pro
 | Illness onset | [stage-1-illness-onset.md](stage-1-illness-onset.md) | Fully functional |
 | Availability | [stage-2-availability.md](stage-2-availability.md) | Fully functional |
 | Reassignment | [stage-3-reassignment.md](stage-3-reassignment.md) | Fully functional |
-| Recovery | [stage-4-recovery.md](stage-4-recovery.md) | Partially functional (WI-1) |
+| Recovery | [stage-4-recovery.md](stage-4-recovery.md) | Fully functional (WI-1 invalidated in the enhancement pass) |
 | Observation and invariants | [stage-5-observation-invariants.md](stage-5-observation-invariants.md) | Fully functional |
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

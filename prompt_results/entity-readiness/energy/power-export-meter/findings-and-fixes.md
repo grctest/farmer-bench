@@ -24,6 +24,8 @@ Source-verified unless noted. No runtime confirmation.
 
 **Negative regression scenario:** `gridUp:true`, meter 1,000 → ok, 8,000¢ posted, meter zeroed, second call `NO_POWER_EXPORT`.
 
+Re-verified: `power-system.ts:624` (gate) and `powerAvailable` 215-224 (source-verified). Same canonical issue as EN-SOL-01 and EN-WIN-01; fix once in the engine, not per report.
+
 ---
 
 ## PE-02
@@ -45,6 +47,8 @@ Source-verified unless noted. No runtime confirmation.
 **Positive regression:** Meter > 0 → alert with the quote and enabling tool.
 
 **Negative regression:** Meter 0 → no alert.
+
+Re-verified: `settleEnergyContracts` and `settlePowerExport` have no caller outside `tools/registry/diversification.ts` (source-verified); no export-meter deadline exists in `observe-alerts.ts`. The only nudge is the `sell_power_export` profit opportunity (`profit-opportunities.ts:351-355, 636-641, 941-945`), which is not a deadline or settlement.
 
 ---
 
@@ -68,6 +72,8 @@ Source-verified unless noted. No runtime confirmation.
 
 **Negative regression:** A normal settled state passes.
 
+Re-verified: `invariants-extra.ts#assertLeverageState` 350-363 validates only `outageDaysRemaining`, `generatorKw` and `generatorFuelL` (source-verified); `assertDiversifiedState` 244-331 does not cover `PowerState` meter fields either.
+
 ---
 
 ## PE-04
@@ -89,6 +95,8 @@ Source-verified unless noted. No runtime confirmation.
 **Positive regression:** Empty meter + pledged site → `NO_POWER_EXPORT`.
 
 **Negative regression:** Positive meter + pledged site → `SALE_REQUIRES_LIEN_RELEASE` with a valid recovery tool.
+
+Re-verified: `diversification.ts:83-96` (block), `:110` (runs before `:126` settlement), `:119-125` (returns `release_lien`); `lender.ts:824` adds `enablingTool: 'pay_off_lien'` to the guard result (source-verified).
 
 ---
 
@@ -112,6 +120,8 @@ Source-verified unless noted. No runtime confirmation.
 
 **Negative regression:** Positive meter → `settle_power_export`.
 
+Re-verified: `operations.ts:879` and `:885` return `settle_power_export` unconditionally (source-verified). The same unconditional advertisement exists in the `energyExport` observation slice (`observe-views.ts:1267-1277`), covered by NEW-01 below and by EN-SOL-06/EN-WIN-08.
+
 ---
 
 ## PE-06
@@ -133,3 +143,47 @@ Source-verified unless noted. No runtime confirmation.
 **Positive regression:** Immediate repeat → `ALREADY_SETTLED`.
 
 **Negative regression:** A new credit in the same year still settles.
+
+Re-verified: `power-system.ts:635-655` requires `quote.exportableKwh > 0` for `ALREADY_SETTLED` and `:698` zeroes the meter on success (source-verified), so an immediate repeat falls through to `NO_POWER_EXPORT`.
+
+---
+
+## New findings (enhancement pass)
+
+## NEW-01
+
+**Title:** `energyExport` observation slice is always emitted because its gate is a constant, so it advertises `settle_power_export` with an empty meter.
+
+**Severity:** Low.
+
+**Evidence class:** source-verified.
+
+**Exact location:** `src/farmbench/engine/observe-views.ts:1267-1277` (`exportQuote.exportableKwh > 0 || digesterNavDeltaCents() > 0`, `enablingTool: 'settle_power_export'`); `src/farmbench/engine/diversified-enterprises.ts:927-933` (`digesterNavDeltaCents()` = 1,000,000 + 1,200,000 − 2,000,000 = 200,000, constant).
+
+**What current source actually does:** `digesterNavDeltaCents()` is a constant positive number, so the slice is emitted even with no digester and no export meter, and it always names `settle_power_export` - a tool that rejects with `NO_POWER_EXPORT` on an empty meter.
+
+**Why it matters:** Agent friction: a guaranteed rejection is advertised as the next step. It also contradicts the "disclose the next enabling tool" rule.
+
+**Fix:** Gate the slice on real state (`exportMeterKwh > 0 || digesters.length > 0`) and derive `enablingTool` from that state (`settle_energy_contracts` when there is no meter balance, `settle_biogas_revenue` for digester-only).
+
+**Positive regression scenario:** An empty farm emits no `energyExport` slice.
+
+**Negative regression scenario:** A farm with `exportMeterKwh > 0` still emits the slice with the correct quote and `settle_power_export`.
+
+**Cross-report note:** Same root cause as EN-SOL-06 (solar) and EN-WIN-08 (wind); treat those as the canonical IDs and fix once.
+
+---
+
+## Enhancement pass summary
+
+| ID | Original severity | Disposition |
+|---|---|---|
+| PE-01 | High | Confirmed - `power-system.ts:624`, `powerAvailable` 215-224 |
+| PE-02 | Medium | Confirmed - no Night caller; no export deadline alert |
+| PE-03 | Low | Confirmed - `invariants-extra.ts:350-363` |
+| PE-04 | Low | Confirmed - `diversification.ts:83-96, 110, 119-125` |
+| PE-05 | Low | Confirmed - `operations.ts:879, 885` |
+| PE-06 | Low | Confirmed - `power-system.ts:635-665, 698` |
+| NEW-01 | Low | New - constant-gated `energyExport` slice |
+
+Counts: 6 confirmed / 0 corrected / 0 invalidated / 1 new. Fix assessments: all proposed fixes are valid as written (PE-01's fix is shared with EN-SOL-01/EN-WIN-01 and must be applied once in `power-system.ts`; it does not change `powerAvailable` for automation). No runtime probe was performed; all dispositions are source-verified.

@@ -27,4 +27,5 @@ Verdict: **Indirect.** Drought reduces forage and drains colony health, but it d
 ## Gap
 
 - "Dry regime cuts honey to near zero" is only true indirectly (via colony health/population and the forage readout), not via the honey-flow term. A colony in a severe drought still accrues full nectar flow while in season and queenright. See [F34-02](findings-and-fixes.md).
-- The desiccation floor is 0.25 at full severity, not zero, so even the forage index never fully zeroes from drought alone.
+- The desiccation factor is 0.25 at severity 0.6 and 0 at full severity (`apiary-quality.ts:107-110`), so at severity 1.0 the forage index does zero from drought (corrected in the enhancement pass; the original "floor 0.25 at full severity" was wrong).
+- Correction (enhancement pass): honey accrual is `nectarFlow * (population/10000) * (health/100) * forageWeather` (`bees.ts:426-431`), so the drought factor in `forageWeather` does reduce honey even though `nectarFlow` itself lacks it.

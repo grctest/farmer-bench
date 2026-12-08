@@ -39,3 +39,34 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-derived from current source; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days would be the fixed setup if a probe were authorized).
+
+What was re-verified:
+
+- `powerAvailable`, outage reporting and night advance: `src/farmbench/engine/power-system.ts:130-224, 227-415`.
+- Export meter credit, quote and settlement: `src/farmbench/engine/power-system.ts:503-544, 566-719`.
+- Export tools, alias and caller-price rejection: `src/farmbench/tools/registry/diversification.ts:98-145, 299-322`.
+- Power tools and status readout: `src/farmbench/tools/registry/operations.ts:780-893`.
+- Electricity catalog row: `src/farmbench/catalog/data/products/utility.json`.
+- Electricity price constants: `src/farmbench/engine/water-rights.ts:88`; `src/farmbench/engine/power-system.ts:51-82`.
+- Benchmark lens mapping: `src/farmbench/runner/lifecycle-drivers-environmental.ts:609-646, 1468-1478`.
+
+What could not be verified:
+
+- Actual cash trajectory over a season (no harness run).
+- Whether the 54 benchmark lens produces a scored outcome (no dispatcher probe).
+- Whether a live session can reach the `standaloneSurplus` path with a nonzero `generatedKwh` and observe the advertised tool failing (no dispatcher probe); the source reading is that `creditStandalonePowerSurplus` has no caller.
+
+Queries used (tool-level grep, not `rg` shell commands): `54-net-metering-farmer|net-metering`; `53-solar-wind|55-biogas|56-ecosystem-credit`; `settleEnergyContracts|settleBiogasRevenue|creditPowerExportMeter|creditStandalonePowerSurplus|settlePowerExport|powerExportQuoteCents`; `convert_field_to_energy`.
+
+Evidence-class summary for this pass:
+
+| Class | Count |
+| --- | --- |
+| source-verified | all re-checked findings |
+| committed-artifact | 0 |
+| runtime-probed | 0 (not authorized) |
+| historical | 0 |

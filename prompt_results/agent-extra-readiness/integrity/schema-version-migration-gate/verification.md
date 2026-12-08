@@ -29,3 +29,30 @@ Source-verified: 2 findings (1 Medium, 1 Low). Committed-artifact: the migration
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime result: not re-probed.
+
+## Enhancement pass
+
+Re-verified against current source on 2026-12-07:
+
+- `readSchemaVersion` is still the raw `PRAGMA user_version` read
+  (`snapshot-storage.ts:23-27`); `migrate` and `assertCurrentSchema` still
+  duplicate the bound (`run-store.ts:821-872`); open still migrates writable
+  stores and asserts read-only ones (`run-store.ts:305-311`).
+- `parseSnapshotRow` still has no version check (`snapshot-storage.ts:328-350`),
+  and `readOpeningStateImpl` routes `run_opening` through it
+  (`run-store.ts:918-930`) - so the missing gate also covers future versions.
+- `MIGRATIONS` still ends at v10 (`migrations.ts:12-205`); the v10 entry adds
+  `row_hash` without a backfill (192-204), and `parseHashedRow` still accepts a
+  null digest (`snapshot-storage.ts:239`).
+- Committed tests inspected by name only: `tests/unit/persistence/run-store.test.ts:30,114,282,296`
+  (migrate, per-version, newer rejected, readonly does not migrate).
+
+Could not re-verify: an actual store opened at a legacy/future version, and the
+365-day season - runtime not re-probed.
+
+Queries used: `schemaVersion|assertCurrentSchema|migrate`,
+`readSnapshotImpl|parseSnapshotRow|readWatermarks`, `row_hash|MIGRATIONS`,
+`newer|readonly|version` over `tests/unit/persistence`.
+
+Evidence-class summary: all enhancement claims are source-verified or
+committed-artifact; no runtime-probed claims changed.

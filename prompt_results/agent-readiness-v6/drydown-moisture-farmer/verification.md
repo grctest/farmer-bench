@@ -34,3 +34,17 @@ grep "manage_storage" src/farmbench/tools/input-schema-fallbacks.ts
 | committed-artifact | none |
 | runtime-probed | 0 |
 | historical | V31-01 (reproduced as Low), V31-04 (not re-derived) |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime, no tests):
+
+- P31-01: `resolveAerationHumidity` still has no production caller - `src` has only the definition (`harvest-moisture.ts:323`), tests use it (`tests/unit/engine/harvest-moisture.test.ts:7,195-220`). The live path is `storageAirForDay` (`storage.ts:1232`), which deliberately ignores caller overrides (`storage-logistics.ts:271-310`) and echoes them as `ignoredArgs` (`storage.ts:1258-1270`). Confirmed; the fix "call the helper" would regress that design.
+- P31-02: glob of `lat.md/` for `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` -> no files. Confirmed.
+- V31-04: still not re-derived. `fallbackArgKeysFor` reads the per-tool row from the minified JSON (`input-schema-fallbacks.ts:973-992`); the row cannot be inspected with line-based reads. Kept historical.
+
+Not re-verified: whether `targetMoisturePct`/`availableHours` are admitted by the provider schema; any runtime or 365-day economic outcome.
+
+Queries/reads used: `grep resolveAerationHumidity` in `src` and `tests`; `grep targetMoisturePct|availableHours` in `registry/storage.ts`; `grep fallbackArgKeysFor`; `grep storageAirForDay`; reads of `harvest-moisture.ts:300-369`, `storage.ts:1215-1274,945-1224,1800-1909`, `storage-logistics.ts:240-349,740-959`, `drying.ts:380-509,640-759,780-979,1700-1829`, `input-schema-fallbacks.ts:1-60,940-1019`; glob of `lat.md/` for the four missing docs.
+
+Evidence-class summary: source-verified - P31-01, P31-02; historical - V31-04; runtime-probed - none.

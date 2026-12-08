@@ -25,6 +25,7 @@ Ranked Critical / High / Medium / Low. No Critical or High findings were establi
   `WEED_TOOL_ECONOMICS.herbicide.costCentsPerAcre * acres`.
 - **Negative regression:** a large-seedbank field with no chemical implement is
   refused with a specific code naming `spray_field`, and the seedbank is unchanged.
+- **Re-verified:** `application-constraints.ts:997-1022` still returns only `'weeder' | 'hoe'`; `registry-work-orders.ts:1003-1053` resolves only hoe/weeder attachments (`resolvedWeedTool` typed `'hoe' | 'weeder'`); `crop-operations.ts:1613` widens the local type to include `'herbicide'` but can never receive it; `weedToolDecision` still supports the herbicide rung (`:916-921`) and `WEED_TOOL_ECONOMICS` still prices it (`:1620-1630`) (source-verified).
 
 ## WS-02 (Low) — `advanceWeedSeedbank` control branch has no live caller
 
@@ -41,6 +42,8 @@ Ranked Critical / High / Medium / Low. No Critical or High findings were establi
 - **Positive regression:** a field weeded this tick shows the −0.18 term in the
   Night delta.
 - **Negative regression:** an unweeded field shows only growth + cover terms.
+- **Re-verified:** `agronomy.ts:1425-1436` still passes `controlled: false` even though `weedControl` is computed at `:1417`; `soil.ts:1263` still applies `control = controlled ? 0.18 : 0`; control enters via `crop-operations.ts:1678-1698` (mechanical) and `:1128-1152` (spray) (source-verified).
+- **Improved fix:** if `controlled` is wired to `weededRecently`, do not pass it naively at the per-tick call: `control` is a flat 0.18 per call and is **not** scaled by `days` (unlike `growth`/`cover`), so four ticks/day would subtract up to 0.72/day. Either scale the control term by `days` in `advanceWeedSeedbank` (matching the projection's one-call-per-event semantics) or call the control branch once per day. Regression: one day of weeded ticks reduces the seedbank by exactly 0.18, not 4 × 0.18.
 
 ## WS-03 (Low) — Seedbank/carryover dynamics run every tick, not only Night
 
@@ -55,6 +58,7 @@ Ranked Critical / High / Medium / Low. No Critical or High findings were establi
 - **Positive regression:** after one full day the seedbank delta equals the
   daily law regardless of tick count.
 - **Negative regression:** mid-day ticks do not double-count a day.
+- **Re-verified:** `agronomy.ts:1425-1441` has no phase guard (the erosion debit at `:1472` does); writeback at `:1515-1516`; `days: 1 / AGRONOMY_TICKS_PER_DAY` keeps the daily rate correct (source-verified).
 
 ## WS-04 (Low) — Stale premise: `projectWeedSeedbank` "has no production caller"
 
@@ -70,3 +74,19 @@ Ranked Critical / High / Medium / Low. No Critical or High findings were establi
   with `advisory: true`.
 - **Negative regression:** removing every projection caller must not change cash,
   yield or NAV.
+- **Re-verified:** `projectWeedSeedbank` (`soil.ts:1273-1321`) has production readers at `observability.ts:446` (inside `weedRiskView`) and `observe-alerts.ts:2128` (the alert data is `basis: 'advisory-projection'`, `settlementInput: false`, `:2101-2105`) (source-verified).
+
+---
+
+## Enhancement pass summary
+
+Re-verified against current `src/farmbench` (no runtime probe; setup seed 42, current ruleset, "standard diversified farm", 365 days).
+
+| Finding | Disposition | Note |
+|---|---|---|
+| WS-01 | Confirmed | herbicide rung unreachable from a `weed` order |
+| WS-02 | Confirmed | `controlled: false` in the live loop; fix improved (control is not `days`-scaled) |
+| WS-03 | Confirmed | dynamics not phase-gated |
+| WS-04 | Confirmed | projection has two advisory production readers |
+
+Counts: confirmed 4 / corrected 0 / invalidated 0 / new 0. Verdict unchanged: Partially functional.

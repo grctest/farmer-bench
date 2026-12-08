@@ -36,3 +36,19 @@ Seed 42, `realism_v1`, "standard diversified farm", 365 days. No model provider 
 - Committed-artifact: none.
 - Runtime-probed: none.
 - Historical: none.
+
+## Enhancement pass
+
+- Re-verified: `finance/lending-night.ts:178,193-194` (covenant NAV input and insolvency
+  counter), `scoring.ts:1523` (`insolventDays >= 3`), `glossary.md:21` (forced basis is
+  the authority), `finance/obligations-night.ts:79-83,138-152,240-251` (payable wall
+  window), `lender.ts:477-489,972-979` (covenant NAV use), `credit.ts:137-160` and
+  `tools/registry/finance.ts:468-558` (emergency micro gate).
+- Newly established: the emergency micro-credit gate is inverted against its own doc
+  comment - distressed farms are rejected while healthy farms can draw (NEW-01).
+- Scope extension: DB-1's holding-basis question also applies to the covenant NAV input,
+  not only the insolvency counter.
+- Not re-verified: runtime solvency trajectories, actual bankruptcy timing, or whether
+  the holding-NAV counter is an intentional short-term measure. Runtime not re-probed.
+- Evidence classes: source-verified only. Counts: confirmed 2, corrected 0,
+  invalidated 0, new 1.

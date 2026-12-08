@@ -9,6 +9,10 @@ band. Output of a source-first audit of `/workspace/farmer-bench`; nothing outsi
 
 **Partially functional.**
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (enhancement pass).
+Enhancement pass: re-verified against current source. 2 findings confirmed, 1 corrected (SP-03, citations
+only, severity unchanged), 0 invalidated, 0 new. Runtime not re-probed.
+
 - **Technical result:** The specialty is defined with the published floor and gates real stock
   work: health-sensitive care tasks, mutating `manage_herd_work` sessions, and herd-health
   diagnostics. BCS history, FEC/drench, foot trim, quarantine, movement certificates, deadstock

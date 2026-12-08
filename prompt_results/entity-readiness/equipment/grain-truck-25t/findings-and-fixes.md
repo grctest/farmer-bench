@@ -16,10 +16,12 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: in `roadHaulBurnL`, multiply by a round-trip factor (2) or charge the return leg when the order completes at the farm.
 - **Positive regression scenario**: a single-load elevator haul burns ~2x one-way x 0.35 L.
 - **Negative regression scenario**: a `transport_machine` move that is genuinely one-way is unchanged.
+- **Re-verified**: `roadHaulBurnL` still charges `chargedRoadKm(order) * rate * loads` and the destination table is explicitly one-way (`task-assignments.ts:282-296`, comment "one-way distances"); `chargedRoadKm` is progressed one-way distance (`machinery-system.ts:837-846`) (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written. The round-trip factor should apply only to elevator/buyer hauls, not to genuine one-way `transport_machine` moves.
 
 ---
 
-## T25-F02 - Payload/GVW/axle math uses a 56 lb/bu default for every crop
+## T25-F02 (Medium, scope corrected) - Payload/GVW/axle math uses a 56 lb/bu default for every crop
 
 - **Severity**: Medium
 - **Location**: `src/farmbench/engine/crop-haul.ts:405-416`.
@@ -29,6 +31,19 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: read the crop's test weight (e.g. `publishedTestWeightBandForCrop`/`BUSHEL_WEIGHT_POUNDS`) from the lot instead of the 56 default.
 - **Positive regression scenario**: a wheat load over the axle limit at 60 lb/bu is refused.
 - **Negative regression scenario**: a corn load at 56 lb/bu behaves as today.
+- **Re-verified / scope corrected (enhancement pass)**: the same fixed default is also used by
+  the activation-time axle pre-check (`registry-work-order-activation.ts:590-594`), the
+  scheduler's gross-weight math (`scheduler/index.ts:452`), the active-haul observation
+  (`observe-views.ts:3006`) and the load-count helper `truckLoadsForBushels`
+  (`elevator.ts:94-102`, which also hardcodes the 25-short-ton payload). `publishedTestWeightBandForCrop`
+  exists (`crop-quality.ts:2612`) but is not consumed by any of these payload paths.
+- **Improved fix**: thread one persisted `bushelWeightLb` (lot test weight, defaulting to the
+  catalog value) through `haulLoadGate`, the activation axle check and `truckLoadsForBushels`,
+  and pass the bound machine's catalog `payload_tons` to the load-count helper instead of the
+  global 25-ton constant.
+- **Additional regression scenarios**: a soybean load at 60 lb/bu gets one more truckload than
+  the same bushels of corn; a smaller haul machine produces more loads (and therefore more
+  distance fuel) than the 25-ton truck.
 
 ---
 
@@ -42,6 +57,8 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: delete `elevatorQueueWaitMinutes` or route it to `elevatorQueueWaitHours`.
 - **Positive regression scenario**: the live queue wait at the elevator is unchanged after deletion.
 - **Negative regression scenario**: no remaining reference to the removed helper.
+- **Re-verified**: `elevatorQueueWaitMinutes` (`storage-logistics.ts:745-751`) still has no caller; the live path is `elevatorQueueCost`/`elevatorQueueWaitHours` (`elevator.ts:173`, `:561`) consumed by `registry/logistics.ts:1069`, `markets-tool-sell-spot.ts:698-699` (source-verified).
+- **Fix assessment (enhancement pass)**: Valid as written.
 
 ---
 
@@ -55,6 +72,10 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: update the prompt text to `COLD_WEAR_MULTIPLIER` or change the constant.
 - **Positive regression scenario**: a freezing haul reports multiplier 4.
 - **Negative regression scenario**: a warm haul reports 0.5.
+- **Re-verified**: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:181`), applied at
+  `machinery-system.ts:449-451` (source-verified). Shared fleet-wide with the grain-header
+  report's GH-05: one constant fix resolves both, so no per-entity change.
+- **Fix assessment (enhancement pass)**: Valid as written; prefer correcting the prose.
 
 ---
 
@@ -68,6 +89,10 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - **Exact fix**: clamp `coldExposureCount` at 6, or update the prompt.
 - **Positive regression scenario**: the seventh freezing night charges nothing.
 - **Negative regression scenario**: the first six charge as today.
+- **Re-verified**: the attenuation `max(0.1, 1/(1 + exposureCount*0.25))` with no six-night cap
+  is unchanged (`machinery-system.ts:2574-2593`) (source-verified). Shared fleet-wide with the
+  grain-header report's GH-06.
+- **Fix assessment (enhancement pass)**: Valid as written; one shared fix covers both entities.
 
 ## Prior-audit items re-checked
 
@@ -75,3 +100,16 @@ No Critical or High finding was established from source. Two Medium and three Lo
 - config-obs: **Resolved** - status publishes `configure`/`installedOptions` (`registry/machinery.ts:784-785`).
 - odom-drift: **Resolved** - `applyMachineOdometer` runs every tick (`machinery-system.ts:674`).
 - dist-fuel and payload-weight: **Still open** (T25-F01, T25-F02).
+
+## Enhancement pass summary
+
+- T25-F01: Confirmed (Medium).
+- T25-F02: Corrected (Medium retained; scope extended to four more 56 lb/bu sites and the fixed
+  load-count payload).
+- T25-F03: Confirmed (Low).
+- T25-F04: Confirmed (Low; shared with GH-05).
+- T25-F05: Confirmed (Low; shared with GH-06).
+- Counts: confirmed 4 / corrected 1 / invalidated 0 / new 0.
+- Rejected candidate (not a finding): `haulLoadGate` returns OK without an equipment catalog,
+  but `lat.md/crop-operations.md` (line 33) documents that no-op as intentional legacy
+  behaviour, so it was not added as a defect.

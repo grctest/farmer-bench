@@ -7,7 +7,9 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional (unchanged by the enhancement pass).**
+
+Enhancement pass: 24 findings across the report re-verified (24 confirmed / 0 corrected / 0 invalidated / 0 new). The Critical cluster (WW-C01 zoned vernalization bypass, WW-C02 zoned harvest settlement bypass, WW-01 year-offset horizon) and the High cluster (WW-H01 insurance, WW-H02 zone invisibility, WW-H04 straw, WW-H05 zoned window, WW-H06 zoned coverage) all reproduce against current source. Details in `findings-and-fixes.md` (Enhancement pass summary) and `verification.md`.
 
 - **Technical support: Partially functional.** The catalog identity, the whole-field phenology (vernalization scaling + flowering gate), harvest settlement (moisture, sprout, Fusarium, combine loss, straw lot, nutrient export) and the storage subsystem are substantial and live. But the shipped opening field always carries zones, and the zoned plant/advance/harvest path bypasses vernalization, photoperiod, stress channels, the harvest date window, final-planting coverage and the winter-wheat quality/risk settlement (`WW-C01`, `WW-C02`). The cross-year harvest is also outside the default 365-day horizon and needs a 730-day run (`WW-01`).
 - **Economic result: Not established.** No runtime probe was performed, so no profitability claim is made. Source-derived: with the default 365-day season (`src/farmbench/season/manager.ts:9`) an autumn-planted winter wheat incurs costs in year one and can only realize revenue at absolute days 492-507 in year two - structurally cost-only within that horizon. At the catalog ceiling the gross grain value would be `80 bu/ac x 600c/bu x 40 ac = $19,200` (arithmetic only, not a forecast). Winter wheat cannot be insured, has no straw outlet, and its seed SKU is a provisional 1-cent-per-seed floor.

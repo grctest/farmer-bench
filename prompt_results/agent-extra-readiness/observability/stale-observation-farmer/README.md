@@ -8,7 +8,11 @@ Lens: can an AI agent distinguish a fresh reading from a stale one before acting
 
 ## Overall verdict
 
-**Partially functional.** The freshness primitives are live and correct at their boundaries: `infoNotExpired` is inclusive and has many live callers, `offsetInfoDays` has a live caller, `imageryAlerts` fires *before* as well as after expiry and names `order_imagery`, and `sensorNoiseMultiplier` reaches installed sensors (including imagery confidence). The loop is not fully functional because retained imagery orders are never pruned, so once twelve orders exist a stale reading can no longer be refreshed even though the alert keeps telling the agent to order.
+**Partially functional -> Partially functional (unchanged).** The freshness primitives are live and correct at their boundaries: `infoNotExpired` is inclusive and has many live callers, `offsetInfoDays` has a live caller, `imageryAlerts` fires *before* as well as after expiry and names `order_imagery`, and `sensorNoiseMultiplier` reaches installed sensors (including imagery confidence). The loop is not fully functional because retained imagery orders are never pruned, so once twelve orders exist a stale reading can no longer be refreshed even though the alert keeps telling the agent to order. The enhancement pass adds three surface defects: year-end orders are rejected by an invariant that compares day-of-year across a year wrap, the apply tool discards the engine's enabling-tool data, and the status `stale` count includes not-yet-stale readings.
+
+## Enhancement pass
+
+Re-verified against current `src/farmbench` (source-verified only; runtime not re-probed). Counts: **3 confirmed / 1 corrected / 0 invalidated / 3 new**. Findings: [findings-and-fixes.md](findings-and-fixes.md#enhancement-pass-summary). The verdict is unchanged because the refresh dead-end (F-09-01) still stands; F-09-02 was downgraded to Low and NEW-01/02/03 were added.
 
 Technical result: staleness is detectable and dated, but the refresh path can dead-end.
 Economic result: not measured here (no live season run); the mechanic is not purely cosmetic because prescriptions consume fresh readings.

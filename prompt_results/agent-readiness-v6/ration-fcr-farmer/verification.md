@@ -50,3 +50,42 @@ dispatcher probe (none authorized).
 
 Source arithmetic can prove a defect (e.g. the double-debit loop) but cannot prove a dispatcher
 path succeeds. No horizon impossibility was found.
+
+## Enhancement pass
+
+**Re-verified (source-verified):**
+
+- RF-49-A: `abrupt = rationChanged && transitionDays < 7` (`registry-livestock.ts:682`), the stamp
+  at `:961-966`, and the flat seven-day window in `rationSwitchPenalty`
+  (`livestock-ration.ts:460-472`) consumed at `livestock-husbandry.ts:365-380`.
+- RF-49-B: `components` built from the carrier lot plus caller list (`registry-livestock.ts:587`),
+  `persistedMix` used only for scoring (`:594-600`), and the debit loop (`:823-869`).
+- RF-49-C: `FEED_COMPOSITION_CATALOG` still has only `mineral-mix` and `sheep-mineral`
+  (`livestock-ration.ts:346-365`), read by `feedHazardFromCatalog` (`:367-382`).
+- RF-49-D: corrected - `phaseGainFactor` and `expectedFeedPhase` are returned at
+  `registry-livestock.ts:1072-1074`; the full-reserve credit is deliberate (`:816-818`).
+- RF-49-E: `mix_tmr` entry at `inputs.ts:606` has no `available` predicate; `herdId` is used only
+  for the dairy top-dress (`:1131-1155`).
+- NEW-01: `rationChanged` compares the carrier label against the persisted ingredient list
+  (`registry-livestock.ts:664-674`, `:948-966`).
+- NEW-02: grain inclusion is label-based (`registry-livestock.ts:796-808`) although the TMR lot
+  persists `grainSharePct` (`inputs.ts:1109`, `:1113`); `sortingWastePct` caps at 0.25
+  (`livestock-ration.ts:775-781`).
+
+**Stale references corrected (report-level, not source defects):** the sale-gate caller list in
+stage 6 now resolves to `registry-livestock-sales.ts:363`, `:1257`; `registry-livestock.ts:2599`;
+`animal-care.ts:1293`; `markets.ts:1419`; `registry-livestock-depth.ts:283`, `:517`. The cited
+`:833`, `:1609`, `animal-care.ts:2306`, `foundation.ts:365` and `w3-read-tools.ts:428` no longer
+contain `livestockSaleGate`.
+
+**What could not be re-verified:** the 365-day feed-efficiency economics, actual gain/mortality,
+and dispatcher acceptance of every alias - runtime was not re-probed (no probe authorized).
+
+**Queries used:** `grep` for `rationSwitchPenalty|transitionDays|abrupt`,
+`FEED_COMPOSITION_CATALOG|feedHazardFromCatalog|assessFeedHazard`, `phaseGainFactor|gainCreditedKg`,
+`mix_tmr|tmrMix|tmr-ration`, `lastChangeOrdinal`, `livestockSaleGate`, `herdDiscipline|advanceHerdForTick`,
+`grainSharePct`, `components` in `inputs.ts`; direct reads of `livestock-ration.ts:330-509`,
+`registry-livestock.ts:540-1099`, `inputs.ts:598-657`, `:1000-1191`, `livestock-husbandry.ts:340-419`.
+
+**Evidence classes:** source-verified for all original findings and both new findings;
+committed-artifact only for economic framing; runtime-probed: none; historical: none newly relied on.

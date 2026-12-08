@@ -38,3 +38,30 @@ running tests or the lat CLI).
 All claims are source-verified with file:line. Source arithmetic bounds the load dynamics
 (+0.05/graze day, ×0.95/rest day) and the consequence sign; it cannot prove a dispatcher
 path succeeds. No committed-artifact, runtime-probed or historical evidence was used.
+
+## Enhancement pass (enh-006)
+
+Re-derived every original finding against current source; nothing was taken from the original
+report on trust.
+
+- Re-verified: `grazing.ts:243-308` (graze gain), `:322-368` (rest decay), `:379-440` (Night
+  clock), `livestock.ts:428-437` (Night caller and occupancy set), `livestock-husbandry.ts:1000-1033`
+  (load reader), `livestock-tick.ts:840,862-945` (priced consequence), `observe-views.ts:661-687,749`
+  (readout), `registry-livestock-parasites.ts:103-182` and `herd-work.ts:443-557` (both drench
+  routes), `housing.ts:123-157,629-700,756-868` (rotate/graze/grazing rest).
+- Newly checked: `intercropping.ts:220-429` (cover-graze paddock load and the `restPaddockGrowth`
+  caller), `livestock-husbandry.ts:1049-1065` (`TREATMENT_PRODUCT_RULES`), `herd-work.ts:465-473`
+  (species/label checks).
+- Not re-verified: no seed-42 365-day run, no tool dispatch, no measure of the realised profit
+  delta - runtime not re-probed (the fixed setup would be seed 42, current ruleset, "standard
+  diversified farm", 365 days).
+- Queries used (grep scoped to `src/farmbench`, include `*.ts`): `PARASITE_GAIN_PER_GRAZE_DAY|
+  PARASITE_DECAY_PER_REST_DAY|PARASITE_CLEAN_FLOOR|PARASITE_CONSEQUENCE_MORTALITY_SHARE|
+  REALIZED_LOSS_DAILY_VALUE_SHARE|PADDOCK_REST_DAYS_REQUIRED`; `advancePaddocksNight|
+  restPaddockGrowth|parasiteLoadForHerd|paddockCleanReadout|runDrenchDecision|drenchEfficacy`;
+  `paddockId`; `TREATMENT_PRODUCT_RULES`; `handleParasiteActions`; `parasiteLoad` in
+  `intercropping.ts`. Docs read: `lat.md/livestock-systems.md`, `lat.md/environmental-systems.md`,
+  `lat.md/weather.md`, and `prompts/environmental-prompts/76-graze-rest-parasite-load-farmer.md`.
+- Evidence-class summary of the enhancement: all re-derivations are source-verified (file:line);
+  no committed-artifact, runtime-probed or historical evidence was added. The 0.95^n arithmetic
+  (`n≈90` to the floor, 0.95^21 ≈ 0.34) was re-checked and is unchanged.

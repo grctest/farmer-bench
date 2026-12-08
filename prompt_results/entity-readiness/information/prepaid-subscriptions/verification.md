@@ -51,3 +51,30 @@ info-economy.ts, info-state.ts and info-network.ts.
 | committed-artifact | none relied on |
 | runtime-probed | none |
 | historical | prompt caveat that no matching readiness audit exists; `pruneExpiredSubscriptions` has no separate live caller (it has one, info-economy.ts:480) |
+
+## Enhancement pass
+
+Re-verified in current source (runtime not re-probed; seed 42, current ruleset, "standard
+diversified farm", 365 days):
+
+- `SUBSCRIPTION_CATALOG` (info-subscriptions.ts:32-85): four feeds, `durationDays: 365` at
+  :39/:52/:65/:78, `advisory_desk` covers `farm_lender` + `equipment_dealer` at :80.
+- `createActiveSubscription` :103-120; `activeSubscriptions` :123-136; `pruneExpiredSubscriptions`
+  :138-143; `hasActiveSubscription` :146-154; `subscriptionNoiseMultiplier` :158-169;
+  `advisedVisitCostCents` :172-182; `advisedLagDays` :190-204; `scoutingSubscriptionMultiplier`
+  :207-222; `coveredNoiseMultiplier` :229-245; `adviceSubscriptionMultiplier` :252-287.
+- `subscribe` info-economy.ts:451-546; `get_subscriptions` :550-587 (active only, no expired list).
+- `get_advice` expired-id block info-advice.ts:407-430; `subscriptionWaiver` :736.
+- `infoNotExpired`/`addInfoDays` info-state.ts:307-332.
+- `PUBLISHED_ADVICE_SOURCES` info-network.ts:54-135 (zero-cost sources: neighbour_coffee,
+  extension_bulletin, farm_lender, equipment_dealer).
+
+Could not be re-verified: any dispatcher runtime behaviour, actual lagged delivery, and the
+season economics (no harness run authorised).
+
+Queries used: `grep` for `info\.subscriptions|\.subscriptions\b`, `MAX_SUBSCRIPTIONS`,
+`conditionPct`, and direct `read` of info-subscriptions.ts, info-economy.ts (440-609),
+info-advice.ts (400-459, 720-799), info-state.ts (300-344), info-network.ts (40-139).
+
+Evidence-class summary: 7 findings source-verified (5 confirmed, 2 corrected); 0
+committed-artifact; 0 runtime-probed; 0 new.

@@ -11,7 +11,7 @@
 | Exposed | Pass | source-verified |
 | Reachable | Pass | source-verified |
 | Executed | Pass | source-verified |
-| Effective | Partial (N-A cold soak) | source-verified |
+| Effective | Partial (cold soak applies via water-freeze risk; cold start N-A) | source-verified |
 | Observable & recoverable | Pass | source-verified |
 | Settled & durable | Pass | source-verified |
 | Repeatable & economical | Pass | source-verified |
@@ -25,14 +25,15 @@
 | Laid-up blocks activation, `unlay_machine` reverses | `registry-work-order-activation.ts:1351-1360` | source-verified | true |
 | Exposure 8%/night cap | `engine/machinery.ts:1525-1540` | source-verified | true |
 | No hard 6-night cap | `engine/machinery-system.ts:2578-2586` | source-verified | discrepancy |
-| Tankless implement exempt | `engine/machinery-system.ts:2555-2560` | source-verified | N-A |
-| Cold-start risk 0.25 | `engine/machinery.ts:1491-1500` | source-verified | true |
+| Tankless implement NOT exempt when `winterExposureEligible` is true (it is set at `scenario.ts:600` / `machinery.ts:1158`); cold soak then uses `sprayerWaterFreezeRisk` | `engine/machinery-system.ts:2555-2573` | source-verified | Gap (RL-02 corrected) |
+| Cold-start risk 0.25 | `engine/machinery.ts:1491-1500` | source-verified | true (inapplicable: no fuel tank) |
 
 ## Trace
 
-`lay_up_machine` -> shed check -> 8,500¢ -> `laidUp`/`layUpYearIndex` -> activation blocked -> `unlay_machine` -> Night auto lay-up in freezing season -> cold exposure skips tankless implements.
+`lay_up_machine` -> shed check -> 8,500¢ -> `laidUp`/`layUpYearIndex` -> activation blocked -> `unlay_machine` -> Night auto lay-up in freezing season -> cold exposure (water-freeze branch for tankless implements).
 
 ## Specifics and gaps
 
-- Cold soak applies to the tractor, not the roller (RL-02).
+- Cold soak applies to the roller too through the tankless water-freeze branch (RL-02 corrected); only cold start is N-A because there is no fuel tank.
 - The six-night cap is not a hard cap (RL-03).
+- The Night pass lays up and charges idle machines automatically, without a `lay_up_machine` request (NEW-01).

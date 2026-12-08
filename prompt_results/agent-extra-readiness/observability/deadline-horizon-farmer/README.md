@@ -8,7 +8,9 @@ Audit of the narrow slice: **payables, named contract dates and the RMA cutoff e
 
 ## Overall verdict
 
-**Partially functional.** The deadline horizons are live, merged and observable: the short payable window (~3 days) and the long named-deadline window (~60 days) are both assembled into `Observation.deadlines`, and lease notices, lease renewals and the four RMA cutoffs are included in the 60-day set. Two source-verified defects remain (year-wrap in the obligation deadline entry; an unconditional dec10 fallback), plus a prompt-level cap that can hide long-horizon deadlines from the model.
+**Partially functional.** Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged). The deadline horizons are live, merged and observable: the short payable window (~3 days) and the long named-deadline window (~60 days) are both assembled into `Observation.deadlines`, and lease notices, lease renewals and the four RMA cutoffs are included in the 60-day set. Two source-verified defects remain (year-wrap in the obligation deadline entry; an unconditional dec10 fallback), plus a prompt-level cap that can hide long-horizon deadlines from the model.
+
+Enhancement pass: confirmed 2, corrected 2, invalidated 0, new 1. F05-1 was re-graded Medium -> Low (the `FarmCore.obligations` array has no writer in current source; the cited creation path is a different array), F05-2's scope was corrected (the fallback is out-of-window year-round), F05-3/F05-4 are confirmed, and NEW-01 records named deadlines without an enabling tool. No verdict change; runtime not re-probed.
 
 ## Technical vs economic result
 

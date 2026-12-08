@@ -51,3 +51,20 @@
 | 3 Stress | source-verified |
 | 4 Refill | source-verified |
 | 5 Profit | not verifiable; no runtime probe |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe, no bash):
+
+- `consumeColonyWater`, `colonyWaterObservation`, `COLONY_WATER_*`, `DROUGHT_DEARTH_SEVERITY`, `WATER_HAUL_CENTS_PER_L` - `src/farmbench/engine/bees.ts:72-154`.
+- Water/dearth post-pass and `updateColony` recovery - `src/farmbench/engine/bees.ts:418-447`, `:1166-1258`.
+- Apiary tick persistence of the reduced reserve - `src/farmbench/engine/bees.ts:1209-1211`.
+- Water alert and observation publication - `bees.ts:865-874`; `observe-views.ts:2729`; `tools/registry/foundation.ts:780`, `:821-822`.
+- Chore gate and labour accounting - `labor-system.ts:168-192`; `registry-livestock-bees-actions.ts:65-89`, `:433-521`; `registry-livestock-bees.ts:45-56`, `:63-105`.
+- Dearth grace/health constants - `apiary-gates.ts:24-31`; `forageIndex` - `apiary-quality.ts:398-448`.
+
+Could not be verified: the hot-dry versus watered honey/health delta (needs a seeded dispatcher run; runtime not re-probed).
+
+Queries used (grep tool): `consumeColonyWater|COLONY_WATER|...`; `beeChoreWorkerAvailable|beeChoreBlocked|withApiaryChoreCount|BEE_CHORE_HOURS`; `PHASES_PER_DAY` scoped to `src/farmbench/core`.
+
+Evidence-class summary: 5 source-verified findings (4 confirmed + 1 new); 0 committed-artifact; 0 runtime-probed; 0 historical.

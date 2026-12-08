@@ -4,7 +4,7 @@ Entity: the `domestic_well` water source (well, 150 LPM, 25 ML/yr, 92% reliabili
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (Original verdict -> enhanced verdict: **Partially functional -> Partially functional**.)
 
 - **Technical support: Partially functional.** The catalog row, acquisition, capacity/drought math, feasibility gates, volume/energy/stage-weight settlement, burst/winterisation hazards, drainage interaction and Night posting are implemented and wired. Three material gaps remain: a free legacy default right/well on `irrigation_pivot`/`home_yard` parcels that bypasses acquisition, a same-year allocation reset on re-purchase, and a status-vs-settlement energy-cost mismatch.
 - **Economic result: Not verifiable (source-only).** Deterministic cash costs are computable (see below); the yield gain that would make the well profitable cannot be established without a runtime probe (not authorized here).
@@ -40,3 +40,11 @@ The purchase cost dominates energy; profitability hinges on yield gained, which 
 ## Finding counts
 
 High 2 · Medium 3 · Low 4 (see findings-and-fixes.md).
+
+## Enhancement pass
+
+All 9 findings re-derived at their cited symbols: 9 confirmed, 0 corrected in substance
+(DW-02's "mint" wording and DW-05's caller-override detail were clarified), 0 invalidated,
+0 new. Counts: confirmed/corrected/invalidated/new = 9/0/0/0. Runtime not re-probed.
+The right residual above is pre-haircut: scored NAV applies `waterRights: 0.7`
+(`scoring.ts:812`), so 400¢ books as 280¢.

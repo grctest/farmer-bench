@@ -26,7 +26,7 @@ authority", `src/farmbench/catalog/data/events/events.json`). When `wildfire_smo
 taint (`src/farmbench/engine/bees.ts:1041`). If the work-window seam is absent, the apiary falls
 back to `isEventActive(..., 'wildfire_smoke') ? 80 : 0` (`:1043`), but the observation/quality
 readouts do not perform that event fallback, so the orientation view can miss active smoke when
-the seam is disabled (F40-6).
+the seam is disabled (F40-5).
 
 ## Stage gates
 

@@ -8,6 +8,8 @@ Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diver
 
 **Partially functional.** The batch lifecycle (raise -> consume -> work order -> settlement) is exposed, reachable, executed, and observable. Two gaps remain in the effective/economical gates: a persisted-zero establishment bonus silently discards the transplant leg on a field that has already grown a crop, and weather "survival" is capped at a 10% haircut with no mortality path.
 
+Enhancement pass (source re-verification): original verdict -> enhanced verdict: **Partially functional -> Partially functional (unchanged)**. Counts: confirmed 4, corrected 0, invalidated 0, new 1 (NEW-01, Medium: zoned-field transplant bonus applied at 1/100 strength). See [findings-and-fixes.md](findings-and-fixes.md).
+
 ## Technical vs economic result
 
 - Technical: the loop is wired end to end (`raise_transplants` -> `plant_transplants` -> `createPlantingWorkOrder` -> `useTransplantBatch` -> settlement / zone commit). No harness-fault or money-mint path was found by source reading.

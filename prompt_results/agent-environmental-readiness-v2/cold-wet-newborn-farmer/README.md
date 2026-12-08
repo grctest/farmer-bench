@@ -20,6 +20,12 @@ Audit of whether cold, wet weather and neonatal protection (bedding, brooders, c
 | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with file/symbol fixes |
 | [verification.md](verification.md) | Verification record and residual uncertainty |
 
+## Enhancement pass
+
+Verdict: Partially ready -> Partially ready (unchanged after re-verification).
+Counts: confirmed 5, corrected 1 (M2 citations), invalidated 0, new 2 (NEW-01 Medium brooder loss double-charged; NEW-02 Low never-bedded herd skips winter shortfall).
+Runtime was not re-probed.
+
 ## Primary evidence
 
 - Docs: `lat.md/livestock.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/environmental-systems.md`, `lat.md/weather.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`.

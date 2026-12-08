@@ -12,6 +12,14 @@ claims). **Runtime not re-probed.**
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional**.
+
+Enhancement pass: 3 findings re-derived - 2 confirmed, 0 corrected, 1
+invalidated (FB-EQ02-01: the contamination reader and exit gate now exist), 1
+new (NEW-01: no producer stamps `SeedLotState.contamination` and the exit gate
+has no outlet caller). Runtime was not re-probed.
+
 Technical support: planting is reachable and stateful. Planter calibration
 overdue drives a 12% population error notice and an uneven-emergence penalty
 (`planterSeedErrorPct`, `unevenEmergencePenaltyPct`), the planter enters the same
@@ -21,11 +29,12 @@ stand failure, crusting emergence loss and replant triggers all exist as named
 functions.
 
 Economic result: the contamination consequence advertised by the prompt and by
-`lat.md/machinery-labor.md` is **not implemented as a live loop**. The cited
-`seedLotExitGate` and `seedLotContaminationShare` symbols do not exist in current
-source, and `SeedLotContaminationState` in `foundation-seams.ts` has no consumer
-outside its own file. Seed contamination therefore cannot debit establishment the
-way the docs say.
+`lat.md/machinery-labor.md` is only half live. `seedLotContaminationShare` now
+feeds `seedLotEstablishmentFactor` at planting (`crop-completion.ts:256`, callers
+`:852` and `crop-zone-commit.ts:267`), and `seedLotExitGate` exists
+(`crop-completion.ts:305`), but no game path ever stamps
+`SeedLotState.contamination` and the exit gate has no outlet caller (NEW-01).
+Seed contamination therefore still cannot arise end-to-end.
 
 ## Files
 

@@ -32,6 +32,15 @@ Source-first. Traced `build_digester`, `settle_biogas_revenue`, `apply_digestate
 | Caller-supplied kWh/price | Resolved | Confirmed for export: ignored args echoed, quote reads state. |
 | Unregistered codes / missing status fields / once-per-year guard | Resolved | Confirmed: codes registered; status fields present; `ALREADY_SETTLED` guard at 1107-1109. |
 
+## Enhancement pass
+
+Re-verification against the current tree, source-only.
+
+- **Re-verified:** BG-01 (`digesterNavDeltaCents` 927-933 vs `computeNav` in `scoring.ts:777-783,584-590,1274-1304`), BG-02 (sole caller `diversification.ts:358`), BG-03 (`diversification.ts:372-376`), BG-04 (`observe-views.ts:1268`), BG-05 (`diversified-enterprises.ts:973,1110`), BG-06 (`:986` before `:997-1000`), plus the new retirement-payable finding (`diversification.ts:773-865`).
+- **Could not be re-verified:** any runtime behaviour (cash, NAV, settlement, digestate application) - no run was executed. Fixed setup if authorised: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+- **Queries used:** greps for `digesterNavDeltaCents|DIGESTER_CAPITAL_CENTS|DIGESTER_ANNUAL_REVENUE_CENTS|DIVERSIFIED_RESALE_SHARE|DIVERSIFIED_DECOMMISSION_SHARE`, `digesterNavDeltaCents|settleBiogasRevenue|buildDigester`, `decommission`, `retire|dispose|demolish`; reads of `diversified-enterprises.ts:920-1327`, `tools/registry/diversification.ts:320-878`, `scoring.ts:560-810,1240-1360`.
+- **Evidence-class summary:** source-verified for every confirmed finding and the new one; committed-artifact for test contents; no runtime-probed claim. No severity changed; the new finding is Medium.
+
 ## Claims not verified
 
 - Seeded digester revenue, NAV trajectory, digestate application outcome. Not run.

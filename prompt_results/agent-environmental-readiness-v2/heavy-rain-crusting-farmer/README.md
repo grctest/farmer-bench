@@ -6,7 +6,16 @@ Grounding docs: [[crops#Planting timing and weather losses]], [[weather#Daily we
 
 ## Verdict
 
-**Partially ready.** The crust mechanic is live and consequential to stand/yield, and the replant path (advice tool, alerts, incident playbook, planting `replant` flag) is reachable. But the persona's committed counterfactual lens does not exercise crusting at all, and the paired rain-crusting lens patches a rain field the crust path never reads. Profit attribution for this persona therefore does not measure the crust edge.
+**Partially ready -> Partially ready (unchanged).** The crust mechanic is live and consequential to stand/yield, and the replant path (advice tool, alerts, incident playbook, planting `replant` flag) is reachable. But the persona's committed counterfactual lens does not exercise crusting at all, and the paired rain-crusting lens patches a rain field the crust path never reads. Profit attribution for this persona therefore does not measure the crust edge.
+
+## Enhancement pass
+
+Re-verified against current source: 5 confirmed, 1 corrected (F-6 is a latent
+alias with no callers), 1 invalidated (F-5: the crust-reduced emerged population
+does not feed the yield population factor), 2 new (NEW-01: crust-driven
+population changes never reach yield settlement; NEW-02: a feasibility-blind
+replant flag overrides the feasible answer). Verdict unchanged: F-1 and F-2 still
+block a crust-attributable profit lens.
 
 ## Findings by severity
 

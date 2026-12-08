@@ -38,3 +38,9 @@ surface?
 
 seed 1 (prompt example), current ruleset, "standard diversified farm", 365
 days. Runtime **not re-probed**; all claims source-verified with grep/read.
+
+## Enhancement pass
+
+Verdict: Partially functional -> Partially functional (unchanged after re-verification).
+Counts: confirmed 6, corrected 1 (F20-4), invalidated 0, new 1 (NEW-01 Medium: re-arming overwrites the active campaign and charges a second retainer).
+The status tool is now `get_disaster_campaign` (the report's `get_compound_disaster_status` name was stale).

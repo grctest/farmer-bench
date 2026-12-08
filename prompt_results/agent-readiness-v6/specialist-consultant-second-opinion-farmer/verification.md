@@ -27,3 +27,24 @@ Source-verified: 3 findings (2 Medium, 1 Low). No runtime-probed claims.
 ## Verdict
 
 Partially functional - advice is buyable, bounded and gated into real sale/payroll outcomes; second-opinion reconciliation is not reachable and the contract gate is unscoped.
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe; `bun test`, harness, model provider and lat CLI were not run):
+
+- F111-01: **confirmed**. `resolveSecondOpinion` two-reply branch `consultation.ts:1031-1069`,
+  eligibility gate `:1019-1028`; registry caller omits `secondId`
+  (`tools/registry/consultation.ts:279-284`).
+- F111-02: **confirmed**. `contractReviewFor` `consultation.ts:1250-1276` has no
+  contract/channel/lot scope; `contractReviewBlock` `:1284-1306` is called from
+  `markets.ts:168,706,940` and `market-channels.ts:448`; `STALE_ADVICE_DAYS = 90` (`:105`).
+- F111-03: **confirmed**. `unionRepLabourBlock` returns `null` for absent advice
+  (`consultation.ts:1228-1229`); stale/low-confidence replies do block (`:1230-1245`).
+
+Grep/read queries used in this pass: `resolveSecondOpinion|contractReviewFor|contractReviewBlock|
+unionRepLabourBlock` over `src/farmbench`; `contractReviewBlock|unionRepLabourBlock` callers;
+`consultationIsFresh|STALE_ADVICE_DAYS|expiresDay` within `engine/consultation.ts`; direct reads
+of `engine/consultation.ts:990-1109`, `:1120-1324` and `tools/registry/consultation.ts:245-324`.
+
+Could not re-verify: seeded confidence draws and a 365-day consultation season (need a runtime
+probe). Evidence classes: all enhancement claims are **source-verified**.

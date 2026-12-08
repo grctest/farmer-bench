@@ -9,7 +9,7 @@ it into cash at Night?
 | --- | --- | --- |
 | Deferred sale posts to receivables | Yes | `marketing-contracts.ts:1233` (`deferred_pay ? 'receivables' : 'cash'`), `1424-1432` |
 | Negative revenue cannot hit receivables | Yes | `markets.ts:955` refuses `settlementAccount === 'receivables' && revenueCents < 0` |
-| Receivable settles to cash | Yes | `marketing-contracts.ts:825-888` (debit receivables, credit cash) |
+| Receivable settles to cash | Yes | `marketing-contracts.ts:825-888` (debit cash, credit receivables; a buyer-default haircut is debited to marketing) |
 | Night transfer posts receivables | Yes | `finance/transfers-night.ts:256` |
 | Cash untouched at posting | Yes | posting only names `receivables` + income/equity legs; cash mirror unchanged |
 | Receivables reconciled to contracts by hub | **No** | `assertLedger` `invariants.ts:1129-1167` checks cash and term loans only |

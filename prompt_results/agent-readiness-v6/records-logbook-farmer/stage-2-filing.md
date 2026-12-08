@@ -36,3 +36,8 @@ retention, duplicate handling, and whether an entry is treated as agent-filed ev
 
 **Functional (source).** Entries are validated, identified, bounded, deduplicated by work order,
 and marked as agent-filed.
+
+Enhancement pass: the work-order binding checks existence and action only; the order's status and
+field are not validated (`operations-log.ts:209-223`), so an entry can be filed before the work is
+complete and later counts as its record. See NEW-01 in
+[findings-and-fixes.md](findings-and-fixes.md); the manual-entry assessment is unchanged.

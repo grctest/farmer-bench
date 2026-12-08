@@ -8,6 +8,10 @@ quality and yield through the public tool surface?
 
 **Partially functional.**
 
+Verdict after enhancement pass: Partially functional -> Partially functional
+(unchanged). Enhancement pass counts: 6 confirmed, 1 corrected, 0 invalidated,
+0 new. Runtime not re-probed.
+
 - **Technical result:** Humidity is a real, non-neutral seeded value
   (`src/farmbench/engine/weather.ts:467-498`, neutral fallback `:94`).
   Leaf-wetness hours are derived from rain, dew and humidity

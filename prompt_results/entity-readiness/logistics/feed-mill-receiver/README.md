@@ -19,6 +19,16 @@ horizon 365 days. Runtime behaviour is **not re-probed**.
   net-revenue ranking never routes to it, so "second truck goes to the non-full receiver" is only
   realised among the channels that do appear (spot elevator, co-op, food hub, CSA, etc.).
 
+## Enhancement pass
+
+Re-verified every finding against current `src/farmbench` (same fixed setup;
+runtime not re-probed): **5 confirmed / 0 corrected / 0 invalidated / 1 new**.
+L-03, L-02, L-01, L-04 and L-05 reproduce at their cited symbols. NEW-01
+records that competitor occupancy is a single global day pool
+(`competitorQueueBuForDay`, `logistics.ts:289-297`) subtracted from every
+receiver's booking gate, so per-buyer receiving independence is defeated one
+layer below ranking. Details in `findings-and-fixes.md`.
+
 ## Documents
 - [stage-01-03-receiving-identity-capacity.md](stage-01-03-receiving-identity-capacity.md) — stages 1–3
 - [stage-04-05-ranking-settlement.md](stage-04-05-ranking-settlement.md) — stages 4–5
@@ -26,4 +36,4 @@ horizon 365 days. Runtime behaviour is **not re-probed**.
 - [verification.md](verification.md)
 
 ## Finding counts
-Critical 0 · High 1 · Medium 1 · Low 3
+Critical 0 · High 1 · Medium 2 · Low 3

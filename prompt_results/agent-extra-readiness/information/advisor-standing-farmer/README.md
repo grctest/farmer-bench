@@ -27,3 +27,11 @@ Narrow lens: whether a published advisor standing band is a live trust signal th
 ## Stale assumption recorded
 
 The brief's suspected seam "`advisorAdvice` has no non-test caller" is no longer true: it is called at `src/farmbench/tools/registry/info-advice.ts:383`. The dead seam that *does* remain is the unused weight, not the function.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**
+(unchanged; all four findings re-verified, AS-1's proposed fix direction corrected, one new Low
+added: `advisorAdvice` accepts a caller-supplied standing band). Counts:
+**4 confirmed / 0 corrected / 0 invalidated / 1 new**. Runtime not re-probed; see
+`verification.md`.

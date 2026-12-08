@@ -2,7 +2,7 @@
 
 An agreed price is supposed to settle the crop sale once; a negotiated rent is supposed to bind the lease with notices and a unique id.
 
-Verdict: **Fully functional** (source-verified; runtime not re-probed).
+Verdict: **Partially functional** (original: Fully functional; enhancement pass NEW-01 - the agreed price is session-bound but the sold lot and quantity are caller-selected at `advanced-systems.ts:601-620`).
 
 ## Evidence matrix
 

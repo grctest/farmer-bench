@@ -32,6 +32,15 @@
 | Fatigue `5 × max(0, h−8)`, night −12 | Pass (exact) |
 | 14-day ramp 1.25×, vague 1.5× | Pass, but ramp is 14–16 days and only for skill<0.8 (FLD-01) |
 | `FIELD_WORK_MIN_SKILL = 0.5` at binding | Pass |
-| `soil_test` 1–3 day latency | Pass; pending result is field-scoped (FLD-02) |
-| Speciality gates | Only `stockperson` is a hard gate; others grade (by design) |
+| `soil_test` 1–3 day latency | Pass; pending result is field-scoped (see stage 9) |
+| Speciality gates | `stockperson` is always a hard gate; `spray` is hard-gated with its certs; other mapped specialties grade only (FLD-03, scope corrected) |
 | Runtime 365-day run | **Not re-probed** |
+
+## Enhancement pass
+
+- Verdict unchanged: Partially functional -> Partially functional (technical support); economic
+  result still not asserted from one seed.
+- FLD-01, FLD-02 and FLD-04 re-verified at their current source locations; FLD-03 corrected in
+  scope (spray is a second hard specialty gate when its certifications apply) with severity
+  unchanged at Low.
+- Counts: confirmed 3 · corrected 1 · invalidated 0 · new 0. Runtime not re-probed.

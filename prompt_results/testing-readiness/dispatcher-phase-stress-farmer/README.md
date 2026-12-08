@@ -18,6 +18,11 @@ observed.
   precedence.
 - Economic result: not applicable; this is tool plumbing, not farm economics.
 
+Enhancement pass: `Partially functional` -> `Partially functional` (unchanged).
+Counts: 2 confirmed, 1 corrected, 0 invalidated, 1 new. DPF-01's rationale was corrected
+(the doc does not promise a concrete phase); NEW-01 records that dry-run previews of
+mutating tools are rejected at Night.
+
 ## Documents
 
 | File | Area |

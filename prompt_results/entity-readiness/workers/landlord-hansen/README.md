@@ -6,10 +6,12 @@ Evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass).
 
 - **Technical support:** the named lessor is real, seeded in the reputation graph, resolved by `landlordReputationKey`, used by renewal, renegotiation, late-rent docking and NAV, and classified as a landlord counterparty. There is no single landlord-standing writer and no landlord-specific observation view.
 - **Economic result:** landlord standing moves rent terms, but from the opening score of 50 the documented "trusted tenant discount" (score ≥ 65) is effectively unreachable within a 365-day season while late rent can drop it fast.
+
+**Enhancement pass:** 3 confirmed / 1 corrected / 0 invalidated / 2 new. LH-04 was corrected (three direct standing writers, not five). NEW-01 (Medium) records that renewal standing is driven by `cashCents >= 0` rather than rent-payment conduct; NEW-02 (Low) records that CRP enrollment infers lessor consent from the lease and reports, but never applies, the standing delta.
 
 ## Stage documents
 
@@ -24,7 +26,7 @@ Evidence setup: seed 42, current ruleset, opening scenario "standard diversified
 
 ## Index
 
-- [findings-and-fixes.md](findings-and-fixes.md) — 1 Medium, 3 Low.
+- [findings-and-fixes.md](findings-and-fixes.md) — original 1 Medium, 3 Low; enhanced 2 Medium, 3 Low.
 - [verification.md](verification.md)
 
 ## Documents consulted

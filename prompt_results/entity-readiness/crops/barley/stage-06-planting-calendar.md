@@ -38,5 +38,5 @@
 
 ## Gaps
 
-- **B-05:** day-125 deadline not printed by `get_crop_guide`.
+- **[INVALIDATED] B-05:** the day-125 deadline **is** printed by `get_crop_guide` (`observability.ts:1787` publishes `finalPlantingDay` for every crop).
 - Replant rebinding is shared; not barley-probed.

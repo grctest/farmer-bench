@@ -41,3 +41,30 @@
 - committed-artifact: none relied upon.
 - runtime-probed: none.
 - historical: none relied upon.
+
+## Enhancement pass
+
+Re-verified against current source (no run, no dispatcher, no lat CLI):
+
+- NF-01 invalidated: `src/farmbench/catalog/data/competitors/competitors.json:5-17` defines
+  `npc-hansen` with exactly the documented attributes; `src/farmbench/engine/competitor-arena.ts:57-101`
+  materializes each competitor; `src/farmbench/engine/negotiation.ts:39` classifies `npc-` as
+  `npc_farm`. The committed test `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts:238`
+  asserts a default run contains it.
+- NF-02 corrected to Low: `COUNTERPARTY` still has no neighbour key
+  (`src/farmbench/engine/reputation.ts:18-42`), but `neighbour:<id>` records are seeded at opening
+  (`src/farmbench/engine/scenario.ts:806-810`) and resolved by `get_reputation`
+  (`src/farmbench/tools/registry/community.ts:421-447`).
+- NF-03 invalidated: `counterpartyKind` is exported at `src/farmbench/engine/negotiation.ts:31-66`.
+- NF-04 confirmed: `share_equipment` / `return_equipment` at `src/farmbench/tools/registry/community.ts:1137`, `:1267`.
+- NEW-01: `recordNeighbourComplaint` (`src/farmbench/engine/community.ts:625-642`) never mirrors
+  `neighbour:<id>`; additional callers in `bees.ts:1801-1811` and `livestock-husbandry.ts:1732-1736`.
+- NEW-02: `share_equipment` credits +5 standing at lend (`src/farmbench/tools/registry/community.ts:1240-1245`);
+  `return_equipment` (`:1322-1339`) has no standing or due-day check and no Night consumer exists for `communityEquipmentLoans`.
+
+Could not re-verify: runtime behaviour, elevator slot contention at runtime, second season, 365-day terminal state, relationship profitability. Runtime not re-probed.
+
+Queries used: grep `npc-hansen|npc_hansen`, `counterpartyKind`, `mirrorNeighbourStanding|recordCommunityReputation`,
+`recordNeighbourComplaint|recordComplaint(`, `communityEquipmentLoans`, `onLoanTo`; direct reads of the cited files.
+
+Evidence-class summary: source-verified for all material claims above; committed-artifact for the unit-test reference; runtime-probed 0; historical 0.

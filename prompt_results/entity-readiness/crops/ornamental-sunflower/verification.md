@@ -29,3 +29,17 @@ Source-first audit of the current TypeScript tree under `src/farmbench`, plus di
 
 ## Prior items checked
 - OS-02 absence premise: resolved (distinct id + catalog row). OS-04 cut counter: resolved in current source. OS-01 cooling: still open (OS-COOL-01). OS-03 dried-flower alias: recorded (OS-ALIAS-01).
+
+## Enhancement pass
+
+**Re-verified (source-verified, current tree):** OS-COOL-01 (`crop-completion.ts:1445-1478,1479-1550`; `crop-quality.ts:1253-1290`), OS-RAIN-01 (`crop-completion.ts:1441-1442`; `crop-quality.ts:872-884`), OS-INSURE-01 (`timing-curves.ts:956-971,1019-1028`), OS-OBS-01 (`observability.ts:685-701`; `flower-quality.ts:104-120`), OS-ALIAS-01 (`value-added-processing.ts:157-195,228-231`), OS-GUIDE-01 (`observability.ts:1780-1845`), OS-NAME-01 (`sunflower_flowers.json:3`), OS-OP-01 (`scheduler/work-orders.ts:93`; `scheduler/index.ts:258`), plus the live `fs25_boosted` pollination mapping (`bees.ts:608,646`).
+
+**Corrections:** OS-ECON-01 cooler operating ~$4,000/yr -> ~$6,242/yr (`1,710¢/day` at the published setpoints) and labour precision; OS-SCL-01 cited lines -> `observability.ts:658-667`, host map `crop-quality.ts:1629`.
+
+**New:** NEW-01..03 (shared root causes with CF-NEW-01..03).
+
+**Could not be re-verified:** bloom-cut feasibility, hive effect on realised grade, and full-year economics - no runtime, no dispatcher probe. Runtime not re-probed.
+
+**Queries used:** `grep cut_flowers`, `grep fs25_boosted|sunflower_flowers: [`, `grep floweringHotDays`, `grep evaluateFlowerQuality`, `grep predictedFloweringDay`, `grep flowerCoolerCapacityGate|flowerCoolingGate|hold_flowers`, direct reads of `sunflower_flowers.json`, `flower-enterprise.ts`, `flower-quality.ts`, `bees.ts`, `value-added-processing.ts`, `infrastructure-assets.ts`, `observability.ts`, `markets.json`, `grade-discounts.ts`.
+
+**Evidence classes:** source-verified for re-checked claims; committed-artifact for catalog facts; no runtime-probed evidence. `lat` CLI was not run.

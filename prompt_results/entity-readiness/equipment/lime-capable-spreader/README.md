@@ -6,6 +6,12 @@ authorised and none was run.
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: Partially functional -> Partially functional (unchanged).
+
+### Enhancement pass
+
+5 findings confirmed (LS-01..LS-05), 0 corrected, 0 invalidated, 1 new (NEW-01: zone-scoped lime discloses a full-field expected pH delta). Runtime not re-probed.
+
 The machine is catalog-real, acquirable (buy/lease with a 7-day lead), configurable with
 the `lime_spreader_kit`, usable for a spreader-gated lime work order, and the lime pass
 actually moves persisted soil pH, consumes lime inventory and posts the expense. The

@@ -23,6 +23,9 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
   should throw `enabled domain livestock is not configured`.
 - Negative regression: a legacy state with an empty livestock array must not
   throw and must keep `domains: ['farm', ...]`.
+- Re-verified: `active-domains.ts:110-118` with map `:49-106`; live call sites
+  `facade.ts:220`, `:280`, `:338` (source-verified) - the throw at `:112-116`
+  remains unreachable because `enabled` implies `present` for every row.
 
 ---
 
@@ -37,6 +40,8 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
 - Positive regression: `activeEnterpriseDomains(state)` equals
   `activeDomains(state)` for a populated state.
 - Negative regression: no production import remains (grep is empty).
+- Re-verified: `active-domains.ts:38` is still the only occurrence in
+  `src/farmbench` (source-verified).
 
 ---
 
@@ -52,10 +57,13 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
 - Positive regression: with a colony, the map contains both `apiary` and `bees`.
 - Negative regression: with no colony, neither is enabled and no entry claims
   otherwise.
+- Re-verified: map rows `active-domains.ts:54-106`; `activeDomains` returns
+  `farm` (`:12`) and `bees` (`:17`) (source-verified). The map also contains an
+  `extendedSystems` row (`:97-105`) that is not a member of `activeDomains`.
 
 ---
 
-## F01-4: `present` is always true for livestock/apiary (Low)
+## F01-4 (Low, scope corrected): `present` is always true for livestock/apiary
 
 - Evidence class: source-verified
 - File/symbol: `src/farmbench/engine/active-domains.ts#domainCapabilityMap`
@@ -63,6 +71,10 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
   equivalent (line 64) are true for every core state, even with zero herds or
   colonies. The note `no herd state (legacy)` is misleading because the array is
   always present.
+- Scope correction: the same always-true `present` applies to `machinery`
+  (`Array.isArray(state.machinery?.machines)`, line 70) and `storage`
+  (`Array.isArray(state.structures)`, line 76), since both arrays are core state;
+  the original finding named only livestock/apiary.
 - Exact fix: use `present: state.livestock.length > 0` (and apiary equivalent)
   if the intent is enterprise presence, or rename the field to `seamPresent` and
   add a separate `configured` field.
@@ -85,3 +97,21 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
 - Positive regression: an apiary-only tool is unavailable before a colony and
   available after `manage_bees establish`.
 - Negative regression: livestock-gated tools keep their current behaviour.
+- Re-verified: the only `ToolDefinition.prerequisite` value in the registry is
+  `livestock` (`registry-types.ts:64`, consumed at `tools/registry.ts:757-762`);
+  the `milking_parlor`/`water_system`/`ration inventory lot` grep hits are
+  rejection `data.prerequisite` fields, not tool gating (source-verified).
+
+---
+
+## Enhancement pass summary
+
+- F01-1: Confirmed - the capability gate is still tautological (`enabled`
+  implies `present` for every row).
+- F01-2: Confirmed - `activeEnterpriseDomains` still has no caller.
+- F01-3: Confirmed - the map still omits `farm` and `bees`.
+- F01-4: Corrected (scope) - always-true `present` also covers machinery and
+  storage.
+- F01-5: Confirmed - no non-livestock domain gates a tool.
+- Invalidated: none. New findings: none.
+- Counts: confirmed 4, corrected 1, invalidated 0, new 0.

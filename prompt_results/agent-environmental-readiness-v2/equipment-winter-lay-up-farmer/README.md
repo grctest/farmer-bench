@@ -6,7 +6,9 @@ Runtime **not re-probed**.
 
 ## Overall verdict
 
-**Partially functional.** Lay-up is a real, bidirectional, priced mechanic: `lay_up_machine` and
+**Partially functional -> Partially functional (unchanged).** Enhancement pass: confirmed 5, corrected 2, invalidated 0, new 1.
+
+Lay-up is a real, bidirectional, priced mechanic: `lay_up_machine` and
 `unlay_machine` both exist, the Night pass stores idle machines, cover protects them from cold-soak, and a
 laid-up machine is refused at dispatch. The economic and control story is weak: the automatic Night pass spends
 8,500c per idle machine with no cash guard and no opt-out, overflow beyond the shed's 15-implement capacity is
@@ -40,7 +42,7 @@ silently left exposed, and cold damage is capped and decaying.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 4 Medium, 2 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 1 High, 4 Medium, 2 Low (original) -> 1 High, 4 Medium, 3 Low after the enhancement pass.
 
 ## Verification
 

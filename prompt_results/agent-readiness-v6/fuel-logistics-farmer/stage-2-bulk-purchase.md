@@ -9,7 +9,7 @@ Persona question: do yard delivery, machine fill and `order_input` use integer l
 | Exposed | Pass (source-verified) | `refuel` (`machinery-logistics.ts:764`), `order_input` (`inputs.ts:158`) |
 | Reachable | Pass | cash/machine prerequisites |
 | Executed | Pass (source-verified) | handlers dispatch yard, pump and input-order branches |
-| Effective | Partial (F-82-3) | delivery/burn floor the quote at 120 c/L |
+| Effective | Partial (F-82-3) | yard delivery floors the quote at 120 c/L (`fuel-pricing.ts:52`); burn uses `deliveredFuelPriceCentsPerL` (`machinery.ts:1276-1287`) and is not floored |
 | Observable/recoverable | Pass | `VALIDATION_ERROR`, `TANK_FULL`, `INSUFFICIENT_FUNDS`, `UNKNOWN_ID`, `POWER_UNIT_REQUIRED` |
 | Settled/durable | Partial | yard path posts prepaid; pump path uses second cash authority (F-82-2) |
 | Repeatable/economical | Not verifiable | no probe |
@@ -29,4 +29,4 @@ Persona question: do yard delivery, machine fill and `order_input` use integer l
 
 ## Notes
 
-Caller-supplied diesel prices are not accepted; the quote is engine-derived. F-82-3 documents the 120 c/L floor in `fuelDeliveryCostCents`; F-82-2 the pump cash authority.
+Caller-supplied diesel prices are not accepted; the quote is engine-derived. F-82-3 documents the 120 c/L floor in `fuelDeliveryCostCents` (yard delivery only; burn is priced by `deliveredFuelPriceCentsPerL`, which does not use the floored helper); F-82-2 the pump cash authority (re-graded Low: the ledger/cash invariant prevents drift). Enhancement pass: NEW-01 notes that `grade: 'winter'` is silently dropped on the no-machine yard path (`machinery-logistics.ts:806-808,1312`).

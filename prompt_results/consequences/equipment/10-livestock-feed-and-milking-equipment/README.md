@@ -6,8 +6,14 @@ Run identity: seed 42, `standard`, "standard diversified farm", 365 days (730 fo
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+
 - Technical support: **Partially functional**. Ration evaluation, feed hazard, ration switch penalty, milk SCC/grade, tank cooling, dump notice and dairy bootstrap are implemented (`src/farmbench/engine/livestock-ration.ts`, `dairy-operations.ts`). Full mixer/parlor/tank wear and milking-window chains were not traced.
 - Economic result: **Not verifiable**. No run was executed; the opening herd is a layer flock and dairy needs bootstrapping.
+
+## Enhancement pass
+
+Enhancement pass (source re-verification, runtime not re-probed): 1 confirmed, 0 corrected, 0 invalidated, 2 new. NEW-01 (Medium): the `tmr_mixer`/`milking_parlor` calibration stamps are never read by ration or milk settlement even though the tool advertises those effects (`calibration.ts:54,56`; `machinery-logistics.ts:118`). NEW-02 (Low): tank capacity has two authorities - `attach_tank` publishes `BULK_TANK_CAPACITY_L` while collection gates on the bound machine's `milkCapacityL` (`animal-care.ts:2013` vs `registry-livestock.ts:1545-1562`). Details in `findings-and-fixes.md` and `verification.md`.
 
 ## Evidence
 

@@ -9,8 +9,8 @@
 | Exposed | ✔ | source-verified | `get_crop_guide` / `get_field_status` registered (`observability.ts` ~1633/~460). |
 | Reachable | ✔ | source-verified | `CROP_IDS` includes `barley` (`schemas.ts:54`); catalog JSON loads. |
 | Executed | ✔ | source-verified | `findCropDefinition` / `seedPopulationForCrop` run on the definition. |
-| Effective | ◐ | source-verified | Malting programme and seed SKU resolve; final-planting deadline not surfaced (B-05). |
-| Observable & recoverable | ◐ | source-verified | Guide publishes window/stages/flags/programmes; no `finalPlantingDay`. |
+| Effective | ◐ | source-verified | Malting programme and seed SKU resolve; final-planting deadline now surfaced by the guide (B-05 invalidated). |
+| Observable & recoverable | ◐ | source-verified | Guide publishes window/stages/flags/programmes and `finalPlantingDay` (`observability.ts:1787`). |
 | Settled & durable | ✔ | source-verified | Static catalog reference. |
 | Repeatable & economical | ? | not re-probed | No runtime. |
 
@@ -32,7 +32,7 @@
 | Malting programme | `src/farmbench/engine/specialty-contracts.ts:735` `malting_barley` | source-verified | Present |
 | `seed-barley` SKU | `src/farmbench/catalog/data/products/seed.json:166` | source-verified | Present |
 | fs25 rate 265 L/ha provenance-only | `barley.json` `fs25_reference_seed_rate`; guide labels it provenance-only | source-verified | Not used for population |
-| Final planting day | `src/farmbench/engine/timing-curves.ts:959` `FINAL_PLANTING_DAYS.barley = 125` | source-verified | Present in engine, not guide |
+| Final planting day | `src/farmbench/engine/timing-curves.ts:959` `FINAL_PLANTING_DAYS.barley = 125` | source-verified | Present in engine and published by `get_crop_guide` (`observability.ts:1787`) |
 
 ## Source-verified specifics
 
@@ -41,5 +41,5 @@
 
 ## Gaps
 
-- **B-05:** `FINAL_PLANTING_DAYS.barley = 125` is not exposed by `get_crop_guide` (only sorghum gets `finalPlantingDay`).
+- **[INVALIDATED] B-05:** `FINAL_PLANTING_DAYS.barley = 125` **is** exposed by `get_crop_guide` - `finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id)` is returned for every crop (`observability.ts:1780-1787`). The sorghum-only branch at `:1673-1675` belongs to the nested `window` object, not the guide-level field.
 - The malting programme resolves, but whether the harvest grade can ever be `malting` is examined in stage 09 (B-01).

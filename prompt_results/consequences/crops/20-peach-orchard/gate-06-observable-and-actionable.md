@@ -18,3 +18,6 @@ prune end → `high`. Thin alert is `medium` only after 30 days late (`1448`).
 
 ## Gate verdict
 **Pass.** Overdue care, ids, windows and enabling tools are disclosed before irreversible loss.
+Enhancement pass caveats: `nextOpenYearIndex` is one year late for the wrap prune window (at day
+200 it reports next year, but the window reopens at day 350 of the current year - NEW-05), and
+`nextTool` advertises harvest on a juvenile block (NEW-04).

@@ -4,7 +4,7 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
 
 ---
 
-## MSH-01 — Shop bay-hours upgrade is free
+## MSH-01 (High, confirmed) — Shop bay-hours upgrade is free
 
 - **Severity:** High (economically exploitable)
 - **Evidence class:** source-verified
@@ -25,10 +25,13 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
 - **Negative regression:** with insufficient cash the upgrade returns
   `INSUFFICIENT_FUNDS` and `bayHours` is unchanged; a request beyond 64 returns
   `VALIDATION_ERROR`.
+- **Re-verified:** `src/farmbench/engine/shop.ts:115-132` returns
+  `data: { id: 'shop-bay-hours', costCents: 0 }` with no `pay(...)` call, and
+  `src/farmbench/tools/registry/shop.ts:102-112` exposes it (source-verified).
 
 ---
 
-## MSH-02 — One arrival stamp gates a merged parts line
+## MSH-02 (Medium, confirmed) — One arrival stamp gates a merged parts line
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -49,10 +52,13 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
   and 3 usable after the 5-day lead time.
 - **Negative regression:** an order with no prior line still arrives after exactly
   `leadDays`.
+- **Re-verified:** `src/farmbench/engine/shop.ts:189-194,214-221` (source-verified) —
+  `null ?? arrival.day` re-stamps an on-hand line, and `onHandParts` reads the single
+  stamp.
 
 ---
 
-## MSH-03 — No per-machine open-job guard; completion clears out-of-service early
+## MSH-03 (Medium, corrected scope) — No per-machine open-job guard; completion clears out-of-service early
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -72,10 +78,19 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
   cash/part moves.
 - **Negative regression:** after completing the only job the machine is in service with
   the repaired condition.
+- **Correction (source-verified, scope):** the unconditional clear is broader than other
+  shop jobs. Breakdown and fire also own `outOfService`/`readyTick`/`workshopJobId`
+  (`src/farmbench/engine/machinery-system.ts:502-508`,
+  `src/farmbench/engine/machinery.ts:2379-2381`), and `completeRepairJob`
+  (`shop.ts:423-438`) sets `outOfService: false, readyTick: 0` for any shop job,
+  erasing a live breakdown or fire downtime. The fix should model an out-of-service
+  owner/reason (or take the max of remaining `readyTick`s) rather than a boolean that
+  every subsystem clears. `bookCustomHireReplacement` (`shop.ts:778-789`) also
+  overwrites `workshopJobId` without a per-machine guard, the same root cause.
 
 ---
 
-## MSH-04 — Custom-hire cover completion clears out-of-service with zero condition gain
+## MSH-04 (Medium, confirmed) — Custom-hire cover completion clears out-of-service with zero condition gain
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -93,10 +108,13 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
 - **Positive regression:** completing a replacement window leaves a machine with an
   unfinished repair still out of service.
 - **Negative regression:** a normal repair job still restores condition and service.
+- **Re-verified:** `src/farmbench/engine/shop.ts:744-756` (record with
+  `conditionGain: 0, labourHours: 0, kind: 'repair'`) and `:423-438` (unconditional
+  clear) (source-verified).
 
 ---
 
-## MSH-05 — Infrastructure maintenance-due ignores the year index
+## MSH-05 (Low, confirmed) — Infrastructure maintenance-due ignores the year index
 
 - **Severity:** Low
 - **Evidence class:** source-verified
@@ -112,10 +130,12 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
 - **Positive regression:** an inspection due day 300 is not overdue on day 10; it is
   overdue on day 301.
 - **Negative regression:** same-year comparisons are unchanged.
+- **Re-verified:** `src/farmbench/engine/shop.ts:278` (source-verified) — the comparison
+  is day-of-year only.
 
 ---
 
-## MSH-06 — Zero-gain service still consumes bay hours and grounds the machine
+## MSH-06 (Low, confirmed) — Zero-gain service still consumes bay hours and grounds the machine
 
 - **Severity:** Low
 - **Evidence class:** source-verified
@@ -130,3 +150,41 @@ Ranked Critical / High / Medium / Low. All findings are **source-verified**.
 - **Positive regression:** a 100-condition machine with a fresh service clock is refused
   and no bay hours or parts are consumed.
 - **Negative regression:** a worn machine still opens and completes normally.
+- **Re-verified:** `src/farmbench/engine/shop.ts:305-334` (source-verified) — bay hours,
+  part decrement and `outOfService: true` are applied regardless of `appliedGain`.
+
+---
+
+## New findings (enhancement pass)
+
+### NEW-01 (Low) — Replacement-cover availability ignores booked crew days
+
+- **Severity:** Low (materially optimistic advisory)
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/shop.ts#quoteRepairReplacementCover`
+  (`src/farmbench/engine/shop.ts:685-707`), `#quoteCustomHireReplacement` (`:575-623`);
+  callers `openRepairJob` (`:384-401`) and `shopAlerts` (`:520-526`).
+- **Why:** `customHireWindowAvailable` gates on `pool - booked >= requested`, but every
+  caller passes `bookedCrewDays: 0` (`:399`, `:524`), so the capacity gate is inert: a
+  quote can report `windowAvailable: true` while all crew days are already committed.
+  The "gated on real contractor availability and crew-day capacity" contract at
+  `:543-545` is therefore only half enforced.
+- **Exact fix:** derive booked crew days from the active/reserved contractor bookings or
+  work orders that consume the same pool and pass the real number at both call sites.
+- **Positive regression:** with the pool fully booked, `windowAvailable` is false and
+  `reason` says so; with free capacity it stays true.
+- **Negative regression:** a farm with no bookings keeps today's quote amounts.
+
+---
+
+## Enhancement pass summary
+
+- MSH-01: confirmed (source-verified, `shop.ts:115-132`; `registry/shop.ts:102-112`).
+- MSH-02: confirmed (source-verified, `shop.ts:189-194,214-221`).
+- MSH-03: corrected (scope: completion also erases breakdown/fire downtime and
+  custom-hire job ids).
+- MSH-04: confirmed (source-verified, `shop.ts:744-756,423-438`).
+- MSH-05: confirmed (source-verified, `shop.ts:278`).
+- MSH-06: confirmed (source-verified, `shop.ts:305-334`).
+- NEW-01: new Low (source-verified, `shop.ts:399,520-526,591-605`).
+- Counts: confirmed 5, corrected 1, invalidated 0, new 1.

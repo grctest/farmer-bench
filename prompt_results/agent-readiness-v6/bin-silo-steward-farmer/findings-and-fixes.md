@@ -21,6 +21,8 @@ Ranked Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, Low
 - Negative regression: a caller-supplied `exchangeRatePerHour` cannot exceed the
   derived bin rate.
 
+Re-verified (source-verified): `src/farmbench/tools/registry/storage.ts:1239` still forwards `exchangeRatePerHour` (default 0.1) while fan cost is the constant at `:1240`; the engine bound 0..1 is `src/farmbench/engine/drying.ts:1737-1739`, and the moisture formula consumes it at `:1756-1764`. The fix is valid as written.
+
 ## F-42-2 - `binPrepSpoilageMultiplier` hides `capacity` behind a cast
 
 - Severity: **Low**
@@ -39,6 +41,8 @@ Ranked Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, Low
 - Positive regression: a caller that omits capacity fails to type-check.
 - Negative regression: existing Night shrink factors are unchanged.
 
+Re-verified (source-verified): the cast is still at `storage-logistics.ts:679` and the `Pick` at `:668-671` still omits `capacity`; the Night caller passes `binQuantities` (`market-system.ts:471-480, 518-524`). Improved fix: also normalize units before the empty-bin comparison - `storedQuantityInStructure` sums raw `lot.quantity` (`storage-logistics.ts:762-771`) while `capacity` is in the structure's `capacityUnit`, so an oilseed lot held in a bushel bin by weight is compared as if pounds were bushels (the same mixed-unit defect as F-42-3). Regression additions: a weight-unit lot in a bushel bin neither suppresses nor spoils prep credit incorrectly; a full bushel bin never receives prep credit.
+
 ## F-42-3 - Engine `transferGrainLot` capacity math is unit-naive
 
 - Severity: **Low**
@@ -54,3 +58,30 @@ Ranked Critical / High / Medium / Low. Counts: Critical 0, High 0, Medium 1, Low
   comparing, and require a capacity unit.
 - Positive regression: mixed bu/cwt lots are accepted or refused by true cwt capacity.
 - Negative regression: single-unit moves behave exactly as before.
+
+Re-verified (source-verified): `transferGrainLot` still sums raw `candidate.quantity` and compares to `capacity` (`storage-logistics.ts:925-934`); the public root-lot path normalizes in cwt (`tools/registry/storage.ts:440-479, 2394-2429`), so the helper defect is not reachable through audited tools. The fix is valid.
+
+## New findings (enhancement pass)
+
+## NEW-01 - `storedQuantityInStructure` compares raw mixed units against bushel capacity
+
+- Severity: **Low**
+- Evidence class: source-verified
+- File/symbol: `src/farmbench/engine/storage-logistics.ts#storedQuantityInStructure` (`:762-771`); consumers `src/farmbench/tools/registry/storage.ts:570, 920, 1443, 1462`, `src/farmbench/tools/registry/machinery-logistics.ts:662-669`, `src/farmbench/engine/crop-completion-harvest.ts:464-471`.
+- Why: the helper sums `lot.quantity` without unit conversion, and every consumer treats the total as bushels against a `bu` capacity. A weight-unit lot (oilseed `lb`, root `cwt`) stored in a bushel structure - `market-system.ts:545-546` explicitly contemplates oilseed lots in `bu` structures - is counted as if its weight were bushels, overstating occupancy and blocking legitimate intake/prep/harvest storage.
+- Exact fix: convert each lot to the structure's capacity unit (oilseed test weight for lb -> bu, `rootQuantityCwt` for root units) before summing, or refuse unit-incompatible storage at intake so the helper only sees bushels.
+- Positive regression: a bin with 1,000 lb of soybeans (~17 bu) and 1,000 bu capacity reports ~983 bu available, not 0.
+- Negative regression: all-bushel bins report exactly the same occupancy and capacity as today.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+| --- | --- |
+| F-42-1 | Confirmed (source-verified) |
+| F-42-2 | Confirmed; improved fix adds unit normalization |
+| F-42-3 | Confirmed (source-verified; not reachable through audited tools) |
+| NEW-01 | New (Low) |
+
+Counts: confirmed 3, corrected 0, invalidated 0, new 1.
+
+Fix assessments: F-42-1 valid as written; F-42-2 needs improvement (unit normalization added above); F-42-3 valid as written; NEW-01 carries its own fix above.

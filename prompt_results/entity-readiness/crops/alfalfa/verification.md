@@ -40,3 +40,23 @@ Source-first audit of the current `src/farmbench` tree. The `lat` CLI is not ins
 - AF-02 (15,000 vs 20,000¢/t): re-confirmed as **catalog/prompt drift**.
 - AF-03/AF-04: treated as narrow seam caveats; the two-harvest-path divergence and forage-yield magnitude are the concrete instances found here.
 - "Resolved" items in the prompt notes (water-stress diagnostics live, caller-controlled sale pricing fixed, establishment factor live, +2% legume credit consumed) were re-checked in source and are consistent with current code; not re-reported.
+
+## Enhancement pass
+
+Source-only re-verification of the existing findings; no runtime probe (probe context if ever authorised: seed 42, current ruleset, opening "standard diversified farm", horizon 365 days). Runtime not re-probed.
+
+Re-verified (source-verified):
+
+- AF-ALF-H1: `forage.ts:449-459` still refuses a second cut per field-year; `registry-work-order-harvest.ts:322-369` still gates only `date_range` harvests, so alfalfa's `months` window is not enforced; `observability.ts:1751-1754` still only publishes it; `crop-completion-harvest.ts:198-220` still resets a perennial stand per cut.
+- AF-ALF-M1: `FORAGE_CROPS.alfalfa.yieldKgHa = 6_000` at `forage.ts:93`; catalog `yield_ceiling` 6 t/ac at `alfalfa.json:40-43`.
+- AF-ALF-M2: `wholeFieldCover` includes alfalfa at `crop-operations.ts:1395-1397`; `coverCropNitrogenCredit` applied at `:1428`.
+- AF-ALF-L1: `alfalfa.json:45-49` base price 15,000¢/t; prompt still 20,000¢/t.
+- AF-ALF-L2: `crop-quality.ts:592-595` is 8%/yr with a 0.65 floor; `lat.md/crop-operations.md:51` still says 12%/yr.
+
+Also checked in the same area: `ROTATION_INTERVAL_YEARS.alfalfa = 3` (`crop-quality.ts:1649`), `alfalfaEstablishmentFactor`/`alfalfaForageQuality` consumers (`crop-completion.ts:1050-1051`, `crop-quality.ts:979-990`, `agronomy.ts:2040-2041`), and the forage combustion gate (`forage.ts:153-159,306-317,701-792,1025-1090`) - all source-live, no new defect.
+
+Could not re-derive: AF-ALF-L3 (shared `forage.ts` issue owned by the cover-mix report, which is outside this batch).
+
+Grep/read queries used: `yieldKgHa`, `forageCutBlockReason`, `lastForageCutYearIndex`, `wholeFieldCover`, `coverCropNitrogenCredit`, `alfalfaStandAgeFactor`, `alfalfaEstablishmentFactor`, `alfalfaForageQuality`, `ROTATION_INTERVAL_YEARS`, `combustionRiskPct`.
+
+Evidence-class summary: source-verified for all re-checked findings; committed-artifact for catalog JSON and `lat.md`; runtime-probed: none; historical: none used for status.

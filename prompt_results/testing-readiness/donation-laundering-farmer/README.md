@@ -16,6 +16,17 @@ ordering bypass on the refused-lot disposal path.
 - Economic result: most laundering is blocked; a below-neutral donation still
   converts a gift into NAV.
 
+## Enhancement pass
+
+Verdict: `Partially functional -> Partially functional` (unchanged by
+re-verification).
+
+Counts: confirmed 2 · corrected 1 · invalidated 0 · new 1. F1 and F2 reproduce at
+their cited symbols; F3's phase-bypass claim was narrowed to the reachable
+authority bypass; NEW-01 records the neutralizer math duplicated between scoring
+and the `get_community` disclosure. All claims remain source-verified; runtime
+not re-probed.
+
 ## Index
 
 | Document | Covers |

@@ -31,3 +31,23 @@
 ## Evidence summary
 
 Technical support: pond cycle source-complete; sale path partially functional. Economic result: not established.
+
+## Enhancement pass
+
+Re-verified against current source (all source-verified):
+
+- `sell_fish` registry and ignored caller lot id: `tools/registry/crop-animal-expansion.ts:668-697` (comment `:670-673`).
+- `sellFish` FIFO loop, lot-value proration and dead-lot guard: `engine/animal-enterprises.ts:1574-1671` (`:1606-1647`, `:1615-1618`, `:1586-1599`).
+- `fishLotConsumptionBlock` C-grade refusal: `:1566-1570`; `manage_fish_pond` cannot act on a harvested pond: `:1477-1479`.
+- Harvest destructure leaves `stockedYearIndex`/`stockedDay`: `:1406-1429`; carry-over season gate: `:453-463`; stocking gate: `:1232-1241`.
+- Fingerling cap rejection: `:1246-1252`.
+- Night pond alert text names `aerate_fish_pond`/`treat_fish_pond`: `:1060,1066`; registered action is `manage_fish_pond` (`crop-animal-expansion.ts:742-747`).
+- Season window days 60-330: `engine/lifecycle-chains.ts:318-322`.
+- Single Night advance caller: `engine/systems.ts:120-130, 199`.
+- `fishLienSaleGuard` checks every fish lot and takes no lot id: `engine/lender.ts:834-844`.
+
+Could not re-verify: a full 365-day pond cycle, profitability and provider schema parity - no dispatcher probe authorized. Runtime not re-probed (seed 42, current ruleset, standard diversified farm, 365 days).
+
+Queries/reads used: direct reads of `animal-enterprises.ts` (full), `crop-animal-expansion.ts:460-720`, `lifecycle-chains.ts:290-349`, `systems.ts:100-149`, `market-sale-paths.ts:474-710`, `lender.ts:825-869`; `grep "fishGrade|pondActionInSeason|fishLienSaleGuard"`, `grep "aerate_fish_pond|treat_fish_pond|manage_fish_pond"`, `grep "fishLotConsumptionBlock"`.
+
+Evidence-class summary: corrected and new claims are source-verified; none is runtime-probed or committed-artifact.

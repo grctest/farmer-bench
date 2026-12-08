@@ -37,3 +37,27 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe):
+
+- All six original findings reproduced at their cited symbols: `indemnityCentsFromPolicy`
+  (`insurance-engine.ts:264-292`), standing-acre yield (`insurance-night.ts:155-168`),
+  `aphYieldFromHistory` with no caller (`insurance-engine.ts:317-355`), `insurancePremium` with
+  no engine caller (`engine/insurance.ts:22-41`, exports only), the 65/75/80/85 ladder and 0.48
+  subsidy (`registry/insurance.ts:246`, `:306`), and the ignored `policy.fields`
+  (`insurance-night.ts:164-168`).
+- New issues added: `latePlantingGuaranteeFactor` and both late-planting deadline constants have
+  no caller; the premium subsidy is applied to the RMA producer premium a second time at billing.
+- Could not verify: the realized seed-1 indemnity, whether a claim is filed in a real run, and the
+  exact billed cash - runtime not re-probed.
+
+Queries used: `grep` for `RMA_CROP_PROFILES`, `rmaHarvestPriceCentsPerBu`, `aphYieldFromHistory`,
+`insurancePremium`, `insuranceBillingNight`, `insuranceSettlementNight`, `insuranceSubsidyCents`,
+`rmaInsurancePremiumCents`, `latePlantingGuaranteeFactor`, `latePlantingMaxDays`,
+`latePlantingLossPctPerDay`, `policy.fields`, `growingCropValueCents`; direct reads of the cited
+files.
+
+Evidence-class summary: source-verified 8 findings (6 confirmed, 2 new); runtime-probed 0;
+committed-artifact 0; historical 0.

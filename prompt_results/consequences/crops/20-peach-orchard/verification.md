@@ -49,3 +49,26 @@ seams.
 - Structure condition `-0.5` per 30 days → condition 94, resale ≈94% after 365 days.
 - No source reset of history, age, condition or frost injury at day 365/730.
 - Skipped-harvest marker is **not** durable without a later harvest (PEACH-M1).
+
+## Enhancement pass (2026-12-08)
+
+### Re-verified against current source
+- All seven original findings still hold at their current owners: `recordBlockSkippedYear` (`perennial-blocks.ts:773-815`) and `recordBlockDiseasePressure` (`:702-724`) still have no caller (grep: definition only); prune term `:1286`; removal posting `:1236-1248`; NAV buckets `scoring.ts:584-590,798-820`; instant-sale basis `:280-284`.
+- `winterInjuryStampedField` (`:672-689`) is called from `agronomy.ts:1315-1320` - frost stamping is live.
+- Host group `peach: 'orchard_replant'` at `crop-quality.ts:1636`; hardiness `water-rights.ts:1179`, provisional list `:1196`.
+- New issues re-derived: `sell_structure` occupancy (`registry/structures.ts:51-119`), zero-amount removal posting (`perennial-blocks.ts:1213,1236-1248`; `ledger.ts:565-569`), lien guard absence, crop-load writer inventory, `nextTool`, wrap-window `nextOpenYearIndex`.
+
+### Could not verify
+- Any runtime path: **runtime behaviour not re-probed** (no dispatcher probe authorized; no tests/lint/typecheck/lat CLI/providers run).
+- The exact seed-42 noise draw (`perennial-blocks.ts:1309-1316`); lot values omit noise.
+
+### Queries used (read/grep/glob only)
+`recordBlockSkippedYear`, `recordBlockDiseasePressure`, `winterInjuryStampedField`, `recordBlockWinterInjury`, `orchardReplantSuccessorPressure`, `perennialBlockHealthFactor`, `blockStructureId`, `cropLoadPct`, `lastPruneYearIndex|lastThinYearIndex`, `nextOpenYearIndex`, `sell_structure`, `structureNavBasisCents|perennial:`, `perennialBlock` in `crop-completion.ts` and `field-work.ts`; reads of `perennial-blocks.ts` (full), `registry/perennial-blocks.ts` (full), `crop-quality.ts:1600-1712,2515-2559`, `water-rights.ts:1155-1209`, `agronomy.ts:1290-1344,1745-1784`, `scoring.ts:255-395,560-769,770-839,1180-1239`, `structures.ts:40-299`, `ledger.ts:100-229,540-570`, `machinery.ts:455-554`, `structure-wear-night.ts`, `clock.ts`, `field-state.ts:150-330`, `invariants-extra.ts:460-529`, `schemas.ts:30-69`, `observe-alerts.ts:995-1049,3028-3052`, `field-work.ts:265-319`, `lender.ts:760-859`.
+
+### Evidence-class summary (enhancement pass)
+| Class | Material claims |
+|---|---|
+| source-verified | all dispositions and new findings |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 relied on |

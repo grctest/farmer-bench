@@ -8,14 +8,13 @@ Narrow-lens audit of FarmBench agentic readiness: inherent soil grading - class 
 
 ## Verdict
 
-**Partial.** The class table is catalog-backed and applied at whole-field planting, compaction and stone dockage reach harvest settlement, and lime staleness is tracked. But zoned planting hardcodes `soilClassMultiplier: 1`, and harvest grading passes `soilClass: undefined`, so on the zoned fields every realism run opens with, the class ceiling is bypassed.
+**Partial -> Partial.** The class table is catalog-backed and applied at whole-field planting, compaction and stone dockage reach harvest settlement, and lime staleness is tracked. But zoned planting hardcodes `soilClassMultiplier: 1`, and harvest grading passes `soilClass: undefined`, so on the zoned fields every realism run opens with, the class ceiling is bypassed. The enhancement pass confirmed the zoned bypass and found that zoned harvest applies no soil-grading factor at all and zoned planting applies no compaction uplift; the earlier observation gap (M-2) was invalidated.
 
 ## Finding counts
 
-- Critical: 0
-- High: 1
-- Medium: 2
-- Low: 2
+- Original: Critical 0 - High 1 - Medium 2 - Low 2
+- Enhancement pass: confirmed 1 - corrected 3 - invalidated 1 - new 2
+- Enhanced: Critical 0 - High 2 - Medium 1 - Low 3 (plus 1 invalidated)
 
 ## Stage documents
 

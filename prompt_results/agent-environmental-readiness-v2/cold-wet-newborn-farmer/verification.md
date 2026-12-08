@@ -33,3 +33,22 @@ Static verification by reading `lat.md` design docs and the cited source symbols
 - Actual neonatal head loss and profit delta between protected and neglected herds under one seed (requires a run).
 - Whether tracked-cohort detail mode already routes creep state per cohort elsewhere (cohort code was not exhaustively read).
 - Whether the brooder ambient fallback was an intentional "unmanaged newborn still suffers" design choice; the prompt's caveat treats creep/cohort gaps as remaining issues.
+
+## Enhancement pass
+
+Re-verified against current source: `assessColdWetNewborn` (`livestock-ration.ts:1273-1328`), `assessBrooder`
+and `assessCreepZone` (`:662-716`), husbandry wiring and head loss (`livestock-husbandry.ts:197-199,
+452-483,566-605,786-828`), bedding windows (`observe-alerts.ts:1639-1641`, `observe-views.ts:2600-2606`),
+mortality settlement (`livestock-tick.ts:903-905,943-944`, `livestock-tick-helpers.ts:440-461`),
+`livestock.ts:555-569`, `livestock-reserves.ts:210-211,250-256`, and cohort state
+(`realism-contracts.ts:84-95`, `herd-state.ts:322`).
+
+Could not be verified: realized neonatal loss and NAV delta between protected and neglected herds
+(runtime not re-probed); whether cohort detail routes creep protection elsewhere.
+
+Queries/reads used: `grep newbornHeadFor`, `grep interface CohortState|readonly cohorts\?`,
+`grep winterExposureEligible` (unrelated, discarded), plus direct reads of the files above. Scoped to
+`src/farmbench`, `*.ts`.
+
+Evidence-class summary: all material claims source-verified; no committed-artifact or runtime-probed
+evidence added; historical none.

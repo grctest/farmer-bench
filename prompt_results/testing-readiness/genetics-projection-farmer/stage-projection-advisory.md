@@ -6,9 +6,9 @@ Traces `projectHerdStructure` and `survivorsAfterDays` to their callers.
 
 | Stage gate | Status | Evidence | Class |
 |---|---|---|---|
-| Exposed | Yes | Returned through the genetics status read (`registry-livestock-depth.ts:970-972`). | source-verified |
+| Exposed | No live tool exposure | `replacementPressureView` has no caller in `src/farmbench`; the genetics status read (`registry-livestock-depth.ts:970-972`) publishes `replacementTargetForHerd` fields, not `projectedHead`. | source-verified |
 | Reachable | Yes | `replacementPressureView` builds it from persisted herds (`livestock-genetics.ts:648-723`). | source-verified |
-| Executed | Yes | Called on the read path (`livestock-genetics.ts:694-698`). | source-verified |
+| Executed | Tests/engine only | Called from `replacementPressureView` (`livestock-genetics.ts:694-698`), which has no live caller. | source-verified |
 | Effective | No mutation | Returns snapshots only (`livestock-genetics.ts:407-420`). | source-verified |
 | Observable / recoverable | Yes | `projectedHead`, `replacementRate`, `basis` returned (`livestock-genetics.ts:712-722`). | source-verified |
 | Settled / durable | N/A | Writes nothing. | source-verified |
@@ -22,4 +22,4 @@ Traces `projectHerdStructure` and `survivorsAfterDays` to their callers.
 
 ## Result
 
-The projection helpers are advisory: they return numbers and never post state. **Stage fully functional.** The documentation already states `survivorsAfterDays` is planning-only and not the settlement authority (`livestock.md` Herds; `livestock-systems.md` Nutrition and growth).
+The projection helpers are advisory: they return numbers and never post state. **Stage fully functional** for the tested property; the view is currently unexposed (no caller), so no projected number reaches an agent. The documentation already states `survivorsAfterDays` is planning-only and not the settlement authority (`livestock.md` Herds; `livestock-systems.md` Nutrition and growth).

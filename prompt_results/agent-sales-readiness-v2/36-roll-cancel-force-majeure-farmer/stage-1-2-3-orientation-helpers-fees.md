@@ -10,7 +10,7 @@
 | Fee disclosure | `observe-views.ts:1400`, `1251`; advice `market-advice.ts:262`, `270` |
 | Evidence class | source-verified |
 
-Contract state, fee bands and force-majeure evidence flags are visible in observation (`observe-views.ts:1392`, `1400`). The claim's evidence requirements are described in the tool description (`advanced-systems.ts:1491`), though the tool that would produce that evidence is missing (F36-1).
+Contract state, fee bands and force-majeure evidence flags are visible in observation (`observe-views.ts:1392`, `1400`). The claim's evidence requirements are described in the tool description (`advanced-systems.ts:1491`); the evidence is producible through the registered `file_force_majeure` (`compliance.ts:805-861`) and `complete_safety_inspection` (`labor.ts:2177-2214`) tools. F36-1 is invalidated.
 
 ## Stage 2 — Outcome helpers
 

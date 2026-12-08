@@ -5,7 +5,7 @@
 | Gate | Status | Evidence |
 | --- | --- | --- |
 | Exposed | Yes | Canonical cache and prompt-body cache are internal but exercised on every snapshot/prompt. |
-| Reachable | Yes | `canonicalStringifyCached` and `OBSERVATION_BODY_CACHE` are on live paths. |
+| Reachable | Partial | `OBSERVATION_BODY_CACHE` is on the live prompt path; `canonicalStringifyCached` has no internal caller (only the dead `canonicalHashCached` and the public export). |
 | Executed | Not re-probed | Runtime not re-probed. |
 | Effective | Partially | Canonical cache is verifiable under `FARMBENCH_VERIFY_CACHE=1`; prompt-body cache is not. |
 | Observable/recoverable | Partial | `CanonicalCacheMutationError` covers canonical only. |

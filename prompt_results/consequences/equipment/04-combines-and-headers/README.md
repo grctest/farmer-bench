@@ -11,19 +11,32 @@ re-probed.**
 
 ## Overall verdict: Partially functional
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional**.
+
+Enhancement pass: 3 findings re-derived - 0 confirmed, 0 corrected, 3
+invalidated (FB-EQ04-01: settlement already applies the base rotor loss and
+stamps the lot; FB-EQ04-02: wrong-header settlement is reachable by design
+through `mismatchOverride`; FB-EQ04-03: rock presence is wired from
+`field.stoneLoad`), 0 new. Runtime was not re-probed.
+
 Technical support: combine settings convert to rotor loss and cracked-grain
 dockage and are applied once to the harvest lot (`combineLossFromSettings`,
-`applyCombineLoss`, `hasCombineLossApplied`). Header mismatch is refused at
-order creation (`headerMismatchAtOrder`). Rock ingestion prices damage + 2-day
-downtime (`rockIngestionOutcome`, `applyHarvestDowntime`). Headers take their own
-cutterbar breakage hazard from cutting hours (`headerBreakageHazard`,
-`workingHeaderMachineId`). Fire/spill/sale use the shared machinery seams.
+`hasCombineLossApplied`; the machinery-side `applyCombineLoss` is redundant for
+settlement lots). Header mismatch is refused at order creation unless the caller
+explicitly acknowledges it with `mismatchOverride`, in which case the mismatch
+is priced (`headerMismatchAtOrder`, `headerMismatchOutcome`). Rock ingestion
+prices damage + 2-day downtime from persisted stone load (`rockIngestionOutcome`,
+`applyHarvestDowntime`). Headers take their own cutterbar breakage hazard from
+cutting hours (`headerBreakageHazard`, `workingHeaderMachineId`). Fire/spill/sale
+use the shared machinery seams.
 
-Economic result: the combine-loss debit is skipped for a machine with neither
-`calibrationDays` nor `combineSettings` (`machinery-system.ts:1466-1471`), so a
-never-calibrated opening combine can harvest with no rotor/dockage loss even
-though calibration is "overdue by construction". Whether rock presence and
-buyer refusal are wired end to end was not verified.
+Economic result: no confirmed economic defect remains. The harvest settlement
+applies the 2% base rotor loss for an overdue combine even with no configured
+settings (`crop-completion-harvest.ts:802-816`, `:1319`) and stamps the lot so
+the machinery-side `applyCombineLoss` cannot double-apply
+(`machinery-system.ts:1521`); that secondary pass is therefore dead for
+settlement lots. Buyer refusal across all grain outlets remains unverified.
 
 ## Files
 

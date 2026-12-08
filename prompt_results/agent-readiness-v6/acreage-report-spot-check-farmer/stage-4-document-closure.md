@@ -36,3 +36,12 @@ Close programme documents and prove payment release reads the marker.
 (programs.ts:806-815). A closure recorded under the bare `fsa` id therefore
 releases payments for every crop; references are bounded and acyclic by the
 `visited` set.
+
+- **Enhancement pass (NEW-01):** the closure is also self-attestable. For a
+  known `programId`, `close_program_documents` lets the caller replace
+  `requiredDocuments` (registry/programs.ts:1304-1309) and persists the
+  caller's `documents` as filed (1335-1356, 1402-1414), so
+  `{programId:'arc_plc', requiredDocuments:['x'], documents:['x']}` writes
+  `program_docs_closed:arc_plc` without a real acreage report. The acreage
+  eligibility gate still blocks payment, but the document gate is unenforced.
+  Stage verdict: Partially functional.

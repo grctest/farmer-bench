@@ -33,9 +33,10 @@ Setup: seed 42, current ruleset, "standard diversified farm", 365 days. Runtime 
 9. Ledger: exactly one posting.
 10. Evidence: source-verified.
 
-Two Medium frictions:
+One Medium friction and one latent Low guard:
 - Sale cannot target a lot. Lots are consumed in array order, so an agent cannot choose which grade to sell.
-- If **any** fish lot is dead or zero-quantity, the whole sale is refused (`1586-1599`), even when the requested pounds could come from healthy lots.
+- If **any** fish lot is dead or zero-quantity, the whole sale is refused (`1586-1599`), even when the requested pounds could come from healthy lots. Enhanced: latent Low - no current producer creates such a lot (harvest grades A/B/C at `1356-1366`; `sellFish` removes consumed lots at `1640`); reachable only from persisted/legacy state.
+- New Medium (enhancement pass): a C-grade lot is refused with `UNSOUND_LOT` and `manage_fish_pond`, which cannot change an already-harvested lot (`1566-1570`, `1477-1479`); early harvest can create it (`1356-1366`). See NEW-01.
 
 The prompt's F14-04 claim that value is not bound to the persisted lot is **not reproduced**: `perLb = lot.valueCents / lot.quantity` (`1615-1618`) and `settledLotPriceCents` prices from the persisted lot.
 

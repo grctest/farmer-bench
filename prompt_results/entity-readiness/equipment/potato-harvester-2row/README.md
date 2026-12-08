@@ -7,9 +7,11 @@
 
 ## Overall verdict
 
-**Partially functional** (technical support), **Not verifiable** (economic viability).
+**Original verdict -> enhanced verdict:** Partially functional (technical support), Not verifiable (economic viability) -> **Partially functional** (technical support), **Not verifiable** (economic viability) - unchanged.
 
 The catalog identity, acquisition (cash/lease/lead/used), crop-scope gate, wear/service/breakdown, repair, resale/auction/NAV and invariant paths are wired end to end for `potato_harvester_2row`. The gaps are documented below: they are mostly partial mechanics and prompt drift rather than a broken core loop. A seeded 365-day run was not performed, so profitability and repeatability remain Not verifiable.
+
+**Enhancement pass:** 5 confirmed, 0 corrected, 0 invalidated, 1 new (NEW-01: a purchase `combine` calibration stamp on a specialist lifter with no applicable routine, plus an unclearable `TYRES_UNCALIBRATED` notice; shared canonical `planter-8row` NEW-02). See `findings-and-fixes.md`.
 
 ## Stage matrix
 

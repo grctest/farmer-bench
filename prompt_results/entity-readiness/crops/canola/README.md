@@ -40,9 +40,13 @@ Canola is a real catalog entity and the whole-field loop is wired end to end: a 
 | ID | Severity | Title | Location |
 |---|---|---|---|
 | CAN-01 | Critical | Default zoned harvest bypasses canola moisture/grade/shatter/nutrient settlement | `src/farmbench/engine/crop-zone-commit.ts:488-497`; `src/farmbench/engine/crop-zones.ts:1082-1147`; `src/farmbench/engine/scheduler/index.ts:2455-2512` |
-| CAN-02 | High | Zone harvest lot id has no year and collides on a repeat crop | `src/farmbench/engine/crop-zones.ts:1126`; `src/farmbench/engine/state/invariants.ts:1271`, `:1406` |
-| CAN-03 | Medium | Zone harvest stamps a grain test weight instead of the 50 lb/bu oilseed profile | `src/farmbench/engine/crop-zones.ts:1092-1094`, `1132-1147`; `src/farmbench/core/units.ts:36` |
-| CAN-04 | Medium | Canola pod-shatter loss is not applied on the zoned harvest path | `src/farmbench/engine/crop-quality.ts:2079-2092`; `src/farmbench/engine/crop-zone-commit.ts:488-497` |
+| CAN-02 | High | Zone harvest lot id has no year and collides on a repeat crop | `src/farmbench/engine/crop-zones.ts:1131`; `src/farmbench/engine/state/invariants.ts:1271`, `:1406` |
+| CAN-03 | Medium | Zone harvest stamps a grain test weight instead of the 50 lb/bu oilseed profile | `src/farmbench/engine/crop-zones.ts:1089-1094`, `1132-1147`; `src/farmbench/core/units.ts:36` |
+| CAN-04 | Medium | Canola pod-shatter loss is not applied on the zoned harvest path | `src/farmbench/engine/crop-quality.ts:2079-2090`; `src/farmbench/engine/crop-zone-commit.ts:488-497` |
 | CAN-05 | Low | No-catalog market fallback for canola is 1,800, not 1,050c/bu | `src/farmbench/engine/markets.ts:323-326` |
 
 The full ranked list with fixes and regression scenarios is in [findings-and-fixes.md](findings-and-fixes.md); method, evidence classes and unverified claims are in [verification.md](verification.md).
+
+## Enhancement pass
+
+Verdict unchanged: **Partially functional** (technical) / economic result not established. Re-verification against current source: 5 confirmed / 1 corrected / 0 invalidated / 0 new. CAN-04 was corrected because `canolaShatterPct` also has an observation consumer (`observe-alerts.ts:1328`), though it is still absent from the zoned harvest path; CAN-01 and CAN-03 fixes were extended because passing a real 50 lb/bu oilseed weight would trip the zone path's hard 54 lb/bu `light test weight` floor. Runtime not re-probed.

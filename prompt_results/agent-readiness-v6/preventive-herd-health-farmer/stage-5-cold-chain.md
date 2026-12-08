@@ -36,3 +36,7 @@ The vaccine fridge warms during power outages, and accumulated excursions reduce
   (PHH-8). Recovery: the first outage or mustered session creates the seam.
 - Cold-chain efficacy gates the moment of vaccination (`herd-health-programme.ts:333-355`,
   `animal-care.ts:598-623`) but is not passed to the disease tick (PHH-B).
+- **NEW-02 (Medium, enhancement pass)** - "recovery after power returns" is only half true:
+  temperature returns to band, but `fridgeExcursions` is monotonic (`herd-work.ts:577`) and there is
+  no service/restock/reset action, so 10 cumulative excursion-nights permanently pin efficacy at 0
+  (`vaccine-efficacy.ts:7-8`). See [findings-and-fixes.md](findings-and-fixes.md#new-02).

@@ -5,10 +5,14 @@ Runtime behavior: **not re-probed** (source-only audit; no dispatcher probe auth
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional -> Partially functional** (unchanged by the enhancement pass).
 
 - **Technical support:** the single `manage_forage` tool, mow/rake/bale work orders, windrow curing and spoilage in Night, storage capacity gates, delayed lab results, feed budgeting, invariants and `sell_forage` are all implemented with live callers in source. Remaining defects are Low and mostly UI/validation friction; the previously cited F23-01 no longer reproduces.
 - **Economic viability:** not established. No fixed-seed 365-day run was executed; one seed or the reference opening does not prove this persona profitable.
+
+### Enhancement pass
+
+Re-verified against current source: 3 confirmed / 0 corrected / 0 invalidated / 0 new (H-01, H-02, H-03). All cited symbols resolve at their reported owners; H-01's underlying F23-01 remains resolved. Runtime not re-probed.
 
 ## Stage index
 

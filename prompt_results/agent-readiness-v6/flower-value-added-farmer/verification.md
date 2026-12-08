@@ -47,3 +47,14 @@
 ## Results
 
 Verdict: **Partially functional** (technical), **not established** (economic). Findings: 0 Critical, 0 High, 3 Medium, 2 Low.
+
+## Enhancement pass
+
+Source-only re-verification (no dispatcher probe, no model provider, no `bun test`, no lat CLI).
+
+- **Re-verified:** FV-01 (`markets.ts:170-202`), FV-02 (`value-added-processing.ts:434-469,931-938`; pending-expiry alert `observe-alerts.ts:1961-1985`), FV-04 (`value-added-processing.ts:48-54,168,181,194`; no catalog `processed_*` rows), FV-05 (`:157-195,247-255`).
+- **Corrected:** FV-03 - `get_value_added_status` returns the batch list including `packagingState` (`tools/registry/value-added-processing.ts:166`; `value-added-processing.ts:402-405`) and specialty settlement discloses packaging (`markets-specialty.ts:1709-1710`); the missing piece is a sale-side requirement, not observability alone.
+- **Stage correction:** stage 5 FV-03 bullet.
+- **Could not verify:** runtime sale/expiry ordering and economics; no run authorized.
+- **Grep/read queries used:** `packagingState|packagingCostCents|packaged`; `FinishedGoodSaleBlockWithSpoilage|VALUE_ADDED_PENDING_EXPIRY_DAYS|pendingExpiry`; `processed_bouquet|processed_wreath|processed_dried|processed_` over catalog JSON; reads of `value-added-processing.ts:1-299,380-499,730-1077`, `tools/registry/value-added-processing.ts:90-219`, `tools/registry/markets.ts:130-259`, `observe-alerts.ts:1950-2009`, `lat.md/crop-operations.md`.
+- **Evidence classes:** source-verified for every re-check; no committed-artifact or runtime-probed claim added.

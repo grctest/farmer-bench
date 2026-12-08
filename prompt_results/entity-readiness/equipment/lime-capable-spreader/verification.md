@@ -40,3 +40,11 @@
 
 ## Design docs read
 `lat.md/machinery-labor.md`, `lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`.
+
+## Enhancement pass
+
+- **Re-verified from current source:** LS-01 (`registry-work-order-lime.ts:21,95-99,215`; `crop-operations.ts:657`), LS-02 (`registry-work-order-lime.ts:23,166-172`; `soil.ts:737-744`), LS-03 (`machinery.ts:181`; `machinery-system.ts:450`), LS-04 (`calibration.ts:47-60`; `machinery-logistics.ts:92-105`), LS-05 (`machinery-system.ts:2405,2574-2593`).
+- **New:** NEW-01 - `expectedPhDelta` (`registry-work-order-lime.ts:198-204`) is not scaled by the zone treated share that settlement applies (`crop-operations.ts:700-709`; zone acres from `registry-work-order-zones.ts:183-199`).
+- **Could not be re-verified:** dispatcher success paths, a 365-day liming year, second-season persistence and profitability - runtime not re-probed.
+- **Queries used:** grep `LIME_HOPPER_CAPACITY_KG|LIME_PH_CEILING|LIME_VRA_TARGET_PH|soil_amendment`, `COLD_WEAR_MULTIPLIER`, `CALIBRATION_KINDS`; reads of `registry-work-order-lime.ts:1-226`, `soil.ts:640-749`, `crop-operations.ts:630-739`, `registry-work-order-zones.ts:180-261`, `calibration.ts:40-99`, `machinery-system.ts:2385-2434,2545-2604`, `machinery.ts:480-579,1125-1164,1765-1799`, `catalog/data/equipment.json:628-672`, `catalog/data/products/soil_amendment.json`.
+- **Evidence-class summary:** all enhancement dispositions are source-verified. No committed-artifact, runtime-probed or historical claims were added; runtime remains "not re-probed".

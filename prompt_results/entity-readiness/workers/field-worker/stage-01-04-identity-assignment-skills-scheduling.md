@@ -41,12 +41,13 @@ drift.
 | Training cost + persisted gain | `trainWorker` (`labour-management.ts:514-541`), `TRAINING_COST_CENTS` (`:114`) | source-verified |
 | Certs only where needed | `CERT_EXAM_IDS` (`workforce.ts:1117-1124`) | source-verified |
 | Specialty floors | `WORKER_SPECIALTIES` (`workforce.ts:29-35`) | source-verified |
-| Hard specialty gate | only `stockperson` in `planChore` (`task-assignments.ts:852-870`) | source-verified |
+| Hard specialty gates | `stockperson` always (`task-assignments.ts:852-870`); `spray` with its certs (`:873-892`) | source-verified |
 | Specialty grade adjustment | `specialtySkillFactor` (`task-assignments.ts:471-480`) | source-verified |
 
-Certs are relevant only where a field task requires them. `SPECIALTY_TASK_REQUIREMENTS` is
-deliberately only a hard gate for `stockperson`; other entries adjust grading
-(`task-assignments.ts:447-465`). This is intentional, not a defect.
+Certs are relevant only where a field task requires them. `SPECIALTY_TASK_REQUIREMENTS` is a hard
+gate for `stockperson`, and `spray` is hard gated as well because `TASK_KIND_SPECS.spray` carries
+`requiredCertifications` (`task-assignments.ts:114-120,873-892`). The other mapped entries adjust
+grading (`task-assignments.ts:447-465,471-480`) (FLD-03).
 
 **Verdict: fully functional.**
 

@@ -3,6 +3,9 @@
 Persona: a data-driven crop farmer whose edge is information (scouting, soil tests, VRA, imagery, strip trials, sensors, targeted pest control).
 
 **Overall verdict: Partially functional.**
+
+Enhancement pass: original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged). Counts: confirmed 3, corrected 0, invalidated 0, new 0. Runtime not re-probed.
+
 - Technical support: Partially functional — information products, soil-test/VRA, imagery, variable
   irrigation, beneficials/wildlife and strip trials are registered and wired to real engine code;
   the strip-trial decision path cannot use a 1- or 2-year trial.

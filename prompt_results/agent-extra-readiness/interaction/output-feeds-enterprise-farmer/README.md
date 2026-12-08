@@ -13,6 +13,15 @@ read back by observations and sale gates. No mint-twice, no phantom
 zero-quantity lot and no uncapped over-consumption was found in the source.
 Two Low observability gaps remain (see findings).
 
+Enhancement pass: `Fully functional (source-verified; runtime not re-probed)`
+-> `Fully functional with minor accounting and observability gaps
+(source-verified; runtime not re-probed)`. Counts: 2 confirmed / 1 corrected /
+0 invalidated / 1 new. The digestate double-expense finding is confirmed in
+mechanism but downgraded Medium -> Low: the production leg is offset by a
+matching other_income credit, so NAV and net income are unchanged (gross-up
+only), and its proposed fix would have over-stated the inventory asset. One new
+Low post-harvest trim-loss ledger drift was added (NEW-01).
+
 Technical result: the loop is wired end to end. Economic result: processing
 capitalises the source lot value plus posted labour/energy into the finished
 lot; digestate and energy post real ledger legs. The audit could not execute a

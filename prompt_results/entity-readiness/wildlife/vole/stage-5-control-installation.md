@@ -12,7 +12,7 @@ payback fallback.
 |---|---|---|---|---|
 | Exposed | `install_wildlife_control` entry | `src/farmbench/tools/registry/wildlife.ts:111-158` | source-verified | One entry, `field_work`, phase `M/A/E` |
 | Exposed | `WILDLIFE_CONTROLS` | `src/farmbench/engine/wildlife.ts:96-133` | source-verified | Published cost/efficacy/persistence/habituation |
-| Reachable | no prerequisite/available predicate | `src/farmbench/tools/registry.ts:747-771` | source-verified | Available in M/A/E without a hidden gate |
+| Reachable | no prerequisite/available predicate | `src/farmbench/tools/registry.ts:919-943`; `tools/registry/wildlife.ts:111-158` | source-verified | Available in M/A/E without a hidden gate |
 | Executed | `installWildlifeControl` | `src/farmbench/engine/wildlife.ts:642-746` | source-verified | Field/product lookup, duplicate, cap, cash, ledger |
 | Executed | duplicate + cap | `:656-664` | source-verified | Active-only filter (`controlEfficacy>0`); `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` |
 | Executed | cost + cash | `:665-671` | source-verified | `max(1,round(acres*costPerAcre))`; `INSUFFICIENT_FUNDS` before ledger |
@@ -36,5 +36,6 @@ after expiry because expired records are filtered out.
 
 Exposed/Reachable/Executed/Effective/Settled: **pass with defects**.
 `REQUIRED_TOOL_ARGS` does not declare `fieldId`/`controlId` for these tools
-(`tools/registry.ts:276-390`; `WLD-VOLE-04`), and the payback fallback reads exact
-hidden pressure (`WLD-VOLE-02`).
+(`tools/registry.ts:446-560`; `WLD-VOLE-04`), and the payback fallback reads exact
+hidden pressure (`WLD-VOLE-02`). NEW-01 adds a related schema/handler drift: admitted
+`enforcePayback` aliases are unread.

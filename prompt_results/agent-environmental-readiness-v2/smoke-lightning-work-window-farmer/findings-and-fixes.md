@@ -2,6 +2,8 @@
 
 Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, Low 3**.
 
+Enhanced counts (original -> enhanced): High 2 -> 2, Medium 2 -> 2, Low 3 -> 4 (NEW-01 added); no finding invalidated. See the enhancement pass summary at the end.
+
 ---
 
 ## F18-1 - Smoke index is an uncalibrated uniform draw, closing ~45% of days
@@ -28,8 +30,10 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
     smoke-closed days; a year with the event has a clear closure cluster.
   - Negative: two seeds with identical event sequences differ only by the
     seeded episode intensity, not by a coin-flip per day.
+- **Re-verified:** `src/farmbench/engine/work-windows.ts:105-113` still draws `uniform(...)` for smoke and `bernoulli(...)` for lightning on `weather.ops`; the threshold is `SMOKE_RESTRICT_INDEX = 55` at `:14` and the closed band at `:214-219`. `lat.md/weather.md` documents the 0-100 draw, so this is a calibration critique rather than an unintended behaviour. (source-verified)
+- **Fix improvement:** Keep `workWindowForDay` pure (seed/year/day): do not read events inside it, because it is called from `enableWorkWindows` and the Night cache without a `FarmState`. Recalibrate the base draw to a low seasonal distribution and let the existing event bump in `assessWorkWindow` (`:203-212`) and `advanceWorkWindowNight` (`:166-178`) supply episodes. Note that changing the draw changes every golden replay on the `weather.ops` stream, so it needs a comparability/golden update, not just a constant tweak.
 
-## F18-2 - Tool read omits active events, disagreeing with the dispatch gate
+## F18-2 (High, scope corrected) - Tool read omits active events, disagreeing with the dispatch gate
 
 - **Severity:** High
 - **Evidence class:** source-verified
@@ -49,6 +53,8 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
     gate both return `SMOKE_RESTRICTED`.
   - Negative: with no event the read's verdict equals the dispatch verdict for
     the same field trafficability.
+- **Re-verified:** `src/farmbench/tools/registry/work-windows.ts:48` still calls `assessWorkWindow(state, field?.trafficable ?? true)` with no options; dispatch still passes `activeEvents` and `completedTick` (`src/farmbench/engine/scheduler/index.ts:607-619`). (source-verified)
+- **Scope correction:** the same omission exists at two more gates that do not pass `activeEvents`/`completedTick`: the work-order creation gate (`src/farmbench/tools/registry-work-orders.ts:653-657`) and the Night-work gate (`src/farmbench/engine/labor-system.ts:543-545`). `workWindowAlerts` (`src/farmbench/engine/work-windows.ts:374-408`) also reads only the cached index, so an event that starts after the Night cache closes work at dispatch with no alert. The fix should pass the event list and completed tick at all four sites (or centralize the resolution in a `currentWorkWindow(state, completedTick)` helper). Regression: positive - an active `wildfire_smoke` event makes the tool read, the create-order gate, the night-work gate and the alert all agree with dispatch; negative - with no event every site matches today's verdicts.
 
 ## F18-3 - Smoke/lightning flags ignore the day's actual weather
 
@@ -67,8 +73,9 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
   - Positive: a zero-precipitation, low-intensity day is not lightning-closed.
   - Negative: a high convective-intensity day retains the summer lightning
     probability.
+- **Re-verified:** `src/farmbench/engine/work-windows.ts:94-121` still reads only seed/year/day and the `weather.ops` stream; no `dailyWeather`, precipitation, wind or `convectiveCellIntensity` input. (source-verified)
 
-## F18-4 - Smoke/lightning omitted from observed resume conditions unless strict flag
+## F18-4 (Medium, corrected) - Smoke/lightning omitted from observed resume conditions unless strict flag
 
 - **Severity:** Medium
 - **Evidence class:** source-verified
@@ -84,6 +91,8 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
   - Positive: resume decisions carry the window flags with the flag on and
     off.
   - Negative: without the seam the observed object is unchanged.
+- **Re-verified:** `src/farmbench/engine/scheduler/index.ts:587-593` still returns the base observed object unless `strictResumeObservedEnabled(state.runConfig)`; the flag defaults false (`src/farmbench/engine/run-config.ts:334-336`). (source-verified)
+- **Correction / improved fix:** even with the strict flag on, the observed values come from a fresh `workWindowForDay(seed, clock.yearIndex, clock.day)` (`scheduler/index.ts:588-592`), not from the cached seam plus active events that the dispatch gate uses (`:607-619`). So strict mode can still disagree with the gate after a wildfire bump. Populate `smokeIndex`/`lightningWindow` from the same `currentWorkWindow` helper as F18-2 (cached seam + event), unconditionally when the seam exists. Regression: positive - with an active event, `observed.smokeIndex` equals the dispatch smoke; negative - without a seam the observed object keeps its current shape.
 
 ## F18-5 - Stale prompt caveat: "restartDelayHours has no consumer"
 
@@ -101,6 +110,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
   - Positive: grep for `restartDelayHours` finds both the producer and the
     `resumeAfterTick` consumer.
   - Negative: no claim remains that the field is unused.
+- **Re-verified:** `restartDelayHours` is consumed at `src/farmbench/engine/scheduler/carry-over.ts:671-676` and `resumeAfterTick` is enforced at `src/farmbench/engine/scheduler/index.ts:1642-1645`. The prompt caveat at `prompts/environmental-prompts/18-smoke-lightning-work-window-farmer.md:55` still says it has no consumer. (source-verified) The prompt is outside this pass's editable scope.
 
 ## F18-6 - Tool returns alert ids only; observation carries the messages
 
@@ -116,6 +126,7 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
 - **Regression scenarios:**
   - Positive: the tool payload includes message and severity.
   - Negative: alert ids remain stable.
+- **Re-verified:** `src/farmbench/tools/registry/work-windows.ts:56` still maps alerts to `alert.id` only; `workWindowAlerts` already carries message, severity and enabling tool (`src/farmbench/engine/work-windows.ts:390-407`). (source-verified)
 
 ## F18-7 - No work-window history or marginal-band alert
 
@@ -131,3 +142,25 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 2, L
 - **Regression scenarios:**
   - Positive: a day moving 50 -> 60 raises a marginal then a closed alert.
   - Negative: a stable open day raises nothing.
+- **Re-verified:** `WorkWindowState` still holds only `today` (`src/farmbench/engine/work-windows.ts:72-74`) and `workWindowAlerts` (`:374-408`) emits nothing for the 35-54 marginal band. (source-verified)
+
+## New findings (enhancement pass)
+
+### NEW-01 [Low] - Positional trafficability is ignored by the spray verdict
+
+- **Evidence class:** source-verified.
+- **File / symbol:** `src/farmbench/engine/work-windows.ts:189-200` (`assessWorkWindow`), called positionally at `src/farmbench/tools/registry/work-windows.ts:48` and `src/farmbench/tools/registry-work-orders.ts:653-657`.
+- **Why:** The second positional parameter `trafficable` feeds the harvest and outdoor verdicts, but the spray verdict reads only `resolvedOptions.sprayTrafficable ?? true`. Callers that pass trafficability positionally therefore get `spray: open/OK` on an untrafficable field. `manage_work_windows action=read fieldId=...` is documented to supply field trafficability this way (`lat.md/weather.md`), so the read can tell an agent spraying is fine while dispatch (which passes `sprayTrafficable`) refuses the order. Harvest and outdoor correctly show the block, so the inconsistency is visible only if the agent compares verdicts.
+- **Fix:** Default `sprayTrafficable` from the positional `trafficable` (or make the positional parameter an options object at both call sites) so all three verdicts share the same trafficability input. Regression: positive - a frozen untrafficable field returns `TRAFFICABILITY` for spray, harvest and outdoor in the read and the create-order gate; negative - a trafficable field returns the same verdicts as today and the `trafficOverride` path still opens the gate.
+
+## Enhancement pass summary
+
+- F18-1 - **Confirmed** (High); fix improved to preserve `workWindowForDay` purity and note the golden-replay impact.
+- F18-2 - **Corrected** (High, scope): also affects the create-order gate, the night-work gate and the alert path.
+- F18-3 - **Confirmed** (Medium).
+- F18-4 - **Corrected** (Medium): strict mode still uses a different source than the gate.
+- F18-5 - **Confirmed** (Low); the prompt caveat cannot be edited in this pass.
+- F18-6 - **Confirmed** (Low).
+- F18-7 - **Confirmed** (Low).
+- NEW-01 - **New** (Low).
+- Invalidated/superseded: none. Needs-runtime: the fixed-seed P&L comparison (runtime not re-probed).

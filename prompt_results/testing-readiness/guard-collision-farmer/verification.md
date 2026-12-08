@@ -53,3 +53,23 @@ or `lat` CLI was run.
 ## Verdict
 
 Partially functional. 1 Medium, 2 Low.
+
+## Enhancement pass
+
+Re-verified against current source in the enhancement batch:
+
+- Read `src/farmbench/runner/invoke-guards.ts` (whole file, 20 lines),
+  `src/farmbench/runner/dispatcher.ts:990-1650` (`invokeToolCore` guard order,
+  handler invocation, post-commit invariant, failure bookkeeping),
+  `lat.md/runner-internals.md:23-37` and `lat.md/tools.md:17-24`.
+- Greps: `invokeToolCore`, `isTerminatedCallBlocked`, `splitGate`-style symbol
+  lookups on the dispatcher (the environment's grep is intermittently flaky, so
+  each hit was confirmed by a direct read).
+- F47-1 was **corrected**: the mismatch is real but documentation-only, so it
+  was re-graded Medium -> Low. F47-2 and F47-3 were **confirmed** at the cited
+  lines. No new defect was found in the guard ordering, parity, mutation or
+  recovery paths.
+- Evidence classes: all re-checked claims `source-verified`; `runtime-probed`
+  0; `committed-artifact` only for the design-doc contract text.
+- Not re-probed: an actual four-condition collision call; the winning-code
+  claim remains reasoned from source order.

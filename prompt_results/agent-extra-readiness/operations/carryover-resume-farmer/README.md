@@ -32,3 +32,12 @@ Not a profitability audit. A one-day difference in cancellation and the skipped 
 8. [Evidence and settlement](stage-8-evidence-settlement.md)
 
 Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional**. All five
+findings were re-derived from current source; no dispatcher probe is authorized, so runtime
+remains **not re-probed**. Counts: **5 confirmed / 0 corrected / 0 invalidated / 1 new**
+(NEW-01, Low: the Night stale-cancel pre-empts the resume decision's sunk-cost cancel at the
+21-day cap, so the ledger outcome depends on which path fires first). The finding set is now
+Medium 1 / Low 5.

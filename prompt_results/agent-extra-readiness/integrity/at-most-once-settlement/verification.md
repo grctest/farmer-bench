@@ -38,3 +38,39 @@
 ## Fixed setup
 
 Seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime status: **not re-probed**.
+
+## Enhancement pass
+
+### Re-verified (source-verified / source-arithmetic)
+
+- F-05-1: `endsYearIndex = startedYearIndex + contractYears` via `addYears` (`ecosystem-markets.ts:170, 849-856`); expiry requires a later year or `day >= endsDay` in the end year (`:623-635`), so a year-0 one-season record cannot expire in a 365-day run. Both Night callers gate on it (`financial-lifecycle.ts:245`, `compliance.ts:321`).
+- F-05-2: tool checks/writes only the note (`advanced-systems.ts:1807, 1845`); `ecosystemCreditsSettled` is private (`ecosystem-markets.ts:359-365`); typed fields only at `:722-727`.
+- F-05-3: Path A pays from `creditsIssued` with a note-only guard (`financial-lifecycle.ts:249, 257-260`); Path B pays `settlementQuoteCents` with the typed predicate (`ecosystem-markets.ts:683-695`).
+- F-05-4: fall-through expiry with no payment or marker (`financial-lifecycle.ts:297-312`); NAV counts only verified unsettled records (`ecosystem-markets.ts:581-598`).
+- F-05-5: no `inputSchema` (`advanced-systems.ts:1787-1796`); `settle_ecosystem_credits` absent from `REQUIRED_TOOL_ARGS` (`registry.ts:276-390`).
+- F-05-6: notice id has no year (`financial-lifecycle.ts:284`) versus `ecosystem-markets.ts:711-715`.
+- F-05-7: cancel guard is `status !== 'cancelled'` only (`programs.ts:1195-1197`); double clawback at `ecosystem-markets.ts:793-806`.
+- NEW-01: re-verification is blocked only same-year (`ecosystem-markets.ts:466-468`) while the settlement marker is permanent (`:359-365`); the verify tool has no settlement guard (`advanced-systems.ts:1705-1783`).
+
+### Could not be re-verified
+
+- The dual-path collision probe and the 365-day unreachability at runtime: no dispatcher probe authorized. The unreachability is source arithmetic, not an executed run.
+- Whether `creditsIssued` and `settlementQuoteCents` can diverge in practice (re-verification updates both together today): latent risk behind F-05-3.
+- NEW-01's later-year settlement requires a run crossing year 1, outside the fixed horizon.
+
+### Read / grep queries used
+
+- `grep 'settle_ecosystem_credits' src/farmbench/tools/registry.ts` (output too large; read `registry.ts:270-399` directly).
+- Direct reads: `engine/ecosystem-markets.ts:120-219, 340-429, 430-629, 630-874`, `engine/financial-lifecycle.ts:225-344`, `engine/compliance.ts:290-349`, `tools/registry/advanced-systems.ts:1640-1764, 1760-1879`, `tools/registry/programs.ts:1155-1264`, `tools/registry/registry.ts:270-399`.
+
+### Evidence-class summary
+
+| Class | Count |
+| --- | --- |
+| source-verified | 7 original findings + NEW-01 |
+| source-arithmetic | F-05-1 horizon proof |
+| committed-artifact | 0 |
+| runtime-probed | 0 |
+| historical | 0 |
+
+Runtime not re-probed; fixed setup unchanged (seed 42, current ruleset, "standard diversified farm", 365 days).

@@ -10,9 +10,13 @@
 
 **Partially functional** (technical support) — the crop exists end to end in current source: catalog row, seed and plug SKUs, planting window, per-cut Celsius GDD, a `flowering` cut gate, integer bunch lots, florist grade ladder, a bunch-denominated cooler with nightly vase-life decay, florist demand settlement, a cull outlet, paid disposal, and state invariants. Several consequential seams are incomplete (cooling gate is not a real capacity/physical link at cut, rain-on-bloom damage does not reach the grade, no final-planting/prevented-planting date, crop-guide omits the cut plan).
 
-**Economic viability: not established / likely negative at field scale** (source-derived arithmetic only). The florist demand cap is 120–480 bunches per crop-year while the catalog yield ceiling is 12,000 bunch/ac and the cooler holds 2,400 bunches; a realistic block therefore produces far more saleable bunches than the premium florist channel can absorb, pushing the remainder to the −60% cull outlet or paid disposal, against a $4,000 cooler plus ~$1,100/day-class operating overhead. This is arithmetic from published constants, not a runtime result.
+**Economic viability: not established / likely negative at field scale** (source-derived arithmetic only). The florist demand cap is 120–480 bunches per crop-year while the catalog yield ceiling is 12,000 bunch/ac and the cooler holds 2,400 bunches; a realistic block therefore produces far more saleable bunches than the premium florist channel can absorb, pushing the remainder to the −60% cull outlet or paid disposal, against a $4,000 cooler plus cooler operating of ~1,710¢/day (~$17.10/day, ~$6,242/yr at the published 3.5 °C / 92.5% RH setpoints; `infrastructure-assets.ts:361-362,622-652`). This is arithmetic from published constants, not a runtime result.
 
 No runtime probe was authorised: all runtime behaviour is marked **not re-probed**.
+
+## Enhancement pass
+
+Re-verified against the current tree (no runtime re-probe). Verdict unchanged: **Partially functional -> Partially functional** (technical) and economic viability still not established. Counts: **7 confirmed, 2 corrected, 0 invalidated, 3 new** findings. Corrections: CF-ECON-01 cooler operating cost (~$4,000/yr -> ~$6,242/yr) and CF-SCL-01 cited lines (`observability.ts:664-672` -> `:658-667`; host map `crop-quality.ts:1629`). New: flowering-heat loss never reaches the grade, stale `predictedFloweringDay` after cut 1, and per-crop cooler-cost double count (see `findings-and-fixes.md`).
 
 ## Evidence base and classes
 

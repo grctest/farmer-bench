@@ -33,3 +33,15 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source: `rankHaulDestinations` term sources and capacity filter (`logistics.ts:442-536`), `settle_elevator` destination resolution and realized-price gate (`logistics.ts:1504-1539`), settlement queue construction (`logistics.ts:558-583`, `elevator.ts:1386-1418`), `haul_load` default destination (`logistics.ts:1025-1037`), `schedule_delivery` capacity check (`logistics.ts:1310-1343`), haul-completion `buyerId` stamping (`crop-haul.ts:651`), and competitor slot occupancy (`competitor-arena.ts:110-150`). The `rankHaulDestinations` callers are unchanged: `logistics.ts:840`, `1028`, `1526`, `markets-tool-sell-spot.ts:307`, plus `storage.ts:1473` (a fifth caller the original verification list missed).
+
+Corrected: F33-1's reachability (elevator lots always come from a haul that stamps `buyerId`, so the no-`buyerId` scenario is latent; the reachable path is rank exclusion at settlement) and F33-2's scope (settlement subtracts the offered bushels; the ranking does not). Invalidated: none. New: NEW-01, NEW-02.
+
+Could not be re-verified: any 365-day economic outcome or realized buyer routing. No dispatcher probe was authorized, so no runtime evidence was produced (runtime not re-probed).
+
+Queries used in this pass: `rankHaulDestinations|elevatorBuyerAlternatives|unifiedReceivingQueue|competitorQueueBuForDay|destinationRealizedPriceCents|elevatorQueueThroughput|receivingDestinationCapacities|canonicalDeliveryDest`, `buyerId`, `unifiedQueueIdleCostCents|unifiedElevatorQueueBu|elevatorQueueCost`, `freightCostCents|queueIdleCostCents|PROVISIONAL_FREIGHT_CENTS_PER_KM|PROVISIONAL_ELEVATOR_DISTANCE_KM`, and reads of `logistics.ts`, `elevator.ts`, `crop-haul.ts`, `competitor-arena.ts`, `storage.ts` and `receiving.json`.
+
+Evidence-class summary for the pass: source-verified for every material claim; 0 committed-artifact, 0 runtime-probed, 0 historical.

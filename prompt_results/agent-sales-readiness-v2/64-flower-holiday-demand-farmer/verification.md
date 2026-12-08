@@ -42,3 +42,20 @@ No shell was available. Directory-scoped `grep` (include `*.ts`, path `src/farmb
 ## AGENTS.md checklist
 
 `lat.md`, source and tests were not modified (audit brief), and `lat check` could not run (lat CLI not installed, no shell). All output is confined to this directory.
+
+## Enhancement pass
+
+Re-verified against the current tree (read/grep/glob only; no dispatcher probe, no model provider, no lat CLI):
+
+- `F64-1` pulse placement: `markets.ts:382-393`, `:409-410`, `:485-494`; `cut_flowers.json:9-14`; `sunflower_flowers.json:9-13`. Numbers corrected: gated cut window ~days 152-263.
+- `F64-2` demand headroom: `flower-enterprise.ts:219-234`, `:236-257`, `:297-299`; `diversification.ts:601-639`.
+- `F64-3` profiles/provenance exist: `markets.ts:382-393`; `scenario.ts:638-665`.
+- `F64-4` raw-lot owner: `crop-quality.ts:1218`, `:1232-1320`; `agronomy.ts:2139`.
+- `F64-5` `BASE_PRICES_CENTS` has no flower row: `markets.ts:232-238` vs `:382-393`; catalog 650/900. Fix improved: literals are hard-coded in the profiles, so adding rows to `BASE_PRICES_CENTS` alone is inert.
+- New `NEW-01`: harvest-window discount: `markets.ts:382-393`, `:410`, `:491-494`.
+
+What could not be re-verified: any 365-day ledger delta or NAV path - a dispatcher probe is not authorized. Gaussian values were computed by hand from the published constants, not executed.
+
+Queries used: `grep` in `src/farmbench` for `seasonalMarketFactor|stepMarketPrices|BASE_PRICES_CENTS|DEFAULT_PRICE_PROFILES|floristDemandCapBunches|advanceStoredCropQuality`, plus direct `read` of the line ranges above.
+
+Evidence-class summary: source-verified 5 findings + 1 new; committed-artifact 0; runtime-probed 0; historical 0.

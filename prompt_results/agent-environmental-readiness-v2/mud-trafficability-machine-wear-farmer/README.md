@@ -39,7 +39,16 @@ rarely binding, so most blocks are freeze-driven rather than mud-driven.
 
 ## Findings
 
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 2 Low.
+See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 2 High, 3 Medium, 2 Low as filed;
+the enhancement pass added 1 Low (NEW-01), for 0/2/3/3.
+
+## Enhancement pass
+
+Original verdict -> enhanced verdict: **Partially functional -> Partially functional** (unchanged).
+Re-derived against current `src/farmbench`: 6 findings confirmed, 1 corrected (F5 evidence, kept
+Needs-runtime), 0 invalidated, 1 new (NEW-01, Low). The block/pause/wear loop is still live; the
+permissive default, cached scheduler input and frozen-only Night pause are still present. Runtime
+not re-probed. See [verification.md](verification.md#enhancement-pass).
 
 ## Verification
 

@@ -9,7 +9,9 @@ authorized, so all runtime behaviour is marked **not re-probed**.
 
 ## Overall verdict
 
-- **Partially functional**
+- **Partially functional** -> **Partially functional** (enhancement pass added
+  one Critical invariant collision, NEW-01; the entity's memory itself still
+  works on the live paths).
 - **Technical support:** the memory store, its bounding, its per-zone mirror,
   the continuous-corn penalty and the legume N credit are wired into real
   harvest paths and invariant-checked. Several advertised rotation helpers are
@@ -36,4 +38,13 @@ authorized, so all runtime behaviour is marked **not re-probed**.
 
 ## Finding counts
 
-Critical 0 · High 0 · Medium 3 · Low 3
+Original header (inaccurate) -> enhanced: Medium 3 · Low 3 -> Critical 1 · High
+0 · Medium 4 · Low 2. (The six original findings are F-01/F-02/F-05/F-06 Medium
+and F-03/F-04 Low; NEW-01 adds the Critical.)
+
+## Enhancement pass
+
+Re-verification against current `src/farmbench`: confirmed 6, corrected 0,
+invalidated 0, superseded 0, needs-runtime 0, new 1 (NEW-01). See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

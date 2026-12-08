@@ -4,7 +4,9 @@ Audit lens: **every posting keeps double-entry balance and a closed period canno
 
 ## Overall verdict
 
-**Partially functional.** Double-entry balance is genuinely enforced: `postLedgerEntry` rejects unbalanced entries and re-checks the whole ledger, and the invariant hub asserts ledger balance on every validated state. Closed-period immutability is *not* enforced across the tool surface: the `close_period` tool closes the ledger and then immediately stores it with `closed: false`, so subsequent postings are accepted.
+**Partially functional -> Partially functional.** Double-entry balance is genuinely enforced: `postLedgerEntry` rejects unbalanced entries and re-checks the whole ledger, and the invariant hub asserts ledger balance on every validated state. Closed-period immutability is *not* enforced across the tool surface: the `close_period` tool closes the ledger and then immediately stores it with `closed: false`, so subsequent postings are accepted.
+
+Enhancement pass: 3 confirmed, 0 corrected, 0 invalidated, 0 new. FB12-H1's fix was improved: no code path reopens a closed ledger, so the seal and an `open_period`/year-rollover must land together or later postings throw. Runtime not re-probed.
 
 ## Technical vs economic result
 

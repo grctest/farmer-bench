@@ -25,7 +25,8 @@ Is `WORK_ORDER_STATUSES` the complete set the runtime actually uses?
 - Transition table keys are exactly this union
   (`work-orders.ts:548-567`, `Readonly<Record<WorkOrderStatus,...>>`), so adding a status
   without a table row is a compile error.
-- Duplicate terminal subsets: `phase-advance.ts:32-36` and `observe-views.ts:31` (F03-2).
+- Duplicate terminal subsets: `phase-advance.ts:32-36`, `observe-views.ts:31`,
+  `work-orders.ts:1516-1520` and the inline checks in `zone-observation.ts:95-102` (F03-2).
 - Source symbol: `WORK_ORDER_STATUSES` (`work-orders.ts:124`).
 - Evidence class: source-verified.
 

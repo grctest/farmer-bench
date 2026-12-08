@@ -15,6 +15,9 @@ pricing. One recovery path is weak: `clear_honey_residue` clears the persisted
 forced-treatment residue flag on a bare caller `verified:true` with no persisted
 re-sample evidence.
 
+Original verdict -> enhanced verdict: **Partially functional -> Partially
+functional** (unchanged after enhancement pass).
+
 ## Technical result
 
 - Residue flag is persisted and is independently enforced at every honey outlet.
@@ -37,6 +40,13 @@ applies). The `_downgraded` grade falls to the 5% default haircut, not a premium
 Runtime was **not re-probed**; the fixed evidence setup (seed 42, current
 ruleset, "standard diversified farm", 365 days) was not executed because this
 environment does not permit running the simulation or a model provider.
+
+## Enhancement pass
+
+Counts: confirmed 3 / corrected 1 / invalidated 0 / new 1. F17-1, F17-2 and
+F17-3 were confirmed; F17-4 was corrected Low -> Medium (the persisted
+false-negative can feed the sale residue gate); NEW-01 (Medium) records a
+cash-capped residue fine that is silently forgiven. Verdict unchanged.
 
 ## Index
 

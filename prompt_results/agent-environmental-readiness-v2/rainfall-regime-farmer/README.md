@@ -8,12 +8,16 @@ Grounding docs: [[weather#Daily weather]], [[weather#Forecasts]], [[weather#Fiel
 
 **Partially ready.** The calibrated generator is genuinely live: `dailyWeather` consumes the Markov wet state, the Gamma amount band and the Ames-normalized scale, and `get_climate` publishes regime, streak, `pWetTomorrow`, daily/season anchor gaps and solar gap. What is weak is the *forecast* surface (it drops band/streak detail) and the *profit* lens (it swaps soil nutrients, not rainfall). The wet-day threshold in the anchor is also not the threshold the generator uses.
 
+Enhancement pass: original verdict `Partially ready` -> enhanced verdict
+`Partially ready` (unchanged). Counts after re-verification: confirmed 5,
+corrected 1, invalidated 0, new 1.
+
 ## Findings by severity
 
 | Severity | Count |
 |---|---|
 | High | 1 |
-| Medium | 3 |
+| Medium | 4 |
 | Low | 2 |
 
 See [findings-and-fixes.md](findings-and-fixes.md).

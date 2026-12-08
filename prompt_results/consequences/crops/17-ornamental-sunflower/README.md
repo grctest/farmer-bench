@@ -13,6 +13,13 @@ The annual repeat-cut ornamental sunflower crop (`sunflower_flowers`, 3 cuts/yr,
 ## Overall verdict
 **Fully functional (technical) / Partially functional (economic).**
 
+**Original verdict -> enhanced verdict: Fully functional (technical) / Partially functional (economic) -> unchanged.**
+
+**Enhancement pass:** three findings re-verified against current source - 1 confirmed, 2 corrected,
+0 invalidated, 1 new. OS-01's frost authority was corrected (bloom kill uses a 0 °C default, not
+the disclosed +2 °C planting value), OS-03's hive-cost fix was retargeted, and NEW-01 records that
+nutrient/residue settlement uses field-total pounds as a per-acre yield. Runtime not re-probed.
+
 The cut loop is the same verified shared path as cut flowers
 (`applyFlowerHarvestCompletion`, `src/farmbench/engine/crop-completion.ts:1368`):
 window/cycle re-check (`:1390`), cooler gate (`:1445`), bunch minting (`:1507`),

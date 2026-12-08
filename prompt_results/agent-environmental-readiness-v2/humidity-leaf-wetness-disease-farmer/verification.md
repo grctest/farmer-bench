@@ -49,3 +49,20 @@
 | committed-artifact | 0 |
 | runtime-probed | 0 |
 | historical | 0 |
+
+## Enhancement pass
+
+Re-verified against current source (no runtime probe, no bash):
+
+- `leafWetnessHours`, `diseaseInfectionPressure`, `pestScoutingAccumulatedPressure`, `profileForCropState` - `src/farmbench/engine/pests.ts:249-275`, `:514-561`, `:777-902`.
+- Settlement profile selection and greenhouse factor - `src/farmbench/engine/agronomy.ts:1593-1674`; `pestPressureComponents` signature `:873-890`.
+- Observation and forecast alerts - `src/farmbench/engine/observe-views.ts:2299-2321`; `src/farmbench/engine/observe-alerts.ts:1879-1954`.
+- Wetness/infection inputs - `src/farmbench/engine/crop-zones.ts:1617-1658`.
+- Humidity model and neutral fallback - `src/farmbench/engine/weather.ts:460-498`; `src/farmbench/engine/harvest-moisture.ts:341-356`.
+- Greenhouse setpoint drift - `src/farmbench/engine/greenhouse-climate.ts:441-472`.
+
+Could not be verified: the per-tool schema-fallback JSON (record exceeds the grep limit); the realized yield/NAV reward for wetness-aware control (needs a seeded dispatcher run).
+
+Queries used (grep tool): `leafWetnessHours|diseaseInfectionPressure|pestScoutingAccumulatedPressure`; `profileForCropState|pestPressureComponents`; `targetHumidityPct`; `honeyGrade\(`.
+
+Evidence-class summary: 7 source-verified findings (6 confirmed + 1 corrected); 0 committed-artifact; 0 runtime-probed; 0 historical.

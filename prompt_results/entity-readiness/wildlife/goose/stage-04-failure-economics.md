@@ -27,6 +27,7 @@ Covers section-3 stages 7 and 8. Evidence setup: seed `42`, current ruleset, "st
 - `repellent` (900 c/acre, 0.38): max preventable 1,140 c/acre - positive only near pressure 1.
 - `bird_netting` (3,400 c/acre, 0.7): max preventable 2,100 c/acre, below its own cost even at pressure 1.
 - The guard computes with `min(0.18, 0.03 x 120) = 0.18` (`wildlife.ts:332-335`), so it prices netting at 12,600 c/acre preventable and can approve it. Effective damage days (band 30-210 intersect window 0-150) are exactly 120, so the exposure convention happens to match goose - but the cap-vs-band issue remains (WLD-goose-M1).
+- Enhancement-pass qualifier: the 3,000 / 1,140 / 2,100 c/acre figures are **one-day** values at peak pressure; `seasonQualityIndex` averages daily quality (`phenology.ts:943-976`), so they are not season totals. The guard's 0.18 cap is reached at goose pressure 0.05, making `treat` a 0.270 threshold test (WLD-goose-M1 correction).
 
 ## Verdict
 

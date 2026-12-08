@@ -11,6 +11,12 @@ insurance indemnity.
 
 ## Overall verdict: **Partially functional**
 
+`original verdict -> enhanced verdict`: Partially functional -> Partially functional (verdict held on
+re-verification).
+
+**Enhancement pass:** 7 original findings re-verified: 6 confirmed, 1 corrected (DA-3 scope), 0 invalidated,
+2 new (NEW-01 Low, NEW-02 Low). See `findings-and-fixes.md`.
+
 The event-time core is real and source-verified: a claim evaluates the catalog event at the persisted loss day
 (`disasterEventActiveOnDay` in [[src/farmbench/engine/disaster-aid.ts#eventCoversLossDay]]), the state-backed
 filing overrides caller-supplied loss day/acres/documents

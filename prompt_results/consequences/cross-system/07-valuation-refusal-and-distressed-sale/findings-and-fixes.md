@@ -32,3 +32,38 @@ Per-entity audits under `prompt_results/consequences/{animals,crops}/` are histo
   grade.
 - **Negative regression:** settle a lot labelled `US No. 1` → zero haircut, unchanged premium;
   `feed` still gets exactly its 0.12 haircut.
+
+Re-verified: `grade-discounts.ts:73` (`DEFAULT_GRADE_DISCOUNT = 0.05`),
+`market-sale-paths.ts:380-406`, `food-safety.ts:480-489` (source-verified). The same default
+also ranks candidates in `worstGrade` (`grade-discounts.ts:96-103`), so an unknown label can
+lose to a milder known grade as well as price mildly.
+
+## New findings (enhancement pass)
+
+### NEW-01 — Delivery-miss penalty constant is defined twice
+
+- **Severity:** Low
+- **Evidence class:** source-verified
+- **File/symbol:** `src/farmbench/engine/buyer-standing.ts:70`
+  (`const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8`) and
+  `src/farmbench/engine/market-system.ts:867`
+  (`export const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8`).
+- **Why it matters:** two independent definitions of the same published rate. `buyer-standing.ts`
+  uses its copy for the standing penalty (`:124`), while `market-system.ts` uses its copy for
+  delivery penalties (`:881,939,955`). A change to one leaves the other stale, so the penalty
+  an agent sees in standing and the penalty posted by the market system can diverge.
+- **Exact fix:** export one constant from a single owner (for example `market-system.ts` or a
+  shared penalty module) and import it in `buyer-standing.ts`; delete the duplicate.
+- **Positive regression:** changing the single constant changes both the standing penalty and
+  the market-system penalty in the same run.
+- **Negative regression:** no behavioural change at the current value 8; existing penalty
+  arithmetic is unchanged.
+
+## Enhancement pass summary
+
+| Finding | Disposition |
+|---|---|
+| F-01 | Confirmed (Low) |
+| NEW-01 | New (Low) |
+
+Counts: 1 confirmed, 0 corrected, 0 invalidated, 1 new.
