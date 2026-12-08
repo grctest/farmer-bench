@@ -20,12 +20,9 @@ import {
   finishManagedRun,
   isStance,
   type LoadedCatalogBundle,
-  OllamaProvider,
   type OpenedRun,
-  OpenRouterProvider,
   openRunStore,
   PHASE_WINDOWS,
-  type ProviderAdapter,
   type ResultProvenance,
   type RunStoreReader,
   runProviderDay,
@@ -44,14 +41,15 @@ import {
   resolveRunDirectory,
 } from '../paths.ts';
 import type {
-  AdvisorView,
   AutonomyMode,
   BatchCall,
   CreateSessionRequest,
+  InboxEntryView,
   ObservabilityLevel,
   PreviewResult,
   SessionEvent,
   SessionView,
+  ToolEnvelopeSummary,
   ToolView,
   TurnContext,
   TurnResultView,
@@ -94,6 +92,7 @@ interface BranchSource {
 }
 
 interface RestoredView {
+  readonly seed?: string;
   readonly day: number;
   readonly yearIndex: number;
   readonly phase: SessionView['phase'];
@@ -108,6 +107,13 @@ interface EventEntry {
 }
 
 type EventListener = (entry: EventEntry) => void;
+
+interface PendingTurnOutcome {
+  readonly turnId: string;
+  readonly transcriptLength: number;
+  readonly promise: Promise<TurnResultView>;
+  readonly resolve: (result: TurnResultView) => void;
+}
 
 export interface SessionContext {
   readonly settings: FarmBenchSettings;
@@ -157,17 +163,99 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function createAiAdapter(
-  context: SessionContext,
-  provider: string | undefined,
-): ProviderAdapter | undefined {
-  if (provider === 'openrouter' && context.settings.openRouterApiKey) {
-    return new OpenRouterProvider(context.settings.openRouterApiKey);
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+const ADVISORY_NAME =
+  /(advice|advisor|advis|guide|recommend|consult|extension|forecast|market|opportunit|explain|negotiat)/i;
+const ADVISORY_KEYS = [
+  'advice',
+  'recommendation',
+  'guidance',
+  'advisor',
+] as const;
+
+function advisoryText(data: unknown): string | undefined {
+  if (typeof data === 'string' && data.length > 0) {
+    return data.slice(0, 4_000);
   }
-  if (provider === 'ollama') {
-    return new OllamaProvider(context.settings.ollamaBaseUrl);
+  const record = asRecord(data);
+  for (const key of [
+    ...ADVISORY_KEYS,
+    'summary',
+    'message',
+    'text',
+    'answer',
+    'note',
+  ]) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) {
+      return value.slice(0, 4_000);
+    }
   }
   return undefined;
+}
+
+const INFORMATIONAL_NAME =
+  /^(get_|list_|inspect_|view_|read_|check_|status_?)/i;
+
+function isInformationalResult(
+  tool: ToolView | undefined,
+  name: string,
+): boolean {
+  return (
+    tool?.readOnly === true ||
+    ADVISORY_NAME.test(name) ||
+    INFORMATIONAL_NAME.test(name)
+  );
+}
+
+function describePrimitive(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return `[${value.length} items]`;
+  if (typeof value === 'object') return '{…}';
+  const text = String(value);
+  return text.length > 120 ? `${text.slice(0, 120)}…` : text;
+}
+
+function describeData(data: unknown): string {
+  const direct = advisoryText(data);
+  if (direct !== undefined) return direct;
+  if (Array.isArray(data)) {
+    return `${data.length} items:\n${data
+      .slice(0, 10)
+      .map((entry, index) => `${index + 1}. ${describePrimitive(entry)}`)
+      .join('\n')}`.slice(0, 4_000);
+  }
+  if (typeof data === 'object' && data !== null) {
+    return Object.entries(data)
+      .slice(0, 30)
+      .map(([key, value]) => `${key}: ${describePrimitive(value)}`)
+      .join('\n')
+      .slice(0, 4_000);
+  }
+  return String(data).slice(0, 4_000);
+}
+
+function primitiveDetails(
+  value: unknown,
+): Record<string, string | number | boolean> | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const details: Record<string, string | number | boolean> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (Object.keys(details).length >= 20) break;
+    if (
+      typeof entry === 'string' ||
+      typeof entry === 'number' ||
+      typeof entry === 'boolean'
+    ) {
+      details[key] = entry;
+    }
+  }
+  return Object.keys(details).length === 0 ? undefined : details;
 }
 
 async function writeSessionMeta(
@@ -179,6 +267,26 @@ async function writeSessionMeta(
     JSON.stringify(meta, null, 2),
     'utf8',
   );
+}
+
+async function readInboxFile(directory: string): Promise<InboxEntryView[]> {
+  try {
+    const raw = await readJsonFile(join(directory, 'inbox.json'));
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((entry): entry is InboxEntryView => {
+      if (typeof entry !== 'object' || entry === null) return false;
+      const record = entry as Record<string, unknown>;
+      return (
+        typeof record['id'] === 'string' &&
+        typeof record['tool'] === 'string' &&
+        typeof record['code'] === 'string' &&
+        typeof record['text'] === 'string' &&
+        typeof record['at'] === 'string'
+      );
+    });
+  } catch {
+    return [];
+  }
 }
 
 async function readSessionMeta(
@@ -296,8 +404,6 @@ export class HumanSession {
   private readonly maxRoundsPerPhase: number | undefined;
   private readonly observability: ObservabilityLevel | undefined;
   private readonly stance: Stance | undefined;
-  private readonly aiAdapter: ProviderAdapter | undefined;
-  private readonly aiModel: string | undefined;
   private readonly eventLog: EventEntry[] = [];
   private readonly listeners = new Set<EventListener>();
   private readonly turnHistory: TurnView[] = [];
@@ -309,9 +415,10 @@ export class HumanSession {
   private drivePromise: Promise<void> | undefined;
   private latestContext: TurnContext | undefined;
   private restored: RestoredView | undefined;
-  private hybrid = false;
-  private advisorUsed = false;
   private farmOutcome: FarmOutcome = 'completed';
+  private seed: string | undefined;
+  private pendingTurnOutcome: PendingTurnOutcome | undefined;
+  private readonly inbox: InboxEntryView[] = [];
 
   constructor(input: {
     context: SessionContext;
@@ -326,9 +433,8 @@ export class HumanSession {
     maxRoundsPerPhase?: number;
     observability?: ObservabilityLevel;
     stance?: Stance;
-    aiAdapter?: ProviderAdapter;
-    aiModel?: string;
     restored?: RestoredView;
+    inbox?: readonly InboxEntryView[];
   }) {
     this.context = input.context;
     this.identity = input.identity;
@@ -345,32 +451,19 @@ export class HumanSession {
     this.maxRoundsPerPhase = input.maxRoundsPerPhase;
     this.observability = input.observability;
     this.stance = input.stance;
-    this.aiAdapter = input.aiAdapter;
-    this.aiModel = input.aiModel;
     this.restored = input.restored;
+    if (input.inbox !== undefined) this.inbox.push(...input.inbox);
     if (input.restored !== undefined) {
       this.status = 'paused';
       this.resumable = true;
     }
     this.provider = new HumanProvider({
-      sessionId: this.sessionId,
       queue: this.queue,
-      mode: () => this.mode,
       sessionView: () => this.view(),
       ...(this.maxRoundsPerPhase === undefined
         ? {}
         : { maxRoundsPerPhase: this.maxRoundsPerPhase }),
-      ...(this.aiAdapter === undefined ? {} : { aiAdapter: this.aiAdapter }),
-      ...(this.aiModel === undefined ? {} : { aiModel: this.aiModel }),
       onTurnRequested: (context) => this.handleTurnRequested(context),
-      onProposalReady: (turnId, proposal) => {
-        this.emit({
-          kind: 'proposal_ready',
-          sessionId: this.sessionId,
-          turnId,
-          proposal,
-        });
-      },
     });
   }
 
@@ -382,6 +475,7 @@ export class HumanSession {
   }): void {
     this.opened = input.opened;
     this.openingState = input.openingState;
+    this.seed = input.run.seed;
     this.toolSession = createSession(
       input.run,
       undefined,
@@ -429,6 +523,9 @@ export class HumanSession {
       PHASE_WINDOWS[phase as keyof typeof PHASE_WINDOWS]?.maxRounds ??
       5;
     const used = this.toolSession?.roundsUsed ?? 0;
+    const visibleSeed = this.seedVisible
+      ? (this.seed ?? this.restored?.seed)
+      : undefined;
     return {
       sessionId: this.sessionId,
       runRef: this.runRef,
@@ -436,6 +533,7 @@ export class HumanSession {
       status: this.status,
       participant: this.participant,
       seedVisible: this.seedVisible,
+      ...(visibleSeed === undefined ? {} : { seed: visibleSeed }),
       day: clock?.day ?? 0,
       yearIndex: clock?.yearIndex ?? 0,
       phase,
@@ -493,6 +591,10 @@ export class HumanSession {
     return this.latestContext;
   }
 
+  currentInbox(): readonly InboxEntryView[] {
+    return [...this.inbox];
+  }
+
   history(offset = 0, limit = 100): TurnView[] {
     return this.turnHistory.slice(offset, offset + limit);
   }
@@ -507,10 +609,10 @@ export class HumanSession {
     return this.eventLog.filter((entry) => entry.id > lastEventId);
   }
 
-  submitTurn(submission: TurnSubmission): {
+  async submitTurn(submission: TurnSubmission): Promise<{
     turn: TurnView;
     result: TurnResultView;
-  } {
+  }> {
     const pending = this.queue.pending();
     if (pending === undefined || pending.turnId !== submission.turnId) {
       throw new ApiError('TURN_CONFLICT', 'Turn is not pending');
@@ -519,67 +621,38 @@ export class HumanSession {
     if (context === undefined) {
       throw new ApiError('TURN_CONFLICT', 'Turn context is unavailable');
     }
-    const proposal = context.pendingProposal;
-    const approving = submission.approve === true;
-    const rejecting = submission.approve === false;
-    if (submission.calls.length === 0 && !approving && !rejecting) {
+    if (submission.calls.length === 0) {
       throw new ApiError('TURN_INVALID', 'Submit at least one call');
-    }
-    if (submission.calls.length === 0 && approving && proposal === undefined) {
-      throw new ApiError('TURN_INVALID', 'There is no proposal to approve');
-    }
-    if (submission.calls.length === 0 && rejecting && proposal === undefined) {
-      throw new ApiError('TURN_INVALID', 'There is no proposal to reject');
     }
     const errors = callErrors(context.tools, submission.calls);
     if (errors.length > 0) {
       throw new ApiError('TURN_INVALID', 'Invalid tool calls', { errors });
     }
-    const calls =
-      submission.calls.length === 0 && approving
-        ? (proposal?.calls ?? [])
-        : submission.calls;
-    const resolution = this.queue.submit(pending.turnId, {
-      calls,
+    this.queue.submit(pending.turnId, {
+      calls: submission.calls,
       ...(submission.text === undefined ? {} : { text: submission.text }),
-      ...(submission.approve === undefined
-        ? {}
-        : { approve: submission.approve }),
     });
     const turn = this.turnView(context);
-    if (resolution === undefined) {
-      return {
-        turn,
-        result: {
-          turnId: pending.turnId,
-          ok: true,
-          code: 'PROPOSAL_REJECTED',
-          roundsUsed: context.roundBudget.used,
-          roundsLeft: context.roundBudget.left,
-          results: [],
-        },
-      };
-    }
     this.status = 'dispatching';
     this.touch();
     this.emitStateChanged();
-    return {
-      turn,
-      result: {
-        turnId: pending.turnId,
-        ok: true,
-        code: 'DISPATCHED',
-        roundsUsed: context.roundBudget.used,
-        roundsLeft: context.roundBudget.left,
-        results: [],
-      },
+    let resolveOutcome!: (result: TurnResultView) => void;
+    const promise = new Promise<TurnResultView>((resolve) => {
+      resolveOutcome = resolve;
+    });
+    this.pendingTurnOutcome = {
+      turnId: pending.turnId,
+      transcriptLength: this.toolSession?.transcript.length ?? 0,
+      promise,
+      resolve: resolveOutcome,
     };
+    return { turn, result: await promise };
   }
 
-  advance(to: 'phase' | 'day' | 'reflection'): {
+  async advance(to: 'phase' | 'day' | 'reflection'): Promise<{
     turn: TurnView;
     result: TurnResultView;
-  } {
+  }> {
     const pending = this.queue.pending();
     if (pending === undefined) {
       throw new ApiError('TURN_CONFLICT', 'No turn is pending');
@@ -590,26 +663,7 @@ export class HumanSession {
         : to === 'reflection'
           ? { name: 'end_phase', args: { reflect: true } }
           : { name: 'end_phase', args: {} };
-    return this.submitTurn({ turnId: pending.turnId, calls: [call] });
-  }
-
-  setMode(mode: AutonomyMode): SessionView {
-    if (mode === this.mode) return this.view();
-    if (!this.practice) {
-      throw new ApiError('CONFLICT', 'Autonomy mode is fixed for scored runs');
-    }
-    const previous = this.mode;
-    this.mode = mode;
-    if ((previous === 'copilot') !== (mode === 'copilot')) this.hybrid = true;
-    this.touch();
-    this.emit({
-      kind: 'mode_changed',
-      sessionId: this.sessionId,
-      mode,
-      effectiveAt: this.queue.pending() === undefined ? 'now' : 'next_turn',
-    });
-    this.emitStateChanged();
-    return this.view();
+    return await this.submitTurn({ turnId: pending.turnId, calls: [call] });
   }
 
   preview(calls: readonly BatchCall[]): PreviewResult[] {
@@ -653,12 +707,18 @@ export class HumanSession {
               (entry): entry is string => typeof entry === 'string',
             )
           : [];
+        const inner =
+          typeof data['data'] === 'object' && data['data'] !== null
+            ? data['data']
+            : data;
+        const details = primitiveDetails(inner);
         return {
           name: call.name,
           ok: result.code === 'OK',
           code: result.code,
           stateChanged: data['stateChanged'] === true,
           changedSections: changed,
+          ...(details === undefined ? {} : { details }),
         };
       } catch (error) {
         return {
@@ -671,42 +731,6 @@ export class HumanSession {
         };
       }
     });
-  }
-
-  async advisor(question?: string): Promise<AdvisorView> {
-    if (this.aiAdapter === undefined || this.aiModel === undefined) {
-      throw new ApiError(
-        'CONFLICT',
-        'Advisor requires a configured provider and model',
-      );
-    }
-    const observation = this.latestContext?.observation ?? {};
-    const prompt = [
-      'You are an agricultural advisor. Do not execute tools; answer in plain text.',
-      'Give concise tradeoffs and risk warnings.',
-      question === undefined ? '' : `Question: ${question}`,
-      `Observation: ${JSON.stringify(observation).slice(0, 12_000)}`,
-    ].join('\n');
-    const response = await this.aiAdapter.invoke({
-      model: this.aiModel,
-      prompt,
-      maxTokens: 600,
-    });
-    this.advisorUsed = true;
-    this.touch();
-    this.emitStateChanged();
-    const lines = response.text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.startsWith('- '))
-      .map((line) => line.slice(2))
-      .slice(0, 12);
-    return {
-      ...(question === undefined ? {} : { question }),
-      text: response.text.slice(0, 4_000),
-      bullets: lines,
-      label: 'Advisor opinion. Not executed.',
-    };
   }
 
   private async drive(): Promise<void> {
@@ -786,6 +810,14 @@ export class HumanSession {
       signal: this.abortController.signal,
       telemetry: { runId: this.identity.runId, store: opened.store },
       onTurn: (seam: TurnSeam) => this.provider.setTurnContext(seam),
+      onBatchResult: (batch: {
+        readonly calls: readonly { readonly name: string }[];
+        readonly results: readonly {
+          readonly ok: boolean;
+          readonly code: string;
+          readonly data: unknown;
+        }[];
+      }) => this.captureBatchResult(batch),
       ...(this.observability === undefined || this.observability === 'missing'
         ? {}
         : { observability: this.observability }),
@@ -793,7 +825,107 @@ export class HumanSession {
     };
   }
 
+  private captureBatchResult(input: {
+    readonly calls: readonly { readonly name: string }[];
+    readonly results: readonly {
+      readonly ok: boolean;
+      readonly code: string;
+      readonly data: unknown;
+    }[];
+  }): void {
+    const toolsByName = new Map(
+      (this.latestContext?.tools ?? []).map((tool) => [tool.name, tool]),
+    );
+    let changed = false;
+    for (const [index, result] of input.results.entries()) {
+      const name = input.calls[index]?.name ?? 'unknown';
+      if (!isInformationalResult(toolsByName.get(name), name)) continue;
+      const text = describeData(result.data);
+      const details = primitiveDetails(
+        asRecord(result.data)['data'] ?? result.data,
+      );
+      this.inbox.unshift({
+        id: randomUUID(),
+        tool: name,
+        code: result.code,
+        text,
+        at: new Date().toISOString(),
+        ...(details === undefined ? {} : { details }),
+        raw: JSON.stringify(result.data).slice(0, 8_000),
+      });
+      if (this.inbox.length > 50) this.inbox.pop();
+      changed = true;
+    }
+    this.completePendingTurnOutcomeFromBatch(input);
+    if (changed) this.emitStateChanged();
+  }
+
+  private completePendingTurnOutcomeFromBatch(input: {
+    readonly calls: readonly { readonly name: string }[];
+    readonly results: readonly {
+      readonly ok: boolean;
+      readonly code: string;
+    }[];
+  }): void {
+    const pending = this.pendingTurnOutcome;
+    if (pending === undefined) return;
+    this.pendingTurnOutcome = undefined;
+    const results: ToolEnvelopeSummary[] = input.results.map(
+      (result, index) => ({
+        ok: result.ok,
+        name: input.calls[index]?.name ?? 'unknown',
+        ...(result.ok ? {} : { code: result.code }),
+      }),
+    );
+    const current = this.view();
+    pending.resolve({
+      turnId: pending.turnId,
+      ok: results.every((result) => result.ok),
+      code:
+        results.length === 0
+          ? 'NO_RESULTS'
+          : results.every((result) => result.ok)
+            ? 'OK'
+            : 'TOOL_FAILED',
+      roundsUsed: this.toolSession?.roundsUsed ?? 0,
+      roundsLeft: current.roundsLeft,
+      results,
+    });
+  }
+
+  private completePendingTurnOutcome(): void {
+    const pending = this.pendingTurnOutcome;
+    if (pending === undefined) return;
+    this.pendingTurnOutcome = undefined;
+    const transcript = this.toolSession?.transcript ?? [];
+    const results: ToolEnvelopeSummary[] = [];
+    for (const entry of transcript.slice(pending.transcriptLength)) {
+      for (const name of entry.toolCalls) {
+        results.push({
+          ok: entry.errorCode === null,
+          name,
+          ...(entry.errorCode === null ? {} : { code: entry.errorCode }),
+        });
+      }
+    }
+    const current = this.view();
+    pending.resolve({
+      turnId: pending.turnId,
+      ok: results.every((result) => result.ok),
+      code:
+        results.length === 0
+          ? 'NO_RESULTS'
+          : results.every((result) => result.ok)
+            ? 'OK'
+            : 'TOOL_FAILED',
+      roundsUsed: this.toolSession?.roundsUsed ?? 0,
+      roundsLeft: current.roundsLeft,
+      results,
+    });
+  }
+
   private handleTurnRequested(context: TurnContext): void {
+    this.completePendingTurnOutcome();
     this.latestContext = context;
     this.status = 'awaiting_turn';
     this.touch();
@@ -807,14 +939,6 @@ export class HumanSession {
       sessionId: this.sessionId,
       turnId: context.turnId,
     });
-    if (context.pendingProposal !== undefined) {
-      this.emit({
-        kind: 'proposal_ready',
-        sessionId: this.sessionId,
-        turnId: context.turnId,
-        proposal: context.pendingProposal,
-      });
-    }
     this.emitStateChanged();
   }
 
@@ -833,9 +957,6 @@ export class HumanSession {
   }
 
   private autonomyLabel(): SessionView['autonomyLabel'] {
-    if (this.hybrid) return 'hybrid';
-    if (this.mode === 'copilot') return 'ai-assisted';
-    if (this.mode === 'advisor' || this.advisorUsed) return 'human-advisor';
     return 'human';
   }
 
@@ -850,16 +971,25 @@ export class HumanSession {
     ) {
       return;
     }
+    this.completePendingTurnOutcome();
     this.opened = undefined;
     this.toolSession = undefined;
     const outcome = this.farmOutcome;
+    let failureReason: unknown;
     try {
       opened.store.writeSnapshot(this.identity.runId, toolSession.run.state);
       await this.writeHumanIndex();
+      await writeFile(
+        join(opened.directory, 'inbox.json'),
+        JSON.stringify(this.inbox, null, 2),
+        'utf8',
+      );
       const provenance = this.buildProvenance(toolSession.run.state);
       const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
       if (outcome === 'completed' || outcome === 'bankrupt') {
-        opened.store.scoreRunAtStop(this.identity.runId, outcome);
+        if (opened.store.readRunScore(this.identity.runId) === null) {
+          opened.store.scoreRunAtStop(this.identity.runId, outcome);
+        }
         await finishManagedRun(
           { dataDir: this.context.dataDir },
           opened,
@@ -868,7 +998,7 @@ export class HumanSession {
           { usage },
         );
       } else {
-        const failure =
+        const failureOutcome =
           outcome === 'interrupted'
             ? 'interrupted'
             : outcome === 'provider_failure'
@@ -878,7 +1008,7 @@ export class HumanSession {
           { dataDir: this.context.dataDir },
           opened,
           this.seasonId,
-          failure,
+          failureOutcome,
           provenance,
           { usage },
         );
@@ -890,17 +1020,32 @@ export class HumanSession {
         this.context.catalog.hash,
       );
       await writeRunArchiveManifest(opened.directory, this.identity.runId);
+    } catch (error) {
+      failureReason = error;
     } finally {
-      await opened.close();
-      this.status = outcome === 'interrupted' ? 'stopped' : 'completed';
+      await opened.close().catch(() => undefined);
+      this.status =
+        failureReason !== undefined
+          ? 'failed'
+          : outcome === 'interrupted'
+            ? 'stopped'
+            : 'completed';
       this.resumable = false;
       this.touch();
-      this.emit({
-        kind: 'session_completed',
-        sessionId: this.sessionId,
-        runRef: this.runRef,
-        outcome,
-      });
+      if (failureReason !== undefined) {
+        this.emit({
+          kind: 'session_failed',
+          sessionId: this.sessionId,
+          message: errorMessage(failureReason),
+        });
+      } else {
+        this.emit({
+          kind: 'session_completed',
+          sessionId: this.sessionId,
+          runRef: this.runRef,
+          outcome,
+        });
+      }
       this.emit({ kind: 'stream_closed', sessionId: this.sessionId });
     }
   }
@@ -951,7 +1096,6 @@ export class HumanSession {
           seasonId: this.seasonId,
           autonomy: this.autonomyLabel(),
           practice: this.practice,
-          advisorUsed: this.advisorUsed,
           createdAt: this.createdAt,
         },
         null,
@@ -1009,16 +1153,6 @@ export class SessionManager {
     const participant = normalizeParticipant(request.participant);
     const practice = request.practice === true;
     const days = request.days ?? DEFAULT_DAYS;
-    const aiAdapter = createAiAdapter(this.context, request.provider);
-    if (
-      (request.mode === 'copilot' || request.mode === 'advisor') &&
-      (aiAdapter === undefined || request.model === undefined)
-    ) {
-      throw new ApiError(
-        'BAD_REQUEST',
-        `${request.mode} mode requires a configured provider and model`,
-      );
-    }
     const seed =
       request.seed ??
       (this.context.settings.seedMode === 'random' ? randomUUID() : '1');
@@ -1088,8 +1222,6 @@ export class SessionManager {
         ? {}
         : { observability: meta.observability }),
       ...(meta.stance === undefined ? {} : { stance: meta.stance }),
-      ...(aiAdapter === undefined ? {} : { aiAdapter }),
-      ...(request.model === undefined ? {} : { aiModel: request.model }),
     });
     session.attach({ run, opened, openingState: run.state });
     this.register(session);
@@ -1120,6 +1252,9 @@ export class SessionManager {
 
   async stop(sessionId: string): Promise<SessionView> {
     const session = this.get(sessionId);
+    if (session.status === 'paused' && session.resumable) {
+      await this.restore(session);
+    }
     await session.stop();
     return session.view();
   }
@@ -1227,19 +1362,15 @@ export class SessionManager {
   submitTurn(
     sessionId: string,
     submission: TurnSubmission,
-  ): { turn: TurnView; result: TurnResultView } {
+  ): Promise<{ turn: TurnView; result: TurnResultView }> {
     return this.get(sessionId).submitTurn(submission);
   }
 
   advance(
     sessionId: string,
     to: 'phase' | 'day' | 'reflection',
-  ): { turn: TurnView; result: TurnResultView } {
+  ): Promise<{ turn: TurnView; result: TurnResultView }> {
     return this.get(sessionId).advance(to);
-  }
-
-  setMode(sessionId: string, mode: AutonomyMode): SessionView {
-    return this.get(sessionId).setMode(mode);
   }
 
   preview(sessionId: string, calls: readonly BatchCall[]): PreviewResult[] {
@@ -1264,10 +1395,6 @@ export class SessionManager {
 
   history(sessionId: string, offset = 0, limit = 100): TurnView[] {
     return this.get(sessionId).history(offset, limit);
-  }
-
-  async advisor(sessionId: string, question?: string): Promise<AdvisorView> {
-    return this.get(sessionId).advisor(question);
   }
 
   async recover(): Promise<void> {
@@ -1298,6 +1425,7 @@ export class SessionManager {
           seasonId: DEFAULT_SEASON_ID,
         };
         const restored: RestoredView = {
+          seed: run.meta.seed,
           day: latest.clock.day,
           yearIndex: latest.clock.yearIndex,
           phase: latest.clock.phase,
@@ -1305,6 +1433,7 @@ export class SessionManager {
           debtCents: run.state.finance.debtCents,
           navCents: terminalNavCents(run.state, 'completed'),
         };
+        const storedInbox = await readInboxFile(directory);
         const session = new HumanSession({
           context: this.context,
           identity,
@@ -1323,6 +1452,7 @@ export class SessionManager {
             : { observability: meta.observability }),
           ...(meta.stance === undefined ? {} : { stance: meta.stance }),
           restored,
+          ...(storedInbox.length === 0 ? {} : { inbox: storedInbox }),
         });
         this.register(session);
       } catch {

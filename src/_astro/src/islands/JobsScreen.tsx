@@ -46,9 +46,11 @@ export function JobsScreen() {
   const [models, setModels] = useState('mock-model');
   const [runs, setRuns] = useState('1');
   const [days, setDays] = useState('5');
-  const [driver, setDriver] = useState<'noop_loop' | 'scripted_farm_year'>(
-    'scripted_farm_year',
-  );
+  const [seasonId, setSeasonId] = useState('');
+  const [driver, setDriver] = useState<
+    'noop_loop' | 'scripted_farm_year' | 'ai'
+  >('scripted_farm_year');
+  const [runModel, setRunModel] = useState('');
   const [seed, setSeed] = useState('1');
   const [years, setYears] = useState('1');
 
@@ -125,11 +127,16 @@ export function JobsScreen() {
     setSubmitError(undefined);
     let body: JobRequest;
     if (kind === 'run') {
+      if (driver === 'ai' && runModel.trim() === '') {
+        setSubmitError(new Error('AI driver requires a model'));
+        return;
+      }
       body = {
         kind: 'run',
         driver,
         ...(seed.trim() === '' ? {} : { seed: seed.trim() }),
         ...(years.trim() === '' ? {} : { years: Number(years) }),
+        ...(driver === 'ai' ? { provider, model: runModel.trim() } : {}),
       };
     } else {
       const modelList = models
@@ -144,6 +151,7 @@ export function JobsScreen() {
         kind: 'season',
         provider: provider as 'mock' | 'scripted' | 'openrouter' | 'ollama',
         models: modelList,
+        ...(seasonId.trim() === '' ? {} : { seasonId: seasonId.trim() }),
         ...(runs.trim() === '' ? {} : { runs: Number(runs) }),
         ...(days.trim() === '' ? {} : { days: Number(days) }),
       };
@@ -201,7 +209,8 @@ export function JobsScreen() {
                       setDriver(
                         event.target.value as
                           | 'noop_loop'
-                          | 'scripted_farm_year',
+                          | 'scripted_farm_year'
+                          | 'ai',
                       )
                     }
                   >
@@ -209,8 +218,40 @@ export function JobsScreen() {
                       scripted_farm_year
                     </option>
                     <option value="noop_loop">noop_loop</option>
+                    <option value="ai">ai</option>
                   </select>
                 </div>
+                {driver === 'ai' ? (
+                  <>
+                    <div className="text-sm">
+                      <span className="mb-1 block text-muted-foreground">
+                        Provider
+                      </span>
+                      <select
+                        aria-label="Run provider"
+                        className="rounded border bg-background px-2 py-1"
+                        value={provider}
+                        onChange={(event) => setProvider(event.target.value)}
+                      >
+                        <option value="mock">mock</option>
+                        <option value="scripted">scripted</option>
+                        <option value="openrouter">openrouter</option>
+                        <option value="ollama">ollama</option>
+                      </select>
+                    </div>
+                    <div className="text-sm">
+                      <span className="mb-1 block text-muted-foreground">
+                        Model
+                      </span>
+                      <Input
+                        aria-label="Run model"
+                        className="w-48"
+                        value={runModel}
+                        onChange={(event) => setRunModel(event.target.value)}
+                      />
+                    </div>
+                  </>
+                ) : null}
                 <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">Seed</span>
                   <Input
@@ -276,6 +317,17 @@ export function JobsScreen() {
                     className="w-24"
                     value={days}
                     onChange={(event) => setDays(event.target.value)}
+                  />
+                </div>
+                <div className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">
+                    Season ID (optional)
+                  </span>
+                  <Input
+                    aria-label="Season ID"
+                    className="w-48"
+                    value={seasonId}
+                    onChange={(event) => setSeasonId(event.target.value)}
                   />
                 </div>
               </>

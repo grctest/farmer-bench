@@ -287,15 +287,21 @@ function ReplayPanel({ runRef }: { runRef: string }) {
   const [selected, setSelected] = useState(0);
   const [state, setState] = useState<ReplayStateView | undefined>(undefined);
   const [diff, setDiff] = useState<FrameDiffView | undefined>(undefined);
+  const [diffFrom, setDiffFrom] = useState(0);
+  const [diffTo, setDiffTo] = useState(0);
   const [error, setError] = useState<unknown>(undefined);
+
+  const frame = frames[selected];
+
+  useEffect(() => {
+    if (frame !== undefined) setDiffTo(frame.index);
+  }, [frame]);
 
   useEffect(() => {
     setSelected(0);
     setState(undefined);
     setDiff(undefined);
   }, [offset]);
-
-  const frame = frames[selected];
 
   return (
     <div className="space-y-4">
@@ -348,20 +354,41 @@ function ReplayPanel({ runRef }: { runRef: string }) {
                 >
                   Inspect frame
                 </Button>
+                <label className="text-xs text-muted-foreground">
+                  From
+                  <input
+                    type="number"
+                    min={0}
+                    className="ml-1 w-20 rounded border bg-background px-2 py-1 text-sm"
+                    value={diffFrom}
+                    onChange={(event) =>
+                      setDiffFrom(Number(event.target.value))
+                    }
+                  />
+                </label>
+                <label className="text-xs text-muted-foreground">
+                  To
+                  <input
+                    type="number"
+                    min={0}
+                    className="ml-1 w-20 rounded border bg-background px-2 py-1 text-sm"
+                    value={diffTo}
+                    onChange={(event) => setDiffTo(Number(event.target.value))}
+                  />
+                </label>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={frame === undefined || frames[0] === undefined}
+                  disabled={frame === undefined}
                   onClick={() => {
-                    if (frame === undefined || frames[0] === undefined) return;
                     setError(undefined);
                     void api
-                      .getReplayDiff(runRef, frames[0].index, frame.index)
+                      .getReplayDiff(runRef, diffFrom, diffTo)
                       .then((response) => setDiff(response.diff))
                       .catch(setError);
                   }}
                 >
-                  Diff first → selected
+                  Compute diff
                 </Button>
                 <Button
                   size="sm"

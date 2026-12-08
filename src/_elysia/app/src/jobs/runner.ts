@@ -2,7 +2,9 @@ import type { Subprocess } from 'bun';
 import { jobLimit } from '../errors.ts';
 import { repositoryRoot } from '../paths.ts';
 import type { JobProgressView, JobRequest, JobView } from '../protocol.ts';
+import { childEnvironment } from './environment.ts';
 import { type BuiltJobCommand, buildJobCommand } from './kinds.ts';
+import { type ProgressTailer, tailSeasonProgress } from './progress-tailer.ts';
 import { JobRegistry } from './registry.ts';
 
 export interface JobRunnerOptions {
@@ -14,35 +16,6 @@ export interface JobRunnerOptions {
 interface QueuedJob {
   readonly jobId: string;
   readonly command: BuiltJobCommand;
-}
-
-const ENV_PREFIXES = ['FARMBENCH_', 'OLLAMA_'];
-const ENV_KEYS = [
-  'PATH',
-  'HOME',
-  'TMPDIR',
-  'LANG',
-  'LC_ALL',
-  'TZ',
-  'OPENROUTER_API_KEY',
-];
-
-export function childEnvironment(
-  dataDir: string,
-  source: Record<string, string | undefined> = process.env,
-): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (value === undefined) continue;
-    if (
-      ENV_KEYS.includes(key) ||
-      ENV_PREFIXES.some((prefix) => key.startsWith(prefix))
-    ) {
-      env[key] = value;
-    }
-  }
-  env['FARMBENCH_DATA_DIR'] = dataDir;
-  return env;
 }
 
 function progressFromLine(line: string): JobProgressView | undefined {
@@ -196,9 +169,19 @@ export class JobRunner {
       return;
     }
     this.processes.set(jobId, proc);
+    const tailer: ProgressTailer | undefined =
+      command.kind === 'season' && command.seasonId !== undefined
+        ? tailSeasonProgress({
+            registry: this.jobs,
+            jobId,
+            dataDir: this.dataDir,
+            seasonId: command.seasonId,
+          })
+        : undefined;
     void this.pump(jobId, proc.stdout, 'stdout');
     void this.pump(jobId, proc.stderr, 'stderr');
     void proc.exited.then((exitCode) => {
+      tailer?.stop();
       this.processes.delete(jobId);
       const record = this.jobs.require(jobId);
       const status = record.cancelRequested

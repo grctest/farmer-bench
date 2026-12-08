@@ -1,4 +1,5 @@
 /** Machinery repair tools: dealer and yard repair-as-time plus structures. */
+import { Type } from '@sinclair/typebox';
 import { applyEffects } from '../../engine/effects.ts';
 import { clearLinkedStorageFailure } from '../../engine/infrastructure-assets.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
@@ -50,6 +51,35 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate, at half the cash cost; dealer repairs are cash + longer wait.',
+      inputSchema: Type.Object({
+        machineId: Type.String({
+          description: 'Machine to repair.',
+        }),
+        conditionGain: Type.Optional(
+          Type.Integer({
+            minimum: 1,
+            maximum: 100,
+            default: 20,
+            description: 'Condition points to restore (default 20).',
+          }),
+        ),
+        vendor: Type.Optional(
+          Type.Union([Type.Literal('dealer'), Type.Literal('yard')], {
+            description:
+              'dealer (cash, longer queue) or yard (stocked parts plus crew, half cash cost). Yard requires an employed worker.',
+          }),
+        ),
+        workerId: Type.Optional(
+          Type.String({
+            description: 'Assigned worker for a yard repair.',
+          }),
+        ),
+        express: Type.Optional(
+          Type.Boolean({
+            description: 'Express service: +50% cost, one day faster.',
+          }),
+        ),
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const machineId = stringArg(input, 'machineId');

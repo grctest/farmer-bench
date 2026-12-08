@@ -43,6 +43,7 @@ export function listToolViews(
           type: 'object',
           additionalProperties: true,
         },
+        inputSchemaGenerated: tool.inputSchemaGenerated === true,
       };
     })
     .filter(

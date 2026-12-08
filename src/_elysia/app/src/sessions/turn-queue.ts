@@ -5,25 +5,13 @@ import type { BatchCall } from '../protocol.ts';
 export interface TurnResolution {
   readonly calls: readonly BatchCall[];
   readonly text?: string;
-  readonly approved?: boolean;
 }
-
-export type SubmissionDecision = 'settle' | 'keep';
 
 export interface PendingTurn {
   readonly turnId: string;
   readonly createdAt: string;
   readonly promise: Promise<TurnResolution>;
-  readonly onSubmission?: (
-    submission: TurnSubmissionInput,
-  ) => SubmissionDecision;
   settled: boolean;
-}
-
-export interface TurnSubmissionInput {
-  readonly calls: readonly BatchCall[];
-  readonly text?: string;
-  readonly approve?: boolean;
 }
 
 export interface OpenedTurn {
@@ -32,14 +20,17 @@ export interface OpenedTurn {
   readonly promise: Promise<TurnResolution>;
 }
 
+export interface TurnSubmissionInput {
+  readonly calls: readonly BatchCall[];
+  readonly text?: string;
+}
+
 export class TurnQueue {
   private pendingTurn: PendingTurn | undefined;
   private resolveTurn: ((value: TurnResolution) => void) | undefined;
   private rejectTurn: ((error: Error) => void) | undefined;
 
-  open(
-    onSubmission?: (submission: TurnSubmissionInput) => SubmissionDecision,
-  ): OpenedTurn {
+  open(): OpenedTurn {
     if (this.pendingTurn !== undefined) {
       throw new ApiError('TURN_CONFLICT', 'A turn is already pending');
     }
@@ -49,20 +40,11 @@ export class TurnQueue {
       this.resolveTurn = resolve;
       this.rejectTurn = reject;
     });
-    this.pendingTurn = {
-      turnId,
-      createdAt,
-      promise,
-      ...(onSubmission === undefined ? {} : { onSubmission }),
-      settled: false,
-    };
+    this.pendingTurn = { turnId, createdAt, promise, settled: false };
     return { turnId, createdAt, promise };
   }
 
-  submit(
-    turnId: string,
-    input: TurnSubmissionInput,
-  ): TurnResolution | undefined {
+  submit(turnId: string, input: TurnSubmissionInput): TurnResolution {
     const pending = this.pendingTurn;
     if (pending === undefined || pending.turnId !== turnId || pending.settled) {
       throw new ApiError(
@@ -70,14 +52,11 @@ export class TurnQueue {
         'Turn is stale, already resolved, or not pending',
       );
     }
-    const decision = pending.onSubmission?.(input) ?? 'settle';
-    if (decision === 'keep') return undefined;
     pending.settled = true;
     this.pendingTurn = undefined;
     const resolution: TurnResolution = {
       calls: input.calls,
       ...(input.text === undefined ? {} : { text: input.text }),
-      ...(input.approve === undefined ? {} : { approved: input.approve }),
     };
     this.resolveTurn?.(resolution);
     this.resolveTurn = undefined;

@@ -1,24 +1,12 @@
 {
   "extends": "astro/tsconfigs/strict",
-  "include": [
-    ".astro/types.d.ts",
-    "**/*"
-  ],
-  "exclude": [
-    "dist"
-  ],
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"],
   "compilerOptions": {
     "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@server/*": [
-        "../_elysia/app/src/*"
-      ]
+      "@/*": ["./src/*"],
+      "@server/*": ["../_elysia/app/src/*"]
     },
-    "types": [
-      "bun-types",
-      "astro/client"
-    ]
+    "types": ["bun-types", "astro/client"]
   }
 }

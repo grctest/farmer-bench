@@ -11,6 +11,7 @@ import {
   availableTools,
   invokeBatch,
   invokeTool,
+  type ToolEnvelope,
   type ToolSession,
 } from '../runner/dispatcher.ts';
 import {
@@ -213,6 +214,11 @@ export interface ProviderDayOptions {
   }) => void;
   /** Phase to start the day loop from; defaults to the session's current phase. */
   readonly startPhase?: Phase;
+  /** Observes one dispatched batch and its envelopes; never alters the run. */
+  readonly onBatchResult?: (context: {
+    readonly calls: readonly { readonly name: string }[];
+    readonly results: readonly ToolEnvelope[];
+  }) => void;
   /** Reuse a context discovery result across days/attempts. */
   readonly contextWindow?: {
     readonly maxChars: number;
@@ -367,6 +373,45 @@ function dayEvidenceFields(
       ? {}
       : { harnessErrors: [...session.harnessErrors] }),
   };
+}
+
+/** Bounded, redacted summary of one dispatched batch for the next prompt. */
+function summarizeBatchResults(
+  calls: readonly { readonly name: string }[],
+  results: readonly ToolEnvelope[],
+): string {
+  const lines: string[] = [];
+  const total = Math.max(calls.length, results.length);
+  for (let index = 0; index < total; index += 1) {
+    const name = calls[index]?.name ?? 'tool';
+    const result = results[index];
+    if (result === undefined) {
+      lines.push(`${name}: no result`);
+      continue;
+    }
+    const data =
+      typeof result.data === 'object' && result.data !== null
+        ? (result.data as Record<string, unknown>)
+        : {};
+    const message =
+      typeof data['message'] === 'string'
+        ? data['message']
+        : typeof data['reason'] === 'string'
+          ? data['reason']
+          : undefined;
+    const enabling =
+      typeof data['enablingTool'] === 'string'
+        ? data['enablingTool']
+        : undefined;
+    lines.push(
+      `${name}: ${result.code}${
+        message === undefined
+          ? ''
+          : ` - ${redactProviderText(message).slice(0, 240)}`
+      }${enabling === undefined ? '' : ` (next: ${enabling})`}`,
+    );
+  }
+  return lines.join('\n').slice(0, 2_000);
 }
 
 /**
@@ -563,6 +608,7 @@ export async function runProviderDay(
       ? JSON.stringify(tools).length
       : 0;
     let closed = false;
+    let previousBatch: string | undefined;
     for (let round = 0; round < maxRoundsFor(expected); round += 1) {
       if (isAborted(options.signal)) {
         return result('interrupted', 'interrupted');
@@ -589,8 +635,10 @@ export async function runProviderDay(
             : { outputTokenReserve: options.maxTokens }),
           minPromptChars: floorChars,
           includeToolSignatures: true,
+          ...(previousBatch === undefined ? {} : { previousBatch }),
         },
       );
+      previousBatch = undefined;
       const fingerprint = canonicalHash({ prompt });
       const windowEvidence = {
         ...(window.trimmedSections === undefined
@@ -984,6 +1032,15 @@ export async function runProviderDay(
         try {
           results = await invokeBatch(session, canonicalCalls);
           toolNames = canonicalCalls.map((call) => call.name);
+          previousBatch = summarizeBatchResults(canonicalCalls, results);
+          try {
+            options.onBatchResult?.({
+              calls: canonicalCalls.map((call) => ({ name: call.name })),
+              results,
+            });
+          } catch {
+            // observation hooks must never change the run
+          }
         } catch (error) {
           appendHarnessFault(
             session.harnessErrors,

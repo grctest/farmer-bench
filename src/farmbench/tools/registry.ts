@@ -108,7 +108,11 @@ import type {
   OrderedToolDefinition,
   ToolDefinition,
 } from './registry-types.ts';
-import { isToolAvailableInPhase, PHASE_CODES } from './registry-types.ts';
+import {
+  isToolAvailableInPhase,
+  PHASE_CODES,
+  TOOL_ARG_ALIASES,
+} from './registry-types.ts';
 import { forageToolEntries } from './registry-work-order-forage.ts';
 
 export type {
@@ -256,19 +260,185 @@ function validationSchemaFor(
   return schema;
 }
 
-/** Closed migration schema for a tool without a hand-written input schema. */
-function fallbackInputSchema(
-  name: string,
-  domain: string,
+function argWords(value: string): string[] {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^a-zA-Z0-9]+/)
+    .map((word) => word.toLowerCase())
+    .filter((word) => word.length > 2);
+}
+
+/**
+ * One canonical key per alias group; snake_case wins when both forms exist.
+ * Purpose: the provider sees one field per concept instead of every alias.
+ * Owner: tools/registry.ts. Sync: TOOL_ARG_ALIASES stays the alias authority.
+ */
+function canonicalArgKeys(keys: readonly string[]): string[] {
+  const present = new Set(keys);
+  const dropped = new Set<string>();
+  for (const [snake, camel] of Object.entries(TOOL_ARG_ALIASES)) {
+    if (present.has(snake) && present.has(camel)) dropped.add(camel);
+  }
+  return keys.filter((key) => !dropped.has(key));
+}
+
+const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
+  'action',
+  'cursor',
+  'detail',
+  'expired',
+  'filter',
+  'from_day',
+  'fromDay',
+  'include',
+  'limit',
+  'offset',
+  'query',
+  'status',
+  'to_day',
+  'toDay',
+  'year_index',
+  'yearIndex',
+  'zone_id',
+  'zoneId',
+]);
+
+function isReadTool(tool: ToolDefinition): boolean {
+  return (
+    tool.readOnly === true ||
+    /^(get_|list_|inspect_|view_|read_|status_?)/i.test(tool.name)
+  );
+}
+
+/** Keeps read-tool surfaces to identity, filtering, and paging arguments. */
+function readToolArgKeys(
+  tool: ToolDefinition,
+  keys: readonly string[],
+): string[] {
+  const described = new Set(
+    argWords(`${tool.description} ${tool.name}`).map((word) =>
+      word.replace(/s$/, ''),
+    ),
+  );
+  const kept: string[] = [];
+  for (const key of keys) {
+    if (key === 'dry_run') continue;
+    if (key === 'action') {
+      if (/Actions?:/i.test(tool.description)) kept.push(key);
+      continue;
+    }
+    if (READ_ARG_ALLOWLIST.has(key)) {
+      kept.push(key);
+      continue;
+    }
+    if (/(Id|Ids|_id|_ids)$/.test(key)) {
+      const base = key.replace(/_ids?$/, '').replace(/Ids?$/, '');
+      if (
+        argWords(base).some((word) => described.has(word.replace(/s$/, '')))
+      ) {
+        kept.push(key);
+      }
+    }
+  }
+  return kept;
+}
+
+/** Keeps mutation-tool surfaces to described arguments plus the action verb. */
+function mutationToolArgKeys(
+  tool: ToolDefinition,
+  keys: readonly string[],
+): string[] {
+  const described = new Set(
+    argWords(`${tool.description} ${tool.name} ${tool.action}`).map((word) =>
+      word.replace(/s$/, ''),
+    ),
+  );
+  const kept: string[] = [];
+  for (const key of keys) {
+    if (key === 'dry_run') continue;
+    if (key === 'action' || key === 'verb') {
+      kept.push(key);
+      continue;
+    }
+    if (argWords(key).some((word) => described.has(word.replace(/s$/, '')))) {
+      kept.push(key);
+    }
+  }
+  return kept;
+}
+
+/** Validation schema that accepts both spellings of every exposed key. */
+function aliasExpandedSchema(
+  schema: Record<string, unknown>,
 ): Record<string, unknown> {
-  const keys = fallbackArgKeysFor(name);
+  const properties =
+    typeof schema['properties'] === 'object' && schema['properties'] !== null
+      ? (schema['properties'] as Record<string, unknown>)
+      : {};
+  const expanded: Record<string, unknown> = { ...properties };
+  for (const [key, property] of Object.entries(properties)) {
+    const camel = TOOL_ARG_ALIASES[key];
+    if (camel !== undefined) expanded[camel] = property;
+    for (const [snake, alias] of Object.entries(TOOL_ARG_ALIASES)) {
+      if (alias === key) expanded[snake] = property;
+    }
+  }
+  return { ...schema, properties: expanded };
+}
+
+/** Closed migration schema for a tool without a hand-written input schema. */
+function fallbackInputSchema(tool: ToolDefinition): Record<string, unknown> {
+  const canonical = canonicalArgKeys(fallbackArgKeysFor(tool.name));
+  const narrowed = isReadTool(tool)
+    ? readToolArgKeys(tool, canonical)
+    : mutationToolArgKeys(tool, canonical);
+  const keys =
+    narrowed.length === 0
+      ? canonical.includes('action')
+        ? ['action']
+        : canonical.slice(0, 5)
+      : narrowed;
+  const readNumeric = new Set(['cursor', 'offset', 'limit']);
+  const schemaFor = (key: string): Record<string, unknown> =>
+    readNumeric.has(key) && isReadTool(tool)
+      ? {
+          type: 'integer',
+          minimum: key === 'limit' ? 1 : 0,
+          ...(key === 'limit' ? { maximum: 500 } : {}),
+        }
+      : toolArgSchema(key);
   return {
     type: 'object',
     additionalProperties: false,
     properties: {
-      ...Object.fromEntries(keys.map((key) => [key, toolArgSchema(key)])),
-      ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
+      ...Object.fromEntries(keys.map((key) => [key, schemaFor(key)])),
+      ...(DRY_RUN_DOMAINS.has(tool.domain) && !isReadTool(tool)
+        ? { dry_run: { type: 'boolean' } }
+        : {}),
     },
+  };
+}
+
+/** Drops alias duplicates from a provider-facing property table. */
+function canonicalizeProviderSchema(
+  schema: Record<string, unknown>,
+): Record<string, unknown> {
+  const properties =
+    typeof schema['properties'] === 'object' && schema['properties'] !== null
+      ? (schema['properties'] as Record<string, unknown>)
+      : {};
+  const keep = new Set(canonicalArgKeys(Object.keys(properties)));
+  const required = Array.isArray(schema['required'])
+    ? schema['required'].filter(
+        (key): key is string => typeof key === 'string' && keep.has(key),
+      )
+    : undefined;
+  return {
+    ...schema,
+    properties: Object.fromEntries(
+      Object.entries(properties).filter(([key]) => keep.has(key)),
+    ),
+    ...(required === undefined ? {} : { required }),
   };
 }
 
@@ -600,16 +770,13 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       | undefined;
     const baseSchema =
       declaredSchema === undefined
-        ? withRequiredArgs(
-            wrapped.name,
-            fallbackInputSchema(wrapped.name, wrapped.domain),
-          )
+        ? withRequiredArgs(wrapped.name, fallbackInputSchema(wrapped))
         : withDeclaredRequiredArgs(wrapped.name, declaredSchema);
-    const inputSchema = {
+    const inputSchema = canonicalizeProviderSchema({
       title: `${wrapped.name}Input`,
       description: wrapped.description,
       ...baseSchema,
-    };
+    });
     if (declaredSchema !== undefined) {
       return { ...wrapped, acceptsDryRun, inputSchema };
     }
@@ -619,21 +786,26 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
           ...wrapped,
           acceptsDryRun,
           inputSchema,
-          validationInputSchema: validationSchemaFor(wrapped.domain, true),
+          validationInputSchema: isReadTool(wrapped)
+            ? aliasExpandedSchema(inputSchema)
+            : validationSchemaFor(wrapped.domain, true),
           inputSchemaGenerated: true,
         }
       : {
           ...wrapped,
           acceptsDryRun,
           inputSchema,
-          validationInputSchema: {
-            ...validationSchemaFor(wrapped.domain, true),
-            ...((inputSchema as Record<string, unknown>)['allOf'] === undefined
-              ? {}
-              : {
-                  allOf: (inputSchema as Record<string, unknown>)['allOf'],
-                }),
-          },
+          validationInputSchema: isReadTool(wrapped)
+            ? aliasExpandedSchema(inputSchema)
+            : {
+                ...validationSchemaFor(wrapped.domain, true),
+                ...((inputSchema as Record<string, unknown>)['allOf'] ===
+                undefined
+                  ? {}
+                  : {
+                      allOf: (inputSchema as Record<string, unknown>)['allOf'],
+                    }),
+              },
           inputSchemaGenerated: true,
         };
   });

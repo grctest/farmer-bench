@@ -1,5 +1,4 @@
 export type {
-  AdvisorView,
   ApiErrorCode,
   ApiErrorEnvelope,
   ApiResponse,
@@ -18,6 +17,7 @@ export type {
   FrameDiffView,
   HealthView,
   HumanLeaderboardView,
+  InboxEntryView,
   JobEvent,
   JobKind,
   JobProgressView,
@@ -31,7 +31,6 @@ export type {
   ObservabilityLevel,
   Phase,
   PreviewResult,
-  ProposalView,
   ReplayFrameView,
   ReplayPage,
   ReplayStateView,
@@ -58,4 +57,6 @@ export type {
   TurnSubmission,
   TurnView,
   VerifyRunView,
+  WeatherDayView,
+  WeatherView,
 } from '@server/protocol';

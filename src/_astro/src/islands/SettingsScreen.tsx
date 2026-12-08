@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { $config } from '@/api/queries';
 import {
   Card,
@@ -22,21 +21,6 @@ export function SettingsScreen() {
   const eventRail = useStore(eventRailStore);
   const seedVisibility = useStore(seedVisibilityStore);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    const apply = () => {
-      const dark =
-        theme === 'dark' ||
-        (theme === 'system' &&
-          window.matchMedia('(prefers-color-scheme: dark)').matches);
-      root.classList.toggle('dark', dark);
-    };
-    apply();
-    if (theme !== 'system') return;
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [theme]);
 
   return (
     <div className="space-y-6">

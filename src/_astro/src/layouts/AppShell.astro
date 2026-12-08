@@ -1,5 +1,8 @@
 ---
+import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
+import BrandMark from '../components/brand/BrandMark.astro';
+import { PreferencesApplier } from '../islands/PreferencesApplier';
 
 interface Props {
   title?: string;
@@ -8,10 +11,11 @@ interface Props {
 
 const { title = 'FarmBench', subtitle } = Astro.props;
 const nav = [
-  { href: '/', label: 'Overview' },
+  { href: '/overview', label: 'Overview' },
+  { href: '/ai', label: 'AI' },
+  { href: '/play', label: 'Play' },
   { href: '/runs', label: 'Runs' },
   { href: '/seasons', label: 'Seasons' },
-  { href: '/play', label: 'Play' },
   { href: '/jobs', label: 'Jobs' },
   { href: '/compare', label: 'Compare' },
   { href: '/settings', label: 'Settings' },
@@ -30,6 +34,7 @@ const isActive = (href: string) =>
     <meta name="viewport" content="width=device-width" />
     <meta name="generator" content={Astro.generator} />
     <title>{title} · FarmBench</title>
+    <ClientRouter />
   </head>
   <body class="min-h-screen bg-background text-foreground antialiased">
     <a
@@ -38,12 +43,18 @@ const isActive = (href: string) =>
     >
       Skip to content
     </a>
+    <PreferencesApplier client:load />
     <div class="flex min-h-screen flex-col">
       <header
         class="sticky top-0 z-20 border-b bg-background/95 backdrop-blur"
       >
+        <div class="fb-furrows h-1 w-full opacity-60" aria-hidden="true"></div>
         <div class="flex flex-wrap items-center gap-3 px-4 py-3">
-          <a href="/" class="text-sm font-semibold tracking-tight">
+          <a
+            href="/"
+            class="flex items-center gap-2 text-sm font-semibold tracking-tight"
+          >
+            <BrandMark class="h-6 w-6" />
             FarmBench
           </a>
           <span class="text-xs text-muted-foreground">local operator</span>
@@ -109,7 +120,10 @@ const isActive = (href: string) =>
               ))
             }
           </ul>
-          <div class="mt-6 rounded border p-3 text-xs text-muted-foreground">
+          <div
+            data-event-rail
+            class="mt-6 rounded border p-3 text-xs text-muted-foreground"
+          >
             <div class="font-medium text-foreground">Event rail</div>
             <p class="mt-1">
               Alerts, deadlines, and pending turns appear here when a session

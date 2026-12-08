@@ -1,0 +1,100 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+import BrandMark from '../components/brand/BrandMark.astro';
+import { PreferencesApplier } from '../islands/PreferencesApplier';
+
+interface Props {
+  title?: string;
+}
+
+const { title = 'FarmBench' } = Astro.props;
+const explore = [
+  { href: '/overview', label: 'Overview' },
+  { href: '/runs', label: 'Runs' },
+  { href: '/seasons', label: 'Seasons' },
+  { href: '/jobs', label: 'Jobs' },
+  { href: '/compare', label: 'Compare' },
+  { href: '/settings', label: 'Settings' },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{title} · FarmBench</title>
+    <ClientRouter />
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow"
+    >
+      Skip to content
+    </a>
+    <PreferencesApplier client:load />
+    <div class="relative flex min-h-screen flex-col overflow-hidden">
+      <div
+        class="fb-grain pointer-events-none fixed inset-0 z-0 opacity-60"
+        aria-hidden="true"
+      >
+      </div>
+      <div
+        class="pointer-events-none absolute -top-40 right-[-10%] z-0 h-[520px] w-[520px] rounded-full bg-accent/40 blur-3xl dark:bg-accent/20"
+        aria-hidden="true"
+      >
+      </div>
+      <div
+        class="pointer-events-none absolute -bottom-52 left-[-12%] z-0 h-[560px] w-[560px] rounded-full bg-primary/10 blur-3xl"
+        aria-hidden="true"
+      >
+      </div>
+
+      <header
+        class="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 py-5"
+      >
+        <a
+          href="/"
+          class="flex items-center gap-2 text-sm font-semibold tracking-tight"
+        >
+          <BrandMark class="h-7 w-7" />
+          FarmBench
+        </a>
+        <nav
+          aria-label="Explore"
+          class="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:order-none sm:ml-auto sm:w-auto"
+        >
+          {
+            explore.map((link) => (
+              <a
+                href={link.href}
+                class="transition-colors hover:text-foreground"
+              >
+                {link.label}
+              </a>
+            ))
+          }
+        </nav>
+        <span class="text-xs text-muted-foreground">
+          local operator · no key in browser
+        </span>
+      </header>
+
+      <main id="main" class="relative z-10 flex flex-1 flex-col">
+        <slot />
+      </main>
+
+      <footer
+        class="relative z-10 flex flex-wrap items-center gap-2 px-6 py-5 text-xs text-muted-foreground"
+      >
+        <span>FarmBench runs locally.</span>
+        <span>Provider keys never reach the browser.</span>
+      </footer>
+    </div>
+  </body>
+</html>

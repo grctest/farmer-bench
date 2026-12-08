@@ -1,8 +1,36 @@
 ---
-import AppShell from '../layouts/AppShell.astro';
-import { OverviewScreen } from '../islands/OverviewScreen';
+import FieldHero from '../components/brand/FieldHero.astro';
+import { ModeChooser } from '../islands/ModeChooser';
+import LaunchLayout from '../layouts/LaunchLayout.astro';
 ---
 
-<AppShell title="Overview">
-  <OverviewScreen client:load />
-</AppShell>
+<LaunchLayout title="Choose your path">
+  <section
+    class="mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-6 pb-10 lg:grid-cols-[1.05fr_0.95fr]"
+  >
+    <div class="fb-rise space-y-7">
+      <div class="space-y-3">
+        <p
+          class="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground"
+        >
+          Local operator dashboard
+        </p>
+        <h1
+          class="text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl xl:text-6xl"
+        >
+          Same farm.<br />Same rules.<br /><span class="text-primary"
+            >Different hands.</span
+          >
+        </h1>
+        <p class="max-w-xl text-sm text-muted-foreground sm:text-base">
+          Drive the simulation yourself, or hand it to a model. Both paths
+          share one dispatcher, one clock, and one score.
+        </p>
+      </div>
+      <ModeChooser client:load />
+    </div>
+    <div class="fb-rise fb-delay-2 relative order-first lg:order-last">
+      <FieldHero />
+    </div>
+  </section>
+</LaunchLayout>

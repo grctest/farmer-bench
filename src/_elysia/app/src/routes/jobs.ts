@@ -38,7 +38,22 @@ export function createJobRoutes(context: ServerContext) {
             .map((error) => ({ path: error.path, message: error.message })),
         });
       }
-      const job = context.jobs.start(body as JobRequest);
+      const jobRequest = body as JobRequest;
+      if (
+        jobRequest.kind === 'run' &&
+        jobRequest.driver === 'ai' &&
+        (jobRequest.provider === undefined || jobRequest.model === undefined)
+      ) {
+        throw badRequest('The ai driver requires provider and model');
+      }
+      if (
+        jobRequest.kind === 'season' &&
+        jobRequest.provider === 'openrouter' &&
+        context.settings.openRouterApiKey === undefined
+      ) {
+        throw badRequest('openrouter requires a configured provider key');
+      }
+      const job = context.jobs.start(jobRequest);
       set.status = 202;
       return ok(request, { job });
     })

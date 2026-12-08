@@ -419,9 +419,21 @@ export function numberArg(
 /** Agent-visible tool outcome derived from its result code. */
 export type ToolStatus = 'ok' | 'queued' | 'partial' | 'rejected' | 'error';
 
+/** Positive or informational handler codes that are not rejections. */
+const INFORMATIONAL_TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
+  'BUNK_OK',
+  'CALIBRATION_STATUS',
+  'LIEN_RELEASED',
+  'MOVEMENT_OK',
+  'RESERVE_ALERT',
+  'SUPPLIER_HOLD_RELEASED',
+  'TREATMENT_OK',
+  'WATER_OK',
+]);
+
 /** Maps a tool result code to the shared agent-visible status. */
 export function toolStatusForCode(code: string): ToolStatus {
-  if (toolSucceeded(code)) {
+  if (toolSucceeded(code) || INFORMATIONAL_TOOL_RESULT_CODES.has(code)) {
     if (code === 'QUEUED') return 'queued';
     if (code === 'PARTIAL_FILL') return 'partial';
     return 'ok';

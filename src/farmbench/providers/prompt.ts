@@ -100,6 +100,8 @@ export interface PromptBuildOptions {
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
   readonly transcript?: readonly TranscriptObservation[];
+  /** Bounded summary of the previous dispatched batch, if any. */
+  readonly previousBatch?: string;
   /** Native tool-schema characters counted against the prompt budget. */
   readonly toolSchemaChars?: number;
   /** Reserved completion tokens converted to characters (default 0). */
@@ -654,6 +656,9 @@ export function buildDayPrompt(
       ...(stanceLine === null ? [] : [stanceLine]),
       `Memory: ${JSON.stringify(memoryPayload)}`,
       `Today transcript: ${JSON.stringify(todayTranscript())}`,
+      ...(options.previousBatch === undefined
+        ? []
+        : [`Last batch results: ${options.previousBatch}`]),
       `Observation: ${body}`,
     ].join('\n');
     return {

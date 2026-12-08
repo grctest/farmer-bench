@@ -176,7 +176,9 @@ function assertSourceDerivedArgs(
   const echoed = payload['ignoredArgs'];
   const echoedKeys = Array.isArray(echoed)
     ? echoed.filter((key): key is string => typeof key === 'string')
-    : [];
+    : typeof echoed === 'object' && echoed !== null
+      ? Object.keys(echoed)
+      : [];
   const missing = attempted.filter((key) => !echoedKeys.includes(key));
   if (missing.length === 0) return result;
   return {
@@ -351,6 +353,14 @@ export interface ToolFailureData {
     readonly message: string;
   }[];
   readonly harness?: boolean;
+  readonly field?: string;
+  readonly path?: string;
+  readonly expected?: string;
+  readonly enablingTool?: string;
+  readonly ignoredArgs?: readonly string[];
+  readonly rawCode?: string;
+  readonly rolledBack?: boolean;
+  readonly failedIndex?: number;
 }
 
 /** Tool envelope; `ok` narrows success data, `TData` types known payloads. */
@@ -1275,7 +1285,13 @@ export function invokeToolCore(
     const result = rejectedToolEnvelope(
       session,
       'VALIDATION_ERROR',
-      { tool: name, issues: validatedArgs.issues },
+      {
+        tool: name,
+        issues: validatedArgs.issues,
+        ...(validatedArgs.ignoredArgs.length === 0
+          ? {}
+          : { ignoredArgs: validatedArgs.ignoredArgs }),
+      },
       { chargeRound: countRound },
     );
     if (callId !== undefined) rememberRawCallId(session, callId, result);
@@ -1750,8 +1766,7 @@ export async function invokeBatch(
     : undefined;
   const failedIndex = results.findIndex(
     (result) =>
-      !result.ok &&
-      !(calls.length === 1 && result.code === 'CERT_EXAM_FAILED'),
+      !result.ok && !(calls.length === 1 && result.code === 'CERT_EXAM_FAILED'),
   );
   const restored = failedIndex === -1 ? undefined : snapshotCached(session);
   return results.map((result, index) => {

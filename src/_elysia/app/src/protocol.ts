@@ -501,7 +501,6 @@ export const TurnSubmissionSchema = Type.Object(
     turnId: BoundedString(128),
     calls: Type.Array(BatchCallSchema, { maxItems: 12 }),
     text: Type.Optional(Type.String({ maxLength: 4000 })),
-    approve: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -516,7 +515,7 @@ export const AutonomyModeSchema = Type.Union([
 
 export const CreateSessionRequestSchema = Type.Object(
   {
-    mode: AutonomyModeSchema,
+    mode: Type.Literal('manual'),
     participant: BoundedString(64),
     seed: Type.Optional(BoundedString(128)),
     blindSeed: Type.Optional(Type.Boolean()),
@@ -527,8 +526,6 @@ export const CreateSessionRequestSchema = Type.Object(
     maxRoundsPerPhase: Type.Optional(
       Type.Integer({ minimum: 1, maximum: 1000 }),
     ),
-    provider: Type.Optional(BoundedString(64)),
-    model: Type.Optional(BoundedString(128)),
   },
   { additionalProperties: false },
 );
@@ -546,18 +543,8 @@ export const AdvanceRequestSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const ModeRequestSchema = Type.Object(
-  { mode: AutonomyModeSchema },
-  { additionalProperties: false },
-);
-
 export const PreviewRequestSchema = Type.Object(
   { calls: Type.Array(BatchCallSchema, { maxItems: 12 }) },
-  { additionalProperties: false },
-);
-
-export const AdvisorRequestSchema = Type.Object(
-  { question: Type.Optional(Type.String({ maxLength: 2000 })) },
   { additionalProperties: false },
 );
 
@@ -575,6 +562,7 @@ export interface SessionView {
     | 'stopped';
   readonly participant: string;
   readonly seedVisible: boolean;
+  readonly seed?: string;
   readonly day: number;
   readonly yearIndex: number;
   readonly phase: Phase;
@@ -600,6 +588,7 @@ export interface ToolView {
   readonly available: boolean;
   readonly prerequisite?: string;
   readonly inputSchema: Record<string, unknown>;
+  readonly inputSchemaGenerated: boolean;
 }
 
 export interface TurnView {
@@ -615,12 +604,6 @@ export interface TurnView {
   readonly expiresAt?: string;
 }
 
-export interface ProposalView {
-  readonly text: string;
-  readonly calls: readonly BatchCall[];
-  readonly rationale?: string;
-}
-
 export interface FinanceView {
   readonly cashCents: number;
   readonly debtCents: number;
@@ -628,15 +611,48 @@ export interface FinanceView {
   readonly navCents?: number;
 }
 
+export interface WeatherDayView {
+  readonly offset: number;
+  readonly day: number;
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly precipMm: number;
+  readonly windMs: number;
+  readonly relativeHumidityPct: number;
+  readonly solarMj: number;
+}
+
+export interface WeatherView {
+  readonly today: unknown;
+  readonly days: readonly WeatherDayView[];
+}
+
+export interface InboxEntryView {
+  readonly id: string;
+  readonly tool: string;
+  readonly code: string;
+  readonly text: string;
+  readonly at: string;
+  readonly details?: Record<string, string | number | boolean>;
+  readonly raw?: string;
+}
+
 export interface TurnContext {
   readonly turnId: string;
   readonly session: SessionView;
   readonly observation: unknown;
+  readonly weather: WeatherView;
   readonly alerts: readonly unknown[];
   readonly deadlines: readonly unknown[];
   readonly fields: readonly unknown[];
   readonly herds: readonly unknown[];
   readonly workOrders: readonly unknown[];
+  readonly machines: readonly unknown[];
+  readonly workers: readonly unknown[];
+  readonly housings: readonly unknown[];
+  readonly inventory: readonly unknown[];
+  readonly crops: readonly unknown[];
+  readonly products: readonly unknown[];
   readonly finance: FinanceView;
   readonly tools: readonly ToolView[];
   readonly roundBudget: {
@@ -644,7 +660,6 @@ export interface TurnContext {
     readonly left: number;
     readonly max: number;
   };
-  readonly pendingProposal?: ProposalView;
 }
 
 export interface ToolEnvelopeSummary {
@@ -652,6 +667,7 @@ export interface ToolEnvelopeSummary {
   readonly name?: string;
   readonly code?: string;
   readonly message?: string;
+  readonly ignoredArgs?: readonly string[];
 }
 
 export interface TurnResultView {
@@ -670,18 +686,13 @@ export interface PreviewResult {
   readonly stateChanged: boolean;
   readonly changedSections: readonly string[];
   readonly message?: string;
-}
-
-export interface AdvisorView {
-  readonly question?: string;
-  readonly text: string;
-  readonly bullets: readonly string[];
-  readonly label: 'Advisor opinion. Not executed.';
+  readonly details?: Record<string, string | number | boolean>;
 }
 
 export interface SessionDetail {
   readonly session: SessionView;
   readonly context?: TurnContext;
+  readonly inbox?: readonly InboxEntryView[];
 }
 
 export type JobEvent =
@@ -722,18 +733,6 @@ export type SessionEvent =
       readonly kind: 'turn_resolved';
       readonly sessionId: string;
       readonly turnId: string;
-    }
-  | {
-      readonly kind: 'proposal_ready';
-      readonly sessionId: string;
-      readonly turnId: string;
-      readonly proposal: ProposalView;
-    }
-  | {
-      readonly kind: 'mode_changed';
-      readonly sessionId: string;
-      readonly mode: AutonomyMode;
-      readonly effectiveAt: 'next_turn' | 'now';
     }
   | {
       readonly kind: 'state_changed';

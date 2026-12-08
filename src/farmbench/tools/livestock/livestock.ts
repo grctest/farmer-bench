@@ -1,5 +1,7 @@
 /** Defines agent tools for inspecting and managing livestock herds. */
 
+import { Type } from '@sinclair/typebox';
+import { ANIMAL_IDS } from '../../catalog/schemas.ts';
 import { CALIBRATED_DAIRY } from '../../engine/calibrated-livestock.ts';
 import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
 import {
@@ -103,6 +105,42 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
+      inputSchema: Type.Object(
+        {
+          species: Type.Union(
+            ANIMAL_IDS.filter((id) => id !== 'bees').map((id) =>
+              Type.Literal(id),
+            ),
+            { description: 'Animal species to purchase.' },
+          ),
+          head: Type.Integer({
+            minimum: 1,
+            description: 'Number of animals to buy.',
+          }),
+          housing: Type.Optional(
+            Type.Union([Type.Literal('confined'), Type.Literal('range')], {
+              description:
+                'confined (default) concentrates disease; range is healthier but exposed to fox raids.',
+            }),
+          ),
+          housingId: Type.Optional(
+            Type.String({ description: 'Optional housing structure id.' }),
+          ),
+          lactating: Type.Optional(
+            Type.Boolean({ description: 'Dairy purchase in lactation.' }),
+          ),
+          lactationDay: Type.Optional(
+            Type.Integer({ minimum: 0, description: 'Lactation day.' }),
+          ),
+          daysBred: Type.Optional(
+            Type.Integer({ minimum: 0, description: 'Days since breeding.' }),
+          ),
+        },
+        {
+          description:
+            'Purchase fields read by buy_livestock; price and starter feed come from the catalog.',
+        },
+      ),
       invoke: (state, args, context) => buyLivestock(state, args, context),
     },
   },

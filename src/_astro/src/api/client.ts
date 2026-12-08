@@ -1,6 +1,4 @@
 import type {
-  AdvisorView,
-  AutonomyMode,
   BatchCall,
   CatalogView,
   CompareView,
@@ -276,11 +274,6 @@ export const api = {
       `/sessions/${encodeURIComponent(sessionId)}/advance`,
       { method: 'POST', body: jsonBody({ to }) },
     ),
-  setSessionMode: (sessionId: string, mode: AutonomyMode) =>
-    request<{ session: SessionView }>(
-      `/sessions/${encodeURIComponent(sessionId)}/mode`,
-      { method: 'POST', body: jsonBody({ mode }) },
-    ),
   listSessionTools: (
     sessionId: string,
     filter: { domain?: string; phase?: string; available?: boolean } = {},
@@ -305,14 +298,6 @@ export const api = {
       `/sessions/${encodeURIComponent(sessionId)}/history?${params.toString()}`,
     );
   },
-  askAdvisor: (sessionId: string, question?: string) =>
-    request<{ advice: AdvisorView }>(
-      `/sessions/${encodeURIComponent(sessionId)}/advisor`,
-      {
-        method: 'POST',
-        body: jsonBody(question === undefined ? {} : { question }),
-      },
-    ),
   previewCalls: (sessionId: string, calls: BatchCall[]) =>
     request<{ results: PreviewResult[] }>(
       `/sessions/${encodeURIComponent(sessionId)}/preview`,

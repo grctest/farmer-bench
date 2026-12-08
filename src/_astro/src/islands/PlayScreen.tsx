@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiClientError, api } from '@/api/client';
 import type {
-  AdvisorView,
-  AutonomyMode,
   BatchCall,
   CreateSessionRequest,
   PreviewResult,
-  ProposalView,
   SessionDetail,
   ToolView,
   TurnContext,
+  TurnResultView,
   TurnView,
 } from '@/api/types.ts';
 import { type EntityOption, SchemaForm } from '@/components/forms/schema-form';
+import { AlertList, DeadlineList } from '@/components/play/evidence-lists';
 import { FarmMap } from '@/components/play/farm-map';
+import {
+  type HoldingKind,
+  HoldingsCard,
+} from '@/components/play/holdings-card';
+import { InboxCard } from '@/components/play/inbox-card';
+import { WeatherCard } from '@/components/play/weather-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,22 +30,48 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useEventStream } from '@/hooks/use-event-stream';
+import { useResource } from '@/hooks/use-resource';
+import { useStore } from '@/hooks/use-store';
 import { money } from '@/lib/format';
 import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
+import { applyToolFormOverride } from '@/lib/tool-form-overrides';
+import { focusToolSchema, missingRequired } from '@/lib/tool-schema';
+import {
+  favoriteToolsStore,
+  recentToolsStore,
+  seedVisibilityStore,
+} from '@/state/ui-state';
 
 const SESSION_EVENTS = [
   'session_started',
   'turn_requested',
   'turn_resolved',
-  'proposal_ready',
   'state_changed',
   'phase_advanced',
   'day_advanced',
-  'mode_changed',
   'session_completed',
   'session_failed',
   'stream_closed',
 ] as const;
+
+const CONTEXT_KEYS: Record<'field' | HoldingKind, readonly string[]> = {
+  field: ['fieldId', 'field_id'],
+  machine: ['machineId', 'machine_id'],
+  worker: ['workerId', 'worker_id'],
+  housing: ['housingId', 'housing_id'],
+  product: ['productId', 'product_id'],
+};
+
+function schemaHasKey(
+  schema: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  const properties =
+    typeof schema['properties'] === 'object' && schema['properties'] !== null
+      ? (schema['properties'] as Record<string, unknown>)
+      : {};
+  return keys.some((key) => properties[key] !== undefined);
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -140,22 +171,26 @@ export function PlayScreen() {
   const [busy, setBusy] = useState(false);
 
   const [participant, setParticipant] = useState('local');
-  const [mode, setMode] = useState<AutonomyMode>('manual');
   const [practice, setPractice] = useState(false);
+  const [blindSeed, setBlindSeed] = useState(false);
   const [days, setDays] = useState('365');
-  const [aiProvider, setAiProvider] = useState('openrouter');
-  const [aiModel, setAiModel] = useState('');
 
   const [selectedTool, setSelectedTool] = useState<ToolView | undefined>();
   const [formValue, setFormValue] = useState<Record<string, unknown>>({});
   const [staged, setStaged] = useState<BatchCall[]>([]);
   const [preview, setPreview] = useState<PreviewResult[]>([]);
+  const [formPreview, setFormPreview] = useState<PreviewResult[]>([]);
   const [toolDomain, setToolDomain] = useState('');
   const [toolQuery, setToolQuery] = useState('');
   const [selectedField, setSelectedField] = useState<string | undefined>();
+  const [contextSelection, setContextSelection] = useState<
+    { kind: 'field' | HoldingKind; id: string } | undefined
+  >();
+  const [showAllTools, setShowAllTools] = useState(false);
+  const favorites = useStore(favoriteToolsStore);
+  const recents = useStore(recentToolsStore);
   const [history, setHistory] = useState<TurnView[] | undefined>(undefined);
-  const [advisor, setAdvisor] = useState<AdvisorView | undefined>();
-  const [advisorQuestion, setAdvisorQuestion] = useState('');
+  const [lastResult, setLastResult] = useState<TurnResultView | undefined>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
 
@@ -179,7 +214,6 @@ export function PlayScreen() {
   useEffect(() => {
     setDetail(undefined);
     setHistory(undefined);
-    setAdvisor(undefined);
     if (sessionId !== undefined) void refresh(sessionId);
   }, [sessionId]);
 
@@ -196,23 +230,82 @@ export function PlayScreen() {
 
   const context: TurnContext | undefined = detail?.context;
   const session = detail?.session;
+  const seedPreference = useStore(seedVisibilityStore);
+  const focusedTool =
+    selectedTool === undefined ? undefined : focusToolSchema(selectedTool);
+  const baseSchema =
+    selectedTool === undefined
+      ? undefined
+      : (focusedTool ?? selectedTool.inputSchema);
+  const adaptedForm =
+    selectedTool === undefined || baseSchema === undefined
+      ? undefined
+      : applyToolFormOverride({
+          tool: selectedTool,
+          schema: baseSchema,
+          value: formValue,
+          context,
+        });
+  const effectiveSchema = adaptedForm?.schema ?? selectedTool?.inputSchema;
+  const effectiveValue = adaptedForm?.value ?? formValue;
 
-  const entities = useMemo(
-    () => ({
-      fieldId: idsFrom(context?.fields, ['fieldId', 'field_id', 'id']),
-      herdId: idsFrom(context?.herds, ['herdId', 'herd_id', 'id']),
-      workOrderId: idsFrom(context?.workOrders, [
-        'workOrderId',
-        'work_order_id',
-        'id',
-      ]),
-    }),
-    [context],
-  );
+  const entities = useMemo(() => {
+    const field = idsFrom(context?.fields, ['fieldId', 'field_id', 'id']);
+    const herd = idsFrom(context?.herds, ['herdId', 'herd_id', 'id']);
+    const workOrder = idsFrom(context?.workOrders, [
+      'workOrderId',
+      'work_order_id',
+      'id',
+    ]);
+    const machine = idsFrom(context?.machines, ['machineId', 'machine_id']);
+    const worker = idsFrom(context?.workers, ['workerId', 'worker_id', 'id']);
+    const housing = idsFrom(context?.housings, [
+      'housingId',
+      'housing_id',
+      'id',
+    ]);
+    const crop = idsFrom(context?.crops, ['cropId', 'crop_id']);
+    const product = idsFrom(context?.products, ['productId', 'product_id']);
+    return {
+      fieldId: field,
+      field_id: field,
+      herdId: herd,
+      herd_id: herd,
+      workOrderId: workOrder,
+      work_order_id: workOrder,
+      machineId: machine,
+      machine_id: machine,
+      workerId: worker,
+      worker_id: worker,
+      housingId: housing,
+      housing_id: housing,
+      cropId: crop,
+      crop_id: crop,
+      productId: product,
+      product_id: product,
+    };
+  }, [context]);
+
+  const stageBlock =
+    effectiveSchema === undefined
+      ? undefined
+      : missingRequired(effectiveSchema, effectiveValue, entities);
 
   const tools = context?.tools ?? [];
-  const domains = [...new Set(tools.map((tool) => tool.domain))].sort();
-  const visibleTools = tools
+  const toolByName = (name: string): ToolView | undefined =>
+    tools.find((tool) => tool.name === name);
+  const contextKeys =
+    contextSelection === undefined ? [] : CONTEXT_KEYS[contextSelection.kind];
+  const contextMatches =
+    contextSelection === undefined
+      ? []
+      : tools.filter((tool) => schemaHasKey(tool.inputSchema, contextKeys));
+  const toolPool =
+    contextSelection !== undefined && !showAllTools && contextMatches.length > 0
+      ? contextMatches
+      : tools;
+  const domains = [...new Set(toolPool.map((tool) => tool.domain))].sort();
+  const visibleTools = toolPool
     .filter(
       (tool) =>
         (toolDomain === '' || tool.domain === toolDomain) &&
@@ -227,6 +320,11 @@ export function PlayScreen() {
     );
 
   const dispatching = session?.status === 'dispatching';
+  const terminal =
+    session !== undefined &&
+    (session.status === 'completed' ||
+      session.status === 'failed' ||
+      session.status === 'stopped');
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -255,16 +353,11 @@ export function PlayScreen() {
 
   const startSession = (): void => {
     const body: CreateSessionRequest = {
-      mode,
+      mode: 'manual',
       participant,
       practice,
+      ...(blindSeed ? { blindSeed: true } : {}),
       ...(days.trim() === '' ? {} : { days: Number(days) }),
-      ...(mode === 'manual'
-        ? {}
-        : {
-            provider: aiProvider,
-            ...(aiModel.trim() === '' ? {} : { model: aiModel }),
-          }),
     };
     void act(async () => {
       const response = await api.createSession(body);
@@ -278,28 +371,47 @@ export function PlayScreen() {
   };
 
   const chooseTool = (tool: ToolView): void => {
+    recentToolsStore.set(
+      [tool.name, ...recents.filter((name) => name !== tool.name)].slice(0, 12),
+    );
     setSelectedTool(tool);
     setFormValue(defaultsFor(tool.inputSchema, selectedField));
     setPreview([]);
+    setFormPreview([]);
+  };
+
+  const toggleFavorite = (name: string): void => {
+    favoriteToolsStore.set(
+      favorites.includes(name)
+        ? favorites.filter((entry) => entry !== name)
+        : [name, ...favorites],
+    );
+  };
+
+  const useToolByName = (name: string): void => {
+    const tool = context?.tools.find((entry) => entry.name === name);
+    if (tool !== undefined) chooseTool(tool);
   };
 
   const stageCall = (): void => {
     if (selectedTool === undefined) return;
     setStaged((current) => [
       ...current,
-      { name: selectedTool.name, args: formValue },
+      { name: selectedTool.name, args: effectiveValue },
     ]);
     setSelectedTool(undefined);
     setFormValue({});
+    setFormPreview([]);
   };
 
   const submitBatch = (): void => {
     if (sessionId === undefined || context === undefined) return;
     void act(async () => {
-      await api.submitTurn(sessionId, {
+      const response = await api.submitTurn(sessionId, {
         turnId: context.turnId,
         calls: staged,
       });
+      setLastResult(response.result);
       setStaged([]);
       setPreview([]);
     });
@@ -308,7 +420,8 @@ export function PlayScreen() {
   const advance = (to: 'phase' | 'day' | 'reflection'): void => {
     if (sessionId === undefined) return;
     void act(async () => {
-      await api.advanceSession(sessionId, to);
+      const response = await api.advanceSession(sessionId, to);
+      setLastResult(response.result);
     });
   };
 
@@ -344,23 +457,6 @@ export function PlayScreen() {
               </div>
               <div className="text-sm">
                 <span className="mb-1 block text-muted-foreground">
-                  Autonomy
-                </span>
-                <select
-                  aria-label="Autonomy"
-                  className="w-full rounded border bg-background px-2 py-1"
-                  value={mode}
-                  onChange={(event) =>
-                    setMode(event.target.value as AutonomyMode)
-                  }
-                >
-                  <option value="manual">Manual</option>
-                  <option value="advisor">Advisor</option>
-                  <option value="copilot">Copilot</option>
-                </select>
-              </div>
-              <div className="text-sm">
-                <span className="mb-1 block text-muted-foreground">
                   Horizon (days)
                 </span>
                 <Input
@@ -377,34 +473,14 @@ export function PlayScreen() {
                 />
                 Practice (unranked)
               </label>
-              {mode === 'manual' ? null : (
-                <>
-                  <div className="text-sm">
-                    <span className="mb-1 block text-muted-foreground">
-                      AI provider
-                    </span>
-                    <select
-                      aria-label="AI provider"
-                      className="w-full rounded border bg-background px-2 py-1"
-                      value={aiProvider}
-                      onChange={(event) => setAiProvider(event.target.value)}
-                    >
-                      <option value="openrouter">openrouter</option>
-                      <option value="ollama">ollama</option>
-                    </select>
-                  </div>
-                  <div className="text-sm">
-                    <span className="mb-1 block text-muted-foreground">
-                      AI model
-                    </span>
-                    <Input
-                      aria-label="AI model"
-                      value={aiModel}
-                      onChange={(event) => setAiModel(event.target.value)}
-                    />
-                  </div>
-                </>
-              )}
+              <label className="flex items-center gap-2 pt-6 text-sm">
+                <input
+                  type="checkbox"
+                  checked={blindSeed}
+                  onChange={(event) => setBlindSeed(event.target.checked)}
+                />
+                Blind seed
+              </label>
             </div>
             <Button onClick={startSession} disabled={busy}>
               Start session
@@ -412,6 +488,16 @@ export function PlayScreen() {
             <ErrorText error={error} />
           </CardContent>
         </Card>
+        <SessionList
+          onOpen={(id) => {
+            window.history.pushState(
+              null,
+              '',
+              `/play?${serializePlayQuery({ session: id })}`,
+            );
+            setSessionId(id);
+          }}
+        />
       </div>
     );
   }
@@ -428,6 +514,11 @@ export function PlayScreen() {
               day {session.day} · {session.phase}
             </Badge>
             <Badge variant="outline">{session.roundsLeft} rounds left</Badge>
+            <Badge variant="outline">
+              {session.seed === undefined || !seedPreference
+                ? 'seed hidden'
+                : `seed ${session.seed}`}
+            </Badge>
             <Badge variant="outline">cash {money(session.cashCents)}</Badge>
             <Badge variant="outline">debt {money(session.debtCents)}</Badge>
             {session.navCents === undefined ? null : (
@@ -487,8 +578,9 @@ export function PlayScreen() {
 
       <ErrorText error={error} />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.2fr)_minmax(0,0.8fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="space-y-4">
+          <WeatherCard weather={context?.weather} />
           <Card>
             <CardHeader>
               <CardTitle>Fields</CardTitle>
@@ -511,15 +603,19 @@ export function PlayScreen() {
             </CardContent>
           </Card>
 
-          <EntityList
-            title="Alerts"
-            items={context?.alerts ?? []}
-            empty="No alerts."
-          />
-          <EntityList
-            title="Deadlines"
-            items={context?.deadlines ?? []}
-            empty="No deadlines."
+          <HoldingsCard
+            context={context}
+            onUseTool={useToolByName}
+            {...(contextSelection === undefined ||
+            contextSelection.kind === 'field'
+              ? {}
+              : {
+                  selection: {
+                    kind: contextSelection.kind,
+                    id: contextSelection.id,
+                  },
+                })}
+            onSelect={(kind, id) => setContextSelection({ kind, id })}
           />
           <EntityList
             title="Work orders"
@@ -550,36 +646,6 @@ export function PlayScreen() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {context.pendingProposal === undefined ? null : (
-                  <ProposalPanel
-                    proposal={context.pendingProposal}
-                    busy={busy}
-                    onApprove={() =>
-                      void act(() =>
-                        api.submitTurn(sessionId, {
-                          turnId: context.turnId,
-                          calls: [],
-                          approve: true,
-                        }),
-                      )
-                    }
-                    onReject={() =>
-                      void act(() =>
-                        api.submitTurn(sessionId, {
-                          turnId: context.turnId,
-                          calls: [],
-                          approve: false,
-                        }),
-                      )
-                    }
-                    onUse={() => {
-                      setStaged((current) => [
-                        ...current,
-                        ...(context.pendingProposal?.calls ?? []),
-                      ]);
-                    }}
-                  />
-                )}
                 <progress
                   aria-label="Round budget used"
                   className="h-2 w-full overflow-hidden rounded accent-foreground"
@@ -590,7 +656,7 @@ export function PlayScreen() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy || dispatching}
+                    disabled={busy || dispatching || terminal}
                     onClick={() => advance('phase')}
                   >
                     Advance phase
@@ -598,7 +664,7 @@ export function PlayScreen() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy || dispatching}
+                    disabled={busy || dispatching || terminal}
                     onClick={() => advance('day')}
                   >
                     Advance day
@@ -606,29 +672,55 @@ export function PlayScreen() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy || dispatching}
+                    disabled={busy || dispatching || terminal}
                     onClick={() => advance('reflection')}
                   >
                     Reflection
                   </Button>
-                  <select
-                    className="rounded border bg-background px-2 py-1 text-sm"
-                    value={session?.mode ?? 'manual'}
-                    disabled={busy || session?.practice !== true}
-                    onChange={(event) =>
-                      void act(() =>
-                        api.setSessionMode(
-                          sessionId,
-                          event.target.value as AutonomyMode,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="manual">Manual</option>
-                    <option value="advisor">Advisor</option>
-                    <option value="copilot">Copilot</option>
-                  </select>
                 </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {lastResult === undefined ? null : (
+            <Card>
+              <CardHeader>
+                <CardTitle>Last turn</CardTitle>
+                <CardDescription>
+                  {lastResult.code} · {lastResult.roundsUsed} rounds used ·{' '}
+                  {lastResult.roundsLeft} left
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-1 text-sm">
+                {lastResult.results.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    No tool envelopes were recorded for this turn.
+                  </p>
+                ) : (
+                  lastResult.results.map((result, index) => (
+                    <div
+                      key={`${result.name ?? 'tool'}-${index}`}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <Badge variant={result.ok ? 'secondary' : 'destructive'}>
+                        {result.ok ? 'ok' : (result.code ?? 'failed')}
+                      </Badge>
+                      <span className="font-mono text-xs">
+                        {result.name ?? 'unknown tool'}
+                      </span>
+                      {result.message === undefined ? null : (
+                        <span className="text-xs text-muted-foreground">
+                          {result.message}
+                        </span>
+                      )}
+                      {(result.ignoredArgs ?? []).map((ignored) => (
+                        <Badge key={ignored} variant="outline">
+                          ignored: {ignored}
+                        </Badge>
+                      ))}
+                    </div>
+                  ))
+                )}
               </CardContent>
             </Card>
           )}
@@ -641,6 +733,69 @@ export function PlayScreen() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
+              {contextSelection === undefined ? null : (
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  <span className="text-muted-foreground">Context</span>
+                  <span className="rounded-full border px-2 py-0.5 capitalize">
+                    {contextSelection.kind}: {contextSelection.id}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Clear context"
+                    onClick={() => setContextSelection(undefined)}
+                    className="rounded px-1 hover:bg-muted"
+                  >
+                    ×
+                  </button>
+                  {contextMatches.length === 0 ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTools((value) => !value)}
+                      className="rounded border px-2 py-0.5 hover:bg-muted"
+                    >
+                      {showAllTools
+                        ? `Only relevant (${contextMatches.length})`
+                        : `All tools (${tools.length})`}
+                    </button>
+                  )}
+                </div>
+              )}
+              {favorites.length === 0 ? null : (
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  <span className="text-muted-foreground">Pinned</span>
+                  {favorites.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => {
+                        const tool = toolByName(name);
+                        if (tool !== undefined) chooseTool(tool);
+                      }}
+                      className="rounded-full border px-2 py-0.5 hover:bg-muted"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {recents.length === 0 ? null : (
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  <span className="text-muted-foreground">Recent</span>
+                  {recents.slice(0, 6).map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => {
+                        const tool = toolByName(name);
+                        if (tool !== undefined) chooseTool(tool);
+                      }}
+                      className="rounded-full border px-2 py-0.5 hover:bg-muted"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Input
                   className="w-48"
@@ -707,14 +862,45 @@ export function PlayScreen() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <SchemaForm
-                  schema={selectedTool.inputSchema}
-                  value={formValue}
+                  schema={effectiveSchema ?? selectedTool.inputSchema}
+                  value={effectiveValue}
                   onChange={setFormValue}
                   entityOptions={entities}
                 />
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={stageCall}>
+                {(adaptedForm?.notes ?? []).map((note) => (
+                  <p key={note} className="text-xs text-muted-foreground">
+                    {note}
+                  </p>
+                ))}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    onClick={stageCall}
+                    disabled={stageBlock !== undefined}
+                  >
                     Stage call
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        const response = await api.previewCalls(sessionId, [
+                          { name: selectedTool.name, args: effectiveValue },
+                        ]);
+                        setFormPreview(response.results);
+                      })
+                    }
+                  >
+                    Preview effect
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => toggleFavorite(selectedTool.name)}
+                  >
+                    {favorites.includes(selectedTool.name) ? 'Unpin' : 'Pin'}
                   </Button>
                   <Button
                     size="sm"
@@ -722,11 +908,16 @@ export function PlayScreen() {
                     onClick={() => {
                       setSelectedTool(undefined);
                       setFormValue({});
+                      setFormPreview([]);
                     }}
                   >
                     Cancel
                   </Button>
                 </div>
+                {stageBlock === undefined ? null : (
+                  <p className="text-xs text-muted-foreground">{stageBlock}</p>
+                )}
+                <PreviewResults results={formPreview} />
               </CardContent>
             </Card>
           )}
@@ -754,6 +945,25 @@ export function PlayScreen() {
                       <code className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                         {JSON.stringify(call.args)}
                       </code>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Edit ${call.name}`}
+                        onClick={() => {
+                          const tool = context?.tools.find(
+                            (entry) => entry.name === call.name,
+                          );
+                          if (tool !== undefined) {
+                            setSelectedTool(tool);
+                            setFormValue({ ...call.args });
+                          }
+                          setStaged((current) =>
+                            current.filter((_, i) => i !== index),
+                          );
+                        }}
+                      >
+                        Edit
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -795,6 +1005,7 @@ export function PlayScreen() {
                     busy ||
                     staged.length === 0 ||
                     dispatching ||
+                    terminal ||
                     context === undefined
                   }
                 >
@@ -828,78 +1039,18 @@ export function PlayScreen() {
                   Clear
                 </Button>
               </div>
-              {preview.length === 0 ? null : (
-                <ul className="space-y-1 text-sm">
-                  {preview.map((result, index) => (
-                    <li key={`${result.name}-${index}`} className="flex gap-2">
-                      <Badge variant={result.ok ? 'secondary' : 'destructive'}>
-                        {result.code}
-                      </Badge>
-                      <span className="font-mono text-xs">{result.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {result.stateChanged
-                          ? `changes: ${result.changedSections.join(', ')}`
-                          : (result.message ?? 'no state change')}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PreviewResults results={preview} />
             </CardContent>
           </Card>
         </div>
 
         <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Advisor</CardTitle>
-              <CardDescription>
-                Optional opinion. Never executed, never scored.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Input
-                placeholder="Question (optional)"
-                value={advisorQuestion}
-                onChange={(event) => setAdvisorQuestion(event.target.value)}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy || session?.mode !== 'advisor'}
-                onClick={() =>
-                  void act(async () => {
-                    const response = await api.askAdvisor(
-                      sessionId,
-                      advisorQuestion.trim() === ''
-                        ? undefined
-                        : advisorQuestion.trim(),
-                    );
-                    setAdvisor(response.advice);
-                  })
-                }
-              >
-                Ask advisor
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                Requires advisor mode and a configured AI provider.
-              </p>
-              {advisor === undefined ? null : (
-                <div className="rounded border p-2 text-sm">
-                  <p className="font-medium">Advisor opinion. Not executed.</p>
-                  <p className="mt-1 whitespace-pre-wrap">{advisor.text}</p>
-                  {advisor.bullets.length === 0 ? null : (
-                    <ul className="mt-2 list-disc pl-4 text-xs">
-                      {advisor.bullets.map((bullet, index) => (
-                        <li key={`${bullet}-${index}`}>{bullet}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
+          <InboxCard inbox={detail?.inbox} sessionId={sessionId} />
+          <AlertList alerts={context?.alerts ?? []} onUseTool={useToolByName} />
+          <DeadlineList
+            deadlines={context?.deadlines ?? []}
+            onUseTool={useToolByName}
+          />
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
@@ -977,7 +1128,7 @@ export function PlayScreen() {
               </Button>
             </div>
             <ul className="max-h-80 overflow-auto p-1">
-              {tools
+              {toolPool
                 .filter(
                   (tool) =>
                     paletteQuery === '' ||
@@ -1021,51 +1172,55 @@ export function PlayScreen() {
   );
 }
 
-function ProposalPanel({
-  proposal,
-  busy,
-  onApprove,
-  onReject,
-  onUse,
-}: {
-  proposal: ProposalView;
-  busy: boolean;
-  onApprove: () => void;
-  onReject: () => void;
-  onUse: () => void;
-}) {
+function PreviewResults({ results }: { results: readonly PreviewResult[] }) {
+  if (results.length === 0) return null;
   return (
-    <div className="rounded border p-3 text-sm">
-      <div className="flex items-center gap-2">
-        <Badge variant="secondary">AI proposal</Badge>
-        <span className="text-xs text-muted-foreground">
-          Requires human approval before dispatch.
-        </span>
-      </div>
-      <p className="mt-2 whitespace-pre-wrap text-xs">{proposal.text}</p>
-      <ol className="mt-2 space-y-1">
-        {proposal.calls.map((call, index) => (
-          <li key={`${call.name}-${index}`} className="text-xs">
-            <span className="font-mono">{call.name}</span>{' '}
-            <code className="text-muted-foreground">
-              {JSON.stringify(call.args)}
-            </code>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy} onClick={onApprove}>
-          Approve all
-        </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={onUse}>
-          Stage for editing
-        </Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={onReject}>
-          Reject
-        </Button>
-      </div>
-    </div>
+    <ul className="space-y-1 text-sm">
+      {results.map((result, index) => (
+        <li
+          key={`${result.name}-${index}`}
+          className="rounded border p-2 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={result.ok ? 'secondary' : 'destructive'}>
+              {result.code}
+            </Badge>
+            <span className="font-mono">{result.name}</span>
+            {result.stateChanged ? (
+              <Badge variant="outline">state changes</Badge>
+            ) : null}
+          </div>
+          {result.changedSections.length === 0 ? null : (
+            <p className="mt-1 text-muted-foreground">
+              Sections: {result.changedSections.join(', ')}
+            </p>
+          )}
+          {result.message === undefined ? null : (
+            <p className="mt-1">{result.message}</p>
+          )}
+          {result.details === undefined ? null : (
+            <dl className="mt-1 grid grid-cols-2 gap-x-3">
+              {Object.entries(result.details).map(([key, value]) => (
+                <div key={key} className="contents">
+                  <dt className="text-muted-foreground">{key}</dt>
+                  <dd className="text-right tabular-nums">
+                    {formatDetail(key, value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </li>
+      ))}
+    </ul>
   );
+}
+
+function formatDetail(key: string, value: string | number | boolean): string {
+  if (typeof value === 'number' && key.toLowerCase().endsWith('cents')) {
+    return money(value);
+  }
+  return String(value);
 }
 
 function EntityList({
@@ -1096,6 +1251,61 @@ function EntityList({
                 className="border-b pb-1 text-xs last:border-b-0"
               >
                 {summarizeEntity(item)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SessionList({ onOpen }: { onOpen: (sessionId: string) => void }) {
+  const sessions = useResource(() => api.listSessions(), []);
+  const items = sessions.data?.sessions ?? [];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Sessions</CardTitle>
+        <CardDescription>
+          Live and resumable human sessions on this server.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {sessions.loading ? (
+          <p className="text-sm text-muted-foreground">Loading sessions…</p>
+        ) : sessions.error !== undefined ? (
+          <p role="alert" className="text-sm text-destructive">
+            {sessions.error instanceof Error
+              ? sessions.error.message
+              : String(sessions.error)}
+          </p>
+        ) : items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No human sessions yet.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {items.map((session) => (
+              <li key={session.sessionId}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(session.sessionId)}
+                  className="flex w-full flex-wrap items-center gap-2 rounded border px-3 py-2 text-left text-sm hover:bg-muted/50"
+                >
+                  <Badge variant="outline">{session.status}</Badge>
+                  <Badge variant="secondary">{session.autonomyLabel}</Badge>
+                  <span>{session.participant}</span>
+                  <span className="text-xs text-muted-foreground">
+                    day {session.day} · {session.phase} · {session.mode}
+                  </span>
+                  {session.practice ? (
+                    <Badge variant="destructive">practice</Badge>
+                  ) : null}
+                  {session.resumable ? (
+                    <Badge variant="outline">resumable</Badge>
+                  ) : null}
+                </button>
               </li>
             ))}
           </ul>

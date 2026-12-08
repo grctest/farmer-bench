@@ -17,7 +17,6 @@ import {
   colonyWaterObservation,
   deriveWinterRisk,
 } from '../../engine/bees.ts';
-import { BEE_CHORE_HOURS } from '../../engine/labor-system.ts';
 import {
   careDutyCoverage,
   careStatus,
@@ -42,6 +41,7 @@ import { droughtActiveForState } from '../../engine/events.ts';
 import { droughtForageFactor } from '../../engine/grazing.ts';
 import { herdWorkFor } from '../../engine/herd-work.ts';
 import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
+import { BEE_CHORE_HOURS } from '../../engine/labor-system.ts';
 import {
   allDuties,
   chainTimeCostMinutes,
@@ -68,13 +68,13 @@ import {
   heatStressThresholdForHumidity,
   stressIsDangerous,
 } from '../../engine/livestock-depth.ts';
+import { neighbourIntroductionMultiplier } from '../../engine/livestock-disease.ts';
 import { replacementTargetForHerd } from '../../engine/livestock-genetics.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   beddingDryFor,
   disposalCompoundingPreview,
 } from '../../engine/livestock-husbandry.ts';
-import { neighbourIntroductionMultiplier } from '../../engine/livestock-disease.ts';
 import {
   defaultPremisesId,
   movementPage,
@@ -128,6 +128,7 @@ interface FoundationPlaceholder {
   readonly domain: string;
   readonly action: string;
   readonly description: string;
+  readonly inputSchema?: Record<string, unknown>;
 }
 
 const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
@@ -138,6 +139,34 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     action: 'get_status',
     description:
       'Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, vaccine-fridge and dam-side calving risk, care-duty coverage, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        herd_id: {
+          type: 'string',
+          description: 'Herd id; omit to read every herd.',
+        },
+        detail: {
+          type: 'string',
+          enum: ['herd', 'cohort', 'individual'],
+          default: 'herd',
+          description: 'Detail level for the response.',
+        },
+        cursor: {
+          type: 'integer',
+          minimum: 0,
+          default: 0,
+          description: 'Paging cursor for detail views.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 25,
+          default: 25,
+          description: 'Rows per detail page (capped at 25).',
+        },
+      },
+    },
   },
   {
     order: 131,
@@ -1075,8 +1104,9 @@ function invokeE2(
               standstill: report.standstill,
               certificates: page.movements
                 .map((movement) => movement.certificateId)
-                .filter((certificateId): certificateId is string =>
-                  certificateId !== undefined,
+                .filter(
+                  (certificateId): certificateId is string =>
+                    certificateId !== undefined,
                 ),
               movements: page.movements,
               page: page.movements,
@@ -1146,10 +1176,7 @@ function invokeE2(
         ? rawStatus
         : 'complete';
     const evidenceTool = stringArg(input, 'evidenceTool');
-    if (
-      evidenceTool.length > 0 &&
-      !duty.toolNames.includes(evidenceTool)
-    ) {
+    if (evidenceTool.length > 0 && !duty.toolNames.includes(evidenceTool)) {
       return {
         state,
         code: 'VALIDATION_ERROR',
@@ -1255,6 +1282,9 @@ export const foundationToolEntries: readonly OrderedToolDefinition[] =
       action: entry.action,
       phase: '*',
       description: entry.description,
+      ...(entry.inputSchema === undefined
+        ? {}
+        : { inputSchema: entry.inputSchema }),
       // @lat: [[tool-plumbing#System tool groups]]
       invoke: (state: FarmState, args: unknown, context) => {
         const result = invokeE2(entry.name, state, args, context);

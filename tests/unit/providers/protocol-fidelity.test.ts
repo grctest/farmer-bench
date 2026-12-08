@@ -96,6 +96,20 @@ describe('core tool argument cheat-sheet', () => {
   });
 });
 
+/** Previous batch feedback and tool-schema characters shape the prompt budget. */
+describe('prompt feedback and budget', () => {
+  test('renders previous batch results and subtracts tool schema characters', async () => {
+    const run = await createRun({ seed: 'proto-batch-feedback' });
+    const built = buildDayPrompt(createSession(run), 0, 12_000, undefined, [], {
+      previousBatch: 'repair_machine: OK',
+      toolSchemaChars: 4_000,
+    });
+    expect(built.prompt).toContain('Last batch results: repair_machine: OK');
+    expect(built.window.toolSchemaChars).toBe(4_000);
+    expect(built.window.maxPromptChars).toBeLessThan(12_000);
+  });
+});
+
 /** Round-budget exhaustion classifies as round_budget everywhere. */
 // @lat: [[unit-providers#Provider unit tests#round_budget is a distinct failure class]]
 describe('round_budget is a distinct failure class', () => {

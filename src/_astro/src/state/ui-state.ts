@@ -1,12 +1,29 @@
 import { persistentAtom } from '@nanostores/persistent';
 
 type Theme = 'light' | 'dark' | 'system';
+export type LaunchMode = 'none' | 'human' | 'ai';
 type Density = 'comfortable' | 'compact';
 
 function booleanCodec(initial: boolean) {
   return {
     encode: (value: boolean) => (value ? '1' : '0'),
     decode: (value: string) => (value === '' ? initial : value === '1'),
+  };
+}
+
+function stringArrayCodec() {
+  return {
+    encode: (value: readonly string[]) => JSON.stringify(value),
+    decode: (value: string) => {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        return Array.isArray(parsed)
+          ? parsed.filter((entry): entry is string => typeof entry === 'string')
+          : [];
+      } catch {
+        return [];
+      }
+    },
   };
 }
 
@@ -38,4 +55,22 @@ export const seedVisibilityStore = persistentAtom<boolean>(
   'farmbench:seed-visible',
   true,
   booleanCodec(true),
+);
+
+export const lastModeStore = persistentAtom<LaunchMode>(
+  'farmbench:last-mode',
+  'none',
+  { ...enumCodec<LaunchMode>('none', ['none', 'human', 'ai']) },
+);
+
+export const favoriteToolsStore = persistentAtom<string[]>(
+  'farmbench:favorite-tools',
+  [],
+  stringArrayCodec(),
+);
+
+export const recentToolsStore = persistentAtom<string[]>(
+  'farmbench:recent-tools',
+  [],
+  stringArrayCodec(),
 );

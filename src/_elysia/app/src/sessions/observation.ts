@@ -1,5 +1,6 @@
 import {
   buildObservation,
+  dailyWeather,
   PHASE_WINDOWS,
   type ToolSession,
   terminalNavCents,
@@ -7,10 +8,11 @@ import {
 import type {
   FinanceView,
   Phase,
-  ProposalView,
   SessionView,
   ToolView,
   TurnContext,
+  WeatherDayView,
+  WeatherView,
 } from '../protocol.ts';
 import { listToolViews } from './tools.ts';
 
@@ -55,7 +57,6 @@ export interface TurnContextInput {
   readonly round: number;
   readonly phase: Phase;
   readonly maxRoundsPerPhase?: number;
-  readonly pendingProposal?: ProposalView;
 }
 
 export function buildTurnContext(input: TurnContextInput): TurnContext {
@@ -78,6 +79,103 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     navCents,
   };
   const tools: ToolView[] = listToolViews(input.session);
+  const machines = state.machinery.machines
+    .map((machine) => ({
+      machineId: machine.machineId,
+      name: machine.equipmentId ?? machine.machineId,
+      condition: machine.condition,
+      ...(machine.outOfService === true ? { outOfService: true } : {}),
+      ...(machine.repairTimeDays === undefined
+        ? {}
+        : { repairTimeDays: machine.repairTimeDays }),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const workers = (state.labour?.workers ?? [])
+    .filter((worker) => worker.employed)
+    .map((worker) => ({
+      workerId: worker.id,
+      name: `${worker.role} (${worker.id})`,
+      skill: worker.skill,
+      ...(worker.injury === undefined ? {} : { injured: true }),
+      ...(worker.illness === undefined ? {} : { ill: true }),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const inventoryByProduct = new Map<
+    string,
+    {
+      productId: string;
+      unit: string;
+      quantity: number;
+      valueCents: number;
+      lots: number;
+    }
+  >();
+  for (const lot of state.inventory) {
+    if (lot.quantity <= 0) continue;
+    const key = `${lot.productId}\u0000${lot.unit}`;
+    const entry = inventoryByProduct.get(key) ?? {
+      productId: lot.productId,
+      unit: lot.unit,
+      quantity: 0,
+      valueCents: 0,
+      lots: 0,
+    };
+    entry.quantity += lot.quantity;
+    entry.valueCents += lot.valueCents;
+    entry.lots += 1;
+    inventoryByProduct.set(key, entry);
+  }
+  const inventory = [...inventoryByProduct.values()]
+    .map((entry) => ({
+      ...entry,
+      quantity: Math.round(entry.quantity * 100) / 100,
+    }))
+    .sort(
+      (left, right) =>
+        right.valueCents - left.valueCents ||
+        left.productId.localeCompare(right.productId),
+    )
+    .slice(0, 200);
+  const weatherDays: WeatherDayView[] = Array.from(
+    { length: 7 },
+    (_, offset) => {
+      const absoluteDay = state.clock.day + offset;
+      const day = ((((absoluteDay - 1) % 365) + 365) % 365) + 1;
+      const weather = dailyWeather(input.session.run.seed, day);
+      return {
+        offset,
+        day,
+        tMinC: weather.tMinC,
+        tMaxC: weather.tMaxC,
+        precipMm: weather.precipMm,
+        windMs: weather.windMs,
+        relativeHumidityPct: weather.relativeHumidityPct,
+        solarMj: weather.solarMj,
+      };
+    },
+  );
+  const weather: WeatherView = {
+    today: record['weather'] ?? null,
+    days: weatherDays,
+  };
+  const crops = input.session.run.catalog.crops.crops
+    .map((crop) => ({ cropId: crop.id, name: crop.name }))
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .slice(0, 200);
+  const products = input.session.run.catalog.products.products
+    .map((product) => ({
+      productId: product.id,
+      name: product.name,
+      category: product.category,
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .slice(0, 500);
+  const housings = (state.housings ?? []).map((housing) => ({
+    housingId: housing.id,
+    name: `${housing.kind} (${housing.id})`,
+    capacityHead: housing.capacityHead,
+    condition: housing.condition,
+  }));
   return {
     turnId: input.turnId,
     session: input.sessionView,
@@ -87,11 +185,15 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     fields: asArray(record['fields']),
     herds: asArray(record['herds']),
     workOrders: asArray(record['workOrders']),
+    machines,
+    workers,
+    housings,
+    inventory,
+    crops,
+    products,
+    weather,
     finance,
     tools,
     roundBudget: { used, left, max },
-    ...(input.pendingProposal === undefined
-      ? {}
-      : { pendingProposal: input.pendingProposal }),
   };
 }

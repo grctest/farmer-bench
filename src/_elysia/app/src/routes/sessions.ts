@@ -10,13 +10,9 @@ import {
 } from '../http.ts';
 import {
   AdvanceRequestSchema,
-  AdvisorRequestSchema,
-  type AdvisorView,
-  type AutonomyMode,
   type BatchCall,
   type CreateSessionRequest,
   CreateSessionRequestSchema,
-  ModeRequestSchema,
   PreviewRequestSchema,
   type TurnSubmission,
   TurnSubmissionSchema,
@@ -59,9 +55,11 @@ export function createSessionRoutes(context: ServerContext) {
     .get('/api/sessions/:sessionId', ({ request, params }: RouteContext) => {
       const session = context.sessions.get(routeParam(params, 'sessionId'));
       const turnContext = session.latestTurnContext();
+      const inbox = session.currentInbox();
       return ok(request, {
         session: session.view(),
         ...(turnContext === undefined ? {} : { context: turnContext }),
+        ...(inbox.length === 0 ? {} : { inbox }),
       });
     })
     .delete(
@@ -83,6 +81,15 @@ export function createSessionRoutes(context: ServerContext) {
         context.metrics.sessions = context.sessions.list().length;
         return ok(request, { session });
       },
+    )
+    .post(
+      '/api/sessions/:sessionId/branch',
+      async ({ request, params }: RouteContext) =>
+        ok(request, {
+          session: await context.sessions.branch(
+            routeParam(params, 'sessionId'),
+          ),
+        }),
     )
     .post(
       '/api/sessions/:sessionId/turn',
@@ -108,20 +115,6 @@ export function createSessionRoutes(context: ServerContext) {
           request,
           context.sessions.advance(routeParam(params, 'sessionId'), to),
         );
-      },
-    )
-    .post(
-      '/api/sessions/:sessionId/mode',
-      async ({ request, params }: RouteContext) => {
-        const body = await readJsonBody(request);
-        assertSchema(ModeRequestSchema, body, 'mode request');
-        const mode = (body as { mode: AutonomyMode }).mode;
-        return ok(request, {
-          session: context.sessions.setMode(
-            routeParam(params, 'sessionId'),
-            mode,
-          ),
-        });
       },
     )
     .post(
@@ -177,19 +170,6 @@ export function createSessionRoutes(context: ServerContext) {
             limit,
           ),
         });
-      },
-    )
-    .post(
-      '/api/sessions/:sessionId/advisor',
-      async ({ request, params }: RouteContext) => {
-        const body = await readJsonBody(request);
-        assertSchema(AdvisorRequestSchema, body, 'advisor request');
-        const question = (body as { question?: string }).question;
-        const advice: AdvisorView = await context.sessions.advisor(
-          routeParam(params, 'sessionId'),
-          question,
-        );
-        return ok(request, { advice });
       },
     )
     .get(

@@ -58,11 +58,13 @@
     "includes": [
       "**",
       "!src/farmbench/tools/input-schema-fallbacks.json",
-      "!src/_astro/.agents/**",
-      "!src/_astro/src/components/ui/**",
+      "!src/_astro/.agents",
+      "!src/_astro/src/components/ui",
       "!src/_astro/**/*.astro",
-      "!src/_astro/public/**",
-      "!src/_astro/src/styles/global.css"
+      "!src/_astro/public",
+      "!src/_astro/src/styles/global.css",
+      "!src/_astro/dist",
+      "!src/_astro/.astro"
     ]
   }
 }
