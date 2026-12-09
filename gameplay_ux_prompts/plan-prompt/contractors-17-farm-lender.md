@@ -1,0 +1,117 @@
+# Farm lender - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/contractors-17-farm-lender.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The season is expensive and your cash is thin. You sit across the desk from the lender with a folder of documents, hoping for a full operating line - and you learn that the line is earned: file a complete package in the window, keep the covenants at the mid-season check, and don't sell collateral you still owe on. Miss a document and the terms tighten; breach a covenant and you pay for it.
+
+## Goals
+
+- Let the player build a credit relationship: request credit, file a complete six-document package inside the day 1-30 review window, and keep the operating line healthy.
+- Make the covenant check at day 306 a real, legible event, with the seven covenants and five thresholds shown as gauges.
+- Teach the cost of gaps: an incomplete package means a lower limit and a higher spread; a breach means a waiver fee and a step-up.
+- Protect the borrower from silent mistakes: a pledged asset blocks its sale until the lien is released.
+- Show the four standing bands and how real behaviour moves terms.
+
+## Where it appears
+
+- **Guided Farm:** Finance -> Lender desk; credit health header; package checklist; review-window timeline; covenant dashboard; pledge and lien-release flows; standing badge; denial / returned-payment / supplier-hold cards.
+- **Manual:** credit tool set (`request credit`, `file lender package`, `pledge collateral`, `release lien`, `record credit denial`, `record returned payment`, `clear supplier hold`); package status; covenant results; guarantee quote; lender detail.
+- **AI cockpit:** the trace shows the agent reading its working capital, D/NAV and current ratio, filing inside the window, pledging collateral, and facing the day 306 check. A decision line records the terms before and after.
+
+## Core loop
+
+1. **Notice** - a cash-flow card warns of a shortfall and points to the lender desk.
+2. **Assess** - the credit header shows working capital, debt-to-NAV, current ratio and capex headroom against the thresholds, with red/amber/green explained in text.
+3. **Prepare** - the package checklist lists six documents, their sources (including the accountant's projection), and which are missing.
+4. **File** - submit the package inside days 1-30. The preview shows full terms versus the 80% limit and +1 point spread if incomplete.
+5. **Manage** - watch the operating-line due day (275) and the covenant check (day 306); pledge collateral when needed; release a lien before selling a pledged asset.
+6. **Review** - at day 306 read each covenant result, any waiver fee and the new spread; plan the next year.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Request credit | Lender desk | Amount, purpose | Opens a credit line application |
+| File package | Checklist | Six documents | Completeness determines terms |
+| View package status | Lender desk | - | Complete / incomplete, missing list |
+| Pledge collateral | Collateral tab | Asset, value | Creates a lien; blocks its sale |
+| Release lien | Collateral tab | Asset, settlement | Clears the lien when obligations are met |
+| Check covenants | Dashboard | - | Seven results and five thresholds |
+| Buy guarantee | Guarantee quote | Confirm | Pays the fee; earns the rate discount |
+| Record denial | Action card | Reason, date | Logs a denial with consequences |
+| Record returned payment | Action card | Payment, reason | Logs the returned payment |
+| Clear supplier hold | Action card | Supplier, proof | Releases the hold with cause |
+| Sell pledged asset | Sale outlet | Asset | Blocked until lien release |
+
+## Screens and panels
+
+- **Lender desk header:** standing badge (STRONG / STABLE / WATCH / RESTRICTED), current line limit, spread, next deadline, and the four credit metrics as stat chips with threshold markers.
+- **Package checklist:** six rows, each with document name, source, status (missing / ready / attached / stale), and a deep link to where the player produces it. A progress ring counts 4 of 6.
+- **Review-window timeline:** a season bar with day 1-30 review, day 275 operating-line due and day 306 covenant check; today's marker moves.
+- **Covenant dashboard:** seven rows with name, threshold, current value, pass/fail and a plain-language explanation. Five key thresholds are summarised at the top.
+- **Collateral ledger:** pledged assets, lien holder, value, release conditions and the sale-blocked badge.
+- **Guarantee quote:** "Pay $X to reduce your rate by 2.00%" with the break-even in months.
+- **Action cards:** denial, returned payment and supplier hold each explain what happened and the next valid move.
+
+## Feedback and consequences
+
+- **Before filing:** a complete-package estimate and the exact cost of filing incomplete (80% limit, +1 point spread) beside the full-terms option.
+- **After filing:** terms update immediately; a journal line records the package.
+- **During the season:** deadline reminders at 10 and 3 days; a covenant gauge turns amber before it fails.
+- **At day 306:** a results sheet per covenant, the waiver fee ($250) and step-up if breached, and what cures it.
+- **Pledge/lien:** a sale of collateral is blocked with the lien amount and a "Release lien" path; never silently netted.
+- **Standing:** a band change is announced with the events that moved it.
+
+## Progression and unlocks
+
+- Unlocks when cash first runs low or a big purchase needs financing.
+- First task: file a complete package in the window.
+- Later layers: guarantee decisions, collateral management, recovering from a breach, and building toward a STRONG band.
+- Complexity grows with the farm's balance sheet, not with hidden paperwork.
+
+## Failure and recovery
+
+- **Filed after day 30:** "The review window has closed. You can still file, but expect the incomplete package terms." with the numbers.
+- **Incomplete package:** 80% limit and +1 point spread, listed explicitly on the filing receipt.
+- **Breach at day 306:** $250 waiver fee, +1 point step-up, and the cure path with the deadline.
+- **Rollover refused:** "The lender will not roll over an incomplete package or an open breach." with the fix.
+- **Insufficient collateral / over-pledge:** shows eligible collateral and the shortfall.
+- **Sale of pledged asset:** blocked with the lien and release path.
+- **Returned payment / supplier hold:** card with cause and resolution, not a mystery.
+- Every rejection is specific and leaves cash and NAV intact.
+
+## Workers and automation
+
+- The lender binds no crew, field or machine; the desk says so, so students don't hunt for a worker to assign.
+- Standing and terms are counterparty state; the desk shows them next to your credit metrics.
+- The plan queue can chain "get accountant projection -> file package -> pledge collateral" with a preview.
+- In AI mode the agent may file, pledge or accept terms; the cockpit shows the metric checks and the chosen trade-off.
+
+## Accessibility and comfort
+
+- Covenant gauges pair a number, a threshold and a word; red/amber/green is never the only signal.
+- The season timeline has a text list of deadlines beside the bar.
+- Money in dollars; ratios as "0.6 (limit 0.6)" with a hint; percentages labelled as spread.
+- The package checklist is a real list with statuses read by screen readers.
+- Dialogs trap focus and return it; the filing receipt is announced.
+- Reduced motion removes sliding timeline markers; the date text remains.
+
+## Acceptance criteria
+
+- [ ] A student can file a lender package inside the window and see their terms change.
+- [ ] The six documents and their sources are visible, with missing items clearly marked.
+- [ ] An incomplete package shows the 80% limit and +1 point spread before and after filing.
+- [ ] The day 306 check lists each covenant's result and any waiver fee.
+- [ ] A pledged asset cannot be sold until the lien is released, and the path is clear.
+- [ ] The guarantee quote shows both the fee and the rate discount with a break-even.
+- [ ] Standing bands move on real events and are visible.
+- [ ] Fees and spreads post once and survive the year boundary.
+- [ ] Denial, returned payment and supplier hold each have a specific recovery path.
+
+## Core dependencies (out of scope)
+
+- Credit pricing, covenant math, collateral valuation and the guarantee economics are engine-owned. The UX presents them faithfully.
+- The lender catalog is a stub with no named lender; a named provider identity would be catalog/content work.
+- Full tax and accounting depth belongs to the accountant engagement; the lender desk only consumes the projection it produces.

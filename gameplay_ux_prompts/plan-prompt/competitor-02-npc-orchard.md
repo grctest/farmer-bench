@@ -1,0 +1,96 @@
+# Neighbour Orchard (NPC competitor) - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/competitor-02-npc-orchard.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+"My neighbour's orchard changes what the broker will pay me." The player feels a regional market where other farms' acreage and demand move the basis and the broker's capacity, and where watching the neighbourhood pays off.
+
+## Goals
+
+- Make Orchard's influence legible: acres and demand that shift the market basis and broker capacity, shown as attributed regional supply.
+- Keep the NPC scripted and seeded: it never reads the player's live farm, and its published band is a range rather than a leak of its private ledger.
+- Show relative NAV beside the farm as an unofficial comparison, never mixed into the official board.
+- Give the player responses: sell earlier or later, use a different broker or channel, store grain, or take the basis.
+- Make determinism visible: the same seed and replay produce the same neighbour behaviour.
+
+## Where it appears
+
+- **Guided Farm:** a Neighbours card on the market screen; a basis-change note when the player opens a sale ("Regional supply from Orchard moved the basis").
+- **Manual:** Market → Neighbours and Basis panels; broker detail with capacity; More Tools index entry for the competitor view; the sale screen's basis line.
+- **AI cockpit:** the competitor rows in observation, the model's sell/store choice, and the resulting basis and NAV lines.
+
+## Core loop
+
+1. The player opens the market and sees the basis for a commodity along with the neighbour supply note.
+2. They inspect the Neighbours panel and see Orchard's acreage band and enterprises.
+3. They compare selling now versus storing, with the current basis and broker capacity.
+4. They commit a sale or hold, and the result shows the basis they actually received.
+5. They watch the relative NAV strip over the season as context, not as a score.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Open basis detail | Sale screen → Basis | Commodity | Basis history and regional supply attribution |
+| View neighbours | Market → Neighbours | None | Orchard row with band, enterprises, relative NAV |
+| Check broker capacity | Broker detail | Broker, commodity | Available capacity with NPC share |
+| Sell or store | Sale screen | Quantity, outlet, timing | Sale at the shown basis, or storage decision |
+| Compare relative NAV | Neighbours strip | None | Unofficial side-by-side |
+
+## Screens and panels
+
+- **Basis detail:** a basis line over time with markers for regional supply changes, a caption explaining that neighbours are seeded, and a "what this means for you" sentence.
+- **Orchard row:** name, one-line description ("Mixed orchard and direct-market operation"), acreage band, enterprises, published band, relative NAV.
+- **Broker capacity:** available units, booked by neighbours, and the player's remaining share.
+- **Relative NAV strip:** farm and neighbours with an "Unofficial" label.
+- **Sale preview:** commodity, quantity, base price, basis component and final price with the reason for the basis.
+
+## Feedback and consequences
+
+- **Before commitment:** the sale preview shows the current basis and its direction, plus what share broker capacity has left.
+- **After commitment:** the realised price with the basis component broken out, a ledger line and a journal entry.
+- If basis moves between preview and confirmation, the player is warned and must confirm the new price.
+- Neighbour-driven pressure is attributed in plain language, never as an anonymous "market factor".
+- Relative NAV is labelled as context and excluded from results and ranking.
+
+## Progression and unlocks
+
+- Appears with the first market sale. Early game teaches basis as a price component; later the player learns seasonal timing around neighbour supply.
+- Orchard's stable identity lets the player build a mental model across seasons.
+
+## Failure and recovery
+
+- **No capacity at the broker:** refuse specifically and suggest another broker, channel or week.
+- **Stale basis:** warn and refresh before confirming.
+- **No arena active:** show "no neighbours this run" and keep the basis explanation generic rather than inventing an NPC cause.
+- **Competitor view error:** inline retry with the last known rows marked stale.
+- Nothing in a failed sale changes cash, inventory or work orders.
+
+## Workers and automation
+
+- Neighbours affect broker capacity, which interacts with the player's contracted hauling and storage choices. The Contractor and Elevator views cross-link to the same capacity numbers.
+- The AI cockpit shows the model's sell-versus-store reasoning beside the basis evidence it saw.
+
+## Accessibility and comfort
+
+- The basis chart has a data-table alternative and a text summary of the latest move.
+- Bands are labelled ranges; relative NAV has a text description.
+- Sale prices are tabular with units and right-aligned.
+- Tables are sortable by keyboard with visible focus.
+- Reduced motion disables chart transitions.
+
+## Acceptance criteria
+
+- [ ] A student can see that a neighbour's supply affects the basis and broker capacity.
+- [ ] Basis changes are attributed in plain language with a history view.
+- [ ] The sale preview and confirmation show the basis actually received.
+- [ ] Relative NAV is labelled unofficial and excluded from the score.
+- [ ] Capacity shortages name an alternative.
+- [ ] No hidden neighbour state is leaked and the arena is deterministic per seed.
+- [ ] An absent arena is shown honestly.
+
+## Core dependencies (out of scope)
+
+- Basis formation, NPC seeded economics and arena advancement are core/runner-owned; the UI reads what the arena publishes.
+- Official-board versus neighbour reporting is a scoring-server concern; the UI cannot opt a neighbour into the board.

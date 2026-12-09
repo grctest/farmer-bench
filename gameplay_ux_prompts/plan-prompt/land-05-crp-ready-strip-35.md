@@ -1,0 +1,107 @@
+# CRP-ready strip 35 - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/land-05-crp-ready-strip-35.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You pick up a scruffy 35-acre strip of C ground and see what everyone else missed: a conservation contract waiting to happen. Put the right cover on it, file the paperwork on time, and the strip pays you every year while the soil heals. It is your first land that earns without a combine.
+
+## Goals
+
+- Make the strip a complete land decision: lease or buy, enroll, farm or sell, with the numbers on screen.
+- Teach that a program strip is a contract, not a button: acres, practice, deadline, duties and a payment.
+- Show the conservation payoff in player terms: living cover, less erosion, captured nutrients, an annual payment and NAV.
+- Make the acreage deadline real, visible and recoverable.
+- Keep it small and forgiving - this is a first land lesson, not a paperwork trap.
+- Let stewardship and economics sit side by side: the player sees what farming it would have made versus what the program pays.
+
+## Where it appears
+
+- **Guided Farm:** a parcel card on the farm map with a leaf badge; a "Conservation strip" detail screen; a deadline suggestion in the plan queue; an annual-payment card in the inbox; a decision card comparing enroll / farm / sell.
+- **Manual:** More Tools index > Land (lease, buy, sell, enroll, file a report); Records directory > Parcels; the action dialog with schema-driven forms and a parcel picker.
+- **AI cockpit:** the model's enroll/farm/sell decision, the filing step and the payment outcome as separate, inspectable trace events.
+
+## Core loop
+
+1. **Notice** the strip in the land market: 35 acres, C soil, a leaf badge and a price per acre.
+2. **Inspect** soil, cover state, eligibility, tenure options and the conservation payment estimate.
+3. **Choose** enroll, farm or sell - and if enrolling, pick the practice and read the term and exit terms.
+4. **Confirm** the contract, then file the acreage report before the deadline.
+5. **See** the annual payment land in the inbox and the ledger, with NAV updated.
+6. **Maintain** the cover and duties, or exit and restore the acres.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Inspect strip | Map parcel card | - | Acres, soil, price, tenure, eligibility, cover |
+| Lease the strip | Parcel detail > Tenure | Term, rent structure | Lease active; rent dates scheduled |
+| Buy the strip | Parcel detail > Tenure | Cash or finance | Owned; mortgage if financed; NAV up |
+| Compare uses | Decision card | - | Enroll vs farm vs sell over the term |
+| Enroll in CRP | Conservation tab | Practice, acres | Contract with annual payment and duties |
+| File acreage report | Plan queue deadline card | Acres, crops | Deadline cleared; receipt in inbox |
+| Establish cover | Field plan | Seed mix | Cover on the ground; erosion and nutrient preview |
+| Farm the strip | Planting | Crop, seed | A stand subject to the program rules |
+| Exit the program | Conservation tab | Reason | Clawback preview; acres restored |
+| Sell the strip | Parcel detail > Tenure | Buyer | Net proceeds; lien released; NAV removed |
+
+## Screens and panels
+
+- **Parcel card:** "CRP-ready strip - 35.0 ac - C soil - $1,800/ac - Program eligible" with a leaf chip, tenure, rent and NAV contribution.
+- **Conservation tab:** a practice picker with plain descriptions; annual payment per acre and total; contract term; a duties checklist (cover maintained, no tillage in sensitive windows, setbacks honoured); a deadline calendar.
+- **Decision card:** three columns - Enroll, Farm, Sell - each with five-year cash, effort, risk and soil outcome, plus one plain summary line that recommends nothing.
+- **Payment inbox card:** "CRP payment: $X deposited for 35.0 acres" with a link to the contract.
+- **Deadline card:** "Acreage report due in 12 days" with a one-click "Prepare report" that pre-fills from the parcel.
+- **Empty state:** "No conservation contracts yet. The CRP-ready strip is eligible - open it from the map."
+
+## Feedback and consequences
+
+- **Before commitment:** annual payment estimate, total contract value, clawback if exited early, rent-versus-buy cash comparison and the filing deadline - all in the confirm dialog.
+- **After commitment:** a contract card, the ledger line for any rent or purchase, and the payment calendar.
+- **Warnings:** deadline approaching, cover missing or terminated in a sensitive window, acres overlapping another contract, payment at risk, lien blocking a sale.
+- **Yearly:** the payment posts once with a journal line and a NAV bucket update; the player can inspect the breakdown of acres times rate.
+
+## Progression and unlocks
+
+- Appears once the student has leased or bought their first land.
+- Tutorial chain: inspect -> compare uses -> enroll -> file -> receive the first payment.
+- Later: stack a second conservation contract, combine with an easement, or exit and farm the strip after the term.
+
+## Failure and recovery
+
+- "The acreage report is late. Reopen it with the FSA office to keep the contract." -> action: file a late report.
+- "These acres are already enrolled in another contract." -> action: view the overlapping contract.
+- "Cover was removed during the nesting window; the payment is at risk." -> action: restore cover and view the notice.
+- "You cannot sell this parcel while the lien is active." -> action: release the lien.
+- A rejected enrollment leaves the parcel exactly as it was; the dialog stays open with the reason.
+
+## Workers and automation
+
+- Filing and cover maintenance appear as tasks in the crew panel: a clerk can file, a crew can seed or mow.
+- The suggestion system can pre-fill the acreage report; the player always confirms.
+- AI mode: the cockpit shows the enroll decision, the filing call and the payment, so a student can compare it with their own choice.
+
+## Accessibility and comfort
+
+- The leaf badge is text plus icon, never color alone.
+- Deadline countdowns are announced as text ("12 days left").
+- Money and acres use tabular figures with units.
+- The decision card has a text summary under the table.
+- Keyboard path: map -> parcel -> tabs -> dialog; focus returns to the parcel card on close.
+- Reduced motion disables the map pulse on the deadline card.
+
+## Acceptance criteria
+
+- [ ] A student can lease or buy the strip, enroll, file and receive a payment without reading JSON or a tool name.
+- [ ] Eligibility, the filing deadline and the payment estimate are visible before the player commits.
+- [ ] Early exit shows the clawback before the player confirms.
+- [ ] A duplicate enrollment is refused with a plain reason and a link to the existing contract.
+- [ ] The annual payment appears in the inbox, journal and ledger and can be inspected.
+- [ ] Selling the strip removes it from NAV exactly once.
+- [ ] The strip can be farmed after the term ends.
+
+## Core dependencies (out of scope)
+
+- Exact CRP payment rates, practice rules, eligibility flags and the FSA calendar are engine/catalog truth.
+- Soil-quality NAV adjustment, rent-band multipliers and auction bids are engine math.
+- Annual payment posting and the NAV bucket live server-side; the UI can only display what the engine settles.

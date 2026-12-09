@@ -1,0 +1,103 @@
+# Livestock worker - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-05-livestock-worker.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You run a barn that feels cared for. You set the daily chores once, see who actually showed up, notice when bedding is getting old before an animal gets sick, and decide who works the night check. Your herd's health is the visible result of chores done on time.
+
+## Goals
+
+- Turn animal care into a readable daily routine: feed, water, bedding, clean, vaccinate, deworm, trim, shear, inspect, dispose, vet.
+- Make duty attendance honest: present, late, no-show, and what it cost the herd.
+- Make welfare proactive: bedding age, missed chores and night work show up before losses.
+- Keep the crew sustainable: night work is paid attention, rested after and never hidden.
+- Reward a well-managed barn with healthier animals, fewer emergencies and steadier morale.
+
+## Where it appears
+
+- **Guided Farm:** Crew panel → Livestock hands, the barn/herd card, the duty roster sheet, welfare alerts and the daily journal.
+- **Manual:** workforce, standing-duty, delegation and payroll tools in the tool browser, with forms for setting duties and reviewing chores.
+- **AI cockpit:** a per-day chore timeline with duty status, bedding age, night-work exposure and welfare readings.
+
+## Core loop
+
+1. **Notice.** The barn card shows "Bedding 9 days old", "Evening feed not covered" or "Lambing watch tonight".
+2. **Choose.** Open the duty roster and assign hands to chores, or set a standing rotation.
+3. **Confirm.** Preview who is assigned, which days, what it costs and which tasks are night work.
+4. **See.** Duty status pills update through the day, bedding resets, welfare moves, and the journal records what was done and missed.
+5. **Next.** Cover missed chores, rest night hands, train a hand for health tasks, or adjust the rotation before tomorrow.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Hire a livestock hand | Shop → People, or Crew panel → Hire | candidate, wage within the posted band | Hand joins with skill and specialties |
+| Set a standing duty | Crew panel → Roster → Add duty | chore, hand, days, start time | Duty appears on the weekly grid and in capacity planning |
+| Assign tonight's watch | Barn card → Night tasks | night check / lambing watch, hand | Night-work chip on the hand and tomorrow's rest hint |
+| Review a chore | Task card → Review | pass or fail, note | Chore accepted or sent back with a reason |
+| Refresh bedding | Barn card → Bedding | stall group, hand | Bedding age resets and welfare stabilizes |
+| Train or certify | Worker card → Train | health skill, exam | Hand can take vaccinate, deworm or vet duties |
+| Coach or warn | Worker card → Performance | note | Morale and future reliability move |
+| Reassign a missed chore | Alert → Cover chore | new hand | The gap closes and the alert clears |
+
+## Screens and panels
+
+- **Crew panel → Livestock hands:** cards with skill, specialty badges (milker, stockperson), today's chores, fatigue and status.
+- **Duty roster sheet:** a week grid of chores × days with hand chips. Night chores carry a moon icon and a "night work" tag.
+- **Barn card:** bedding freshness meter with age in days, welfare badge, last vet visit, next health tasks and open alerts.
+- **Herd health panel:** vaccinations due, treatments active, quarantine pens and recent diagnostics in plain language.
+- **Chore timeline:** today's chores with status pills (done, late, missed, upcoming) and who was assigned.
+- **Empty state:** "No livestock hands yet. Hire one to cover the barn, or keep the chores on your own list."
+
+## Feedback and consequences
+
+- **Before commitment:** the roster preview shows chore hours, wage cost, night-work exposure and the days affected.
+- **Warnings:** "Bedding is 9 days old. Welfare starts dropping after 7." "This is night work; the hand will need rest tomorrow."
+- **After commitment:** journal lines ("Jesse fed and watered the dairy herd, 2 h"), status pills that change during the day, a welfare delta on the barn card and an alert when a chore is missed.
+- Missed critical chores must show the welfare and money consequence afterwards, not only a red dot.
+
+## Progression and unlocks
+
+- **First barn:** basic feed and water chores plus bedding.
+- **First health task:** vaccinate appears once a hand has the skill or certificate.
+- **Muster season:** night check and lambing watch unlock with the seasonal calendar and carry their night-work tag.
+- **Later:** standing rotations, foreman review of health chores and performance coaching make the barn run with less attention.
+
+## Failure and recovery
+
+- **Missed chore:** "Evening feed was missed. The herd lost condition." Buttons: Cover now, Reassign, Review schedule.
+- **Stale bedding:** "Bedding is 10 days old. Refresh it to stop the welfare slide." Button: Refresh bedding.
+- **Night overload:** "Two night watches in a row. This hand is at high fatigue." Button: Rest tomorrow, Assign someone else.
+- **No-show:** the chore card stays open with "No one showed up" and a Cover chore button. Nothing is silently completed.
+- **Injured hand:** their queued chores are highlighted and reassignable, and the hand shows "Unavailable: injured, back in N days".
+
+## Workers and automation
+
+- The roster is the automation surface: a standing duty ensures chores are attempted every day, and the player sees attendance results rather than assuming them.
+- Autonomy settings decide whether a foreman may verify routine chores; health-sensitive chores show "needs owner review" unless delegation allows it.
+- AI mode shows each chore decision as a card: assign, execute, review, outcome. The cockpit can replay a day's chore timeline.
+
+## Accessibility and comfort
+
+- Keyboard path through the roster grid with arrow keys for days and chores; Esc closes sheets.
+- Status pills pair color with text and an icon (done, late, missed).
+- Bedding age and welfare are written as numbers plus words, not just a colored bar.
+- Reduced motion disables the day-timeline animation; the timeline is also readable as a list.
+- Long chore names wrap rather than truncate, and the roster scrolls both ways with sticky headers.
+- Night work is always labeled in text, not only by a moon icon.
+
+## Acceptance criteria
+
+- [ ] A student can set a daily feed duty and see it executed on the duty timeline without reading JSON.
+- [ ] Duty status (present, late, no-show) is always visible and consequential.
+- [ ] Bedding age is shown with the seven-day welfare threshold before it causes a loss.
+- [ ] Night work is disclosed at assignment time and followed by a rest recommendation.
+- [ ] Missed chores stay on screen with a one-click path to cover them.
+- [ ] The player never sees a chore marked done that did not happen.
+
+## Core dependencies (out of scope)
+
+- The welfare scoring math, attendance probabilities, injury rolls and night-fatigue recovery live in the engine. The UX shows the states and explains them.
+- Off-duty life is not simulated. There is no housing or family screen to design.
+- The exact herd-health effects of each chore are engine-driven; the UX surfaces the outcome and the contributing chores.

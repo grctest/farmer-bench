@@ -1,0 +1,113 @@
+# Certification auditor - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/contractors-19-certification-auditor.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You want the premium label: organic, grass-fed, pollinator-friendly. But the label comes with years of transition, a per-acre cost and the constant chance that an auditor shows up unannounced. You keep records like a professional, survive the inspection, and finally sell into the certified price.
+
+## Goals
+
+- Let the player compare six certification programs, enroll, carry a transition timeline, maintain records and sell certified.
+- Make the audit honest: audits are seeded and unannounced, not bookable. There is no "hire inspector" button, and the UI should say so plainly.
+- Teach record discipline: incomplete records fail an audit.
+- Make false claims costly: selling a premium without a valid certificate triggers suspension, not quiet profit.
+- Provide a real recovery path: suspension, explanation, reinstatement.
+
+## Where it appears
+
+- **Guided Farm:** Records -> Certification office; six program cards; transition timeline; records binder; audit notice banner; audit result card; suspension banner with "Reinstate"; certified-sale badge at market outlets.
+- **Manual:** certification enrollment and `reinstate certification` tools; program detail; records checklist; audit status; certified sale resolution in market channels.
+- **AI cockpit:** the trace shows the agent comparing programs, enrolling, maintaining records, responding to a seeded audit, and selling certified. A decision line records the transition and audit risk.
+
+## Core loop
+
+1. **Notice** - a market card shows a premium price for certified goods, or a program deadline appears.
+2. **Compare** - open the certification office: transition years, per-acre cost, price premium and audit probability for each program.
+3. **Enroll** - choose a program and pay the per-acre cost; a transition timeline starts.
+4. **Keep records** - the binder lists the required records and flags gaps before an audit can.
+5. **Audit** - an unannounced notice arrives; records are checked; pass or fail.
+6. **Sell or recover** - sell at the certified premium, or if suspended, fix the cause and reinstate.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Compare programs | Certification office | - | Six cards with years, cost, premium, audit risk |
+| Enroll | Program card | Program, acres | Posts per-acre cost; starts transition |
+| View transition | Program card | - | Years completed / remaining |
+| Open records binder | Program card | - | Required records and gaps |
+| Attach record | Binder row | Record | Completes a row; updates audit readiness |
+| View audit status | Banner / office | - | Pending, passed, failed |
+| Reinstate | Suspension banner | Explanation, fix | Attempts to restore certification |
+| Sell certified | Market outlet | Lot, cert | Earns the premium if valid |
+| Leave program | Program card | Confirmation | Ends enrollment; premium stops |
+
+## Screens and panels
+
+- **Program cards (six):** Organic (3-year transition, 25% audit chance, 18% premium, $30/acre), Organic transition (0 years, 35%, 9%, $15), Welfare certified (1 year, 20%, 8%, $15), Grass-fed (1 year, 20%, 10%, $12), Local CSA (0 years, 10%, 12%, $8), Pollinator-friendly (2 years, 15%, 6%, $10). Each card shows the trade-off in a sentence.
+- **Transition timeline:** years as filled markers, with "certified from Year 3" text.
+- **Records binder:** grouped checklist rows (production, input, sales, habitat) with attached/missing status and a readiness score.
+- **Audit notice:** an unannounced banner - "A certification audit may occur this year" before, and "Audit today" when it fires - with a note explaining audits are random, not booked.
+- **Audit result:** checks passed/failed, the record that failed and the consequence.
+- **Suspension banner:** the reason ("Premium claimed on an incomplete certificate"), the fix and a "Reinstate" button.
+- **Market certified badge:** the price card shows the base price and the certified premium separately.
+
+## Feedback and consequences
+
+- **Before enrolling:** a season estimate - cost per acre, expected premium, years to certification and the audit risk in plain language.
+- **After enrolling:** cost posts, the transition marker starts, and the program card shows the next milestone.
+- **Before an audit:** readiness score and the missing records (the audit itself is unannounced, but readiness is visible).
+- **After an audit:** pass or fail with the exact record gap and the status change.
+- **False claim:** a sale at a premium with an invalid certificate is caught, the premium is reversed or penalised, and the program is suspended with an explanation.
+- The premium is paid only through the certified sale path, never by the label alone.
+
+## Progression and unlocks
+
+- Unlocks after the first harvest or when a certified buyer appears.
+- First task: enroll in a short-transition program (Local CSA or Organic transition) and sell one certified lot.
+- Later layers: long transitions (organic, pollinator-friendly) that carry memory across years, audit recovery and reinstate, and juggling multiple programs.
+- Complexity grows with program commitments, not with paperwork forms.
+
+## Failure and recovery
+
+- **Incomplete records:** the audit fails with the exact missing record and a path to fix it; the binder shows what to attach.
+- **False claim:** suspension with a clear reason and a reinstatement flow that requires the premium to be corrected.
+- **Audit failure:** status drops, the premium is paused, and the recovery steps are listed.
+- **Wrong phase / no cash:** specific copy; enrollment stays available when conditions change.
+- **Duplicate enrollment:** "Already enrolled in this program" with the program link.
+- **No bookable inspector:** the office explains "Audits are scheduled by the certifier at random; you can't book an inspection" instead of showing a disabled mystery button.
+
+## Workers and automation
+
+- No crew or machine is bound; certification is records and market access. The panel says so.
+- The certifier is a counterparty; the relationship/standing is shown if it exists, and the audit probability is stated.
+- The plan queue can chain "attach records -> sell certified lot" with a readiness preview.
+- In AI mode the agent may enroll or reinstate; the cockpit shows the transition math and audit risk behind the decision.
+
+## Accessibility and comfort
+
+- Program comparison is a real table with row and column headers, sortable by keyboard.
+- Premium and cost are shown in dollars; percentages are labelled "premium" or "audit chance".
+- Transition years use text ("Year 2 of 3") beside markers.
+- Audit and suspension banners are announced; reinstatement confirmation is a clear dialog.
+- Reduced motion removes badge sparkle; the certified stamp remains as text.
+- Records binder rows are checkbox-style with attached/missing text.
+
+## Acceptance criteria
+
+- [ ] A student can compare programs and explain why one takes longer but pays more.
+- [ ] Enrolling posts the per-acre cost once and starts a visible transition.
+- [ ] There is no bookable inspector, and the UI explains seeded audits honestly.
+- [ ] An incomplete record visibly fails an audit with the exact gap.
+- [ ] A false premium claim leads to suspension, not silent cash.
+- [ ] Reinstatement is possible through a clear fix-and-explain flow.
+- [ ] A certified sale pays the premium only with a valid certificate.
+- [ ] Transition memory persists across years for long programs.
+
+## Core dependencies (out of scope)
+
+- Audit randomness, premium market depth and the certification state machine are engine-owned. The UX surfaces their results.
+- A bookable inspector interaction would require core/registry work; this prompt deliberately presents seeded audits instead.
+- Whether the Local CSA program needs an outlet flag is a core/market question; the UI reflects the configured outlets.
+- Detailed certification standards and record schemas are compliance content; the binder reads what exists.

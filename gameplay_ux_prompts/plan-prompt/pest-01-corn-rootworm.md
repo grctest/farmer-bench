@@ -1,0 +1,116 @@
+# Corn rootworm - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/pest-01-corn-rootworm.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are walking your corn rows in high summer, pulling a plant and seeing the roots chewed to stubs. You have to decide whether to spend $26 an acre on a control pass now, or gamble that the pressure stays under the economic threshold. It should feel like a real scouting call with a visible ledger consequence at harvest.
+
+## Goals
+
+- Make rootworm pressure something the player can **see, read and act on** before it quietly eats the crop.
+- Teach the economic threshold: treating early is not always right; the decision compares control cost, crop value, efficacy and maximum loss.
+- Make the 550 degree-day forecast useful as a **forecast** - clearly labelled advisory, never presented as settled loss.
+- Show that repeated same-mode sprays breed resistance, and that the beneficial insect community is part of the defence.
+- Make the loss real: an untreated outbreak must show up in lot grade or harvested bushels and in the sale price, not only in a scouting note.
+- Keep every treatment cost exact ($26/acre), posted once, and recoverable when the plan fails.
+
+## Where it appears
+
+- **Guided Farm:** corn field health card with a "Rootworm" problem chip; pest detail drawer; Inbox alert "Rootworm pressure crossing threshold"; Plan-queue chore "Scout corn field" / "Spray for rootworm"; suggestion card "Treat now or lose an estimated X bu?"; season journal.
+- **Manual:** More Tools -> Crop protection; `scout_field` form; spray work order form; beneficial release; pest encyclopedia entry under Records; field history table.
+- **AI cockpit:** pest observation feed, pressure-vs-threshold chart, treatment decision trace (cost, crop value, efficacy, max loss), resistance timeline, harvest-loss attribution.
+
+## Core loop
+
+1. **Notice** a scout report, a trap count or an Inbox alert for a corn field.
+2. **Inspect** the field: current pressure, growth stage, the economic threshold, the stage window and the weather outlook.
+3. **Compare** spraying at $26/acre against releasing beneficials, tank-mixing or waiting.
+4. **Confirm** the work order with cost, application window, PHI/REI and the resistance warning shown.
+5. **See** pressure fall (or a weather-washed spray fail), resistance tick up and the journal record both.
+6. **Harvest** and read the grade/bushel delta attributed to rootworm.
+7. **Review** the season economics: cost paid versus loss avoided, and plan next season.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Scout field | Field card -> Scout, or plan queue | Field | Fresh observation with pressure, stage, threshold |
+| Read pest profile | Pest chip -> Details | - | Host crops, stage window, threshold explanation, control cost |
+| Spray field | Pest drawer -> Treat, or More Tools | Field, product/mode, acreage | Work order; $26/acre charged from farm cash |
+| Release beneficials | Beneficials tray -> Release | Field, species | Suppression applied to the same pressure |
+| Tank-mix | Spray form -> Add partner | Two modes | Extra resistance risk warning (+0.05) shown first |
+| Set alert | Pest drawer -> Bell | Threshold or stage trigger | Inbox alert when crossed |
+| Inspect lot | Holdings -> Lot | Lot | Grade, yield, and any attributed loss |
+| Sell crop | Market -> Sell | Lot, quantity | Sale price reflects the settled lot quality |
+
+## Screens and panels
+
+- **Field health card:** crop, stage, a 0-100 pressure bar, threshold marker, status word (Low / Watch / Treat / Outbreak), and a one-line "what this means".
+- **Pest detail drawer:** a pressure gauge with the threshold notch; a stage-window strip showing "vulnerable now / closing in N days / too late"; a weather risk line; a "forecast band" panel explicitly tagged **Advisory forecast**, with degree-days to date and 550-degree-day maturity; costs and options.
+- **Treatment compare:** three columns - Spray ($26/acre, 75% efficacy), Beneficial release (suppression, cost, resistance-safe), Wait (no cost, risk of up to 25% loss). Each column shows what it does to the pressure bar and to the resistance meter.
+- **Resistance meter:** segments with plain labels ("Fresh", "Watch", "Reduced", "Resistant") and a sentence "Two same-mode sprays tripled your resistance factor."
+- **Harvest attribution card:** "Rootworm cost you X bu on this lot" with the counterfactual clearly marked as an estimate, and the actual settled grade shown beside it.
+- **Empty state:** "No corn fields scouted yet - scout a field to start a rootworm watch."
+
+## Feedback and consequences
+
+- **Before commitment:** total cost ($26 x acres), application window, days to harvest versus PHI, resistance delta, beneficial harm, and a range of loss avoided - never a guaranteed number.
+- **After treatment:** pressure delta, cash ledger line, journal sentence ("Sprayed 40 acres for rootworm - $1,040, pressure 62 -> 18, resistance +1"), and a spray-window badge.
+- **Weather wash:** "Rain washed the application - 40% of the control was lost." Offer re-spray with the new cost.
+- **Forecast honesty:** degree-day figures carry an "advisory only" tag and never appear as cash loss; only settled grade/yield may be shown as money.
+- **Harvest:** grade/bushel delta shown against the field's own prior-year or untreated baseline, clearly labelled as an estimate.
+- **Sale:** the lot's quality follows it to every buyer - the same discount appears at the elevator, contract and direct outlet.
+
+## Progression and unlocks
+
+- Appears with the first corn planting; the simple pressure bar and Scout action come first.
+- Economic threshold, resistance meter and beneficial release unlock after the first season or first science objective.
+- Later objectives: keep rootworm below threshold for a whole season, avoid resistance growth, save more value than you spend, and compare a spray year with a beneficial year.
+- Encyclopedia entries deepen as each mechanic is encountered, so new players are not flooded.
+
+## Failure and recovery
+
+| Situation | Message | Recovery |
+|---|---|---|
+| Pest outside stage window | "Rootworm pressure is dormant at this stage - spraying now would waste money." | Scout later; set a stage alert |
+| Not enough cash | "A treatment needs $1,040; you have $600." | Sell a lot, draw on credit, or treat fewer acres |
+| Label/PHI blocked | "This product cannot go on within 14 days of harvest." | Choose another product or harvest first |
+| Weather-washed spray | "Rain inside the window reduced the treatment." | Re-spray inside the window if cash allows |
+| Untreated outbreak | "Rootworm damage is now severe on this field." | Harvest and inspect; treat the next cycle |
+| Duplicate treatment | "This field was already treated today - nothing was charged twice." | Review the field history |
+| Forged efficacy/cost | UI never offers an efficacy or cost field | Read-only values from the pest profile |
+
+## Workers and automation
+
+- A scouting crew can run a weekly "Scout corn fields" duty; results land in the Inbox and field cards.
+- An agronomist contact can summarise pressure, threshold and options; the player still confirms the spray.
+- Optional automation: "Auto-alert when any corn field crosses threshold" and "Queue a spray work order for my approval".
+- No fully automatic spraying - the player always sees cost and window before commitment.
+
+## Accessibility and comfort
+
+- Keyboard path: field card -> drawer -> Treat -> confirm; everything reachable without a pointer.
+- Pressure uses shape, text and color together; the gauge is readable with color-vision deficiency.
+- Units are consistent: $ per acre, total $, bushels, days; no raw cents.
+- The degree-day chart has a text summary and reduced-motion option.
+- Screen-reader labels on the gauge ("Pressure 42 of 100, threshold 55"), the resistance meter and the treatment table.
+
+## Acceptance criteria
+
+- [ ] A student can scout a corn field, read the rootworm pressure and threshold, and decide without reading JSON or a tool name.
+- [ ] The treatment preview shows $26/acre x acres, the window, PHI and resistance risk before confirmation.
+- [ ] The degree-day forecast is visibly advisory and never shown as money lost.
+- [ ] Beneficial release visibly suppresses the same pressure and does not raise resistance.
+- [ ] An untreated outbreak lowers harvested grade or bushels, and the lot's sale price reflects it at every outlet.
+- [ ] Repeated same-mode sprays raise a visible resistance penalty.
+- [ ] Every rejection is specific, non-destructive and suggests the next valid action.
+- [ ] The season journal and Inbox record every pest event and can be replayed.
+- [ ] The AI cockpit can explain why a treatment was or was not worth it.
+
+## Core dependencies (out of scope)
+
+- Exact rootworm pressure math, degree-day accumulation and the 550-degree-day band (the band is advisory-only today).
+- The economic-threshold formula and where it feeds vertebrate pressure floors.
+- Resistance factor constants and beneficial/wildlife suppression values.
+- Whether the loss reaches lot grade and every sale outlet; the frontend must show the settled number, not assume it.

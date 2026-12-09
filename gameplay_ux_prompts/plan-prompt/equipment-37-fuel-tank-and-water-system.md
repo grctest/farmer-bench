@@ -1,0 +1,114 @@
+# Fuel tank and water system - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/equipment-37-fuel-tank-and-water-system.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are the one who keeps the farm running: diesel in the yard tank so the machines never stop, and water flowing to the animals even on the coldest night. It is unglamorous infrastructure, and that is the point - when it works nobody notices, and when it fails everything stops.
+
+## Goals
+
+- Make both utilities legible: tank level, price tiers, delivery timing, reserve; water supply, freeze fraction, trough heat, animal refusal.
+- Teach buying smart: bulk discounts versus delivery fees and the elevator premium.
+- Make the 5 L reserve a hard, visible floor.
+- Make winter water a real problem with real fixes (heated troughs, rotation).
+- Make failures (frozen line, flooded pump, empty tank) consequential and recoverable.
+- Support repair, protection and disposal at true condition.
+
+## Where it appears
+
+- **Guided Farm:** Utilities cards "Diesel tank" and "Water system"; Plan-queue "Order diesel"; Inbox price and freeze alerts; journal; Holdings; suggestion "Buy 1,000 L to hit the 5% tier".
+- **Manual:** Fuel/water tools (order delivery, refuel machine, heat trough, rotate water, repair, protect, sell).
+- **AI cockpit:** Trace shows the purchase decision, delivery, burn, freeze handling and refusals.
+
+## Core loop
+
+1. **Notice** tank level, price quote, and the freeze forecast.
+2. **Choose** delivery size, timing, and water protection.
+3. **Confirm** the quote with tiers and fees broken out.
+4. **See** the delivery arrive next morning and the tank level rise.
+5. **Use** fuel for field work and water for stock.
+6. **Handle** a freeze or failure with heat, rotation or repair.
+7. **Review** the ledger lines and plan the next buy.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Order diesel | Fuel card → Order | Litres, delivery time | Quote with base, delivery, tier discount; next-morning delivery |
+| Refuel machine | Machine detail → Refuel | Machine, litres | Tank debited; machine fuelled |
+| Buy at elevator | Field/elevator prompt | Litres | Diesel at +$0.20/L premium |
+| Heat trough | Water card → Heat | Trough, duration | Freeze fraction reduced; energy/labour cost |
+| Rotate stock water | Water card → Rotate | Herd, water point | Avoids refusal if supply works |
+| Repair utility | Utility card → Repair | Quote | Condition restored; damage cleared |
+| Protect from flood | Utility card → Protect | Action | Flood exposure reduced |
+| Sell utility | Utility card → Sell | Sale type | Proceeds after fees |
+
+## Screens and panels
+
+- **Diesel card:** a tank gauge (0-2,000 L) with a red 5 L reserve band, current price per litre, tier ladder (500 L → 2%, 1,000 L → 5%), delivery fee, next delivery slot, and a "price if you buy at the elevator" comparison.
+- **Order dialog:** a slider with live quote: litres × base + delivery − discount = total. A "fill to 1,000 L for 5%" suggestion.
+- **Water card:** supply status (OK / frozen / failed), freeze fraction %, temperature, troughs heated or not, herds watered and any refusal.
+- **Winter panel:** forecast, freeze risk by night, heat/rotation options with cost.
+- **Utility detail:** condition, storm damage, flood exposure, resale, repair history.
+- **Journal:** quote, delivery, burn by machine, water actions and costs.
+
+## Feedback and consequences
+
+- **Before:** full quote breakdown and next-morning arrival time; freeze forecast and the effect of heating.
+- **During:** "Delivery arrives tomorrow morning - 1,000 L".
+- **After:** tank level, ledger line, and price per litre actually paid.
+- **Reserve:** "Only the 5 L reserve remains - field work will stop."
+- **Freeze:** "Water is 60% frozen - stock may refuse to drink." / "Heated trough active - freeze reduced."
+- **Refusal:** "Cattle refused the frozen water point - production may drop."
+- **Elevator premium:** "+$0.20/L emergency fill - you paid $X more than bulk."
+- **Flood:** "Pump flooded - water system failed."
+
+## Progression and unlocks
+
+- Appears when the player buys a machine or animal.
+- Tutorial chain: order diesel → refuel → heat a trough on a cold night → repair a fault.
+- Later objectives: buy a full 1,000 L at the discount, get through winter without a refusal, avoid an elevator fill all year, and recover from a flood.
+
+## Failure and recovery
+
+| Situation | Message | Recovery |
+|---|---|---|
+| Below reserve | "Reserve reached - work stops." | Order diesel |
+| Frozen water | "Stock water frozen." | Heat, rotate, repair |
+| Flooded pump | "Water system failed." | Repair / protect |
+| Double delivery | "Delivery already claimed." | Refresh |
+| Double sale | "Already sold." | Refresh |
+| Overpriced fill | "Elevator premium applied." | Plan bulk next time |
+
+## Workers and automation
+
+- Delivery and trough heating may consume labour; the crew panel shows it.
+- Batch: order diesel, refuel two machines, heat trough.
+- Automation of water heating is only what the engine supports; the UI shows the automation state if present.
+
+## Accessibility and comfort
+
+- Keyboard: order slider, trough toggles, repair dialog.
+- Tank gauge and freeze status have text values.
+- Units: L, $/L, %, °C, $.
+- Price tiers are a labelled list, not only colour.
+- Reduced motion on gauge animation.
+- Screen-reader labels for tank and freeze gauges.
+
+## Acceptance criteria
+
+- [ ] A student can order diesel, refuel and protect water without JSON.
+- [ ] The quote breaks out base price, delivery and tier discount.
+- [ ] The 2% / 5% tiers and the elevator premium are visible and applied.
+- [ ] Next-morning delivery is scheduled and cannot be double-claimed.
+- [ ] The 5 L reserve is enforced and explained.
+- [ ] Freeze fraction and animal refusal are visible and fixable.
+- [ ] Repair/protection/disposal are reachable and settle once.
+- [ ] The AI cockpit can replay a winter and show the refusals prevented.
+
+## Core dependencies (out of scope)
+
+- Fuel burn, freeze fraction and animal refusal math live in the engine.
+- Water-system failure and storm/flood damage are engine-side.
+- Whether trough heating consumes energy or labour is decided by the engine; the UI shows the cost it receives.

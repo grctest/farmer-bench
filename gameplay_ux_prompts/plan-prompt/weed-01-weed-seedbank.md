@@ -1,0 +1,107 @@
+# Weed seedbank - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/weed-01-weed-seedbank.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Every weed you let go to seed is next year's problem, and every clean pass is next year's gift. You want to watch the seedbank meter fall after a good control, feel the jump when weeds escape, and understand that cover crops and rotations are quietly working for you between seasons.
+
+## Goals
+
+- Make the seedbank a visible, bounded soil meter (0-100%) that responds to escapes, control passes and cover.
+- Teach the control ladder with real costs and hours: mechanical weeder, row hoe, herbicide.
+- Show the multi-season projection as an honest forecast, clearly labelled as advice, not a guarantee.
+- Make cross-season persistence visible: choices this year change the pressure you start with next year.
+- Tie scouting to action: the field card says what is happening and offers the next tool.
+
+## Where it appears
+
+- **Guided Farm:** `Weeds` chip on field cards, a Weed detail screen, suggestion cards ("Weeds are escaping in Field 2 - hoe or spray this week"), journal and inbox.
+- **Manual:** `More Tools` -> `Crops` / `Weeds` for scouting, mechanical weeding, hoeing and spraying; field detail with the seedbank meter and history.
+- **AI cockpit:** a `Weed management` job view showing each call, the ladder choice, cost and the seedbank delta.
+
+## Core loop
+
+1. **Scout** the field and read the seedbank meter, the escaped-weed count and the cover chip.
+2. **Choose** a tool from the ladder, each with cost, hours and a fit note (mechanic works on small weeds, hoe needs a row crop, herbicide needs a label).
+3. **Confirm** with a preview of cost and expected seedbank change.
+4. **See** the result: the meter drops, the field visual shows fewer escapes, and the journal records the pass.
+5. **Project** the next seasons in the forecast panel and adjust the plan: cover this autumn, rotate next spring.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Scout field | Field card | Field | Fresh weed observation and seedbank reading |
+| Mechanical weed | Weed screen | Field, crew | Costs per acre, hours, reduces seedbank |
+| Row hoe | Weed screen | Field | Costs more, reduces more, row crops only |
+| Spray herbicide | Weed screen | Field, product | Fast, costs most, label checks, resistance risk |
+| Plant cover crop | Field plan | Field, cover mix | Suppresses seedbank over the season |
+| View forecast | Weed screen | Seasons ahead | Advisory multi-season projection |
+| View history | Weed screen | - | Passes, costs and seedbank over time |
+
+## Screens and panels
+
+- **Weed card:** seedbank meter with a percentage and a band (`low`, `moderate`, `high`, `severe`), escaped weeds, dominant species, cover chip, resistance chip.
+- **Ladder table:** tool, cost/acre, hours/acre, best-for note, availability reason when disabled.
+- **Pass preview:** field, acres, cost, hours, seedbank before -> after range, and any label note.
+- **Forecast panel:** a 3-season line chart with a table alternative, clearly headed `Forecast - advice only, not a commitment`, and the assumptions in one sentence.
+- **History list:** date, tool, cost, seedbank after.
+- **Empty state:** "No weeds recorded yet. Scout the field to see the seedbank."
+
+## Feedback and consequences
+
+- **Before commitment:** cost, hours, the seedbank change range and who will do the work.
+- **After commitment:** journal line ("Hoe on Field 2: 18 acres, 25,200¢, 10.8 h, seedbank 46% -> 31%"), inbox receipt, meter animation (or instant update).
+- **Seasonal:** escapes raise the meter on the Night report ("Weeds escaped in Field 2: seedbank +6%"), cover lowers it.
+- **Warnings:** seedbank rising for several days, weeds too large for mechanical control, resistance risk high, cash short.
+- **Never hide:** that the forecast is advice, or the cost difference between the three tools.
+
+## Progression and unlocks
+
+- **New player:** the first weeding is guided with the mechanical weeder on a lightly weedy field.
+- **Mid game:** the hoe unlocks with the first row crop; herbicide with the first sprayer; the forecast panel after the first full season.
+- **Later:** cover crops, resistance management, and mastery badges ("Seedbank below 10%", "A year without a herbicide pass").
+
+## Failure and recovery
+
+- `This tool is out of stage for the crop.` -> shows the stage and the valid tools.
+- `The weeds are too large for mechanical control.` -> `Use the hoe` or `Spray`.
+- `The hoe needs a row crop.` -> `Choose another tool`.
+- `Not enough cash.` -> shows the gap and the smallest pass you can afford.
+- `The label blocks this application today.` -> `Check the label` with the reason.
+- `You already applied this tool to this field today.` -> `Review today's pass`.
+- Each refusal changes nothing and stays in the journal.
+
+## Workers and automation
+
+- Mechanical and hoe passes are work orders with crew, hours and a machine; the crew panel shows them.
+- A herbicide pass needs a certified operator; the assignment card explains the certification.
+- AI mode: the cockpit shows the ladder choice and the seedbank change the model expected versus what happened.
+
+## Accessibility and comfort
+
+- Keyboard path from field card -> weed screen -> tool -> confirm.
+- Seedbank bands use words and icons as well as colour; the meter is also a number.
+- The forecast chart has a data-table toggle.
+- Units on cost and hours; tabular figures.
+- Reduced motion: the meter jumps to its new value.
+
+## Acceptance criteria
+
+- [ ] A student can scout and reduce the seedbank without reading JSON or a tool name.
+- [ ] The seedbank, escapes and cover state are visible on the field card.
+- [ ] Each ladder tool shows cost, hours and when it is a good fit.
+- [ ] The forecast is clearly labelled as advice and never looks like a settled result.
+- [ ] A pass shows its cost and expected change before confirmation.
+- [ ] Escapes raising the seedbank are reported, not hidden.
+- [ ] Cross-season carryover is visible at the start of the next season.
+- [ ] A rejected tool explains why and offers a valid alternative.
+- [ ] The result appears in the journal/inbox and can be inspected.
+
+## Core dependencies (out of scope)
+
+- Seedbank growth, control and cover coefficients are engine calibration.
+- Tool economics and stage legality are engine and catalog rules.
+- The multi-season projection is engine advice; the UI renders it as a forecast.
+- Resistance feedback from sprays is engine state.

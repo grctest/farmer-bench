@@ -1,0 +1,104 @@
+# Logistics driver - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-06-logistics-driver.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are the dispatcher of a real grain run. Your driver, truck and load all have limits, the elevator has a line, and the road has rules. You plan the haul, see every gate before you commit, and watch the load move from your bin to a settlement ticket without surprises.
+
+## Goals
+
+- Make a haul from field or bin to buyer a guided, checkable plan instead of a leap.
+- Show the driver's qualifications, the truck's legal limits and the elevator's hours before the player commits.
+- Teach compliance: a CDL or a valid farm exemption inside the radius, payload, seasonal axle limits and gross weight.
+- Make delay and fuel real: queue time and the reserve are costs the player can plan around.
+- Keep hired driving clearly separate from booking a contractor.
+
+## Where it appears
+
+- **Guided Farm:** a Haul action on grain lots and bins, the Haul run planner, the driver card in the Crew panel, and the elevator queue board.
+- **Manual:** logistics workforce, assignment, hauling and sale tools with forms for load, destination and driver.
+- **AI cockpit:** a haul job view with the gate checklist, queue wait, fuel state and settlement outcome.
+
+## Core loop
+
+1. **Notice.** A grain lot says "Ready to move" or "Elevator window open today".
+2. **Choose.** Start a haul run, pick the load, the elevator and a driver.
+3. **Check.** The planner shows every gate live: skill, CDL or exemption, distance, weight, axle limit in frost season, fuel reserve and queue estimate.
+4. **Confirm.** The preview shows expected queue wait, unload window, freight and net proceeds.
+5. **Follow up.** The load moves through loading → queued → unloading → settled, and the ticket lands in the records.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Hire a logistics driver | Shop → People, or Crew panel → Hire | candidate, wage within the posted band | Driver joins with skill and licence status |
+| Start a haul | Grain lot or bin → Haul, or the Hauling board | load, destination, driver, truck | Haul run opens with a live gate checklist |
+| Send to certification | Driver card → Certify | exam, fee | CDL status can change and is shown on the card |
+| Adjust the load | Haul planner → Load | tonnes within payload | Weight, axle and GVW checks update |
+| Refuel | Truck card → Refuel | litres | Fuel reserve clears and the gauge updates |
+| Wait or rebook the queue | Queue board → Slot | slot or "next available" | Queue position and ETA update |
+| Book a contractor instead | Haul planner → Need more capacity | service, window | A contractor haul is created as a separate, clearly labeled job |
+
+## Screens and panels
+
+- **Haul run planner:** a stepper (Load → Destination → Driver & truck → Review). Each step is a card with editable values and a persistent right-hand summary.
+- **Gate checklist:** a list of pass, warning or blocked rows with a one-line reason and a fix link for each: driver skill, licence or exemption, distance inside the exemption radius, payload, axle limit in frost months, gross vehicle weight, fuel above reserve, elevator hours.
+- **Driver card:** skill, licence badge, wage, hours, fatigue, and this season's hauls and late deliveries.
+- **Elevator queue board:** current queue length, average wait, your position, and a "leave now / wait" recommendation.
+- **Load tracker:** a timeline of the run with timestamps and the ticket link when settled.
+- **Empty state:** "No grain ready to haul. Harvest or dry a lot first."
+
+## Feedback and consequences
+
+- **Before commitment:** the exact reason for every blocked gate, the expected queue wait, fuel used versus reserve, and the estimated net after freight and handling.
+- **Warnings:** "Frost season: axle limit is lower until April." "This run would use the last of the reserve." "The elevator closes in 2 hours; the queue is 90 minutes."
+- **After commitment:** a live load card, a journal line per stage ("Truck queued at Milltown elevator, position 3"), a settlement ticket, and a cash entry. A rejected haul rolls back the load and any fuel or queue time it consumed.
+- Never show a legal limit as decoration; if a limit blocks the run, the button is disabled with the reason.
+
+## Progression and unlocks
+
+- **First harvest:** basic hauling to the local elevator with the owner driving if no driver is hired.
+- **After the first hire:** CDL/exemption status becomes part of the driver card.
+- **After the first rejected load:** the gate checklist expands with explanations and a tutorial card.
+- **Later:** multi-stop days, shared elevator slots with NPC farms, and contractor fallback for peak season.
+
+## Failure and recovery
+
+- **No CDL and outside the exemption radius:** "This driver can't haul that far without a CDL. Hire a licensed driver, send this one to certification, or pick a closer buyer." Buttons: Certify, Choose driver, Change buyer.
+- **Overloaded:** "The load is over the truck's legal weight. Reduce it or split the haul." Button: Adjust load.
+- **Frost axle breach:** "Spring frost limits are in effect until April. Reduce the axle load." Button: Adjust.
+- **Fuel reserve:** "The truck would run dry before the elevator. Refuel first." Button: Refuel.
+- **Queue timeout:** "The elevator closed before your turn. Rebook for tomorrow." Button: Rebook.
+- **No-show or quit:** the load returns to Ready with "Driver unavailable. Reassign or hire." and never loses inventory.
+
+## Workers and automation
+
+- The driver is a crew member, and the Crew panel shows their licence, fatigue and haul history.
+- A standing "Hauling" duty can auto-accept ready loads inside the player's limits; the player sets those limits in a simple allow-list (max distance, max load, minimum fuel).
+- Contractor hauling appears in the same planner but is labeled "Custom haul" with its own cost and capacity, so the two economies never blur.
+- AI mode shows the dispatcher decisions: which load, which gate failed, what was tried next.
+
+## Accessibility and comfort
+
+- The planner is operable by keyboard with Enter to advance and Esc to leave; the summary is a live region.
+- Gate rows use icon plus text (pass, warning, blocked), never color alone.
+- Weight and distance units are switchable between lb/t/miles/km in Settings while the underlying value stays exact.
+- Long queue waits are shown as both a time and a range ("45-70 min").
+- Reduced motion removes the truck animation from the load tracker; the timeline remains.
+- The queue board can be read as a table as well as a visual lane.
+
+## Acceptance criteria
+
+- [ ] A student can plan and send a legal haul without knowing what a CDL exemption is beforehand, because the planner explains it.
+- [ ] Every blocked gate names a specific reason and a way forward.
+- [ ] Queue wait and fuel reserve are shown before the player commits.
+- [ ] A rejected haul never loses the load or mints freight revenue.
+- [ ] Hired driving and contractor hauling are never visually or economically conflated.
+- [ ] The settlement ticket is reachable from the load tracker and from the records list.
+
+## Core dependencies (out of scope)
+
+- Road distance, axle and GVW enforcement, frost-season dates, queue draws and the exact exemption radius are engine rules. The UX displays them and explains them.
+- Per-diem is explicitly not simulated. Do not add a per-diem line to the driver's pay.
+- Contractor pool sizing and regional rates are engine-side; the planner only shows the quote and availability the engine publishes.

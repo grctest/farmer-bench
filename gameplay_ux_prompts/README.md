@@ -1,0 +1,21 @@
+# Gameplay UX prompts
+
+These are the player-facing adaptations of FarmBench's core-focused prompt library. The originals describe engine internals, source symbols, schemas and tests. These versions ask the same question from the other side of the glass: **what must the player be able to see and do in the dashboard for that aspect of farming to feel complete, fair and fun?**
+
+Every file mirrors its source:
+
+- `gameplay_ux_prompts/plan-prompt/<name>.md` adapts `prompts/plan-prompt/<name>.md`.
+- `gameplay_ux_prompts/sales-prompts/<name>.md` adapts `prompts/sales-prompts/<name>.md`.
+
+The target experience is a Game-of-the-Year-quality farming management game for students, built on the scored FarmBench session. Guided Farm is the primary surface; Manual is the expert workspace; the AI cockpit is for watching models.
+
+Use [TEMPLATE.md](TEMPLATE.md) for the section structure.
+
+## Ground rules
+
+- Stay inside the frontend and server projects (`src/_astro`, `src/_elysia`). Do not propose engine, scoring, catalog or physics changes.
+- Translate internal mechanics into player-visible behaviour, choices, costs, risks and feedback.
+- When an aspect genuinely cannot be represented without a core change, list it under **Core dependencies (out of scope)** instead of designing around it silently.
+- Prefer concrete screens, controls, states and acceptance criteria over prose.
+- Keep the existing UX building blocks in mind: the Shop, Records directory, More Tools index, plan queue, suggestions, inbox, farm map, holdings, crew panel, weather, action dialog, schema-driven forms, entity pickers and the AI cockpit.
+- No permission-asking and no work outside the project workspace.

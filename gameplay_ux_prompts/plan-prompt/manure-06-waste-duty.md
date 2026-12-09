@@ -1,0 +1,103 @@
+# Waste duty - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/manure-06-waste-duty.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are the one who keeps the farm from rotting. Every week the collection truck comes, the dead-stock clock is always running somewhere, and a spill is one bad afternoon away. Your job is a clean duty board: nothing overdue, nothing spilled, and the pollution rider there when the unexpected happens.
+
+## Goals
+
+- Make the duty wheel legible: eleven kinds of duty, each with a due date and a consequence.
+- Teach the recurring rhythm: weekly collection, a 24-72 hour dead-stock window, a 14-day notice to comply.
+- Show the cost of a miss in plain money and the recovery step.
+- Make the pollution rider understandable: what it covers, what it costs, when to activate it.
+- Give a real urgency ladder - calm board, amber due-soon, red overdue - without panic.
+- Keep the whole thing recoverable: a missed pickup is a fee and a reschedule, not a lost season.
+
+## Where it appears
+
+- **Guided Farm:** a Waste duties card in the Manure hub with a weekly board; an urgent dead-stock banner when it appears; an inbox notice for a compliance letter.
+- **Manual:** More Tools index > Manure > Waste (view duties, schedule collection, dispose of stock, activate rider); Records directory > Compliance > Waste.
+- **AI cockpit:** the model's duty handling - what it scheduled, missed or paid - in the trace.
+
+## Core loop
+
+1. **Notice** the duty board and any due-soon chip.
+2. **Choose** a duty: schedule the collection, handle dead stock, respond to a notice.
+3. **Confirm** the pickup or disposal and its cost.
+4. **See** the duty clear, the receipt post and the board calm down.
+5. **Check** the next due date and the rider status.
+6. **Repeat** weekly, and respond fast when a dead-stock timer starts.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| View duty board | Waste card | - | Eleven duties with status and due dates |
+| Schedule collection | Duty row > Schedule | Date | Weekly pickup booked |
+| Dispose of dead stock | Dead-stock card | Animal, method | Disposal recorded within the window |
+| Respond to a notice | Notice card | Report | Notice answered or escalated |
+| Activate pollution rider | Rider card | Coverage | Rider active with a premium |
+| View penalties | Waste card > History | - | Each miss, fine and recovery |
+
+## Screens and panels
+
+- **Duty board:** a weekly grid with each duty as a row - duty name, next due, status chip (Clear / Due soon / Overdue), penalty if missed, and a next action.
+- **Dead-stock card:** a bold countdown in hours, the animal list, disposal options and the pickup request. It is the loudest card on the screen when active.
+- **Notice-to-comply card:** the notice type, the issue date, the 14-day countdown, what is asked and the "Respond" action.
+- **Rider card:** coverage summary, premium quote and current status.
+- **Penalty history:** each miss with its fine and how it was resolved.
+- **Empty state:** "No waste duties yet. They start when you have animals or stored manure."
+
+## Feedback and consequences
+
+- **Before:** the cost of the pickup or disposal and the penalty you avoid.
+- **After:** a receipt line in the ledger and the duty reset to Clear with the next date.
+- **Warnings:** due within 24 hours, dead-stock window closing, notice deadline, spill reported.
+- **Urgency ladder:** a single red banner for a closing dead-stock window; no red for routine pickups.
+
+## Progression and unlocks
+
+- Unlocks with the first animal or the first stored manure.
+- Tutorial chain: read the board -> schedule one pickup -> handle one dead stock -> read a notice.
+- Later: a full 11-duty rotation, rider management, and a clean-year streak.
+
+## Workers and automation
+
+- Collection and disposal are work orders assigned to a crew or contractor; the crew panel shows them.
+- The duty board can auto-schedule routine pickups if the player opts in, but urgent duties always ask.
+- AI mode: the cockpit shows how a model prioritised duties and where it was late.
+
+## Accessibility and comfort
+
+- Countdowns are text with an hours value, not a ticking animation alone.
+- Status uses words plus icon.
+- The board is a keyboard-navigable table with a caption.
+- The dead-stock banner is announced once as a polite alert, with a link, not repeatedly.
+- Reduced motion stops the countdown pulse.
+
+## Failure and recovery
+
+- "The collection was missed; a $5 base spill penalty and a rebooking fee posted." -> "Reschedule".
+- "The dead-stock deadline expired; a penalty posted." -> "Dispose now" and "View the notice".
+- "A notice to comply is open; you have 9 of 14 days left." -> "Respond".
+- "A spill was reported; the pollution rider is not active." -> "Activate rider" or "Pay the liability".
+- Every miss leaves a visible history entry and a next step.
+
+## Acceptance criteria
+
+- [ ] A student can see all duties, their due dates and their consequences.
+- [ ] A weekly collection can be scheduled and its receipt appears in the ledger.
+- [ ] The dead-stock window is urgent, visible and recoverable.
+- [ ] A notice to comply shows the countdown and a response action.
+- [ ] Missing a duty posts a specific penalty and a recovery step, never a silent failure.
+- [ ] The pollution rider can be quoted, activated and understood.
+- [ ] The board is readable by keyboard and screen reader.
+
+## Core dependencies (out of scope)
+
+- The eleven duty kinds, weekly interval, dead-stock hour window, notice days and penalty amounts are engine constants.
+- The pollution rider premium and liability are server-side pricing.
+- Whether disposal compounding applies under a ruleset is engine configuration.
+- The Night tick that advances waste deadlines is server-side; the UI reflects settled state.

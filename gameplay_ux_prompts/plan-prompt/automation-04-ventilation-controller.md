@@ -1,0 +1,100 @@
+# Ventilation controller - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/automation-04-ventilation-controller.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Keep the animals breathing easy through cold snaps and heat spells with a controller that runs the fans and heaters while you sleep - a comfort machine whose payoff is a healthier herd.
+
+## Goals
+
+- Make barn climate visible: temperature, humidity, heat index and the frost forecast on one card.
+- Show the controller's effect as herd health support on frost nights, not as a mystery buff.
+- Teach power dependence: 4 kW, and a grid outage without backup means no climate control.
+- Teach upkeep: condition wear, 120,000¢ service, 10% service-due alert.
+- Bind the `frost_heater` rule explicitly and show when it is unbound.
+
+## Where it appears
+
+- **Guided Farm:** a Machinery card in Holdings, a Barn climate widget, a frost-night alert, and the herd health chip.
+- **Manual:** operations tools to buy/bind/service/sell and check status and power; barn climate tools remain.
+- **AI cockpit:** the model's controller setup and its frost-night response in the transcript.
+
+## Core loop
+
+1. **Notice** the climate card: barn °C, humidity, frost tonight?, controller condition, power.
+2. **Choose** - buy, bind `frost_heater`, service, sell, or adjust manual ventilation.
+3. **Confirm** the purchase with cost, power draw and the expected health support.
+4. **See** the frost-night result: "Ventilation controller ran - herd health supported" and the herd meter.
+5. **Recover** after outages: the log shows what was missed.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy ventilation controller | Machinery > Automation | Confirm | Posts capital and cash once; needs 40+ head |
+| Bind `frost_heater` | Automation card > Rule | Herd/barn | Enables frost-night climate support |
+| Service | Automation card | Confirm | Restores condition for the service fee |
+| Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
+| Adjust ventilation manually | Barn climate card | Fan setting | Immediate climate change, costs labour |
+
+## Screens and panels
+
+- **Controller card:** condition bar with 10% marker, 4 kW chip, rule chip, target barn/herd, last run, labour saved.
+- **Climate widget:** temperature, humidity, heat index, frost-tonight chip, ventilation status.
+- **Nightly log:** ran / not run, with the health effect and the reason for any miss.
+- **Power card:** 4 kW draw and backup reserve.
+- **Empty state:** "No ventilation controller. Barns get too hot or too cold without one; it costs X¢ and needs 40+ head."
+
+## Feedback and consequences
+
+- **Before commitment:** capital, upkeep, 4 kW load, head-count check, and a plain description of the frost-night support.
+- **After commitment:** nightly log, herd health meter change, condition updates.
+- **Warnings:** heat or frost incoming, no power, worn out, rule unbound, no barn assigned.
+- **Honesty:** the health support applies only when the rule and asset actually run; the UI shows the condition.
+
+## Progression and unlocks
+
+- Appears after the player experiences a heat or frost event.
+- Tutorial beat: "protect the herd on the next frost night".
+- Multiple barns and AI cockpit climate history unlock with scale.
+
+## Failure and recovery
+
+- "You need at least 40 head for a ventilation controller." -> "See holdings".
+- "No `frost_heater` rule is bound." -> "Bind rule".
+- "No power - ventilation did not run tonight." -> "Check power".
+- "The controller is worn out." -> "Service".
+- The missed-night consequence is kept in the log.
+
+## Workers and automation
+
+- Crew panel shows 0.75 h/day saved and 0.25 h/day still required.
+- Manual ventilation remains available; the controller supplements it.
+- AI mode: the cockpit shows whether the model bound the rule and responded to a frost alert.
+
+## Accessibility and comfort
+
+- Keyboard path to the card and dialogs.
+- Temperature and status use text + icon, not color alone.
+- °C, humidity and kW use tabular figures with units.
+- Reduced motion disables fan animation.
+
+## Acceptance criteria
+
+- [ ] A student can buy, bind and service the controller without reading JSON or a tool name.
+- [ ] Purchase and service show a preview and confirmation.
+- [ ] Frost-night outcomes appear in the log and inbox.
+- [ ] The rule-bound state is visible and an unbound controller does nothing.
+- [ ] Power loss stops it and names the next action.
+- [ ] Condition decay and the service alert are visible.
+- [ ] The 40-head minimum and cap are enforced clearly.
+- [ ] Labour saved and remaining appear in the crew panel.
+- [ ] Resale updates cash and NAV once.
+
+## Core dependencies (out of scope)
+
+- The +0.5 health effect, condition decay and power gating are engine rules.
+- Barn temperature, humidity and frost come from the weather system.
+- Herd health and welfare are livestock engine state.
+- Power and generator behavior come from the power system.

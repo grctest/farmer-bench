@@ -1,0 +1,106 @@
+# Landlord counterparty - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-12-landlord.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You farm other people's dirt and you want to keep farming it. You know your landlord's terms, your renewal dates and your standing, and you negotiate like a professional: prepared, patient and honest about what you can pay. A good relationship keeps the land under you; a careless one loses a field.
+
+## Goals
+
+- Make every lease understandable: cash rent, flex, crop-share or grazing, and what each costs in a bad year.
+- Turn negotiation into a readable, bounded game: rounds, concessions, relationship weight and an expiry date.
+- Never let a deadline sneak up: notice dates, renewal windows and offer expiries are on the calendar.
+- Make conservation restrictions and clawbacks visible before a breach.
+- Show standing as the thing that moves terms, not a hidden dial.
+
+## Where it appears
+
+- **Guided Farm:** the Landlord card, the Lease offers drawer, the Negotiation room, the Renewals calendar and conservation-term reminders.
+- **Manual:** negotiation and rent-renegotiation tools in the tool browser with forms for lease form, terms and counteroffers.
+- **AI cockpit:** a negotiation job view with rounds, concessions, relationship weight, expiry and settlement outcome.
+
+## Core loop
+
+1. **Notice.** A renewal card says "Lease on Home Place expires in 14 days" or an offer arrives.
+2. **Choose.** Open the offer and compare lease forms side by side.
+3. **Negotiate.** Enter the negotiation room, see the landlord's position band and your remaining rounds, and make or accept a counter.
+4. **Confirm.** Preview the rent, risk sharing, standing effect and next notice date before signing.
+5. **Live with it.** Rent posts on schedule, restrictions show on the field, and the next renewal starts from your standing.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Open a lease offer | Landlord card, or Renewals calendar | offer | Details with lease-form comparison |
+| Compare lease forms | Offer dialog → Compare | fixed / flex / crop-share / grazing | Side-by-side rent and risk estimates |
+| Negotiate | Landlord card → Negotiate | counteroffer, round | A round is consumed and terms respond |
+| Accept terms | Negotiation room → Accept | none | Lease is signed and rent obligations begin |
+| Renegotiate rent | Lease card → Renegotiate | proposed rent | New round set against current terms |
+| Acknowledge conservation terms | Lease card → Restrictions | none | Terms are marked read and reminders start |
+| Respond to a clawback | Notice → Clawback | evidence or payment | Clawback is settled or disputed |
+
+## Screens and panels
+
+- **Landlord card:** counterparty name area, standing band, current leases, open offers and the next deadline.
+- **Lease offers drawer:** each form as a card with rent, variability, who carries risk, and a one-line "good when".
+- **Negotiation room:** a round meter ("Round 3 of 5"), the current offer, the landlord's last move, a concession indicator, a relationship bar and the offer expiry countdown.
+- **Renewals calendar:** notice and renewal dates for every lease, color-coded by urgency with an "act by" date.
+- **Conservation terms list:** each restriction in plain words, the fields it touches and the clawback at risk.
+- **Rent ledger:** due dates, amounts, paid status and any late consequence.
+- **Empty state:** "No leases yet. Browse available land to see landlord offers."
+
+## Feedback and consequences
+
+- **Before commitment:** total rent, worst-case and best-case for flex and share forms, standing effect, and the exact next deadline.
+- **Warnings:** "This offer expires in 2 days." "Signing this form shares your downside with the landlord." "A conservation breach can trigger a clawback."
+- **After commitment:** a signed lease card, a journal line, a scheduled rent obligation and the next deadline on the calendar.
+- A missed deadline must produce a visible consequence, not a silent disappearance of the offer.
+
+## Progression and unlocks
+
+- **First leased field:** fixed cash rent with a simple offer.
+- **After the first renewal:** the negotiation room and round meter.
+- **After the first good relationship:** flex and crop-share forms appear.
+- **With pasture or grazing land:** grazing leases.
+- **Later:** conservation terms, clawbacks and multi-lease calendars.
+
+## Failure and recovery
+
+- **Missed deadline:** "The renewal window closed. The offer lapsed." Button: Reopen if the landlord allows, or find other land.
+- **Failed negotiation:** "The landlord declined at expiry. Standing is unchanged; the offer is closed." Buttons: New offer next cycle, Improve standing.
+- **Conservation breach:** "A restriction was breached. A clawback of $X is due." Buttons: Pay, Review terms.
+- **Unpayable rent call:** "Rent is due and cash is short." Buttons: Sell grain, Borrow, Contact landlord for terms.
+- **Standing drop:** the card shows why and what actions repair it.
+- Note in the UI that the generic landlord is an abstract counterparty with no named person; the named lessor appears separately where the catalog provides one.
+
+## Workers and automation
+
+- The landlord is a counterparty, not a worker, but shares the standing-band vocabulary with crew and neighbours.
+- No automation signs a lease. Reminders and "act by" alerts are automatic; decisions are not.
+- AI mode can propose a negotiation plan, but the player sees each round and confirms.
+
+## Accessibility and comfort
+
+- Rounds and deadlines are shown as text plus a countdown, never only as a shrinking bar.
+- Lease-form comparison is a real table with row labels, and it stacks into cards on narrow screens.
+- Standing bands pair color with words and an icon.
+- Currency amounts use consistent formatting and the same unit everywhere.
+- Reduced motion disables the negotiation meter animation; the round number stays.
+- Dialogs trap focus and the destructive "sign" action is separated from "cancel".
+
+## Acceptance criteria
+
+- [ ] A student can compare all lease forms and sign one without reading JSON.
+- [ ] Rent, risk sharing and standing effects are previewed before signing.
+- [ ] Every deadline is on the calendar with an "act by" date and an alert.
+- [ ] A missed deadline or a conservation breach produces a visible consequence and a recovery path.
+- [ ] Negotiation shows rounds, concessions, relationship weight and expiry.
+- [ ] Crop-share, flex, cash and grazing leases visibly settle differently.
+- [ ] A rejected offer changes no cash, no NAV and no lease record.
+
+## Core dependencies (out of scope)
+
+- The negotiation profile values, concession schedule, relationship weight, reservation spread, expiry, rent settlement and clawback math live in the engine. The UX visualizes them.
+- A named landlord identity for the generic landlord key is not in the catalog today; presenting one requires catalog work. The named lessor entity is covered by its own prompt.
+- No home-life or social relationship with the landlord is simulated.

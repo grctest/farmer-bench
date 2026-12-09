@@ -1,0 +1,98 @@
+# Wool, fish and carcass grading - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/21-wool-fish-carcass-grading-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Turn animals into a shelf of graded goods - a fleece with a staple score, a pond of fish sized and sorted, a carcass with a dressing yield - and learn which grade actually pays.
+
+## Goals
+
+- Show every animal product as a real, sellable lot only when it truly exists in the world's catalog.
+- Make grade and dressing yield visible on the lot, in the quote and on the receipt.
+- Teach that the same animal can produce different value: a better fleece, a heavier fish, a cleaner carcass.
+- Make processor acceptance understandable: rejection and yield dockage are losses the player can see and respond to.
+- Never display a product or a grade path the player cannot actually sell.
+
+## Where it appears
+
+- **Guided Farm:** Holdings > Animal products; a "This week at the processor" card; wool, fish and carcass lot cards; the sale dialog and receipt.
+- **Manual:** the livestock-product sale form, the processor delivery panel, and lot rows with grade and yield fields.
+- **AI cockpit:** the model's shear, harvest, grade and sell calls with the resulting lot grades and realized cash.
+
+## Core loop
+
+1. **Notice** the animal-product shelf: wool bales, fish lots and carcass lots, each with grade and yield.
+2. **Choose** what to sell and where - a processor that accepts it, a buyer who pays for the grade.
+3. **Confirm** with a preview: quantity, grade, dressing yield, acceptance odds and net price.
+4. **See** the processor's ticket: accepted, docked or rejected, with the reason.
+5. **Learn and adjust:** improve fleece care, fish growth or carcass handling before the next lot.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Sell wool | Holdings > wool lot > Sell | Lot, buyer | Price per lb by grade settles to cash |
+| Harvest fish | Pond card > Harvest | Pond, quantity | Fish lot with grade and weight |
+| Send carcass to processor | Processor card > Deliver | Lot, processor | Accepted, docked or rejected with yield |
+| Compare products | Animal products shelf | Sort by value | Products ranked by realized net |
+| Inspect grade | Lot card > grade badge | - | Grade, yield and what moved them |
+
+## Screens and panels
+
+- **Animal products shelf:** grouped by product (wool, fish, carcass) with total quantity, average grade and estimated value.
+- **Lot card:** product, quantity and unit, grade badge, dressing-yield gauge, origin animal or pond, and freshness.
+- **Processor ticket:** line items for gross weight, grade, yield, dockage and net; a big accepted/rejected stamp.
+- **Sale dialog:** buyer picker with per-unit bids, a net estimate and a "what affects this price" expander.
+- **Empty state:** "No animal products ready. Shear, harvest or process an animal first."
+
+## Feedback and consequences
+
+- **Before commitment:** quoted price per unit, expected yield, acceptance risk and net.
+- **After commitment:** receipt, processor ticket, journal line and updated shelf value.
+- **Warnings:** "This processor rejects live-weight lots", "Yield below 55% - a better-fed carcass would pay more", "This product is not accepted by any current buyer".
+- **Hidden until earned:** grades the player has not produced yet stay as locked hints ("Breed or feed for a finer fleece to reach grade A").
+
+## Progression and unlocks
+
+- **New player:** "Sell your first wool bale" -> "Harvest your first fish crop" -> "Read a processor ticket".
+- **Mid game:** multiple processors with different acceptance rules; fish grading after the first full pond cycle; carcass yield after the first slaughter.
+- **Later:** breed- or feed-driven grade improvements, buyer contracts by grade, and AI cockpit grade trends across seasons.
+
+## Failure and recovery
+
+- "The processor rejected this load - grade below its minimum." -> "Retry at another processor" or "Improve the lot".
+- "Your fish lot is below the saleable size." -> "Hold the pond longer."
+- "No buyer takes this product today." -> "Hold it" with storage cost shown.
+- A missing product is never shown as a greyed-out mystery; the player sees only products that exist, and an unowned one says which animal produces it.
+
+## Workers and automation
+
+- Shearing, fishing, hauling and processing are chores; the crew panel shows coverage and the processor queue.
+- A rejected load returns to the holding pen with the reason attached, so the next worker action can fix it.
+- In AI mode the cockpit shows why the model picked a processor and what the rejected alternative would have paid.
+
+## Accessibility and comfort
+
+- Keyboard path: Holdings > product group > lot > Sell/Deliver > confirm.
+- Grade badges use letters plus a text label ("A - prime"); yield gauges carry a percentage.
+- Units are explicit on every number (lb, kg, head, bu) and never switch silently.
+- Tables offer a plain-language summary above a sortable grid.
+- Reduced motion disables the shearing and filleting animations.
+
+## Acceptance criteria
+
+- [ ] Every product shown on the shelf can actually be sold somewhere.
+- [ ] Grade and dressing yield appear on the lot, the quote and the receipt.
+- [ ] The receipt net equals the processor ticket total.
+- [ ] A processor rejection is visible, explained and keeps the lot.
+- [ ] Dockage or yield loss reduces the posted amount, not just the label.
+- [ ] Unit of measure is shown consistently through the whole flow.
+- [ ] The player can compare the same product across buyers before committing.
+- [ ] The result appears in the journal and inbox and links back to the lot.
+
+## Core dependencies (out of scope)
+
+- Which animal products exist, their units, grade tables and price constants are catalog and engine truth.
+- Dressing yields, fish grade thresholds and processor acceptance rules are engine calibration.
+- Animal feeding, breeding and health effects on grade come from the livestock systems.

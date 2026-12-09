@@ -1,0 +1,103 @@
+# Robotic milker - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/automation-02-robotic-milker.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Make the big dairy investment: a robot that milks the herd while you sleep. The fantasy is round-the-clock milking with a lower labour bill - and the tension is the enormous price tag and the upkeep that never stops.
+
+## Goals
+
+- Present an 18,000,000¢ capital decision with a clear payback story: 4 h/day of milking labour saved, 1.5 h/day still needed.
+- Show exactly what the robot does: it marks the herd milked for the day. Milk itself still comes from the milking path - the UI must not claim the robot mints milk.
+- Teach upkeep: 6 kW load, condition wear every night, a 900,000¢ service, and a worn robot that stops.
+- Make the rule binding real: `set_milking` is the milker's rule, and the player can see when it is bound and when it is not.
+- Keep the manual milking action available so a power cut or a broken robot never strands the herd silently.
+
+## Where it appears
+
+- **Guided Farm:** a Dairy barn machine slot, an Automation card, a "Milking covered today" chip on the herd, and service/power alerts.
+- **Manual:** operations tools for buying, binding `set_milking`, servicing, selling and checking status; the dairy milking tool remains separate.
+- **AI cockpit:** the model's purchase, binding, service and outage-response calls with the nightly outcome.
+
+## Core loop
+
+1. **Notice** the milker card: condition, power, rule bound, last milked day, and the herd's milking status.
+2. **Choose** - buy, bind `set_milking` to the dairy herd, service, sell, or milk manually.
+3. **Confirm** the purchase with a payback panel (capital, upkeep, hours saved, current milking labour cost).
+4. **See** the nightly log: "Robotic milker milked the dairy herd - missed milkings 0" or "did not run: no power".
+5. **Verify** the milk check and tank, because the robot stamps the day but the milk still flows through the dairy path.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy robotic milker | Machinery > Automation | Confirm | Posts 18,000,000¢ capital and cash once; needs 40+ head |
+| Bind `set_milking` | Automation card > Rule | Herd | Ties the robot to the dairy herd's milking day |
+| Service | Automation card | Confirm | Restores condition for 900,000¢ |
+| Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
+| Milk manually | Dairy barn > Milking | - | The fallback that always works |
+| Report grid outage | Power card | - | Makes backup behavior honest during an outage |
+
+## Screens and panels
+
+- **Milker card:** condition bar with 10% service marker, 6 kW power chip, rule chip, bound herd, last run, labour saved (4 h/day) and still required (1.5 h/day).
+- **Investment panel:** capital, annual upkeep, payback estimate in days, and a comparison against manual milking labour.
+- **Nightly log:** milked / not milked, with the reason.
+- **Herd milking chip:** "Milked today by robot" versus "Not milked - action needed", linking to both the robot and the manual action.
+- **Power card:** 6 kW draw against grid or generator reserve.
+- **Empty state:** "No milker yet. Manual milking takes X h/day; a robot costs 18,000,000¢ and saves 4 h/day."
+
+## Feedback and consequences
+
+- **Before commitment:** full price, upkeep, power, labour saved, herd size check, and a plain "what it does / what it does not do" list (it does not create milk).
+- **After commitment:** nightly stamps, condition change, labour line, and the milk check unaffected except by the milking schedule.
+- **Warnings:** no power, worn out, rule unbound, no lactating herd, herd not milked today.
+- **Honesty:** if the robot runs but the herd still has no milk lot, the UI says the milk comes from the milking path, not the robot.
+
+## Progression and unlocks
+
+- Appears once the player has a dairy herd and has milked manually for a few days.
+- The payback panel unlocks after the player has seen a milk check.
+- Multiple milkers and the AI cockpit automation history unlock with herd scale.
+
+## Failure and recovery
+
+- "You need at least 40 head for a robotic milker." -> "See holdings".
+- "Not enough cash." -> "See finance".
+- "No `set_milking` rule is bound; the robot is idle." -> "Bind rule".
+- "No power - the robot did not run. Milk manually or restore power." -> "Milk manually".
+- "The robot is worn out." -> "Service".
+- The herd's "not milked" chip persists until resolved.
+
+## Workers and automation
+
+- Crew panel shows 4 h/day saved and 1.5 h/day residual labour; the milking chore is reassigned, not deleted.
+- The robot and the manual milking action coexist; the UI says which was used.
+- AI mode: the cockpit shows whether the model serviced in time and handled a power cut.
+
+## Accessibility and comfort
+
+- Keyboard path barn -> milker card -> actions; purchase dialog traps focus.
+- Status uses text + icon; the payback chart has a text summary.
+- Money uses tabular figures and a consistent currency format.
+- Reduced motion disables the robot animation.
+
+## Acceptance criteria
+
+- [ ] A student can buy, bind and service the milker without reading JSON or a tool name.
+- [ ] The purchase shows a payback preview and requires confirmation.
+- [ ] Nightly outcomes appear in the log and inbox.
+- [ ] The UI never claims the robot creates milk; it marks the milking day.
+- [ ] A power cut or worn condition stops it and offers manual milking.
+- [ ] The 40-head minimum and the asset cap are enforced clearly.
+- [ ] Labour saved and residual labour appear in the crew panel.
+- [ ] Resale updates cash and NAV once.
+- [ ] The herd shows a clear "not milked" state when both paths fail.
+
+## Core dependencies (out of scope)
+
+- The exact `set_milking` effect, condition decay and power gating are engine rules.
+- Milk production, tank temperature and mastitis come from the dairy system.
+- Generator and grid behavior come from the power system.
+- Labour-hour valuation is the worker system's truth.

@@ -1,0 +1,100 @@
+# Egg collector - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/automation-07-egg-collector.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Wake up to a full egg tray: a machine that walks the nest boxes overnight so no egg is cracked or left behind, and the morning is about grading and selling, not gathering.
+
+## Goals
+
+- Show the collector's output as a real egg lot: roughly 0.08 dozen per hen, valued at the market egg price.
+- Make the flock-size gate concrete: 200+ hens before it pays.
+- Teach the daily loop: collect overnight, grade in the morning, sell when the price and withdrawal allow.
+- Upkeep: 2 kW, condition wear, 200,000¢ service.
+- Keep the withdrawal gate intact: eggs from a treated flock are still blocked from sale even if collected.
+
+## Where it appears
+
+- **Guided Farm:** a Poultry barn machine slot, an Automation card, a morning "Eggs collected" inbox card, and a sale suggestion.
+- **Manual:** operations tools plus the layer egg and sale tools; the collector creates the lot, the player sells it.
+- **AI cockpit:** the model's collector setup and the egg lots it generated.
+
+## Core loop
+
+1. **Notice** the collector card and the morning egg tally.
+2. **Choose** - buy, bind the rule, service, sell eggs, or sell the asset.
+3. **Confirm** the purchase with cost, power, labour saved and the flock-size check.
+4. **See** the egg lot appear in inventory with grade and value.
+5. **Sell** the lot when the market and withdrawal status allow.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy egg collector | Machinery > Automation | Confirm | Posts capital and cash once; needs 200+ head |
+| Bind `overnight_work_continuation` | Automation card > Rule | Flock | Enables nightly collection |
+| Service | Automation card | Confirm | Restores condition for the service fee |
+| Sell eggs | Eggs lot card | Buyer | Posts graded egg revenue |
+| Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
+
+## Screens and panels
+
+- **Collector card:** condition bar with 10% marker, 2 kW chip, rule chip, bound flock, last run, dozens collected.
+- **Morning egg card:** dozens, grade, market price per dozen, withdrawal chip, "Sell" action.
+- **Flock link:** takes the player to the layer flock screen so collection and flock health stay connected.
+- **Power card:** 2 kW draw.
+- **Empty state:** "No egg collector. Hens lay every day; a collector costs X¢ and needs 200+ hens."
+
+## Feedback and consequences
+
+- **Before commitment:** cost, upkeep, power, labour saved, flock-size check.
+- **After commitment:** nightly egg totals, lot creation, cash on sale, condition updates.
+- **Warnings:** scale not met, no flock bound, no power, worn out, withdrawal active on the eggs, storage full.
+- **Prices are real:** the dozen price shown is the catalog/market price, not a hardcoded guess; if the catalog price changes the UI follows it.
+
+## Progression and unlocks
+
+- Appears when the flock passes 200 hens or the player first sells eggs.
+- Tutorial beat: "automate the morning gather".
+- Multiple collectors and AI cockpit comparison unlock with flock scale.
+
+## Failure and recovery
+
+- "You need at least 200 hens for an egg collector." -> "See flock".
+- "No flock is bound; nothing was collected." -> "Bind flock".
+- "No power - collection did not run." -> "Check power".
+- "These eggs are under a treatment withdrawal and cannot be sold." -> "View withdrawal".
+- "The collector is worn out." -> "Service".
+
+## Workers and automation
+
+- Crew panel shows 1.25 h/day saved and 0.5 h/day still required (grading and selling).
+- Manual egg collection remains available.
+- AI mode: the cockpit shows the lots created and whether the model sold or held them.
+
+## Accessibility and comfort
+
+- Keyboard path to card and dialogs.
+- Condition, withdrawal and power use text + icon.
+- Dozens, prices and dates use tabular figures with units.
+- Reduced motion disables the conveyor animation.
+
+## Acceptance criteria
+
+- [ ] A student can buy, bind and sell collected eggs without reading JSON or a tool name.
+- [ ] Purchase and service show a preview and confirmation.
+- [ ] Collected lots and sales appear in the journal/inbox and are inspectable.
+- [ ] The egg price shown matches the catalog/market value.
+- [ ] Withdrawal blocks egg sale with the days remaining.
+- [ ] Power loss or a worn collector stops collection with a next action.
+- [ ] The 200-head minimum and cap are enforced clearly.
+- [ ] Labour saved and remaining appear in the crew panel.
+- [ ] Resale updates cash and NAV once.
+
+## Core dependencies (out of scope)
+
+- The 0.08 dozen/head yield, condition decay and power gating are engine rules.
+- Egg grading and prices are catalog/engine truth.
+- Flock production, health and withdrawal come from the livestock system.
+- Power comes from the power system.

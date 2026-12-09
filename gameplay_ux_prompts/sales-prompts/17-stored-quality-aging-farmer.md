@@ -1,0 +1,109 @@
+# Stored quality aging - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/17-stored-quality-aging-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The student feels the quiet pressure of a full bin: grain is money, but every week it sits the quality slips, and the farmer has to choose between waiting for a better price and keeping what was grown worth selling.
+
+## Goals
+
+- Make stored quality a living value: grade, moisture, temperature and days held on every bin card.
+- Show degradation over time as a clear trend, not a surprise at sale.
+- Teach the trade between price waiting and quality loss: hold for the market, dry or sell to protect value.
+- Show drying as a recovery tool with a cost, and its limits.
+- Give the player a "sell now versus hold" projector with the quality loss included.
+- Keep the nightly change visible and attributable: what declined, by how much, and why.
+
+## Where it appears
+
+- **Guided Farm:** a Storage card on the HUD, bin cards in Holdings, a nightly journal line and a "quality slipping" suggestion.
+- **Manual:** the storage and drying forms, the bin list and Records → Storage → Quality history.
+- **AI cockpit:** a decision card showing the model reading the decline, choosing to dry or sell, and the realized price in replay.
+
+## Core loop
+
+1. **Notice.** "Bin 2 corn · 46 days held · Grade 2 → Grade 3 · est. value −$380".
+2. **Read.** The bin card shows the trend line, moisture, temperature, days held and the projected grade in 7 and 30 days.
+3. **Compare.** The Sell-or-hold projector shows net if sold today versus expected net later, including further quality loss and storage cost.
+4. **Choose.** Sell, dry, aerate or move to a better bin.
+5. **Confirm.** The action dialog previews cost, resulting grade and net.
+6. **See.** The updated bin card and, on sale, the settlement ticket with the regraded value.
+7. **Do next.** The player sets a quality alert or a sell rule.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Open a bin | Holdings → Bin card | bin | Contents, quality, days held, trend |
+| Project quality | Bin card → Trend | days ahead | Expected grade and value |
+| Sell from a bin | Bin card → Sell | lot, quantity, buyer | Preview and ticket |
+| Dry a bin | Bin card → Dry | target moisture, hours | Cost, expected grade recovery |
+| Aerate | Bin card → Aerate | hours | Temperature and moisture change |
+| Set a quality alert | Bin card → Alert | grade or moisture trigger | Inbox/Deadline alert |
+| Read quality history | Records → Storage → Quality | bin, date range | Nightly values and events |
+
+## Screens and panels
+
+- **Storage overview.** Bin cards with crop, bushels, grade, moisture, temperature, days held, risk pill and estimated value.
+- **Bin detail.** A quality-over-time chart with the grade steps marked, a projection band, and the actions.
+- **Sell-or-hold projector.** "Sell today: $X" versus "Hold 30 days: $Y expected (price drift +$A, quality loss −$B, storage −$C)". Always labeled as an estimate.
+- **Drying card.** Target moisture, fuel estimate, expected grade recovery, dryer queue and cost.
+- **Nightly journal line.** "Bin 2: moisture +0.2%, grade held, value −$40".
+- **Empty state.** "No stored grain. Harvest fills a bin, or buy storage."
+
+## Feedback and consequences
+
+- Each night the change is posted with a cause (days held, moisture, temperature).
+- Before selling: the regraded value, not the harvest grade, is used in the preview.
+- Before drying: the cost and the expected recovery, with a break-even line.
+- After: the ticket shows the grade applied and the difference from the original grade.
+- A hot or wet bin raises a red-flag card with a clock and emergency actions.
+
+## Progression and unlocks
+
+- First storage: one bin and a simple days-held counter.
+- After the first week stored: the trend and the nightly journal.
+- After the first grade drop: drying and the sell-or-hold projector.
+- Later: multiple bins, aeration automation and quality-based contracts.
+
+## Failure and recovery
+
+- **Quality dropped below the contract band:** the contract card explains the penalty before delivery and offers another channel.
+- **Bin heating:** the emergency card shows aerate, dry and sell-now side by side with costs.
+- **Dryer busy:** queue ETA and the sell-now option.
+- **Sold at a loss after spoilage:** the ticket attributes the loss to days held, moisture and grade, without scolding.
+- **Alert ignored:** the alert stays in the Inbox and the bin card keeps the risk badge.
+
+## Workers and automation
+
+- Bin checks and drying consume worker time; the plan queue shows them.
+- Automation can "aerate when temperature > 18 °C" or "sell if grade drops to 3", with a rule summary, one confirmation and a log.
+- A grain-handling crew can run the dryer and haul the load.
+
+## Accessibility and comfort
+
+- The trend chart has a text summary and a data table.
+- Grade changes are announced with words ("Grade 2 to Grade 3"), not only color.
+- Moisture and temperature always show units and time stamps.
+- Keyboard: bin list → bin detail → action → confirm.
+- Reduced motion disables chart animation.
+
+## Acceptance criteria
+
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Every bin shows grade, moisture, temperature, days held and estimated value.
+- [ ] The nightly quality change appears in the journal with a reason and a value effect.
+- [ ] The sell-or-hold projector includes quality loss, not just price drift.
+- [ ] Drying shows cost and expected grade recovery before commitment.
+- [ ] The settlement uses the regraded value, and the ticket shows it.
+- [ ] The same seed produces the same nightly quality path and the same settlement.
+
+## Core dependencies (out of scope)
+
+- The nightly stored-quality aging model and whether it mutates the lot grade that settlement reads.
+- Drying recovery of grade and its cost.
+- Bin capacity, aeration and temperature models.
+- The elevator pricing path that must consume the regraded value.

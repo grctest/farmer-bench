@@ -1,0 +1,118 @@
+# Warehouse receipt - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/finance-09-warehouse-receipt.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Your harvested grain is sitting in storage doing nothing. A warehouse receipt turns that quiet pile into working capital: you get a paper trail for the lot, pledge it to the lender, unlock an advance, and later pay it off and set the grain free to sell. It is the farm version of finding money you already own.
+
+## Goals
+
+- Teach the chain: stored lot -> warehouse receipt -> pledge -> borrowing advance -> sale guard -> payoff -> release -> sale.
+- Make each step visible on the same lot card, so the player never loses track of which grain is committed.
+- Show that the receipt is not a sale: the grain stays yours, but it is locked while pledged.
+- Make the sale guard friendly and firm: a blocked sale explains the lien and the exact release action.
+- Prove the loop settles once: one advance, one payoff, one release, one sale, one NAV bucket.
+
+## Where it appears
+
+- **Guided Farm:** a `Money desk` card with a `Stored grain` section. Each stored lot row shows `In storage`, `Receipted`, `Pledged` or `Released` and a value. A `Grain capital` chore group appears when a lot is eligible. Blocked sales link here.
+- **Manual:** `More tools` -> `Finance` / `Markets`. Entity pickers select the stored lot; the schema form shows receipt and pledge fields as read-only once recorded. `get_lender_status` is available from the same form.
+- **AI cockpit:** a `Receipt book` panel listing lots, receipt ids, pledged value, advance, payoff state and the model's actions, with a per-lot timeline.
+
+## Core loop
+
+1. The player sees a stored lot card: "5,000 bu corn in bin 2 - no receipt".
+2. They choose `Record warehouse receipt`; the game confirms the lot id and shows the new receipt id.
+3. The card changes to `Receipted - eligible value $22,000`. They choose `Pledge as collateral` and preview the advance: "$15,400 at the 70% advance rate."
+4. They confirm; the advance lands in cash and the lot gets a `Pledged` badge.
+5. Later they try to sell and see the block. They open `Release lien`, pay off, confirm, and the lot returns to `Released - ready to sell`.
+6. They sell; one settlement posts and the lot leaves storage.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Record receipt | Stored lot > `Record warehouse receipt` | Lot, quantity, warehouse | Creates one receipt bound to the lot; rejects unknown lots |
+| Pledge receipt | Stored lot > `Pledge` | Receipt, lender, confirm | Records one pledge and unlocks the borrowing advance |
+| View advance | Pledge preview | None | Shows eligible value, advance rate and headroom before confirm |
+| Pay off | Pledge row > `Pay off` | Amount, cash source | Posts a payoff and prepares release |
+| Release lien | Pledge row > `Release` | Pledge id, confirm | Clears the lien after payoff and re-enables sale |
+| Sell lot | Market or Money desk | Buyer, quantity, price (read-only) | One settlement, inventory out, cash or receivable in |
+| View lender status | Money desk | None | Borrowing base, pledged lots, next payment |
+| Print or export receipt | Receipt detail | None | A student-readable receipt card |
+
+## Screens and panels
+
+- **Stored lot row:** crop, quantity, location, estimated value, status pill, receipt id (short), and one primary action.
+- **Receipt detail:** lot, quantity, warehouse, receipt id, issue day, status (`active`, `pledged`, `released`, `void`), and a QR-like visual that is decorative only.
+- **Pledge preview:** eligible value, advance rate as a plain sentence, advance amount, new headroom, and a warning: "You cannot sell this grain until you pay off and release the lien."
+- **Pledge row:** lender, principal, accrued interest, payoff amount, next payment day, and `Pay off` / `Release` states.
+- **Blocked sale card:** "This lot is pledged to the lender. Release the lien before selling.", with `Release lien` and `Pledge another lot` buttons.
+- **Release receipt:** payoff, remaining debt, cleared pledge, lot status `released`, and a `Sell now` link.
+- **Records > Receipts:** all receipts and pledges with filters and ledger links.
+- **Empty state:** "No stored grain receipts. If you have grain in storage, a receipt can unlock credit without selling it."
+
+## Feedback and consequences
+
+- **Before recording:** the lot identity, quantity, and that a receipt does not change ownership or post cash.
+- **Before pledging:** eligible value, advance, interest if any, sale lock and release condition.
+- **On pledge:** borrowing base rises, the badge appears, and the journal records the pledge; the cash advance appears as a separate, clearly linked line.
+- **On a blocked sale:** the reason names the lien and the lender, and one action fixes it.
+- **On payoff and release:** each posts once with a receipt; the sale button visibly returns.
+- **On sale:** the ticket shows proceeds, any loan-related deduction, and net; NAV counts the asset once and then removes it on sale.
+- **Warnings:** duplicate pledge, stale receipt, ineligible lot, insufficient payoff cash and a sale attempted before release.
+- **No hidden locks:** the pledge preview is the consent moment, and the badge stays everywhere the lot appears.
+
+## Progression and unlocks
+
+- Unlocks after the first harvest with stored grain, or the `Working capital` objective.
+- Tutorial 1: record a receipt. Tutorial 2: pledge and see the advance. Tutorial 3: release and sell.
+- Later: multiple receipts, partial releases if supported, and a `Capital planner` suggestion comparing selling versus pledging.
+- Mastery badge: "Completed a receipt-pledge-release-sale cycle" and "Never had a sale blocked by surprise".
+
+## Failure and recovery
+
+- `This lot has no warehouse receipt.` Offers `Record receipt` as the next action.
+- `This lot is already pledged.` Shows the existing pledge and its payoff.
+- `Not enough cash to pay off.` Shows the shortfall and offers `Sell another lot` or `Emergency microloan`.
+- `Sale blocked by lien.` Plain-language explanation plus the release path.
+- `This receipt is stale or void.` Explains why and how to record a new one.
+- `This sale already settled.` Read-only receipt, no duplicate posting.
+- A rejected step leaves the lot, cash and lien unchanged.
+
+## Workers and automation
+
+- A `grain steward` duty can check stored quantities and flag a receipt that no longer matches the lot.
+- A `bookkeeper` role reconciles the advance and payoff with the ledger and posts a mismatch alert.
+- Automation can remind before a payment day and pre-fill a release, but pledging and releasing need confirmation.
+- The AI cockpit shows the model's receipt, pledge, payoff and sale calls as one timeline.
+
+## Accessibility and comfort
+
+- The status chain is expressed as words and steps, not colour; a progress list is available to screen readers.
+- Receipt ids are shown short with a copy button and a full value on focus.
+- Forms keep required fields first and explain advance rate with an example.
+- Keyboard path from lot to action to preview to confirm.
+- Money has separators, units and a sign where relevant.
+- Reduced motion removes card transitions only.
+
+## Acceptance criteria
+
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A student can explain the difference between storing, receipting, pledging and selling.
+- [ ] The borrowing advance is shown before the pledge is confirmed.
+- [ ] Every blocked sale names the lien and the release action.
+- [ ] Payoff and release post once, and the sale reopens visibly.
+- [ ] NAV counts the stored grain once and removes it on sale.
+- [ ] The AI cockpit can follow one lot from receipt to sale.
+
+## Core dependencies (out of scope)
+
+- Receipt records, eligible collateral, advance rates and lien guards are engine-owned.
+- The receiver/warehouse entity and receipt identity must come from state, not a caller-invented id.
+- A structured sale-block reason with an enabling tool is needed for the blocked-sale card.
+- Payoff and release must remain engine-gated; the UI cannot bypass them.
+- The NAV treatment of stored versus pledged grain must be readable from the scoring view.

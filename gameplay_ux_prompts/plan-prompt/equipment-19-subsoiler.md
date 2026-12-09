@@ -1,0 +1,107 @@
+# Subsoiler - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/equipment-19-subsoiler.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+There is a hard layer under this field and you are the only tool that can reach it. You wait for the right moisture, drop the shanks, and feel the ground open. The fuel bill is real, but so is the root zone you just freed.
+
+## Goals
+
+- Make deep compaction a visible, diagnosable problem with a satisfying deep fix.
+- Teach the high-draft trade-off: deeper relief costs much more fuel and time.
+- Make the moisture window central: deep work in wet soil is worse than not doing it.
+- Make depth and shank spacing choices consequential and explainable.
+- Keep wear, service, breakdown, repair and lay-up in the same asset page.
+- Every pass traceable to compaction and crop response.
+
+## Where it appears
+
+- **Guided Farm:** a "Break the hardpan" card when deep compaction is detected; a **Deep Tillage Planner**; a fuel-cost warning; a root-zone benefit card in the next crop season.
+- **Manual:** the subsoiler in the machinery roster; a `till` work-order form with depth, shank spacing, tractor and operator; repair and lay-up forms; the field compaction profile.
+- **AI cockpit:** a deep-tillage job view showing compaction before/after, fuel, hours, and the crop-uptake consequence.
+
+## Core loop
+
+1. **Notice** - the field shows a compaction layer at depth with "roots restricted - yield risk".
+2. **Choose** - open the planner and check the moisture window.
+3. **Adjust** - set depth to reach the layer and spacing to match it; the preview shows fuel, hours, cost and expected relief.
+4. **Confirm** - the fuel number is prominent, with a compare to shallow tillage.
+5. **See** - the compaction profile opens, and the next season's crop card shows better rooting or water uptake.
+6. **Continue** - don't repeat the pass next year unless the layer returns.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy / lease subsoiler | Shop > Machinery | New, used or lease | Cash or lease posts; 7-day lead |
+| Attach | Subsoiler card > Attach | 150 hp+ tractor | Attachment bound; 0.5 h charged |
+| Deep till | Field card, plan queue | Field, depth, shank spacing, operator | Work order runs; high diesel and hours; compaction relief |
+| Service / repair | Subsoiler card | Standard, express, yard | Quote, downtime, condition restored |
+| Winter lay-up | Subsoiler card > Winter | Confirm | Fee posts; unavailable until reactivated |
+| Sell / auction | Holdings > Subsoiler | Private or auction | Proceeds or receivable |
+
+## Screens and panels
+
+- **Deep Tillage Planner:** field picker with compaction depth, moisture, trafficability and no-till badges; depth slider aligned to the compacted layer; shank-spacing selector; preview of relief, fuel, hours, cost and a "too wet / too shallow" verdict.
+- **Compaction profile:** a vertical soil strip with layers, the hardpan highlighted, and a before/after outline.
+- **Fuel compare:** "This pass: 84 L. A shallow cultivator would use 22 L but would not reach the layer."
+- **Subsoiler asset page:** condition ring, hours, service due, attached tractor.
+- **Shop compare card:** new / used / lease, 7-day lead, 150 hp, 3 m width.
+- **Records:** deep-tillage log by field with depth, spacing, fuel and relief.
+
+## Feedback and consequences
+
+- **Before commitment:** the relief estimate, fuel litres and cost, hours, and a moisture warning ("Wet soil smears - wait").
+- **After commitment:** the compaction profile changes; the fuel line posts; the crop card carries a rooting note into next season.
+- **Cost honesty:** the preview always shows the high fuel line next to the benefit; the player can cancel with no loss.
+- **Too shallow:** "This depth stops above the hardpan - no relief" instead of a fake success.
+- **Wear:** a worn subsoiler relieves less compaction in the preview.
+
+## Progression and unlocks
+
+- Unlocks when deep compaction first appears or after a season of heavy traffic; the first pass is guided with the layer preselected.
+- Later unlocks: spacing choice, moisture-window planning, fuel trade-off, repeat-interval guidance.
+- Knowledge cards: "Hardpan 101", "Why subsoiling wet soil backfires", "Fuel vs roots".
+
+## Failure and recovery
+
+- **Underpowered tractor:** hp comparison and picker.
+- **No-till or policy refusal:** reason plus alternative.
+- **Wet or frozen field:** refusal with a next-window estimate.
+- **Missing operator:** queue with assignment shortcut.
+- **Grounded or broken subsoiler:** out-of-service card, ETA, repair.
+- **Uneconomic fuel bill:** a warning with the cost and the expected benefit, not a block; the player may still choose.
+- **Failed cold start / rejected repair / failed auction:** unchanged state and next step.
+- **Retry:** no double-ripped acres, no double fuel, no duplicate relief.
+
+## Workers and automation
+
+- Deep tillage is a crew duty with a tractor-operator requirement; the crew panel shows skill and hours.
+- A deep-tillage plan can be queued and delegated; the queue shows the moisture window and will hold the job if conditions are wrong.
+- The AI cockpit shows the model's depth/spacing choice, fuel spend and resulting compaction profile.
+
+## Accessibility and comfort
+
+- Keyboard: depth and spacing controls are arrow-key operable; the fuel compare is read before the primary action.
+- The compaction strip has a text alternative ("hardpan at 28-36 cm, moderate").
+- Warning states use icon + text, not color alone.
+- Reduced motion removes profile animation.
+- Units shown (cm/in, L, h, hp, m, ac); money with separators.
+
+## Acceptance criteria
+
+- [ ] A student can relieve deep compaction without reading JSON or a tool name.
+- [ ] The fuel cost and the expected benefit are both shown before confirming.
+- [ ] A pass too shallow to reach the layer is called out.
+- [ ] Wet or frozen ground is refused with a next window.
+- [ ] The compaction profile and the crop response are inspectable afterwards.
+- [ ] Fuel, hours, condition and cash change exactly once per pass.
+- [ ] Retrying a rejected pass does not double-charge or double-rip.
+
+## Core dependencies (out of scope)
+
+- The exact compaction-relief, root-uptake and yield response, fuel uplift and draft math are engine-owned.
+- Tractor horsepower requirement and working width come from the catalog.
+- Depth/tyre calibration exists only if the engine consumes it.
+- Repair quotes, downtime and auction economics are engine numbers.

@@ -1,0 +1,109 @@
+# Custom baling - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/contractors-05-custom-baling.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The hay is down and the sky is deciding what to do next. You bring in a baling crew at the right moment, or you gamble on the weather and end up with mouldy bales your herd won't thank you for. Hiring a crew gets the field baled - curing and quality are still your call.
+
+## Goals
+
+- Let the player hire a baling crew during a curing window and turn a cut field into stored feed they can actually use.
+- Keep the farmer's responsibility visible: the crew bales, but moisture and weather decide whether the hay is good.
+- Make the seasonal crunch legible: a mid-season peak, a shared crew pool, and rising prices in popular weeks.
+- Keep the relationship honest: standing buys crew access, never a guarantee of dry hay.
+- Avoid the false comfort of "paid = perfect feed".
+
+## Where it appears
+
+- **Guided Farm:** Field card "Hay ready to bale?" with a moisture badge and a curing estimate; Contractor Board entry "Custom baling"; bale-quality report; Holdings link to stored forage; plan-queue contract card.
+- **Manual:** Machinery -> Hire contractor form (service: baling, field, acres, week); machinery-status quotes; shared-market capacity; forage and bale work-order details; field swath panel.
+- **AI cockpit:** the job trace shows the agent checking the forecast and swath moisture, reading quotes, booking a week, and afterwards reconciling bale quality and stored feed. A decision line states "booked crew, curing risk retained by farm" or "declined - rain forecast".
+
+## Core loop
+
+1. **Notice** - a cut field shows a swath, a moisture reading and "Curing: 70% - 2 more dry days".
+2. **Check** - open the field card for the drying forecast, rain risk and the herd's feed gap.
+3. **Choose** - open the baling crew board and compare the quote for each of the next 8 weeks, or wait.
+4. **Confirm** - book a crew for the field and week. The preview shows rate, total, crew-days, moisture risk and the cancellation penalty.
+5. **Afterwards** - read the bale-quality report: bales stored, moisture band, quality grade, any spoilage. Next: feed the good bales, or rebook if rain ruined the swath.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Inspect swath | Field card -> Hay | Field | Shows moisture, curing progress, rain risk and feed use |
+| Open baling crew | Contractor Board | - | Quotes and capacity for the next weeks |
+| Compare weeks | Quote strip | Week | Rate, booked share, crew-days left and forecast |
+| Book crew | "Book this week" | Field, acres, week, offer | Reserves crew-days and locks cost |
+| Adjust acres | Wizard | Integer acres | Crew-days and total update |
+| Confirm | Review step | - | Contract appears in the plan queue |
+| Cancel | Contract card | Confirmation | 25% penalty, standing drop, crew-days released |
+| Delay baling | Field card | - | Keeps the swath growing; warns about rain and over-curing |
+| View bale report | Completion card | Bale | Quality, moisture and spoilage detail |
+
+## Screens and panels
+
+- **Baling board card:** "Custom baling", a one-line promise ("Bales your cut hay - curing stays with you"), price range ("$14-$35/acre by demand"), next available week and capacity pill.
+- **Booking wizard:** Field (prefilled with a cut field) -> Week (quote strip plus a weather icon per week) -> Review (total, crew-days, moisture risk, penalty).
+- **Swath panel:** a small field strip with swath rows, a moisture dial, a curing bar and a rain-risk ribbon; a "Bale now" vs "Wait" comparison.
+- **Bale-quality report:** bales stored, average moisture, grade (good / feed / mouldy), estimated herd value and a line explaining what moved the grade.
+- **Feed link:** the stored bales appear in Holdings; tapping one opens the lot with quality and location.
+- **Contract card:** field, week, acres, crew-days, locked cost, status and the "curing risk: yours" reminder.
+
+## Feedback and consequences
+
+- **Before commitment:** rate, total, crew-days, week, forecast, moisture band and a plain warning: "The crew bales what's there. If the swath is wet, the bales will be wet."
+- **After booking:** a journal line with the locked expense and the crew week, plus an inbox note.
+- **After baling:** the report shows bales and quality. A wet-swath booking can produce spoiled bales; the UI explains why rather than hiding it.
+- **Never:** a paid booking silently creating perfect dry hay. If the engine produces feed, the quality must be derived from moisture and weather that the player could see.
+- Hedging: the price strip shows when a week is expensive because many farms are baling; no amount of money changes the crew's capacity.
+
+## Progression and unlocks
+
+- Unlocks with the first hay or straw crop.
+- First task: bale one field and store usable feed.
+- Later layers: balancing the herd's feed need against the curing window, rebooking after rain, and using the stored-feed quality report to plan next season's hay acres.
+- Complexity grows with weather volatility and herd size, not with more menus.
+
+## Failure and recovery
+
+- **Wet swath:** the wizard warns "Moisture is high (e.g. 28%). Bales may spoil." The player can wait, book anyway, or cancel.
+- **Rain during curing:** the field card turns to "Rain-damaged swath" with a re-curing or bale-anyway choice and an honest value estimate.
+- **Peak week full:** "No crew-days left in Week 24. Next: Week 25." with a jump.
+- **Wrong phase / field not cut:** inline refusal with the next valid action ("Cut the hay first").
+- **External labour disabled:** the board is hidden with an explanation.
+- **Cancellation:** preview of the 25% penalty and -3 standing, then a receipt.
+- **No phantom feed:** a cancelled hire never leaves bales behind; the contract card and Holdings agree.
+
+## Workers and automation
+
+- Hired crew-days stand in for an owned baler and operator; the UI labels the source of the work and never adds both.
+- The plan queue can chain "cut -> bale -> store" with a preview of each step.
+- Suggestions: "Hay on Field 2 will be ready in 2 days; the crew's peak week is filling."
+- In AI mode the agent decides whether to book, wait or cancel; the cockpit shows the moisture and forecast inputs behind the choice.
+
+## Accessibility and comfort
+
+- Moisture and quality are shown with a label and number, not only a colour band.
+- The quote strip is a keyboard-navigable table with text summaries per week.
+- Confirmation announces total cost and penalty through a live region.
+- Money is shown in dollars with cents; bale counts and acres are integers.
+- Reduced motion removes drifting clouds and shimmer; the forecast stays readable as text.
+- The bale report can be opened from both the journal and Holdings, so no one has to hunt.
+
+## Acceptance criteria
+
+- [ ] A student can bale a cut field and find the stored bales without reading a tool name.
+- [ ] The booking preview states that curing and hay quality remain the farmer's risk.
+- [ ] A wet-swath booking produces an explained quality outcome, never perfect feed for free.
+- [ ] The result appears in the journal, the bale report and Holdings, and can be inspected.
+- [ ] A full week offers the next available week instead of a dead end.
+- [ ] Cancelling previews penalty and standing, then leaves no phantom bales or charge.
+- [ ] The crew quote cannot be raised to manufacture crew-days.
+
+## Core dependencies (out of scope)
+
+- Hay-curing, moisture and spoilage math, and whether a baling hire produces real feed inventory, are engine-owned. The UX can only promise that whatever happens is shown honestly.
+- Detailed hay-quality grading and its effect on livestock performance need core forage work; this prompt asks for a readable report, not a new nutrition model.
+- Weather forecast precision is a simulation dependency; the UI must show uncertainty rather than pretend to certainty.

@@ -1,0 +1,100 @@
+# Biochar - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/input-05-biochar.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You pay a lot for a load of black, crumbly char and work it into one field. It looks like nothing happened - until the dry spell, when that field holds its water, and the next season, when it is still better. This is the one input you buy for the land, not for the crop.
+
+## Goals
+
+- Present biochar as a premium, long-lived amendment whose value is multi-season.
+- Make the price feel real and the commitment deliberate: it is expensive per acre and the benefit is slow.
+- Show the two-season duration plainly: the effect belongs to the field and survives crop changes.
+- Keep stacking honest: slots and the uptake cap are visible before purchase.
+- Teach the stewardship question: improving land you lease is a different bet from improving land you own.
+
+## Where it appears
+
+- **Guided Farm:** `Biochar` card in Shop > Inputs > Amendments; `Amendments` section in the field drawer with a two-season timeline; a `Long-term soil investment` suggestion on low-organic ground.
+- **Manual:** `More tools` -> `Nutrients` -> `Apply soil amendment`; biochar profile; active amendment list.
+- **AI cockpit:** an amendment timeline with the model's reasoning about cost vs multi-season payoff.
+
+## Core loop
+
+1. **Notice** - the field card shows low water holding or a declining organic-matter trend.
+2. **Compare** - open Amendments: biochar costs more than compost but lasts 730 days and holds more water.
+3. **Decide** - the preview shows cost, effect, slots used and a two-season strip (`Season 1: 100%`, `Season 2: 100%`).
+4. **Apply** - confirm, and the field shows `Biochar active - 730 days`.
+5. **Reap** - the next dry spell shows better water holding, and the following season the chip is still there with the remaining days.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy biochar | Shop > Inputs | Quantity | Debits cash once, adds inventory |
+| Apply biochar | Field -> Amendments | Field, acres | Queues the application, consumes inventory |
+| Compare amendments | Amendments section | - | Shows price, duration and effects side by side |
+| View duration | Field drawer | - | Two-season timeline with remaining days |
+| View stacking | Amendments section | - | Slots used and uptake factor headroom |
+
+## Screens and panels
+
+- **Biochar card:** `$98/acre`, `Lasts 730 days - two seasons`, effect rows (nutrient uptake, water holding), and a short note that the benefit stays with the field.
+- **Two-season timeline:** Season 1 and Season 2 bars with the remaining days, so the player sees the investment span.
+- **Active amendment row:** duration bar, `Day 120 of 730`, effect summary, `Expires Day 850`.
+- **Stacking meter:** slots used of the maximum and the current uptake factor against the cap.
+- **Decision helper:** for leased fields, a neutral line: `This field is leased. Soil improvements stay with the land.` with `Learn more`.
+- **History:** amendments by field and season with the harvest trend.
+- **Empty state:** `No long-term amendments on this field`.
+
+## Feedback and consequences
+
+- **Before commitment:** total and per-acre cost, effect summary, duration, slots after applying, and whether the cap will be hit.
+- **On application:** inventory down, cash down once, a journal line, and the active chip.
+- **Across seasons:** the duration bar persists through the year boundary; an Inbox note warns 30 days before expiry with `Renew` or `Lapse`.
+- **At harvest:** the season report compares the field with its own history and shows whether the water-holding effect showed up in a dry year.
+- **Warning:** `This purchase is larger than this season's expected return - the value is in the second season`.
+
+## Progression and unlocks
+
+- Unlocks after the first amendment or the `Invest in the land` objective.
+- Tutorial 1: compare compost and biochar. Tutorial 2: apply biochar and find the two-season timeline. Tutorial 3: check it survived the year boundary.
+- Later layers: a long-term soil plan across fields, and a `Land steward` badge for a field improved for two seasons.
+
+## Failure and recovery
+
+- `No amendment slots left on this field.` Shows the active list and next expiry.
+- `No biochar in inventory.` Offers `Buy` and keeps the form filled.
+- `Not enough cash - this load needs $X more.` Offers fewer acres or another field.
+- `This field is frozen.` Offers the next workable day.
+- A rejected application changes no soil, inventory or cash.
+
+## Workers and automation
+
+- Application runs as a work order with a machine and crew; the plan queue shows hours and fuel.
+- Automation can remind the player before expiry; renewal stays a confirmed action.
+- In AI mode the cockpit shows the model's choice, the multi-season reasoning and the slots it expected.
+
+## Accessibility and comfort
+
+- Duration is shown as days and as a season strip, with text labels on each segment.
+- Costs show per acre and total, with units; effect rows are sentences, not icons.
+- The timeline is keyboard-readable and the comparison table has headers.
+- Reduced motion keeps bars static per tick.
+- The lease note is plain text with a link, not a warning colour alone.
+
+## Acceptance criteria
+
+- [ ] A student can explain why biochar costs more than compost and why it might still be worth it.
+- [ ] The two-season duration is visible before purchase and after application.
+- [ ] The stacking cap is shown before the player commits.
+- [ ] The effect persists across the year boundary and the chip still shows the remaining days.
+- [ ] An expiry reminder appears before it lapses.
+- [ ] Rejections are specific and non-destructive.
+
+## Core dependencies (out of scope)
+
+- The biochar profile, effect sizes, 730-day duration, stacking caps and nutrient effects are engine-owned.
+- Whether biochar is a catalog SKU or an engine profile is a catalog decision.
+- Lease compensation for soil improvements is not modelled; the UI only states that improvements attach to the field.

@@ -1,0 +1,110 @@
+# Equipment operator - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-03-equipment-operator.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Your machines are only as good as the person in the seat. You want to hire operators like a real crew boss: pick the skill, agree the wage, set the shift, get the spray and haul certificates sorted, and keep them fresh enough that a tired hand never climbs into a combine.
+
+## Goals
+
+- Make the operator the default hire, so "hire someone" just works, with a clear role name.
+- Expose the levers that matter: skill, hourly wage, shift length, certifications, specialty, reliability and no-show risk.
+- Gate assignments honestly: spray needs both certificates, haul needs skill plus a CDL or the mileage exemption, specialised machines need the specialty, and exhaustion stops everything.
+- Show fatigue and overtime as a budget: hours against the shift cap, 1.5x pay beyond the shift, `exhausted` at the hard limit.
+- Explain machine readiness: calibration due and cold-start delays before the operator is booked.
+
+## Where it appears
+
+- **Guided Farm:** `Hire` card in the crew panel, an operator card with cert badges and fatigue, an assignment sheet with a qualification checklist, journal and inbox.
+- **Manual:** `Crew` panel -> Operator detail (Overview, Certifications, Schedule, Fatigue, Payroll, History); `More Tools` -> `Labour` / `Workforce` for hire, train, certify, assign, coach and warn.
+- **AI cockpit:** a `Crew` job view showing the hire terms, the qualification checklist and the model's assignment decisions.
+
+## Core loop
+
+1. **Hire** from the market list or `Hire worker` with no role chosen (you get an operator).
+2. **Tune** the terms: skill, wage within the allowed band, shift length.
+3. **Certify** for the work you need: spray certificates, a CDL, the machine specialty.
+4. **Assign** a machine task; the checklist turns green row by row or explains what is missing.
+5. **Watch** hours and fatigue; rest, reassign or hire a second operator before exhaustion.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Hire operator | Crew panel / Shop | Skill, wage, shift | Creates the worker |
+| Set wage | Operator detail | ¢/h within band | Updates pay terms |
+| Set shift | Operator detail | Hours (up to 12) | Changes the daily cap |
+| Train | Operator detail | Course | Raises skill |
+| Certify | Certifications tab | Exam | Grants a certificate |
+| Assign machine task | Task card | Task, operator | Binds if qualified |
+| Rest operator | Operator detail | - | Lowers fatigue for the next day |
+| Coach / warn | Operator detail | Note | Changes performance |
+
+## Screens and panels
+
+- **Operator card:** name, role `operator`, skill number and bar, wage, shift, cert badges (`sprayer applicator`, `WPS handler`, `CDL`), specialty badge, fatigue meter, reliability, no-show risk chip, availability.
+- **Hire sheet:** market candidates with skill, expected wage band, shift, certs, reliability and a `Hire` button; a custom hire form with valid ranges shown inline.
+- **Qualification checklist (assignment):** rows for machine skill, spray certificate pair, haul skill and CDL or exemption miles, specialty minimum, fatigue below the limit, hours under the cap, machine calibrated, cold-start delay. Each row is a green check or a red reason with a fix button.
+- **Fatigue card:** today's hours against the shift cap, the overtime band, the exhaustion line at 90, and a `Rest` action.
+- **Payroll row:** base hours, overtime at 1.5x, penalties, workers' comp premium, total.
+- **History:** assignments, certs earned, no-shows and injuries.
+- **Empty state:** "No operators. Hire one to run your machines."
+
+## Feedback and consequences
+
+- **Before assigning:** the full checklist, expected hours, overtime cost if any, and cold-start delay.
+- **After assigning:** work completes, hours and fatigue rise, the journal records the task, and payroll accrues.
+- **Warnings:** fatigue above 75, hours near the cap, calibration overdue, certification expiring, no-show risk high, wage outside the band, specialty missing.
+- **Never hide:** the difference between base and overtime pay, or that a machine is uncalibrated.
+
+## Progression and unlocks
+
+- **New player:** the first hire is an operator for the starter tractor; the tutorial covers shift and wage.
+- **Mid game:** spray and haul certification; the specialty for a combine or sprayer.
+- **Later:** multiple operators, shifts, coaching, and mastery badges ("Never dispatched an exhausted operator", "Every spray pass fully certified").
+
+## Failure and recovery
+
+- `This operator is exhausted (fatigue 90) - they cannot be assigned.` -> `Rest` or `Assign another operator`.
+- `Spray needs both sprayer applicator and WPS handler certificates.` -> `Send to certification`.
+- `Hauling needs skill 0.5 and a CDL or an exemption of 150 miles.` -> `Train` or `Assign a licensed operator`.
+- `This machine needs the machine operator specialty at 0.6 or more.` -> `Assign a specialist`.
+- `Hours over the shift cap are overtime at 1.5x.` -> `Split the shift` or `Accept overtime`.
+- `The machine is not calibrated.` -> `Schedule calibration`.
+- `Not enough cash for this wage.` -> shows the gap and the allowed range.
+- Refusals leave the operator's hours and the task unchanged.
+
+## Workers and automation
+
+- Operators run machines under owner or foreman review; spray and harvest are owner-reviewed because the foreman is blocked from them.
+- Autonomy policy, when set, decides whether a foreman can verify operator work.
+- AI mode: the cockpit shows the checklist the model faced and the choice it made.
+
+## Accessibility and comfort
+
+- Keyboard path from crew panel -> operator -> assignment checklist -> confirm.
+- Cert, fatigue and risk states use text and icons, not colour alone.
+- Wage, hours and overtime carry units; the payroll table is a real table.
+- The checklist announces each row as pass or blocked with its reason.
+- Reduced motion: meters update instantly.
+- Tooltips explain "specialty", "WPS", "CDL", "cold start" and "overtime band".
+
+## Acceptance criteria
+
+- [ ] A student can hire an operator and assign a tractor task without reading JSON or a tool name.
+- [ ] Hiring with no role chosen produces an operator.
+- [ ] Skill, wage and shift show their valid ranges and reject outside values.
+- [ ] The qualification checklist is shown before assignment and blocks with reasons.
+- [ ] Spray requires both certificates, haul requires skill plus CDL or exemption, specialty work requires the specialty.
+- [ ] Exhaustion at fatigue 90 blocks assignment and offers rest or reassignment.
+- [ ] Overtime hours and 1.5x pay are shown before and after.
+- [ ] Calibration and cold-start delays are visible before booking.
+- [ ] The result appears in the journal/inbox and a refused assignment changes nothing.
+
+## Core dependencies (out of scope)
+
+- Wage bands, skill ranges, fatigue rates, no-show and injury probabilities are engine calibration.
+- Certification exam definitions and machine specialty requirements are catalog and engine rules.
+- The wage-band key versus role-string naming is an engine/catalog detail the UI surfaces only as a plain wage label.
+- Calibration and cold-start machinery state are engine values.

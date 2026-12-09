@@ -1,0 +1,111 @@
+# Soil test, nitrate credit and recommendation chain - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+"I paid for a soil test, and it changed what I need to buy." The player samples a field, waits the lab's few days, opens a result that says how much nitrogen is already there, watches a freshness-weighted credit reduce the recommendation, and then sees the harvest grade answer to the nitrogen that was actually available - not to a clever guess.
+
+## Goals
+
+- Make the chain visible end to end: sample → lab result → nitrate credit → authoritative N recommendation → fertilizer order → crop quality.
+- Derive everything from the measured, persisted result. A typed-in nitrate number is never an input.
+- Teach freshness: the nitrate credit decays with the test's age under active growth, and the UI shows the credit shrinking rather than pretending it is permanent.
+- Apply the credit exactly once per season; a second settlement adds nothing and says so.
+- Keep recommendation and credit on one source: the recommended N must visibly subtract the same credit the field shows.
+- Debit fertilizer inventory and cash once, and show the net credited N feeding uptake.
+- Close the loop at harvest: sufficiency and grade reflect the net credited N, so the test has a payoff the player can see.
+
+## Where it appears
+
+- **Guided Farm:** a Soil health card on the field detail and in the plan queue when a field is near planting; a "Test your soil" suggestion with cost and turnaround; a Nitrate credit chip with a freshness bar; a Nitrogen recommendation card; a link to the fertilizer work order.
+- **Manual:** field → Soil test panel; More Tools entries for sampling, results and the N recommendation; the fertilizer work order form; the harvest quality summary.
+- **AI cockpit:** the trace shows the model ordering a test, waiting for the result day, reading the credit, creating the fertilizer order from the recommendation, and handling a stale or invalid result.
+
+## Core loop
+
+1. **Notice** - the field card says "No soil test this season" or shows an aging credit with days of usefulness left.
+2. **Sample** - order a test: composite count and cost are calculated from acres, and the result ETA is a real business-day date (weekends skipped).
+3. **Read** - on the result day the panel shows analytes with error bands, the nitrate credit, and the conditions note (recent fertilizer, saturated soil, heavy rain).
+4. **Recommend** - the N recommendation card shows crop need minus the credited N, with each term labelled.
+5. **Apply** - "Create fertilizer order" carries the recommended rate into the normal work order; the preview shows product, quantity, cost and the credit consumed.
+6. **Settle** - the credit is applied to field nitrogen once, stamped, and the field nutrient panel updates.
+7. **Harvest** - the crop quality summary shows sufficiency and grade, with a line connecting them to the net N available.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Order soil test | Soil test panel | Field, composite count | Cost posted; sampling work scheduled; ETA date |
+| Read result | Panel when available | None | Analytes, bands, nitrate credit, conditions note |
+| View credit | Nitrate chip | None | Credit in N units, freshness, expiry estimate |
+| View recommendation | N card | Crop | Credited N rate with the credit shown as a line item |
+| Create fertilizer order | Recommendation card | Rate (pre-filled), product | Work order with preview; no double debit |
+| Settle credit | Night / automatic | None | Credit applied once; field N updated; record stamped |
+| Review quality | Harvest summary | None | Sufficiency, grade and the net-N explanation |
+
+## Screens and panels
+
+- **Soil test panel:** status (not sampled / in the lab / available / expired), sample date, composite count and cost, result day, depth and cores, and the conditions assessment.
+- **Result card:** each analyte with value ± 80% error band, a "nitrate unavailable" state with the reason, and a plain-language conclusion.
+- **Nitrate credit chip:** credit amount, age, half-life note ("22 days old - about half the credit remains"), and the day it stops mattering.
+- **N recommendation card:** crop requirement, credit applied, recommended rate, and a "why" expander with the same numbers.
+- **Fertilizer preview:** product, quantity, inventory on hand, cash cost, and "this order consumes the credit".
+- **Quality summary:** sufficiency gauge, grade, and a sentence tying it to net credited N.
+
+## Feedback and consequences
+
+- **Before sampling:** composites, total cost, turnaround expectation, and the field's recent history that might void nitrate.
+- **Before ordering fertilizer:** the recommendation, the credit it assumes, and the cost.
+- **After settlement:** the credit chip flips to "applied", the field N rises, and a journal line records it.
+- **Warnings:** test still in the lab, nitrate voided by recent fertilizer/manure/rain, stale credit, credit already settled this season, sampling conditions flagged, field not planted.
+- **Honesty:** the UI never shows more credit than the persisted result supports, and never lets the recommendation display a higher rate by ignoring the credit.
+
+## Progression and unlocks
+
+- Appears after the first field is planted or prepared.
+- First task: sample one field and read the recommendation.
+- Later layers: multiple fields, timing tests around fertilizer applications, comparing the cost of a test with the value of the credit, and precision-grid sampling if available.
+- Teaching beat: "a test is a decision, not a receipt".
+
+## Failure and recovery
+
+- **Test pending:** "The lab result is due on day X" with a progress note - no credit is shown early.
+- **Nitrate voided:** "Nitrate cannot be used from this sample: fertilizer or manure was applied within 28 days, or more than 50 mm of rain fell in the last 7 days." with resample guidance.
+- **Stale credit:** the chip shows near-zero and the recommendation stops subtracting it.
+- **Already settled:** "This test's credit was already applied on day X." with the field nutrient history.
+- **No credit available:** the recommendation falls back to the uncredited rate and says so.
+- **Insufficient cash or inventory:** the fertilizer preview explains what is missing and the order is not created.
+- Every failure leaves the field state and the test record intact.
+
+## Workers and automation
+
+- Sampling is owner/crew work with hours; the crew panel shows the sampling duty and the field.
+- The fertilizer order is a work order; the plan queue can chain "sample → read → order fertilizer → apply".
+- In the AI cockpit, the model's test order and fertilizer call show whether it used the recommendation or overrode it, and the credit line makes that visible.
+
+## Accessibility and comfort
+
+- Nutrient numbers carry units (kg/ha or lb/ac) and use tabular figures.
+- The freshness bar has a text equivalent with days.
+- Analyte rows are a real table with headers; unavailable analytes are labelled, not blank.
+- Recommendation terms are a labelled list ("Crop need 160 - credit 40 = 120").
+- Errors attach to the field or action that caused them.
+- Reduced motion removes the decay animation; the text and numbers remain.
+
+## Acceptance criteria
+
+- [ ] A student can sample a field, read the result and create a fertilizer order without reading JSON or a tool name.
+- [ ] The nitrate credit comes from the measured result, never a typed value, and its freshness is visible.
+- [ ] The recommendation subtracts the same credit the field shows.
+- [ ] The credit settles once per season and a second attempt is refused with an explanation.
+- [ ] A voided or stale result fails closed and suggests resampling.
+- [ ] The fertilizer order debits inventory and cash once.
+- [ ] Harvest quality visibly connects to the net credited nitrogen.
+- [ ] The test record survives the tick and year boundary and is inspectable.
+
+## Core dependencies (out of scope)
+
+- Turnaround randomness, composite math, sampling-condition rules, credit decay, recommendation math, nutrient uptake and yield/quality settlement are engine-owned.
+- Soil nutrient state is owned by the soil system; the UI reads and displays it.
+- Product prices and availability come from the input market; the UI quotes them.

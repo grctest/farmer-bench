@@ -1,0 +1,108 @@
+# Macro coupling - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/06-macro-coupling-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The student feels like a farmer who understands that the whole economy is connected: when grain prices move, the price of the fuel and fertilizer used to grow it moves too, and the margin is what is left in the middle.
+
+## Goals
+
+- Show that input quotes are linked to commodity moves through a per-input sensitivity, in plain language.
+- Teach the difference between an input's headline price and its effective cost after the market adjustment.
+- Make the margin consequence visible: a higher grain price is not automatically a better year if inputs rise too.
+- Be honest about missing links (for example, no energy index yet) instead of faking a number.
+- Let the player compare buying now versus later with the current linkage, and pick enterprises that survive both sides of the move.
+- Keep the explanation inspectable: every adjusted quote can be traced back to its reference price and move.
+
+## Where it appears
+
+- **Guided Farm:** the Margin card, the Shop quote drawer's "linked to markets" line, a "Why did this cost change?" coach card and the journal Alerts tab.
+- **Manual:** the input market quote read, the enterprise economics report, and Records → Inputs → Price links.
+- **AI cockpit:** a decision card showing the model reading a commodity move, the coupled input quote and the resulting purchase or enterprise choice.
+
+## Core loop
+
+1. **Notice.** "Corn is up 5% today, so fertilizer quotes are up too" appears on the Margin card.
+2. **Read.** The quote drawer shows reference commodity, move, sensitivity (beta), adjusted price and the base price.
+3. **Compare.** The player sees which inputs are coupled, which are not, and the margin effect per enterprise.
+4. **Choose.** Buy now, wait, substitute, or switch enterprises; the order preview shows the adjusted price.
+5. **Confirm.** The order dialog lists the adjusted unit price and its source.
+6. **See.** A receipt and a journal line; the link history records the move and the applied adjustment.
+7. **Do next.** The player sets a price-link alert or re-plans the rotation.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Read linked prices | Records → Inputs → Price links | product, window | Reference, beta, adjusted quote history |
+| Open a quote | Shop card → Details | product | Base, commodity move, beta adjustment, final |
+| Explain a cost change | Quote drawer → Why? | none | Plain sentence with the numbers |
+| Order inputs | Shop → Order | product, quantity, delivery | Preview with the adjusted price |
+| Read enterprise margin | HUD → Margin card | enterprise | Revenue, coupled input cost, margin |
+| Set a link alert | Quote drawer → Alert | product, threshold | Inbox alert when the adjusted price crosses |
+| Compare enterprises | Margin card → Compare | 2–3 enterprises | Margin under the current coupling |
+
+## Screens and panels
+
+- **Linked-price chip.** On a Shop card: "Linked to corn · beta 0.18" with an info action.
+- **Quote breakdown.** Base price, reference commodity move ("corn +5%"), sensitivity line ("fertilizer moves 0.18% for each 1% corn move"), adjusted price, and a total. Each line has a source badge.
+- **Why card.** "Fertilizer rose $2.40/ton because corn rose 5%. The link is 0.18. If corn falls back, this quote is expected to follow."
+- **Unlinked state.** "Diesel is not linked to an energy index in this version." Shown as a neutral note, never a fake 0% move presented as real.
+- **Margin compass.** Enterprises plotted or listed by margin now versus margin at ±10% commodity move, with a "fragile" label where the margin flips.
+- **Link history.** A small table per product: date, reference move, beta, adjusted quote.
+
+## Feedback and consequences
+
+- Before buying: the adjusted price, the reference move and the beta that produced it.
+- After buying: the receipt keeps the exact lines used, so the price is reproducible.
+- Margin changes are attributed: "Corn +5% raised revenue by $X and fertilizer cost by $Y, net +$Z".
+- If a commodity move is large, a caution line says the link is historical tendency, not a rule.
+- Nothing is adjusted silently: the unadjusted base is always one tap away.
+
+## Progression and unlocks
+
+- First input purchase: a simple quote with no coupling explanation.
+- After the first market report: the linked-price chip and the Why card.
+- After the first margin squeeze: the Margin compass and enterprise comparison.
+- Later: alerts and forward buying around expected moves.
+
+## Failure and recovery
+
+- **No reference price:** the quote shows "not linked today" and uses the base price; no invented move.
+- **Zero or missing energy leg:** the diesel card says so plainly and offers no fake explanation.
+- **Stale move:** the quote is marked with the as-of day and cannot be presented as live.
+- **Cash short after an adjustment:** the order shows the shortfall and offers a smaller quantity.
+- **Player disagrees with the beta:** the Why card shows the number and the source, and a "hide coupling" display toggle exists for clarity without changing the price.
+
+## Workers and automation
+
+- A "margin watch" automation can alert when an enterprise margin crosses a threshold, with the coupling lines attached.
+- A procurement duty can pre-approve orders inside a price band, with a confirmation and a log.
+- The accountant duty can add a monthly "input cost vs output price" summary to the Inbox.
+
+## Accessibility and comfort
+
+- Betas are always expressed as a sentence with an example, not only a decimal.
+- Up/down moves use arrow plus word; no color-only signals.
+- Tables have a card view on narrow screens and a full keyboard path.
+- The Why card can be read in plain-language mode with jargon defined.
+- Reduced motion disables any chart tween.
+
+## Acceptance criteria
+
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Every adjusted quote shows its reference commodity, move, beta and final price.
+- [ ] An unlinked input (such as the energy leg) is labeled honestly, never filled with a fake zero-move claim.
+- [ ] The margin card shows the two-sided effect of a commodity move.
+- [ ] Hiding the coupling explanation never changes the price the player pays.
+- [ ] The same seed produces the same reference moves and the same adjusted quotes.
+
+## Core dependencies (out of scope)
+
+- The reference-price series and the evening close that the coupling reads.
+- The per-input beta table and the calibrated reference baseline.
+- Whether an energy index exists; if not, the energy leg is out of scope and the UI must say so.
+- The live input quote path that applies the adjustment to the supplier price.

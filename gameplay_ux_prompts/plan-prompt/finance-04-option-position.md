@@ -1,0 +1,112 @@
+# Option position - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/finance-04-option-position.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You buy the right - not the obligation - to sell or buy a crop at a locked price, pay a small premium now, and then make one satisfying decision before the deadline: exercise if it pays, or walk away if it doesn't. You should feel like a sharp marketer, not someone decoding a spreadsheet.
+
+## Goals
+
+- Make the option legible: what it is, what you paid, what it protects and the one date that matters.
+- Let a student compare `Exercise` against `Let it expire` with honest numbers before choosing.
+- Show that waiting has a cost and that a missed decision has a consequence, without ambushing the player.
+- Connect the option to the rest of the farm: cash needed to exercise, collateral that may be pledged, standing with the buyer and the final NAV line.
+- Teach that premium is spent whether or not the option pays off, and that exercise is a market decision, never a free price.
+
+## Where it appears
+
+- **Guided Farm:** a `Money desk` card with a `Market positions` section. An option is a row with a crop icon, direction, size, strike, expiry countdown and a status pill. Selecting it opens an `Option` detail sheet and a `Decide` action. Expiry, margin and settlement events land in the `Inbox` and on the `Deadline wall`.
+- **Manual:** `More tools` -> `Markets` / `Finance` -> option actions. The schema form uses an entity picker for open positions, a quantity field with a contract-size helper, and read-only term fields. History rows show premium, mark and settlement.
+- **AI cockpit:** a read-only `Option book` panel under recent decisions, plus a per-position timeline (opened -> marked -> decision -> settled) so a model's reasoning and calls can be watched without letting it change terms.
+
+## Core loop
+
+1. The player notices an option row with `Expires in 3 days` and a small value bar.
+2. They open it and read a plain summary: "You paid $420 for the right to sell 1,000 bu of corn at $4.80. Today's market is $4.55."
+3. They open `Decide` and see two side-by-side previews: `Exercise now` (cash in, grain out, net after premium) and `Let it expire` (premium lost, no further cost).
+4. They confirm one choice after a short, specific confirmation.
+5. The card closes with a receipt, the journal records the outcome, and the next deadline or opportunity is shown.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Open an option | Money desk > Market positions > `Protect a price` | Crop, direction, contract size, expiry window | Shows premium quote and cash needed; confirms and records the position |
+| View terms | Option row | None | Read-only sheet: strike, expiry, premium paid, break-even, current value |
+| Decide | Option detail > `Decide` | `Exercise` or `Let expire` | Preview, confirm, then exactly one settlement |
+| Exercise | Decide sheet | Quantity (default full), confirm | Delivers or receives the underlying at strike and posts cash |
+| Let expire | Decide sheet | Confirm | Position closes; premium is shown as spent |
+| Set a reminder | Bell icon on the row | Days before expiry | Adds an Inbox reminder and a Deadline wall item |
+| Filter or sort | Market positions header | Status, crop, expiry | Narrows the list without changing state |
+
+## Screens and panels
+
+- **Option row:** crop icon, `Put` or `Call` pill, size, strike, `expires in N days` countdown, premium paid, current value, status (`open`, `expiring`, `exercised`, `expired`, `settled`).
+- **Option detail sheet:** a one-sentence explanation, `What you paid`, `What it protects`, `What happens next`, glossary tooltips for strike, premium and break-even, and the source of each market number ("market price, not your guess").
+- **Decide sheet:** two large cards, `Exercise now` and `Let it expire`, each with a plain-language outcome and a net number. A scenario strip shows `If the market rises`, `stays flat`, `falls` so the choice is honest. `Exercise` is disabled with a reason when cash is short.
+- **Deadline wall item:** `Option expires - 3 days`, amount at stake, and an `Open option` link.
+- **Inbox receipt:** "Option expired. Premium $420 was not recovered." or "Option exercised. 1,000 bu sold at $4.80; $4,800 received; premium paid $420; net $4,380."
+- **Records > Options:** a table of all positions with filters, totals and a `Why this number?` drawer per row.
+- **Empty state:** "You have no options. An option is a way to lock a price without being forced to trade. See how it works."
+
+## Feedback and consequences
+
+- **Before commitment:** premium cost, cash required to exercise, current mark, break-even and a three-scenario preview. Never a bare `Confirm`.
+- **On opening:** cash decreases once, the position appears, and the journal line names the premium and expiry.
+- **Each phase or night:** a small time-decay chip on the row. Near expiry the row moves to an `Expiring` group and the Inbox gets one reminder, not a stream of duplicates.
+- **On exercise:** one balanced settlement, the underlying moves, and the receipt shows gross, premium already paid and net.
+- **On expiry:** the premium is shown as spent, not as a surprise, with a short lesson line about what would have happened at a better price.
+- **Standing:** a low-reputation counterparty is shown as a wider premium with a `Standing` tooltip; the player never types a rate.
+- **Covenant or lien:** if collateral is pledged or a covenant is near its test, the decide sheet shows a warning and a lender-status link before the player commits.
+
+## Progression and unlocks
+
+- Appears after the first harvest sale or the `Finance 101` objective, as one simple put on a crop the player already grows.
+- First tutorial: open, read, decide. Second: compare two expiries. Third: see standing and collateral effects.
+- Later unlocks allow multiple contracts, a position ladder and a `Hedge planner` suggestion that proposes but never executes a position.
+- Mastery badge: "Decided an option before expiry in three seasons" or "Exercised only when the net was positive".
+
+## Failure and recovery
+
+- `Cash needed to exercise is $X; you have $Y.` The next actions are `Let it expire`, `Sell grain` or `Deposit margin`, each a button.
+- `This option already settled on day N.` The row is read-only and links to the receipt; no second settlement is possible.
+- `You missed the expiry reminder.` The position shows its automatic outcome and the premium is not hidden. The Inbox explains what happened and how to set a reminder next time.
+- `Your collateral is pledged.` The exercise or sale path is blocked with a reason and a link to `Lender desk > Release lien`.
+- `Covenant review is on day 306.` A preview shows the test, the current value and the margin.
+- A rejected attempt leaves the position and cash untouched, and the error is plain-language with one next step.
+
+## Workers and automation
+
+- The `market advisor` role can surface a suggestion card: "Corn is above your strike; exercising now beats letting it expire by $X." It is advisory and always requires the player's confirm.
+- A `broker` or `record keeper` duty can add reminders and receipts to the Inbox; it cannot trade.
+- The AI cockpit shows the model's option calls, the terms it read and the settlement it produced, with a `human approval` badge for anything the player must confirm.
+
+## Accessibility and comfort
+
+- Full keyboard path: row -> detail -> decide -> confirm; focus is trapped in the dialog and returns to the row.
+- Status is never colour-only: text labels and icons accompany every pill.
+- The value bar has an accessible text alternative ("current value $120 of $420 premium").
+- Numbers use thousands separators, currency symbols and units; the glossary explains every term in one sentence.
+- Motion is a gentle rise and fade and respects `prefers-reduced-motion`.
+- The deadline is phase-based, not a real-time timer, so a student can pause and think.
+
+## Acceptance criteria
+
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A student can explain premium, strike, break-even and expiry after one option.
+- [ ] The exercise decision shows cash needed, net after premium and what happens if the player does nothing.
+- [ ] A missed deadline produces a clear receipt, never a silent loss or a crash.
+- [ ] A pledged-asset or covenant block names the reason and the release path.
+- [ ] The option's terms and market value are always the game's numbers; the player cannot type a price.
+- [ ] The AI cockpit can replay the model's option decision without changing the farm.
+
+## Core dependencies (out of scope)
+
+- The premium curve, exercise rule and settlement amounts are engine-owned; the frontend can only present and preview them.
+- A read-only quote or mark view with intrinsic value and break-even is needed so the decide sheet is not client-side arithmetic.
+- Nightly expiry and settlement notices must reach the Inbox and Deadline wall.
+- Margin, standing and lien gates must be exposed as structured reasons with an enabling tool.
+- If the engine cannot preview exercise without mutating state, a dry-run preview endpoint is a dependency.

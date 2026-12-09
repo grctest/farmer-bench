@@ -1,0 +1,102 @@
+# Phosphate and potash fertilizer - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The soil test says your ground is running out of phosphorus and potash. You can build the bank back up this fall or just replace what the crop took - and next harvest tells you which choice was right. When the field borders the creek, a storm right after spreading teaches you why buffer strips exist.
+
+## Goals
+
+- Let the player buy and apply P and K as real, priced inputs with inventory.
+- Show the soil bank and the crop's removal side by side, so build-up vs maintenance is a visible choice.
+- Make runoff a real risk: near water or before heavy rain, applied P and K can leave the field and the money leaves with them.
+- Tie soil sufficiency to yield and to the harvest report.
+- Keep best and worst use observable, never hidden.
+
+## Where it appears
+
+- **Guided Farm:** `Soil bank` card in the field drawer with P and K bars; `Spread P/K before planting` suggestion; `Runoff watch` alert on fields near a watercourse; harvest `Nutrient removal` line.
+- **Manual:** `More tools` -> `Nutrients` -> `Apply fertilizer`; product picker showing P2O5 / K2O content; field soil panel.
+- **AI cockpit:** a nutrient timeline with product, rate, runoff risk, cost and the model's reason.
+
+## Core loop
+
+1. **Notice** - the soil test card says `P low - 9 kg/ha; K medium - 120 kg/ha`.
+2. **Read** - the bank card shows sufficiency bands, last season's removal and the price per kg.
+3. **Plan** - the player chooses a build-up rate or the maintenance rate and reads the runoff risk from slope, buffer distance and the forecast.
+4. **Confirm** - the review shows cost, the bank after spreading, and the runoff risk band.
+5. **See** - the bank rises on the soil card, and the harvest removal receipt shows what the crop took back out, ready for next year's decision.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy P/K | Shop > Inputs | Product, quantity | Debits cash once, adds inventory |
+| Apply P/K | Field -> Nutrients | Field, product, rate | Queues the application, consumes inventory |
+| Choose build-up rate | Application wizard | Rate | Shows the bank target and the cost per kg |
+| Choose maintenance rate | Application wizard | Rate | Prefills last year's crop removal |
+| View runoff risk | Wizard preview | Slope, buffer, forecast | Predicts how much may leave the field |
+| View removal receipt | Harvest report | Season | Shows P/K removed by the crop |
+| Open soil test | Field -> Soil | - | Full soil panel with P, K, pH, N, organic matter |
+
+## Screens and panels
+
+- **Soil bank card:** two horizontal bars for P and K with the current value, the sufficiency band and a word (`low`, `target`, `high`), plus `Last removal: -18 kg P, -24 kg K`.
+- **Runoff risk panel:** a small field-to-water diagram with buffer distance, slope, the next rain, and a risk band. When risk is high the `Apply` button stays available but the warning is unmissable and the expected loss is shown.
+- **Application wizard:** Field -> Product and rate -> Review. The rate input prefills with maintenance or build-up; the review shows the bank before and after.
+- **Inventory card:** P2O5 and K2O on hand, average price and expiry.
+- **History:** applications by field and season with the bank trend.
+- **Empty state:** `No phosphate in the shed` with a `Buy` shortcut.
+
+## Feedback and consequences
+
+- **Before commitment:** cost, bank after application, runoff risk band and expected loss in high risk, and the crop removal estimate.
+- **On application:** inventory down, cash down once, a journal line and a plan-queue card.
+- **After spreading:** the bank rises by the applied amount; the field delta card shows it.
+- **At harvest:** the removal receipt closes the loop and offers `Use last removal` for next season's rate.
+- **Warnings:** `Heavy rain within 48h - up to 30% may run off`, `This field is within 10 m of the creek - buffer recommended`, `Rate above the crop's one-season need - the surplus stays banked`.
+
+## Progression and unlocks
+
+- Unlocks with the first soil test or the `Feed the soil` objective.
+- Tutorial 1: read the bank card. Tutorial 2: apply a maintenance rate. Tutorial 3: compare removal with the bank after harvest.
+- Later layers: variable rate by zone, a two-year build-up plan, and a `Bank keeper` badge for reaching target P and K without runoff.
+
+## Failure and recovery
+
+- `No phosphate in inventory.` Offers `Buy` and keeps the form filled.
+- `This field is frozen - spreading is not possible today.` Offers the next window.
+- `The application would wash into the creek.` Shows the buffer gap and suggests a dry window or a different field; it does not silently apply.
+- `That product does not contain K2O.` Suggests the correct product.
+- A rejected application consumes nothing and changes no soil.
+
+## Workers and automation
+
+- Spreading runs as a work order with a machine and crew; the plan queue shows hours and fuel.
+- The player can save a `maintenance` template that prefills last season's removal.
+- Automation may suggest the best window, but spreading stays a confirmed action.
+- The AI cockpit shows the model's product, rate and window choice with the runoff risk it read.
+
+## Accessibility and comfort
+
+- P and K are written as `P2O5` and `K2O` with a plain-language gloss on first use.
+- Rates follow the unit setting (kg/ha or lb/ac) and always show the unit.
+- Risk bands carry words as well as colour; the field-to-water diagram has a text summary.
+- The wizard is keyboard-complete; focus returns to the field card on close.
+- Reduced motion keeps the bank bars instant.
+
+## Acceptance criteria
+
+- [ ] A student can explain the difference between build-up and maintenance after one application.
+- [ ] Runoff risk and its expected cost are visible before spreading, especially near water.
+- [ ] The harvest removal receipt can be reused as next season's rate.
+- [ ] Soil P and K visibly rise and the crop responds in the season report.
+- [ ] Cash and inventory move exactly once per action.
+- [ ] Rejections are specific, non-destructive and leave a next step.
+
+## Core dependencies (out of scope)
+
+- The soil bank, uptake and removal maths, runoff thresholds, yield response and expiry rules are engine-owned.
+- Whether a watercourse buffer is a hard block or a priced risk is an engine rule; the UI must show whichever is true.
+- Per-bushel removal ratios come from the catalog.

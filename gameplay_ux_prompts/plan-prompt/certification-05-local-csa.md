@@ -1,0 +1,100 @@
+# Local CSA certification - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/certification-05-local-csa.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+"I sell close to home, and the people who buy from me know how I farm." The player feels a community-scale identity: a CSA badge, a 12% premium at the buyers who require certification, and a direct link between their records and their local market access.
+
+## Goals
+
+- Present local CSA as a 12% premium that applies only at outlets that require certification; make that restriction the central lesson rather than a footnote.
+- Make the buyer directory the heart of the feature: each outlet shows whether it requires certification, which one, and what premium it pays.
+- Let the player enrol, keep records, pass audit and see the premium on eligible sales only.
+- Prevent the classic misunderstanding: "I have the badge, so every buyer pays more."
+- Keep status, records, audit, suspension and eligibility visible and recoverable.
+
+## Where it appears
+
+- **Guided Farm:** a "Sell local" card when the player first opens the market; a buyer-match step that explains the certification-requiring outlets; a records reminder.
+- **Manual:** Records → Certifications → Local CSA row; Market → Buyers directory with requirement badges; More Tools index for certification and record tools; the sale screen.
+- **AI cockpit:** the model's buyer choices, premium claims and records in the run timeline.
+
+## Core loop
+
+1. The player opens the market and sees that some buyers require certification and pay a local premium.
+2. They open the local CSA card, review the 12% premium, fee, records and audit, and apply.
+3. They keep records with evidence through the season.
+4. At sale time they see, for each buyer, whether the premium applies and why.
+5. They choose an eligible buyer or deliberately choose a non-eligible one and see the difference in the price preview.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| View local CSA status | Records → Certifications | None | Status, 12% premium, fee, records, audit |
+| Apply | Card → "Apply" | Acres, confirmation | Fee charged; dated status |
+| Log record | Card or reminder | Field, kind, day, evidence | Record counted |
+| Browse buyers | Market → Buyers | Filter: requires certification | Outlet list with requirement badges |
+| Preview sale | Sale screen | Crop, quantity, buyer | Base price plus premium only if eligible |
+| View audit | Card → Audit | None | Window, chance, result, suspension |
+
+## Screens and panels
+
+- **Buyer directory:** outlet rows with buyer name, channel type, crops accepted, a "Requires certification" badge with the certification name, and the premium it pays. A filter for "Pays local CSA premium".
+- **Local CSA card:** badge, 12% premium, fee, records complete, audit risk, status and next action.
+- **Application dialog:** acres, fee preview, records required, audit chance, and a sentence that the premium is outlet-restricted.
+- **Sale preview:** base price, local CSA premium line only when the outlet requires it, and an explanatory line when it does not ("This buyer does not require certification, so the premium does not apply").
+- **Records drawer:** records by kind and date with evidence and completeness.
+- **Audit panel:** window, chance, result, suspension and recovery.
+
+## Feedback and consequences
+
+- **Before commitment:** fee total, the restricted-premium explanation and the record/audit obligations.
+- **After commitment:** ledger line, dated status, journal entry and a buyer list sorted by eligibility.
+- A sale to a non-requiring buyer clearly shows the missed premium, so the player learns rather than feeling cheated.
+- If the system cannot determine which certification an outlet requires, the buyer is shown as "not eligible" with a neutral explanation, never an optimistic premium.
+- Missing records block the premium with the exact record needed.
+- Audit and suspension stay visible until resolved.
+
+## Progression and unlocks
+
+- Appears when the player first sells to a local buyer. Early game teaches the buyer badges; later the player can plan production around the outlets that pay the premium.
+- It links to the pollinator-friendly and organic journeys as a "local and sustainable" identity path without merging the certifications.
+
+## Failure and recovery
+
+- **Not eligible:** missing requirement and next action.
+- **Missing record:** blocked premium with a pre-filled record form.
+- **Ineligible outlet:** the premium line is absent and the reason is shown.
+- **Audit failure/suspension:** persistent banner, reason, recovery steps and next audit.
+- **Duplicate application/payment:** link to existing status; no second charge.
+
+## Workers and automation
+
+- Records can be batched through the plan queue; the sale screen can stage multiple sales with per-buyer premium previews.
+- Crew duties do not make certification decisions.
+- The AI cockpit shows each premium claim beside the buyer's requirement so a viewer can judge it.
+
+## Accessibility and comfort
+
+- Buyer eligibility is text plus badge, never colour alone; the directory is a keyboard-navigable table.
+- Premiums are shown as separate lines with units and tabular figures.
+- Filters have clear labels and results counts.
+- Audit deadlines appear in the event rail and can be revisited.
+- Reduced motion removes card transitions.
+
+## Acceptance criteria
+
+- [ ] A student can identify which buyers require certification and pay the local CSA premium.
+- [ ] The 12% premium appears only on eligible sales, with a reason when it does not.
+- [ ] The fee and obligations are shown before applying.
+- [ ] Records with evidence gate the premium and explain what is missing.
+- [ ] Audit and suspension are persistent and recoverable.
+- [ ] An unknown outlet requirement is treated as not eligible, never optimistically.
+- [ ] Duplicate applications never charge twice.
+
+## Core dependencies (out of scope)
+
+- Outlet requirement resolution and premium settlement are core/catalog-owned; the UI must display the actual outcome, including when an outlet's requirement cannot be resolved.
+- Audit draws and transition accounting are engine-owned.

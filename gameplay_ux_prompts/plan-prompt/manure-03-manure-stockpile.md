@@ -1,0 +1,103 @@
+# Manure stockpile - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/manure-03-manure-stockpile.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You start with a pile. It is the cheapest way to store manure, and it shows: no walls, no lid, just a heap that the weather works on while you haul it out to the fields. You learn the rhythm of a small farm - pile it, cover what you can, spread before the winter, and keep the pile from becoming a problem instead of an asset.
+
+## Goals
+
+- Make the stockpile the friendly starter storage: cheapest per kg, smallest overflow fine, and the most weather-exposed.
+- Show the trade-off honestly: low cost and low capacity versus exposure and the field-spread rules.
+- Teach hauling and land return with setbacks and the winter ban.
+- Keep mass honest: what the herd adds, what the pile holds, what the field receives.
+- Make compliance light but real - the stockpile still counts toward the MMP and the storage cap.
+- Give the player a reason to upgrade to a pit or lagoon later.
+
+## Where it appears
+
+- **Guided Farm:** a Stockpile card in the Manure hub with a fill gauge and a weather exposure note; a spread suggestion; an inbox card before a storm or a full pile.
+- **Manual:** More Tools index > Manure (manage storage, haul, compost, spread); Records directory > Barn and Compliance.
+- **AI cockpit:** the model's haul and spread calls with the mass balance.
+
+## Core loop
+
+1. **Notice** the pile filling and the weather turning.
+2. **Choose** to haul, compost or spread.
+3. **Confirm** the field, rate, setbacks and winter status.
+4. **See** the pile shrink and the field nutrient card update.
+5. **Check** the compliance card for fees and deadlines.
+6. **Repeat**, and decide when to upgrade storage.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Register stockpile | Manure hub > Storage | Site | Pile record with capacity and condition |
+| View status | Stockpile card | - | kg stored, % full, overflow fine |
+| Haul manure | Stockpile card > Haul | Field or windrow | Mass moved; cost posted |
+| Spread manure | Stockpile card > Spread | Field, rate | Gates checked; soil nutrients credited |
+| Build / turn compost | Manure hub > Compost | Mass | Windrow progressed |
+| Apply finished compost | Compost card > Apply | Field | Nutrients credited to soil |
+| File MMP / pay fee | Compliance card | Form | Deadline cleared or penalty shown |
+
+## Screens and panels
+
+- **Stockpile card:** a fill gauge with capacity, percent full, the smallest overflow fine, condition, and a weather exposure chip ("rain forecast - runoff risk").
+- **Upgrade comparison:** the stockpile next to a pit and a lagoon - cost per kg, capacity, overflow fine, footprint and exposure - so upgrading is an informed choice.
+- **Spread dialog:** field picker, setback pass-fail, winter status, rate cap and nutrient preview.
+- **Compliance card:** animal units, MMP required or exempt, fee due and next deadline.
+- **Empty state:** "No storage yet. A stockpile is the cheapest start if you can spread often."
+
+## Feedback and consequences
+
+- **Before:** mass available, hauling cost, field nutrient credit, gate results.
+- **After:** "8,000 kg hauled to the River Bottom; 2,400 kg N credited."
+- **Warnings:** pile above 80%, storm runoff risk, winter spreading closed, setback breach, MMP overdue.
+- **Upgrade nudge:** after a second overflow or a winter with no spreading, the game offers the pit comparison.
+
+## Progression and unlocks
+
+- The first storage the player can afford, available with the first livestock.
+- Tutorial chain: pile -> haul -> spread -> file.
+- Later: upgrade to a pit or lagoon, run compost, and automate hauling.
+
+## Failure and recovery
+
+- "The stockpile overflowed - 1,200 kg ran off and an $80 fine posted." -> "Haul now" and "View the runoff note".
+- "This field is 25 m from the well; the minimum is 30 m." -> "Choose another field".
+- "Winter spreading is closed; the pile must hold until spring." -> "Compost or build a pit".
+- "The MMP fee is unpaid; a late penalty applies." -> "Pay now".
+- Refusals are specific and leave both the pile and the field unchanged.
+
+## Workers and automation
+
+- Hauling and spreading are work orders with a driver and spreader; the crew panel shows them.
+- If the player owns a loader, loading appears as its own short task.
+- AI mode: the cockpit shows the model's timing and field choice - useful for comparing with a student's own.
+
+## Accessibility and comfort
+
+- The gauge has a numeric percent and a word.
+- Weather exposure is text plus icon.
+- Setbacks are a labelled list, not only a map.
+- kg and tonnes are labelled, with conversions on hover.
+- Reduced motion stops the pile animation.
+
+## Acceptance criteria
+
+- [ ] A student can register a stockpile, haul, spread and file without reading JSON or a tool name.
+- [ ] The pile shows capacity, fill and overflow fine before a spill.
+- [ ] The stockpile-versus-pit-versus-lagoon comparison is understandable.
+- [ ] Setbacks and the winter gate are shown before spreading.
+- [ ] Mass leaving the pile arrives at the field or compost.
+- [ ] A refused spread changes nothing.
+- [ ] Weather exposure is visible and explained.
+
+## Core dependencies (out of scope)
+
+- Capacity, per-kg cost, overflow fine and inflow are engine constants.
+- Setback, winter-spread and nutrient rules are engine; the UI displays them.
+- MMP fee and penalty rules are server-side compliance.
+- Storm runoff is a weather-driven engine effect; the UI can warn but not compute it.

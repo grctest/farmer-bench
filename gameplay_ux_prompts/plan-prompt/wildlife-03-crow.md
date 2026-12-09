@@ -1,0 +1,106 @@
+# Crow pressure - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/wildlife-03-crow.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You just planted, and the crows know it. You want to catch the first black shapes on the field, decide whether a scare is worth it, and see the stand survive because you acted in the right week - not because a number moved quietly in a log.
+
+## Goals
+
+- Make crow pressure visible in its real window: fresh seed and seedlings are the vulnerable stage.
+- Show the season honestly, including any disagreement between the active window and the peak day, rather than hiding one.
+- Put damage on the stand: a reduced plant count or lower lot quality, not a scouting note.
+- Keep control economic: threshold first, purchase second, habituation later.
+- Bound and expire observations so the player acts on fresh information.
+
+## Where it appears
+
+- **Guided Farm:** `Wildlife` chip with a crow silhouette after planting, a Crow detail card, suggestion cards ("Crows are working the new corn - protect the stand"), journal and inbox.
+- **Manual:** `More Tools` -> `Crops` / `Wildlife`; field detail species list and controls.
+- **AI cockpit:** a `Wildlife` job view with the observation, threshold, control and stand outcome.
+
+## Core loop
+
+1. **Notice** the crows after planting: the field chip appears and the stand status shows early loss.
+2. **Scout** to get a fresh count and the vulnerable stage note.
+3. **Check** the threshold card and the control list.
+4. **Install** a scare if it pays; the field shows the device and the stand stops thinning as fast.
+5. **Replace** the control when it becomes habituated, or accept the loss.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Scout field | Crow card | Field | Fresh observation (30-day expiry) |
+| Install control | Crow card | Field, control | Charges cost, adds a control (max 4) |
+| View economy | Crow card | Field | Threshold, pressure and control cost |
+| Remove control | Control list | Control | Ends the effect |
+| View damage | Field detail | Field | Estimated stand or quality loss |
+| View season | Crow card | Species | Active window and peak marker |
+
+## Screens and panels
+
+- **Crow card:** silhouette, pressure meter, threshold marker, season wheel with both the active band and the peak marker; a note is shown when they do not overlap ("The profile's peak day falls outside its active window - this is shown as-is").
+- **Vulnerable stage banner:** `Seedlings - crows can pull the stand`, with the days of risk left.
+- **Observation line:** `Scouted day 61 - pressure 0.44`, age chip, `Scout again`.
+- **Threshold card:** break-even in words and ¢.
+- **Control list:** type, cost, efficacy, days left, habituation, `Remove`.
+- **Damage card:** ¢ and share of crop value with the 40% cap.
+- **Empty state:** "No crows recorded. Scout after planting to start a log."
+
+## Feedback and consequences
+
+- **Before install:** cost, efficacy, duration and break-even verdict.
+- **After install:** journal line, control visible on the field, stand loss slows from the next day.
+- **Season mismatch:** if the peak and active window disagree, the wheel shows both and the summary explains it plainly.
+- **Warnings:** seedlings at risk, pressure rising, stale observation, cap reached, control habituated.
+- **Never hide:** the stand loss or the cap.
+
+## Progression and unlocks
+
+- **New player:** crows arrive after the first corn planting; guided scouting.
+- **Mid game:** control rotation against habituation.
+- **Later:** multiple fields, guardian animals, and mastery badges ("Saved a stand from crows", "Never bought below break-even").
+
+## Failure and recovery
+
+- `Out-of-season sighting.` -> `Record anyway` or `Scout again`.
+- `Observation is stale - 33 days old.` -> `Scout again`.
+- `Four controls already on this field.` -> `Remove one`.
+- `Not enough cash.` -> shows the gap.
+- `Control habituated - birds ignore it.` -> `Replace it`.
+- `Already installed.` -> `View it`.
+- Refusals cost nothing and stay in the journal.
+
+## Workers and automation
+
+- Installing a scare device is a small work order; the crew panel shows it.
+- A guardian dog appears as a living control with condition and morale.
+- AI mode: the cockpit shows whether the model scouted before buying and how it handled the season data.
+
+## Accessibility and comfort
+
+- Keyboard path from field card -> crow card -> action -> confirm.
+- Season and pressure use text plus icons.
+- The wheel has a text summary and the mismatch note is included there.
+- Units on amounts; tabular figures.
+- Reduced motion: static wheel.
+
+## Acceptance criteria
+
+- [ ] A student can scout and protect a stand without reading JSON or a tool name.
+- [ ] The vulnerable crop stage and the crow season are visible.
+- [ ] A peak/active-window mismatch is shown, not hidden.
+- [ ] Damage is a stand or lot effect, not only a note.
+- [ ] Controls show cost, efficacy, duration and habituation.
+- [ ] Below-threshold purchases are discouraged.
+- [ ] The cap and stale observations are enforced with reasons.
+- [ ] The result appears in the journal/inbox and a refusal changes nothing.
+
+## Core dependencies (out of scope)
+
+- Seasonal pressure curves, damage per animal-day, cap and threshold are engine calibration.
+- Control values, habituation and duration are engine and catalog data.
+- The active-days window and peak day are profile values; the UI displays both.
+- Stand-loss and lot-quality settlement are engine rules.

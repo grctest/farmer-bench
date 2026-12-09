@@ -1,0 +1,110 @@
+# Fence - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/infra-05-fence.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The fence is the line between your animals and the wide world. You want to ride the boundary, spot the sagging stretch, fix it before the herd finds the gap, and feel the difference when pasture rotation is safe again. It is stewardship with a visible stake: containment, predation and theft all hang on this humble asset.
+
+## Goals
+
+- Make fence condition and the 140-day inspection rhythm visible, with a clear failed state.
+- Connect a failed fence to real consequences: pasture assignment refused, animals exposed, theft loss up.
+- Make repair a work order with crew, materials and time, and show containment restored.
+- Let a student weigh the cost of fencing against the cost of a breakout or a theft.
+- Keep NAV and storm damage consistent with the rest of the infrastructure system.
+
+## Where it appears
+
+- **Guided Farm:** `Buildings & works` card, `Livestock and security` group. Fence rows show condition and due day. A failed fence pins a banner: `Pasture 2 cannot be assigned - north fence failed`. The `Deadline wall` carries the inspection.
+- **Manual:** `More tools` -> `Infrastructure`; inspect/repair/construct; a service panel listing pastures and animal groups.
+- **AI cockpit:** a `Boundary watchlist` with fence condition, due day, exposure and the model's calls.
+
+## Core loop
+
+1. The player tries to move a herd to pasture and sees `Assignment refused - fence F-3 failed`.
+2. They open the fence card and see condition, due day and the pastures served.
+3. They inspect, get the result, and choose `Repair`.
+4. The preview shows crew, machine or materials, days, cost, and `Restores: Pasture 2, Herd 4`.
+5. They confirm; the job completes, the pasture assignment succeeds, and the theft exposure chip improves.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Inspect fence | Asset card | Asset, crew | Reveals condition and risk |
+| Repair fence | Card or banner | Work order, crew, materials | Restores containment after the job |
+| Construct improve | Asset card | Job type, crew | Adds condition in steps |
+| View protected pastures | Asset card | None | Lists pastures and herds served |
+| Assign pasture | Pasture screen | Herd, pasture | Re-checks fence and succeeds or refuses with reason |
+| Schedule patrol | Asset card | Day, worker | Queues an inspection or patrol |
+| Protect from flood | Storm warning | Asset id | Records protection |
+
+## Screens and panels
+
+- **Fence card:** id, condition bar, due day, overdue chip, `Serves: Pasture 2, Herd 4`, last inspected, and a theft-exposure chip.
+- **Pasture assignment sheet:** pasture, herd, capacity, fence status and a `Fix fence` link when refused.
+- **Repair sheet:** crew, materials, days, cost, condition after, and the pastures reopened.
+- **Breakout receipt:** if animals get out, what happened, the cost and the recovery path.
+- **Theft receipt:** loss amount, deterrence breakdown with the fence's contribution, and NAV effect.
+- **Records > Infrastructure:** all boundary assets.
+- **Empty state:** "No fences yet. Fences keep animals in and predators and thieves out."
+
+## Feedback and consequences
+
+- **Before repair:** pastures and herds restored, cost, days and the risk of waiting.
+- **On failure:** banner, Inbox notice and a pasture refusal that names the fence.
+- **On storm:** damage receipt with the cap.
+- **On repair:** containment restored, pasture assignable, theft exposure improves, one cost line.
+- **Warnings:** animals near the failed fence, storm, overdue, low condition.
+- **No invisible loss:** a theft line names the fence factor that raised it.
+
+## Progression and unlocks
+
+- Unlocks with the first livestock or boundary tutorial.
+- Later: multiple pastures, electric fencing, guardian animals, and a `Rotation readiness` objective.
+- Mastery badge: "No breakouts for a season" and "Repaired a fence before rotating".
+
+## Failure and recovery
+
+- `Pasture assignment refused - fence failed.` Offers repair or another pasture.
+- `Animals are out.` Recovery steps: repair, round up, assign, check predation.
+- `Insufficient cash.` Gap and alternatives.
+- `Overdue inspection.` Risk explanation.
+- `Pledged asset.` Lien and release path.
+- A rejected assignment leaves the herd where it was.
+
+## Workers and automation
+
+- Crew and materials appear in the work order; a `ranch hand` can patrol.
+- Automation can flag a due inspection and a storm; repair needs confirmation.
+- A `herd manager` suggestion can warn about overstocking next to a weak fence.
+- The AI cockpit shows the model's decisions and the containment result.
+
+## Accessibility and comfort
+
+- Condition is a number and word, not only colour.
+- The refusal banner is keyboard reachable and announced.
+- Pasture lists have text alternatives.
+- Amounts and days use units and separators.
+- Reduced motion keeps the state update.
+
+## Acceptance criteria
+
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A student can explain how a failed fence affects animals and theft risk.
+- [ ] A pasture refusal names the fence and offers a fix.
+- [ ] Repair visibly restores containment and improves exposure.
+- [ ] The 140-day inspection clock and condition are visible.
+- [ ] NAV reflects condition once and recovers on repair.
+- [ ] A rejected action changes nothing.
+
+## Core dependencies (out of scope)
+
+- Pasture-assignment refusal and theft uplift from fence condition are engine-owned.
+- The asset list must be visible in the observation projection.
+- Breakout and predation outcomes need engine state and a recovery path.
+- Storm damage and NAV pricing come from one authority.
+- The 140-day clock and inspection risk are engine rules.

@@ -1,0 +1,109 @@
+# Dad's place 240 - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/land-06-dads-place-240.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The biggest spread on the market is in front of you: 240 acres of B+ ground at $7,900 an acre. It would stretch you - a down payment, a mortgage, a season that has to pay - but it would be yours. This is the moment the farm stops being a side project and becomes a place with your name on it.
+
+## Goals
+
+- Make the largest purchase in the game understandable at a glance: $1,896,000 total, 2% closing costs, down payment, loan and monthly payment.
+- Teach own versus lease: owned land adds market value to NAV; leased land books only contracted rent.
+- Show why B+ soil earns a premium and which improvements are worth the money.
+- Let the player run the deal before committing - and walk away without shame.
+- Make the auction a real contest with a reserve, neighbour bidders and a personal maximum.
+- Keep failure honest: not enough cash, loan limits, an active lien, a missed payment.
+
+## Where it appears
+
+- **Guided Farm:** a large parcel card on the farm map labelled "Dad's place"; a deal sheet; an auction sheet; a Holdings card; a year-end portfolio review.
+- **Manual:** More Tools index > Land (offer, bid, close, mortgage, improve, lease, sell); Records directory > Parcels; entity pickers for parcel and lender.
+- **AI cockpit:** the model's bid, financing and improvement decisions with the resulting cash, debt and NAV.
+
+## Core loop
+
+1. **Notice** the listing and its price tag - it dwarfs everything else on the board.
+2. **Run** the deal preview and the rent-versus-own comparison.
+3. **Arrange** cash or a mortgage and set a maximum bid you can live with.
+4. **Bid** or negotiate; confirm the final number.
+5. **Close:** cash, mortgage and NAV post once.
+6. **Improve and crop** - or lease it out - and review the portfolio at year end.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| View listing | Map parcel card | - | Acres, soil class, price, total, financing options |
+| Run deal preview | Listing > Deal sheet | Down payment, term | Cash after, monthly payment, NAV after |
+| Compare rent vs own | Deal sheet tab | Term | Five-year table of rent, equity and flexibility |
+| Apply for mortgage | Deal sheet > Finance | Down payment | Approval with limit and rate |
+| Make an offer | Listing > Offer | Price, terms | Seller response |
+| Bid at auction | Auction sheet | Max bid | Competing bids against a reserve |
+| Set max bid | Auction sheet | Amount | Hard ceiling for auto-bids |
+| Close purchase | Offer accepted | Cash or loan | Ownership; ledger and NAV post |
+| Install drainage | Parcel detail > Improvements | Acres, quote | Waterlogged days reduced |
+| Lime / amend | Parcel detail > Improvements | Rate | Soil quality and yield potential |
+| Lease it out | Parcel detail > Tenure | Term, rent | Fixed rent income |
+| Sell or refinance | Parcel detail > Tenure | Buyer or lender | Proceeds after lien; NAV changes |
+
+## Screens and panels
+
+- **Listing card:** "Dad's place - 240 ac - B+ soil - $7,900/ac - $1,896,000" with a "largest parcel on the market" ribbon.
+- **Deal sheet:** price, closing costs, a down-payment slider, loan term, rate, monthly payment, cash left, NAV after and break-even crop margin - all updating together.
+- **Rent vs own:** a five-year table with rent paid, equity built, land appreciation and flexibility, plus a plain text verdict written from the player's numbers.
+- **Auction sheet:** reserve, a polite rival-bid feed, your maximum, "You'd win at $X", and a "Walk away" button as prominent as "Bid".
+- **Holdings card:** equity, mortgage balance, soil quality, drainage status, a zones preview and the field history.
+- **Confirmation dialog:** the all-in cash figure in large type and the first payment date.
+
+## Feedback and consequences
+
+- **Before commitment:** all-in cash, monthly obligation, NAV delta, break-even yield and a cash-cushion warning if the purchase leaves less than one phase of payroll.
+- **After commitment:** ledger lines for down payment and closing costs, a scheduled mortgage, a NAV update and an inbox note: "Dad's place is yours."
+- **Warnings:** cash below cushion, bid over your maximum, payment due, lien recorded, insurance or tax due.
+- **Year-end:** equity and NAV on one card, with the rent you avoided as a separate, clearly labelled line.
+
+## Progression and unlocks
+
+- Appears when the player can plausibly reach it - through a first lease, a profitable season or a co-signer - and is framed as the graduate purchase.
+- Tutorial chain: run the deal -> talk to the lender -> set a max -> bid -> close.
+- Later: refinance, a second parcel, or a conservation stack on part of the acres.
+
+## Failure and recovery
+
+- "You are $120,000 short of the down payment." -> "View loan options" or "Lower your bid".
+- "Your bid was below the reserve; the auction closed without a sale." -> the listing returns next season.
+- "A lien is recorded on this parcel; it must be released before a sale."
+- "You missed a mortgage payment; a late fee posted and the lender sent a notice." -> "Pay now" with the amount.
+- A failed closing charges nothing and leaves the listing unchanged.
+
+## Workers and automation
+
+- Closing tasks appear in the plan queue: lender, realtor, inspector, tile crew.
+- The foreman can manage improvements once the parcel is owned; the crew panel shows the tile and lime jobs.
+- AI mode: the cockpit replays the bid, the financing choice and the improvement plan next to the actual cash and NAV.
+
+## Accessibility and comfort
+
+- The down-payment slider is keyboard-operable and paired with a numeric input.
+- Money, acres and rates use tabular figures with units.
+- The auction feed announces rival bids politely and never steals focus.
+- The rent-vs-own table has a text summary.
+- Reduced motion stops the auction ticker animation.
+- Focus returns to the listing card after any dialog closes.
+
+## Acceptance criteria
+
+- [ ] A student can compare, finance and buy Dad's place without reading JSON or a tool name.
+- [ ] Total price, closing costs, down payment and monthly payment are visible before any commitment.
+- [ ] The rent-versus-own comparison is understandable without doing math.
+- [ ] The auction shows the reserve and rival bids, and walking away is a first-class choice.
+- [ ] A purchase posts cash, mortgage and NAV once and appears in the journal.
+- [ ] A lien-blocked sale and an under-reserve bid each have a clear next step.
+- [ ] The parcel's soil, drainage, zones and history are inspectable from the same card.
+
+## Core dependencies (out of scope)
+
+- Mortgage terms, LTV limits, auction competitor bids, commodity cycles and rent multipliers are engine rules.
+- Soil-quality NAV adjustment and bounded capital gain are server-side scoring.
+- Neighbour bidders and parcel-level profit are engine behaviour; the UI reports them, it does not invent them.

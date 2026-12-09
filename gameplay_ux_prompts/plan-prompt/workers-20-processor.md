@@ -1,0 +1,101 @@
+# Processor counterparty - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-20-processor.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You send your animals and your milk to the processor, and you want to be their favourite supplier: clean welfare, consistent quality, no surprises. Your standing there is worth money, and the finished goods that come back are worth even more if you sell them before they spoil.
+
+## Goals
+
+- Make processor standing visible and earnable through welfare and quality.
+- Make a processing shipment a clear contract: intake, pickup day, receivable and finished goods.
+- Teach spoilage: finished goods have a clock, and holding them too long blocks the sale.
+- Make the welfare-to-price link explicit.
+- Keep the processor a counterparty with no invented person or home life.
+
+## Where it appears
+
+- **Guided Farm:** the Processor card in Neighbours or the Market screen, the Send to processing flow, the Finished goods shelf and spoilage alerts.
+- **Manual:** processor marketing and value-added tools in the tool browser.
+- **AI cockpit:** a processing job view with standing, shipment, pickup, receivable, finished goods and spoil risk.
+
+## Core loop
+
+1. **Notice.** An animal or milk lot says "Ready for processing", or the shelf says "Finished goods expire in 3 days".
+2. **Choose.** Open Send to processing and pick the lot and the processor.
+3. **Check.** The preview shows welfare/quality standing, expected payout, pickup day and finished goods.
+4. **Confirm.** The shipment is booked and the receivable is dated.
+5. **Sell.** When finished goods arrive, sell them before they spoil; the shelf warns as the clock runs down.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Send to processing | Lot or animal card → Process | lot, processor | Shipment booked with a dated receivable |
+| Check standing | Processor card | none | Welfare/quality standing band and history |
+| View finished goods | Finished goods shelf | none | Items with quantity, value and expiry |
+| Sell finished goods | Shelf → Sell | item, buyer | Settlement posted |
+| Dispose of spoiled goods | Shelf → Dispose | item | Write-off and disposal charge |
+| Negotiate | Processor card → Negotiate | counter | Rounds consumed and terms respond |
+
+## Screens and panels
+
+- **Processor card:** name, kind badge, standing band, welfare grade, next intake window.
+- **Send to processing dialog:** lot details, standing effect, expected payout, pickup date and the finished goods you will receive.
+- **Finished goods shelf:** cards with product, quantity, value, expiry countdown and a status (good, expiring, blocked).
+- **Receivable tracker:** dated payments with collected and pending states.
+- **Standing history:** a timeline with welfare events, deliveries and clawbacks.
+- **Empty state:** "Nothing ready for processing."
+
+## Feedback and consequences
+
+- **Before commitment:** the payout, the pickup date, the finished goods and their expected shelf life.
+- **Warnings:** "Welfare standing is strained; this payout will be lower." "Finished goods expire in 3 days; sale will be blocked after that."
+- **After commitment:** a journal line, a receivable dated on pickup day, and shelf items when they arrive.
+- A blocked sale names the spoilage state and offers dispose.
+
+## Progression and unlocks
+
+- **First animal product:** basic processing.
+- **After the first finished good:** the shelf and spoilage clock.
+- **After the first welfare event:** the standing panel.
+- **Later:** negotiation, higher-value products and multiple processors.
+
+## Failure and recovery
+
+- **Spoiled goods:** "These finished goods expired and can't be sold. Dispose of them to clear the shelf." Button: Dispose.
+- **Low standing:** "The processor is offering a lower price at this standing." Button: Improve welfare.
+- **Missed pickup:** the receivable date moves and the reason is shown.
+- **Clawback:** a line appears with the cause and the amount.
+- **Rejected lot:** the reason is specific and the lot stays in inventory.
+
+## Workers and automation
+
+- Processing shipments can use logistics capacity, but the processor relationship is separate from the driver.
+- No automation sends animals or milk without confirmation.
+- AI mode shows the shipment decision, standing effect and finished-goods outcome.
+
+## Accessibility and comfort
+
+- Expiry is shown as a date, a countdown and a status word.
+- Standing is number plus band.
+- Shelf cards reflow to a list on narrow screens.
+- Money and quantity formatting is consistent.
+- Reduced motion removes shelf animation.
+- Confirmation dialogs separate sell from dispose.
+
+## Acceptance criteria
+
+- [ ] A student can send a lot to processing and understand the payout and pickup date without reading JSON.
+- [ ] Finished goods show an expiry countdown and are blocked from sale when spoiled.
+- [ ] Processor standing changes with welfare and quality events and affects terms.
+- [ ] A receivable is dated and collected once.
+- [ ] A spoiled or rejected lot never becomes cash.
+- [ ] The processor is shown as a counterparty, not a persona.
+
+## Core dependencies (out of scope)
+
+- Payout pricing, welfare standing effects, spoilage timers, pickup scheduling and clawbacks are engine rules. The UX presents them.
+- The processor is a reputation key; a named staff identity would require catalog work.
+- No home life is simulated for the processor.

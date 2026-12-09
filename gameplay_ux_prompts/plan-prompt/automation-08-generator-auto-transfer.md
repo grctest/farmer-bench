@@ -1,0 +1,102 @@
+# Generator auto-transfer - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/automation-08-generator-auto-transfer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Be the farm that keeps running when the storm takes the grid: a standby generator and a transfer switch that catch the load, so the milker, the dryer and the barn lights never go dark.
+
+## Goals
+
+- Make resilience visible: grid status, generator capacity, fuel reserve, and which powered machines are riding on backup.
+- Teach the reserve: fuel burns each night the generator runs, and a two-night reserve is the warning line.
+- Make the outage a drill the player can practice: report the outage, watch the transfer, refuel, recover.
+- Distinguish the transfer switch from the plain generator infrastructure asset - the switch is what moves the load.
+- Keep the effect honest: the switch itself is notice-only; the payoff is the other machines that keep running.
+
+## Where it appears
+
+- **Guided Farm:** a Power card in the HUD, a Transfer switch card in Holdings, a storm alert, and a "running on backup" badge on dependent machines.
+- **Manual:** operations and infrastructure tools to buy/bind/service/sell the switch, refuel, and report a grid outage.
+- **AI cockpit:** the model's outage response, fuel management and generator registration calls.
+
+## Core loop
+
+1. **Notice** the Power card: grid up/down, generator kW, fuel L, reserve nights, switch condition.
+2. **Choose** - buy the switch, bind `security`, refuel, service, or report the outage.
+3. **Confirm** the purchase and see the generator registered at its kW and tank size.
+4. **Respond** to a storm: report the outage, watch the backup badge, refuel before reserve is low.
+5. **Recover:** grid returns, generator stops, fuel is conserved.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy auto-transfer switch | Machinery > Power | Confirm | Posts capital and cash; registers the standby generator with its capacity and tank |
+| Bind `security` rule | Automation card > Rule | - | Ties the switch to the outage response |
+| Refuel | Power card | Litres | Raises the fuel reserve |
+| Report grid outage | Power card | - | Tells the system the grid is down so backup behavior is honest |
+| Service | Automation card | Confirm | Restores condition for the service fee |
+| Sell asset | Automation card > More | Confirm | Resale to cash, removed from NAV |
+
+## Screens and panels
+
+- **Power card:** grid status lamp with text, generator capacity, fuel gauge with the two-night reserve line, estimated nights remaining, and a list of machines currently on backup.
+- **Transfer switch card:** condition, rule chip, last transfer, notice-only explainer ("this switch moves power; it does not produce a product").
+- **Storm drill panel:** a practice outage with a step list (report outage -> confirm transfer -> refuel -> restore).
+- **Distinction note:** a short card explaining the difference between the generator infrastructure asset and the transfer switch.
+- **Empty state:** "No standby power. Storms can stop every powered machine; a transfer switch costs X¢."
+
+## Feedback and consequences
+
+- **Before commitment:** capital, upkeep, generator kW, tank litres, and which machines depend on it.
+- **After commitment:** outage events, backup badges on machines, fuel burn lines, reserve alerts.
+- **Warnings:** grid down, reserve below two nights, switch worn out, no rule, duplicate purchase.
+- **Honesty:** the switch's own effect is notice-only; the UI points to the machines that actually keep running.
+
+## Progression and unlocks
+
+- Appears after the first storm outage, or once the player owns powered automation.
+- Tutorial beat: "survive one storm without losing the milker".
+- Bigger generator capacity and AI cockpit outage history unlock with farm scale.
+
+## Failure and recovery
+
+- "Not enough cash." -> "See finance".
+- "No rule is bound; the switch will not respond to an outage." -> "Bind rule".
+- "Fuel reserve is under two nights." -> "Refuel".
+- "The switch is worn out." -> "Service".
+- "The grid is down and backup is insufficient for the load." -> a list of machines that stopped and manual fallbacks.
+
+## Workers and automation
+
+- The switch protects powered automations; the crew panel shows which chores fell back to manual during an outage.
+- Upkeep and refuelling are chores; the 0.1 h/day still required is shown.
+- AI mode: the cockpit shows whether the model refuelled proactively and reported the outage correctly.
+
+## Accessibility and comfort
+
+- Keyboard path to Power card and dialogs.
+- Grid state and reserve use text + icon, never color alone.
+- Litres, kW and nights use tabular figures with units.
+- The outage drill has a step list usable with a screen reader.
+- Reduced motion disables the transfer animation.
+
+## Acceptance criteria
+
+- [ ] A student can buy the switch, bind the rule and respond to an outage without reading JSON or a tool name.
+- [ ] Purchase, refuel and service show a preview and confirmation.
+- [ ] Outage and fuel events appear in the journal/inbox and are inspectable.
+- [ ] The two-night reserve line is visible on the fuel gauge.
+- [ ] Machines on backup are listed, and machines that stopped are listed with manual fallbacks.
+- [ ] The transfer switch is clearly distinguished from the generator infrastructure asset.
+- [ ] The switch's notice-only nature is stated, with the real benefit attributed to powered machines.
+- [ ] Power loss and worn condition are recoverable with named actions.
+- [ ] Resale updates cash and NAV once.
+
+## Core dependencies (out of scope)
+
+- Fuel burn, generator output, power gating and transfer behavior are engine rules.
+- Grid outage events come from the environmental/storm system.
+- Load calculations come from the automation asset loads.
+- Fuel prices are catalog values.

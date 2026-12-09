@@ -1,0 +1,103 @@
+# Young-stock product sales - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/46-calf-piglet-product-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Raise calves and piglets and sell them as the products buyers actually want - a beef calf, a feeder pig - with the right species on the ticket and the right money in the bank, and never a confusing silent no-op when a species has no market yet.
+
+## Goals
+
+- Make each young animal a product with a species, a grade and a buyer, not a generic "animal" blob.
+- Show coverage honestly: if a species has no catalog product, say so and offer a real alternative instead of routing it to the wrong one.
+- Let grade multipliers visibly change the quote for each species.
+- Keep the sale simple: choose animals, preview, confirm, settle.
+- Teach the cow-calf and farrow-to-feeder loops as separate, understandable enterprises.
+
+## Where it appears
+
+- **Guided Farm:** a "Young stock" card on the Herd screen listing saleable calves and piglets; a product card per species; suggestion cards ("Your calves are at weaning weight"); inbox settlement.
+- **Manual:** Livestock > Young stock, and Market > Livestock products.
+- **AI cockpit:** a young-stock view showing the model's product lookups, species mapping and sale results.
+
+## Core loop
+
+1. **Notice** young stock reaching a saleable age or weight.
+2. **Open** the product card for a species: product name, grade, current quote.
+3. **Select** animals to sell, with weight and grade.
+4. **Preview** the quote: head count, weight, grade multiplier, gross and fees.
+5. **Confirm** and see the animals leave the correct cohort.
+6. **Read** the settlement ticket with the species named.
+7. **Plan** the next batch - keep replacements or sell all.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| View young stock | Herd screen | Species filter | Saleable animals with age, weight and grade |
+| Look up product | Product card | Species | Product name, grade, quote or "no market yet" |
+| Select animals | Sale dialog | Animal list, head count | Live weight and quote |
+| Preview sale | Sale dialog | Buyer, head count | Gross, grade multiplier, fees, net |
+| Confirm sale | Sale dialog | - | Animals removed from the correct cohort, cash posted |
+| Keep as replacement | Animal card | - | Marks the animal as retained |
+
+## Screens and panels
+
+- **Young stock list:** columns for species (with icon and name), tag, age, weight, grade and status (saleable / too young / no market).
+- **Product card:** the catalog product name, species badge, grade band, current buyer quote and a "what affects this price" line (weight, grade, season).
+- **Sale dialog:** animal picks with weights, a grade multiplier row, quantity, a buyer line, fees and net; the species is stated in the title ("Sell beef calves").
+- **No-market state:** "Piglets have no livestock product on the market yet. Raise them to market weight or keep them for breeding." - with actions "See pig enterprise" and "Keep".
+- **Settlement ticket:** species, head count, total weight, grade, price per cwt, gross, fees, net.
+- **Empty state:** "No young stock ready to sell. Calves become saleable at weaning."
+
+## Feedback and consequences
+
+- **Before commitment:** the species, grade multiplier and quote are on screen; a missing product shows no fake price.
+- **After commitment:** journal line ("Sold 4 beef calves, 1,820 lb total, grade A, $X net") and herd changes for that species only.
+- **Warnings:** "Your piglet cohort cannot be sold as beef calves", "Grade B reduces the quote by X%".
+- **Never hide:** which species a sale will remove, or the fact that a product is unavailable.
+
+## Progression and unlocks
+
+- **New player:** start with one species (beef calf) and a guided sale.
+- **Mid game:** pigs, sheep or dairy-beef products; the grade multiplier becomes visible.
+- **Later:** premium young-stock buyers, breed effects and forward sales of future calf crops.
+- **AI cockpit:** the young-stock view unlocks after the player uses AI mode.
+
+## Failure and recovery
+
+- "Piglets are not a supported product yet. You can raise them or keep them." -> buttons as above.
+- "These animals are below the minimum sale weight." -> "Keep growing" with the expected days.
+- "This animal is retained as a replacement." -> "Sell anyway?" with a warning.
+- "No buyer for grade B calves today." -> "Try the auction" or "Keep until next week".
+- A failed sale leaves the herd unchanged and names the species that was attempted.
+
+## Workers and automation
+
+- Weaning and sorting appear as work orders; the crew panel shows who is assigned.
+- AI mode: the cockpit shows the product lookup the model made and whether it mapped to the right species.
+
+## Accessibility and comfort
+
+- Keyboard path from the herd screen to the product card and sale dialog.
+- Species are labeled with icon + text; never color alone.
+- Weights show lb and kg; money shows per-head and total.
+- The no-market state is a full card, not a dimmed button, so screen readers announce it.
+- Reduced motion removes the calf icon animation.
+
+## Acceptance criteria
+
+- [ ] A student can sell a beef calf from the herd screen without JSON or a tool name.
+- [ ] Each species is clearly named in the sale dialog and on the ticket.
+- [ ] A species with no product shows an honest unavailable state and an alternative.
+- [ ] The grade multiplier is visible and changes the quote.
+- [ ] Only animals of the chosen species leave their cohort.
+- [ ] The settlement ticket reconciles to the preview.
+- [ ] A failed sale leaves the herd unchanged and explains why.
+
+## Core dependencies (out of scope)
+
+- Catalog product rows per species (including any piglet product) are catalog work; the UX must handle both present and missing rows.
+- Species mapping, grade multipliers and live-animal weights come from the livestock engine.
+- Buyer demand for young stock comes from the market engine.
+- Breeding and weaning ages come from the herd model.

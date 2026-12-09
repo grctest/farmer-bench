@@ -1,0 +1,99 @@
+# Animal welfare premium - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/24-welfare-premium-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Be the farmer whose animals live well: clean barns, good feed, calm handling - and see that care come back as a premium at the sale barn instead of a discount.
+
+## Goals
+
+- Make welfare a visible score with two honest thresholds: a premium line above 65 and a penalty below 50.
+- Connect care actions the player takes to the score and the score to the sale price.
+- Enforce the minimum standard on delivery: an animal below it cannot be sold as normal.
+- Show processor acceptance as part of the outcome, not a surprise rejection.
+- Celebrate improvement: the player should feel the difference between a welfare-first farm and a rushed one.
+
+## Where it appears
+
+- **Guided Farm:** a Welfare card in the farm state column, a per-herd welfare meter, the livestock sale preview and the processor card.
+- **Manual:** animal-care tool forms, the welfare readout and the livestock-product sale form.
+- **AI cockpit:** care decisions, welfare score changes and the premium or penalty applied at each sale.
+
+## Core loop
+
+1. **Notice** the welfare score and its band: premium, standard or penalty.
+2. **Choose** a care action - bedding, feed, handling, vet visit - or a sale.
+3. **Confirm** the action with its cost and expected score change, or the sale with its premium or penalty preview.
+4. **See** the score move and the sale receipt show the welfare line.
+5. **Sustain:** keep the herd above the premium line as the season changes.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Improve welfare | Welfare card > Care | Herd, care action | Costs money or time; raises the score |
+| Inspect herd | Herd card | Herd | Score, band, top negative factors |
+| Sell animal product | Holdings > lot > Sell; processor card | Lot, buyer | Price includes the welfare band |
+| Deliver to processor | Processor card > Deliver | Lot, processor | Acceptance depends on score and standard |
+| View standards | Welfare card > Standards | - | The 65 premium, 50 penalty and minimum rules in plain language |
+
+## Screens and panels
+
+- **Welfare card:** big score, band label, trend arrow, threshold markers at 50 and 65, and the top three factors helping or hurting.
+- **Herd meter:** one bar per herd with score and band, plus a chip for animals below the minimum standard.
+- **Care drawer:** each care action as a row with cost, expected score gain and cooldown.
+- **Sale preview:** base price, welfare multiplier or penalty, processor acceptance odds and net.
+- **Processor card:** a "minimum standard" stamp and which lots would be rejected today.
+- **Empty state:** "No livestock yet. Welfare pricing starts when you have animals to sell."
+
+## Feedback and consequences
+
+- **Before commitment:** score change, care cost, sale premium or penalty, and acceptance risk.
+- **After commitment:** updated score, receipt line "welfare premium +X" or "welfare penalty -X", journal entry and inbox note.
+- **Warnings:** "Score 52 - penalty band starts below 50", "This lot is below the minimum standard and will be rejected", "Processor acceptance drops below the standard".
+- **Teaching moment:** hovering the score explains what the band means in dollars on a typical load.
+
+## Progression and unlocks
+
+- **New player:** welfare card appears with the first animal purchase; a guided lesson explains the three bands.
+- **Mid game:** care actions, processor acceptance and the 65 premium line.
+- **Later:** welfare history, certification interplay and AI cockpit herd comparisons.
+
+## Failure and recovery
+
+- "This animal is below the minimum standard and cannot be delivered." -> "Improve care" or "Hold until the score recovers".
+- "The processor rejected this load on welfare grounds." -> "Retry after care" or "Sell to a lower-standard buyer at a discount".
+- "Your score dropped below 50 - this sale will be penalized." -> preview shows the exact penalty before the player sells.
+- A welfare drop always names the cause ("crowding + dirty pen") with one recommended action.
+
+## Workers and automation
+
+- Bedding, feeding, cleaning and vet visits are chores; the crew panel shows coverage and any unmet care duty.
+- A worker with animal-handling training improves care outcomes; the UI states the effect.
+- In AI mode the cockpit shows when the model invested in care versus when it sold short.
+
+## Accessibility and comfort
+
+- Keyboard path: herd card > Welfare > Care > action > confirm.
+- Score bands use text and threshold markers, not red/green alone.
+- The meter has a numeric label and a plain-language band name.
+- Money premiums are shown with the base price so the multiplier is understandable.
+- Reduced motion disables the animal mood animations; mood is also stated in text.
+
+## Acceptance criteria
+
+- [ ] A player can see the welfare score, the 65 and 50 thresholds and the current band in plain language.
+- [ ] Care actions show cost and expected score change before the player commits.
+- [ ] A sale in the premium band shows the premium on the preview and the receipt.
+- [ ] A sale in the penalty band shows the penalty on the preview and the receipt.
+- [ ] An animal below the minimum standard cannot be delivered as normal, and the block explains why.
+- [ ] Processor acceptance or rejection is shown before the load is sent.
+- [ ] The score's top positive and negative factors are always inspectable.
+- [ ] The result appears in the journal and inbox and links to the herd and the receipt.
+
+## Core dependencies (out of scope)
+
+- Welfare scoring weights, the exact thresholds, premium and penalty multipliers and minimum-standard rules are engine calibration.
+- Care-action costs and effects are livestock-system rules.
+- Processor acceptance policy comes from the processing system.

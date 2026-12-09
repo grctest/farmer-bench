@@ -1,0 +1,101 @@
+# Diesel - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/input-12-diesel.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The fuel truck backs up to your tank and you do the maths in your head: a full load is cheaper per litre, but a full tank is money sitting still - and you never want a combine running dry mid-field. Then the market shock hits and suddenly every litre matters.
+
+## Goals
+
+- Give the player a fuel depot with a tank gauge, capacity and a small reserve they can see.
+- Show volume-tier pricing and the delivery fee as a ladder before any purchase.
+- Put per-operation burn on the machines and work orders, so fuel is a cost the player can reason about.
+- Make supply shocks visible with a price or rationing banner and an expiry date.
+- Keep delivery honest: no overfill, no free litres, no stale shock price.
+
+## Where it appears
+
+- **Guided Farm:** `Fuel tank` card under `Machines`; `Diesel` in the Shop; a low-fuel alert on machine cards; a market ticker banner during a supply shock.
+- **Manual:** `More tools` -> `Machinery` -> `Buy fuel` / `Inspect tank`; delivery form with litres and the price ladder; machine fuel panel.
+- **AI cockpit:** a fuel log with deliveries, burns, shock prices and the model's decisions.
+
+## Core loop
+
+1. **Notice** - a machine card says `Fuel 28%` and the tank gauge is low.
+2. **Open the depot** - `640 / 1000 L`, `Reserve 5 L`, next tier at 800 L.
+3. **Plan a delivery** - enter 400 L; the ladder highlights the tier and the delivery fee.
+4. **Confirm** - `400 L at $1.42/L + $35 delivery = $603`; the tank rises once and cash drops once.
+5. **Work** - field operations draw litres from the tank and the work order shows the burn.
+6. **React** - a shock banner appears: `Diesel +18% until Day 190`; the player fills before the shock or waits it out.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Inspect tank | Fuel card | - | Level, capacity, reserve, tier, days of work left |
+| Buy diesel | Shop or fuel card | Litres | Posts one delivery with tier price and fee |
+| Set delivery reminder | Fuel card | Threshold | Inbox alert when the tank drops below it |
+| View price ladder | Delivery form | Litres | Tier, price per litre, fee, total |
+| View machine burn | Machine card | - | L/hour and the last operation's use |
+| View shock | Market ticker | - | Price change, rationing and expiry day |
+
+## Screens and panels
+
+- **Tank gauge:** a vertical gauge with litre labels, the reserve line near the bottom, the current tier marked, and `Days of work at current pace`.
+- **Price ladder:** a table - tier, minimum litres, price per litre, delivery fee - with the player's entered volume highlighted.
+- **Delivery review:** litres, tier, price per litre, fee, total, tank after; a `Max 360 L` button when the entry would overfill.
+- **Machine burn table:** machine, L/hour, last use, fuel now.
+- **Shock banner:** `Diesel +18%` or `Rationing: max 60% of usual delivery`, with `Until Day 190` and a countdown.
+- **Fuel history:** deliveries and burns by day, with a running balance.
+
+## Feedback and consequences
+
+- **Before delivery:** price per litre, fee, total, the tank after, and whether a shock is active.
+- **On delivery:** one journal line, the gauge rises once, and the delivery appears in history with a unique id.
+- **On operations:** each work order shows litres used and the remaining tank.
+- **On shock:** the banner and the new quote appear together; the old price is never used after expiry.
+- **Warnings:** `Tank near reserve - refill before the next operation`, `This delivery would overfill by 40 L`, `Shock price ends in 2 days - wait or fill now`.
+
+## Progression and unlocks
+
+- Unlocks with the first fuel-burning machine.
+- Tutorial 1: read the gauge and refuel. Tutorial 2: read the ladder and see why volume is cheaper. Tutorial 3: react to a shock.
+- Later layers: tank expansion, a delivery calendar around shocks, and a `Fuel planner` badge.
+
+## Failure and recovery
+
+- `This delivery would overfill the tank.` Offers the maximum litres and keeps the form filled.
+- `Not enough cash for this delivery.` Shows the gap and offers a smaller volume.
+- `The shock ended on Day 190 - the quote has been refreshed.` Shows the old and new price.
+- `This machine has no fuel - the operation is paused.` Offers `Refuel from tank`.
+- A rejected delivery adds no litres and posts no cash.
+
+## Workers and automation
+
+- Deliveries come from a supplier; the player schedules them, and a low-fuel automation rule can create an Inbox reminder.
+- Machine operators draw from the tank through work orders; the plan queue shows the expected burn.
+- In AI mode the cockpit shows when the model bought fuel, the tier it got and the shock it considered.
+
+## Accessibility and comfort
+
+- The gauge has a numeric value and unit, plus a text status (`Low`, `Reserve`, `Full`).
+- Prices show currency per litre and total; volumes show L or gal per the setting.
+- The ladder is a real table with headers and keyboard navigation.
+- Shock changes are announced as text, not only a ticker colour.
+- Reduced motion stops ticker scrolling and shows the banner statically.
+
+## Acceptance criteria
+
+- [ ] A student can explain why a larger delivery is cheaper per litre and when not to buy one.
+- [ ] The price ladder, fee and total are visible before confirming.
+- [ ] Overfilling is refused with the maximum shown, never silently clamped.
+- [ ] Machine operations draw from the tank and show their burn.
+- [ ] A shock changes the quote while active and stops changing it after its end date.
+- [ ] Litres and cash move exactly once per delivery.
+
+## Core dependencies (out of scope)
+
+- The bulk-discount rates, delivery cost, base diesel price, shock and rationing rules and per-operation burn rates are engine-owned.
+- Tank capacity and the reserve are engine state; the UI must display the same numbers the engine enforces.
+- Fuel price shocks are part of the market event system.

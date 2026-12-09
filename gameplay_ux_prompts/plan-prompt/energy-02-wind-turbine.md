@@ -1,0 +1,98 @@
+# Wind turbine site - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/energy-02-wind-turbine.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You plant a turbine on a windy rise and let the prairie do the work. The appeal is the long game: a big capital outlay, a slow annual rhythm, and a cheque that follows the wind. It should feel like owning a small power station - visible, weather-driven, and worth checking every season.
+
+## Goals
+
+- Convert an eligible field into a wind site with eyes open about capital and decommission.
+- Show that wind output comes from capacity, performance ratio and the season's wind resource.
+- Separate the annual contracted settlement from grid export revenue.
+- Make the wind resource and the applied multiplier legible, not mysterious.
+- Keep the site healthy through storms and condition loss.
+
+## Where it appears
+
+- **Guided Farm:** a Shop card under Energy ("Wind turbine"), a map energy overlay, and a Wind Site card in holdings with "Settle contract" and "Sell export" suggested actions.
+- **Manual:** "Convert to energy site" field action, power panel, export meter and enterprise status.
+- **AI cockpit:** conversion, settlement and export calls with generation, wind multiplier and cash shown together.
+
+## Core loop
+
+1. **Notice:** the Energy card shows wind specifics - 6 kW/acre, 35% performance ratio, higher capital, expected revenue - and highlights empty fields.
+2. **Choose:** convert a field, or compare wind vs solar before committing.
+3. **Confirm:** a build preview with capital, decommission, expected annual kWh range and a wind-resource note.
+4. **See:** the site card with capacity, condition, the season's wind multiplier, kWh and meter.
+5. **Next:** settle annually, sell export, and respond to storm damage.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Compare energy types | Shop energy card | - | Side-by-side solar vs wind profile |
+| Convert field | Field action or Shop | Field, technology | Posts capital and creates the wind site |
+| View site | Holdings -> Energy | - | Capacity, condition, wind resource, meter |
+| Settle contract | Site card "Settle" | - | Annual contracted payment, once per year |
+| Sell export | Export meter card | - | Exports the metered share |
+| Inspect generation | Site card "Breakdown" | - | Capacity x performance x 8,760 h x wind multiplier |
+
+## Screens and panels
+
+- **Shop energy card:** wind icon, 6 kW/acre, 35% PR, $14,000/acre capital, $1,600/acre expected annual revenue, decommission note.
+- **Compare sheet:** solar vs wind in capital, revenue, land use and weather dependence, so the choice is a real decision.
+- **Build preview:** capital, decommission, expected kWh band, payback, and "replaces crop land" note.
+- **Site card:** condition, capacity, season wind multiplier with a wind rose or sparkline, kWh, settlement due, export meter.
+- **Generation breakdown:** "6 kW/ac x 0.35 x 8,760 h x 1.05 wind = X kWh" with the regime named (drought, wet, heat, cool).
+- **Settlement receipt:** metered kWh, floor applied or not, payment, and an "already settled" state.
+- **Export meter card:** meter, share, price and quote.
+
+## Feedback and consequences
+
+- **Before conversion:** the full cost preview and a field-naming confirmation.
+- **Daily:** the wind resource indicator moves with weather; the player can see why a season is strong or weak.
+- **Settlement:** the receipt explains the contracted floor in plain words.
+- **Storm:** condition drops, an alert appears, and repair has a path. A storm must never pay out as if nothing happened.
+- **Export:** the quote is always derived from the meter; the player cannot type a kWh or a price.
+
+## Progression and unlocks
+
+- Wind unlocks with solar at the Energy tutorial, framed as the higher-capital, weather-different alternative.
+- The export meter tutorial appears after the first settlement.
+- Advanced comparison unlocks after the player has built one of each.
+
+## Failure and recovery
+
+- Occupied field, site cap, insufficient cash and duplicate settlement all get a specific sentence and a link to the fix.
+- Storm damage shows the lost condition and the repair action.
+- A missing enabling tool ("settle the contract first") is shown as a greyed action with a reason, not a hidden button.
+
+## Workers and automation
+
+- No standing crew; conversion may book a construction machine or contractor.
+- The plan queue can schedule annual settlement; the advisor can remind, and the copilot can propose it for approval.
+
+## Accessibility and comfort
+
+- The wind multiplier is announced with units and regime name.
+- Charts provide a data table and a text summary.
+- Keyboard path from map to site to settlement; condition uses text plus color; reduced motion keeps the wind rose static.
+
+## Acceptance criteria
+
+- [ ] A student can build a wind site and see it on the map without reading JSON.
+- [ ] The build preview shows capital, decommission and expected revenue before confirmation.
+- [ ] The applied wind multiplier is visible in the site status or generation breakdown.
+- [ ] Settlement and export are separate, labelled actions with receipts.
+- [ ] Duplicate settlement is refused with a friendly explanation.
+- [ ] Storm damage is visible and repairable, never silently ignored.
+- [ ] Site NAV, cash and meter survive save and year boundary.
+
+## Core dependencies (out of scope)
+
+- The wind resource multiplier and its regime values must be exposed by the server and applied at settlement; the UI can only show what is published.
+- Contracted floor and buy price are server constants.
+- Site condition, storm damage and decommission discharge are engine-side.
+- Whether the power-continuity NAV bucket has a producer is a core question.

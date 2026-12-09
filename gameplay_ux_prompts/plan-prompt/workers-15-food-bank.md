@@ -1,0 +1,101 @@
+# Food bank (Milltown Food Bank) - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-15-food-bank.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Not everything you grow is sellable, but some of it is still good food. You sort the sound-but-unsellable lots, check them for safety and traceability, and give them to the food bank instead of letting them rot. You do it because it is right and because your community notices, and you never confuse it with a sale.
+
+## Goals
+
+- Make donation a first-class, safe, non-cash outlet for unsellable but sound produce.
+- Protect the player from donating something unsafe or untraceable.
+- Teach the difference between a gift and a sale: no cash, no receivable, no ticket.
+- Turn generosity into standing with a clear, bounded effect.
+- Make the donation record durable and inspectable.
+
+## Where it appears
+
+- **Guided Farm:** the Food Bank card in Neighbours, the Donate action on eligible lots, the donation receipt in the journal and the standing history.
+- **Manual:** the community donation and neighbour trade tools in the tool browser.
+- **AI cockpit:** a donation job view with lot eligibility, safety checks, standing effect and the non-cash guarantee.
+
+## Core loop
+
+1. **Notice.** A lot says "Unsellable: grade below market" and the food bank card shows "Accepting donations today".
+2. **Choose.** Open the lot and pick Donate to the food bank.
+3. **Check.** Safety chips show residue hold, traceability and soundness. The intake capacity meter shows room.
+4. **Confirm.** The preview says exactly: no cash, no ticket, standing gain, lot removed.
+5. **See.** A receipt appears in the journal and the standing history, and the lot leaves inventory without revenue.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Donate a lot | Lot card → Donate, or Food Bank card | lot, quantity | Safety-gated donation with a receipt |
+| Check eligibility | Lot card → Status | none | Why the lot can or cannot be donated |
+| Read a receipt | Journal, or Records → Donations | receipt | Lot, quantity, standing gain and "no cash" |
+| Donate cash | Food Bank card → Cash gift | amount | Charitable cash entry, clearly separate from produce |
+| View standing | Food Bank card | none | Standing band and donation history |
+| Donate to the town | Town card → Donate | lot or cash | Town-facing donation within its range |
+
+## Screens and panels
+
+- **Food Bank card:** name, kind badge, distance and bearing, standing band, today's intake capacity and the "Accepting" or "Closed" state.
+- **Donate dialog:** lot details, a safety checklist (residue hold, traceability, soundness), quantity, and a preview that states "No cash. +N standing. Lot removed."
+- **Donation receipt:** a simple record with date, lot, quantity, standing change and a "not a sale" stamp.
+- **Standing history:** a timeline of donations and their effects.
+- **Lot status panel:** a clear reason when a lot is blocked, plus a recovery action (regrade, recondition, dispose).
+- **Empty state:** "No lots eligible for donation. Sell or dispose of your stock first."
+
+## Feedback and consequences
+
+- **Before commitment:** the exact safety gate results and the standing effect. The preview must never look like a payout.
+- **Warnings:** "This lot has a residue hold and can't be donated." "Traceability record is missing." "Today's intake is full."
+- **After commitment:** a receipt, a standing delta, and a lot removal from inventory with no revenue line.
+- If a lot is unsafe, the rejection is specific and non-destructive; the lot stays where it was.
+
+## Progression and unlocks
+
+- **First unsellable lot:** the food bank card appears with a short explainer.
+- **After the first donation:** standing history and the town donation option.
+- **After a blocked donation:** the safety gate explainer and recovery actions.
+- **Later:** multiple outlets and a comparison of donate versus dispose.
+
+## Failure and recovery
+
+- **Unsafe lot:** "This lot can't be donated: residue hold. Regrade or dispose of it." Buttons: Regrade, Dispose.
+- **Untraceable lot:** "The trace record is incomplete." Button: Rebuild record if possible, or dispose.
+- **Capacity full:** "The food bank is full for today. Try tomorrow or another outlet." Button: Remind me tomorrow.
+- **Attempted sale disguised as a donation:** the UI has one path, and the receipt always says "not a sale".
+- **Replayed donation:** blocked with "This transfer was already recorded" and the receipt shown.
+
+## Workers and automation
+
+- Donation is a player or AI-cockpit decision; no worker is required. If an automated routine is offered, it can only donate lots that pass the same safety gates, and it reports each transfer.
+- Hauling a donation can reuse a logistics job, but the donation record stays separate from any sale ticket.
+- AI mode shows the lot choice, the gate results and the non-cash outcome.
+
+## Accessibility and comfort
+
+- The safety checklist uses icon plus text for each gate.
+- The "No cash" guarantee is stated in words at the top of the dialog, not only in fine print.
+- Receipts are readable as a list and downloadable as text.
+- Standing is shown as a number and a band.
+- Reduced motion removes the receipt animation; the record stays.
+- Confirmation is one clear button; there is no accidental sale-like CTA.
+
+## Acceptance criteria
+
+- [ ] A student can donate an unsellable sound lot without reading JSON.
+- [ ] The preview clearly states that no cash is received.
+- [ ] An unsafe or untraceable lot is refused with a specific reason and a recovery action.
+- [ ] A donation produces a durable receipt and a standing change.
+- [ ] A donated lot cannot also be sold, and never appears as a receivable.
+- [ ] Intake capacity is visible and enforced.
+
+## Core dependencies (out of scope)
+
+- Safety gate rules, standing deltas, intake caps and phases, distance limits and replay protection are engine rules. The UX presents them.
+- The food bank catalog entry is catalog data; the UX reads it.
+- No charity narrative beyond the standing mechanic, and no home-life dimension, is simulated.

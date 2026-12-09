@@ -1,0 +1,101 @@
+# Recurring florist contracts - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/62-flower-specialty-contract-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Sign a standing order with a florist and become their dependable weekly supplier: keep the promised variety, hit every delivery slot, keep your paperwork in order, and watch a steady contract premium arrive - or feel the sting of a shortfall when you miss.
+
+## Goals
+
+- Make an offer readable before signing: price, premium, delivery schedule, required variety, documents and the shortfall penalty.
+- Make obligations visible: a slot calendar, a document checklist and an identity requirement on every delivery.
+- Teach contracts as a relationship: good deliveries build standing, missed slots cost money and trust.
+- Keep settlement honest: the filed terms decide the price, and a mismatched variety or missing document is refused, not quietly paid.
+- Let the player compare a contract against selling spot before committing.
+
+## Where it appears
+
+- **Guided Farm:** a "Contracts" inbox card with offers, an active Contract detail screen, and deadlines surfaced as suggestion cards.
+- **Manual:** More Tools > Markets > Contracts (sign, deliver, view terms) plus Records for filed documents.
+- **AI cockpit:** a contract job view showing the slot booked, documents checked, the delivery outcome and the shortfall charge.
+
+## Core loop
+
+1. **Notice** a new florist contract offer with a premium badge and an expiry date.
+2. **Compare** it with spot prices and your expected bunch production.
+3. **Sign** after reviewing terms, then file documents and book the first slot.
+4. **Deliver** the contracted variety to the slot and see the settlement.
+5. **Reconcile** the premium or shortfall and adjust next week's plan.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Review offer | Contracts inbox > offer | - | Opens the full terms with a spot comparison |
+| Sign contract | Contract detail > "Sign" | Start day, optional addenda | Creates a contract with a schedule and obligations |
+| File document | Contract detail > Documents | Document type, evidence | Marks a requirement met or shows what is missing |
+| Book delivery slot | Contract detail > Calendar | Day, slot, lot | Reserves a due day and a lot for delivery |
+| Deliver | Contract detail > "Deliver" | Lot, quantity | Settles the delivery against the filed terms |
+| Skip or cancel | Contract detail > "Cancel" | Reason | Ends the contract with a penalty preview |
+
+## Screens and panels
+
+- **Offer card:** florist name and standing, contract length, premium, minimum quantity, required variety, required documents and a countdown to the offer expiring.
+- **Contract detail:** header with status (offered, active, at risk, completed), a settlement summary (contract price vs spot), a slot calendar, a document checklist and a delivery log.
+- **Slot calendar:** week grid with booked slots, delivered slots, missed slots and the next due delivery highlighted.
+- **Identity panel:** the contracted variety with a badge on the delivery lot; a wrong-variety lot is greyed out with a reason.
+- **Shortfall meter:** delivered versus required, with the estimated charge if the season ended today.
+- **Empty state:** "No contract offers yet. Florists offer contracts once you've delivered a few good bunches."
+
+## Feedback and consequences
+
+- **Before commitment:** the premium versus spot, the shortfall penalty per missed unit, the documents required and the first due date.
+- **After commitment:** journal lines ("Florist contract delivered: 300 bunches, premium $64.20"), an inbox reminder before each slot, and the updated shortfall meter.
+- **Warnings:** "Delivery due in 1 day - no slot booked", "This lot is 'Mixed' but the contract requires 'Sunflower'", "Document missing: variety declaration".
+- **Never hide:** the shortfall charge, the premium, the required identity and the documents.
+
+## Progression and unlocks
+
+- **New player:** contracts appear after the first successful direct sale; the tutorial covers reading an offer and delivering once.
+- **Mid game:** longer contracts, a second florist and a premium varieties requirement unlock.
+- **Later:** renewal offers with better terms based on standing, and the AI cockpit adds a contract-risk column.
+
+## Failure and recovery
+
+- "Delivery refused: the lot's variety doesn't match the contract." -> button "Choose a matching lot".
+- "Delivery refused: a required document is missing." -> button "File document".
+- "You missed the slot. A shortfall charge of $48.00 has been posted." -> button "View settlement".
+- "This contract is at risk: 2 of 4 deliveries remain and you have 120 bunches." -> button "Plan a cut".
+
+## Workers and automation
+
+- Harvesting the contracted variety, bunching and delivery are work orders assignable to crew.
+- A contract assistant can remind the player of slots and missing documents; it never signs or delivers on its own.
+- AI mode: the cockpit shows the model's slot bookings, deliveries, refusals and shortfall outcomes.
+
+## Accessibility and comfort
+
+- Keyboard path from Contracts inbox -> offer -> sign -> calendar -> deliver.
+- Status uses text labels (Active, At risk, Missed) with icons, not color alone.
+- The calendar has a list view for screen readers and keyboard users.
+- Dates are written out ("Day 120, morning slot") rather than encoded.
+- Numbers use units and tabular figures ("300 bunches, $21.40 net").
+
+## Acceptance criteria
+
+- [ ] A student can read an offer, sign, book a slot and deliver without reading JSON or a tool name.
+- [ ] The premium and shortfall penalty are shown before signing.
+- [ ] Required documents and variety identity are visible on the contract and on the delivery lot.
+- [ ] A wrong-variety or missing-document delivery is refused with the enabling action.
+- [ ] A missed slot posts a visible shortfall charge and appears in the journal.
+- [ ] The contract can be cancelled with a penalty preview.
+- [ ] Settlement results can be inspected from the contract screen.
+- [ ] A refused delivery leaves cash and inventory unchanged.
+
+## Core dependencies (out of scope)
+
+- The exact programme premium, shortfall formula and slot mechanics are engine rules; the UI displays published terms.
+- Whether a recurring florist programme exists in the catalog is catalog truth; the UX must show offers only when the game can actually settle them, and mark a term unavailable rather than decorate with it.
+- Identity gating and cleanout/handling evidence are engine checks; the UI explains pass/fail.
+- Delivery scheduling and receivable posting are engine systems.

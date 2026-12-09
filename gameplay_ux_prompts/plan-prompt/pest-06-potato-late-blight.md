@@ -1,0 +1,113 @@
+# Potato late blight - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/pest-06-potato-late-blight.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Warm, wet weather settles over the potato field and you know what comes next. Late blight is the disease that can take half your crop, so you are the grower watching the forecast, keeping a protectant on the canopy, and hoping the window does not close on you. This is the dramatic, high-consequence disease of the season.
+
+## Goals
+
+- Make late blight feel fast and dangerous, with a clear protectant window and a 50% maximum-loss stake.
+- Keep the potato problem list unambiguous: one active problem card at a time, so late blight is never hidden behind a provisional disease.
+- Show why the same field is not double-charged or double-counted when several potato problems could apply.
+- Respect label, PHI, buffer and calibration gates for a $42/acre spray.
+- Let resistance build with repeated same-mode use.
+- Make yield and grade loss real at harvest and sale, and keep the 320 degree-day band advisory.
+
+## Where it appears
+
+- **Guided Farm:** potato field card with a single "Active problem: Late blight" card; wet-weather banner; Inbox "Late blight risk high - protect the canopy"; Plan-queue "Spray potatoes"; suggestion "The blight window opens tonight"; harvest warning; journal.
+- **Manual:** More Tools -> Crop protection; scout form; spray work order; pest encyclopedia (late blight entry above provisional entries); field history.
+- **AI cockpit:** pressure curve, wetness hours, first-match problem resolution, spray window, resistance state, harvest-loss attribution.
+
+## Core loop
+
+1. **Notice** warm wet weather or a scout lesion.
+2. **Inspect** the active problem card, pressure, stage and window.
+3. **Choose** a $42/acre protectant pass, a different mode, or wait.
+4. **Confirm** with cost, window, PHI, buffer and resistance.
+5. **See** the pressure response and whether the window was met.
+6. **Harvest** and read grade/yield loss.
+7. **Review** and decide whether to rotate or change chemistry.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Scout field | Field card -> Scout | Field | Active problem, pressure, stage, lesions |
+| Read profile | Problem card -> Details | - | Host, band, wetness, $42/acre, 70% efficacy, 50% max loss |
+| Spray | Drawer -> Treat | Field, mode, acres | Work order; $42/acre charged |
+| Switch mode | Spray form -> Mode | Mode | Resistance-safe option |
+| Set alert | Drawer -> Bell | Wetness or pressure | Inbox alert |
+| Inspect lot | Holdings -> Lot | Lot | Grade/yield and attributed loss |
+| Sell | Market -> Sell | Lot, quantity | Settled quality at every outlet |
+
+## Screens and panels
+
+- **Single active-problem card:** one disease name, one pressure bar, one treatment history. A secondary line "Other potato risks: PVY (provisional), Blackleg (provisional)" that is clearly informational, not a second active charge.
+- **Pressure gauge:** threshold notch, fast-rising trend arrow, advisory degree-day ghost.
+- **Protectant window strip:** green/amber/red with hours of wetness and days to PHI.
+- **Treatment compare:** Spray ($42/acre, 70%, resistance +), Rotate, Wait (risk of 50% loss).
+- **Resistance meter** and mode history.
+- **Harvest attribution:** "Late blight cut this lot by X bu - estimated", settled grade beside it.
+
+## Feedback and consequences
+
+- **Before:** $42 x acres, window, PHI, buffer, resistance and a loss-avoided range.
+- **After:** pressure delta, ledger, journal, and a "window met/missed" badge.
+- **No shadowing:** if two potato problems could apply, the UI shows one resolved active problem and explains "Late blight takes precedence this week."
+- **No double charge:** a duplicate spray is refused with a clear message.
+- **Harvest:** severe outbreak visibly lowers grade or bushels.
+- **Sale:** loss follows the lot everywhere.
+- **Advisory band** never money.
+
+## Progression and unlocks
+
+- Basic potato scouting and spray from the first potato season.
+- Provisional-disease panel appears once the encyclopedia is opened; it explains that PVY and blackleg are still being researched.
+- Resistance management after the first repeat spray.
+- Mastery: keep late blight below threshold in a wet year, protect grade, and stay profitable.
+
+## Failure and recovery
+
+| Situation | Message | Recovery |
+|---|---|---|
+| Out of stage | "Potatoes are past the vulnerable stage." | Plan earlier next season |
+| No cash | "The spray needs $1,680; you have $700." | Sell, borrow, spray fewer acres |
+| PHI/buffer blocked | "Too close to harvest, or a buffer is required." | Choose another product or harvest |
+| Weather-washed | "Rain removed the protectant." | Re-apply inside the window |
+| Untreated outbreak | "Late blight is severe - yield is being lost." | Harvest, inspect, plan next season |
+| Duplicate | "Already treated today - no double charge." | Field history |
+| Two problems claim the field | "Late blight is the active problem; provisional risks are informational." | Read the card, no extra charge |
+
+## Workers and automation
+
+- Scouting crew; agronomist late-blight alert; sprayer operator work order.
+- Automation: wetness alert, "queue protectant spray for approval", "never treat the same field twice in a day".
+- No auto-spray.
+
+## Accessibility and comfort
+
+- Keyboard path through problem card, gauge, window and confirm.
+- Pressure uses shape + text + color; the active-problem card has one clear heading.
+- Units: $, acres, bu, hours, days.
+- Reduced motion; screen-reader summary of the wetness chart.
+- Provisional labels are spoken as "provisional - research in progress".
+
+## Acceptance criteria
+
+- [ ] A student sees one clear active potato problem and is never confused by double-counting.
+- [ ] Late blight is never hidden behind a provisional disease.
+- [ ] The preview shows $42/acre, window, PHI, buffer and resistance.
+- [ ] A mistimed spray has an honest outcome.
+- [ ] The 50% maximum loss is visible as a stake, not a guarantee.
+- [ ] Loss reaches grade/yield and every outlet.
+- [ ] The advisory band is never money.
+- [ ] The AI cockpit explains the first-match resolution.
+
+## Core dependencies (out of scope)
+
+- First-match ordering between potato diseases, pressure math, wetness thresholds.
+- Degree-day band (advisory-only today), threshold formula, resistance constants.
+- Settlement and harvest-grade wiring.

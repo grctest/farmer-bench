@@ -1,0 +1,113 @@
+# EQIP cost-share - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/program-08-eqip-cost-share.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+"The government will pay half of my conservation project - if I do it in the right order." The player plans a real improvement (nutrient management, habitat, irrigation efficiency), gets it preapproved, does the work, and receives the cost-share. The lesson is procedural fairness: approval comes before the work, and the money that arrives matches the money that was promised.
+
+## Goals
+
+- Make the preapproval gate unmistakable: the player must be approved before starting the practice, and a retroactive application is refused with a specific reason.
+- Show the deal clearly: estimated practice cost, the published cost-share percentage, the program's share and the player's share.
+- Derive the payment from actual practice cost and the published rate - never from an amount the player typed.
+- Enforce the CRP stacking conflict: the same acreage cannot be in CRP and claim EQIP for the same practice year.
+- Post one payment after the documented lag and make the receipt provably match the promise.
+- Turn conservation work into a story about the farm's long-term condition, not a paperwork grind.
+
+## Where it appears
+
+- **Guided Farm:** a Conservation card in the plan queue when a practice is available; a three-step ribbon "Preapprove → Do the work → Get paid"; a practice picker with estimated shares; a status tracker.
+- **Manual:** Records → Programs → EQIP; practice planner; preapproval application; completion evidence; payment history; More Tools entries for status and filing.
+- **AI cockpit:** the trace shows the model requesting preapproval, waiting for it, doing the practice, filing completion, and receiving the payment - or being rejected for doing the work first.
+
+## Core loop
+
+1. **Notice** - the Conservation card lists eligible practices with estimated total cost and "you pay / program pays".
+2. **Plan** - pick a practice and a field; the planner shows the cost basis, the share split, and whether any gate blocks it (field state, CRP conflict, prior claim).
+3. **Preapprove** - submit the application before work begins. Status starts "pending preapproval".
+4. **Do the work** - once approved, the practice becomes a work order (or a recorded practice) in the normal field operations.
+5. **Prove completion** - file the completion evidence; the checklist says exactly what is required.
+6. **Get paid** - after the documented lag, the cost-share posts; the receipt reconciles promised vs paid.
+7. **See the benefit** - the field's conservation condition and the practice history show what changed on the farm.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Browse practices | EQIP page | None | Practice list with estimated costs and shares |
+| Estimate a project | Practice planner | Practice, field, acres | Total cost, program share, player share |
+| Request preapproval | Planner → Apply | Practice, field, documents | Pending application with a reference |
+| Check preapproval | Status tracker | None | Pending / approved / rejected with reason |
+| Start practice | Approved application | Work order | Practice work recorded after approval |
+| File completion | Application detail | Completion evidence | Payment scheduled after the lag |
+| View payment | Receipt | None | Program share, player cost, promise vs paid |
+| View history | EQIP page | None | Past applications and payments |
+
+## Screens and panels
+
+- **EQIP card:** practices, share percentage, my applications, next deadline, and the three-step ribbon.
+- **Practice planner:** practice description, field picker, acres, cost breakdown (materials, machine, labour as published), a split bar "Program $X / You $Y", and eligibility checks with pass/fail chips.
+- **Application detail:** status, reference, field, practice, cost basis, share, approval date, work-order link, completion checklist, payment due day.
+- **Status tracker:** preapproval → approved → work complete → payment due → paid, with dates and any rejection reason.
+- **Payment receipt:** the promised share, the settled share, a reconciliation line (match / difference explained), and the ledger entry.
+- **CRP conflict notice:** which parcels are in CRP and for which year, with the option to pick another field.
+
+## Feedback and consequences
+
+- **Before applying:** the estimated split, the practice's eligibility chips, the CRP check, and a warning "Do not start the work before approval".
+- **After applying:** a pending chip, a reference, and the expected decision date.
+- **After approval:** the work order appears with "Approved - you may start".
+- **After completion:** the payment date and amount preview.
+- **On payment:** the receipt plus a NAV delta; if the paid share differs from the promised share, a visible discrepancy card explains why - never a silent difference.
+- **Warnings:** practice already done, CRP conflict, missing document, noncompliance, invalid application, duplicate claim on the same practice acre.
+
+## Progression and unlocks
+
+- Appears once the player owns or leases a field and a conservation practice is available.
+- First task: get preapproval for one small practice.
+- Later layers: larger practices, multi-year projects, balancing EQIP against CRP for the same ground, and reading how conservation condition affects other programs.
+- Complexity grows through practice choices and stacking, not hidden forms.
+
+## Failure and recovery
+
+- **Work done before approval:** "This practice was started before preapproval. EQIP cannot pay for work already done." with what can be done with the remaining eligible portion, if any.
+- **CRP conflict:** "This acreage is enrolled in CRP for the same practice year. Choose different ground or a different practice."
+- **Missing document:** the document row names it and where to get it.
+- **Conservation noncompliance:** explain which condition failed, what restores eligibility, and the review date.
+- **Invalid application:** point to the field that is wrong.
+- **Duplicate claim:** link to the existing application.
+- **Payment discrepancy:** a named card with promised, paid and the reason, plus a "report" affordance.
+- Every rejection is specific and leaves the farm state untouched.
+
+## Workers and automation
+
+- Approved practices become work orders; the crew panel shows labour and machine needs, and the plan queue shows them beside other chores.
+- Completion evidence may require a contractor or specialist; the checklist links to them.
+- The plan queue can stage "apply → wait for approval → start work → file completion".
+- In the AI cockpit, the model's preapproval and completion calls are shown in order; a start-before-approval attempt is visibly rejected.
+
+## Accessibility and comfort
+
+- The split bar has a text equivalent ("Program pays $2,000, you pay $2,000").
+- Status chips are text + icon + colour.
+- Costs and shares use tabular figures with units.
+- The tracker is a text list with dates.
+- Forms group fields and attach errors to them.
+- Reduced motion disables ribbon transitions; step text remains.
+
+## Acceptance criteria
+
+- [ ] A student can pick a practice, see the share split and request preapproval without reading JSON or a tool name.
+- [ ] Starting the practice before approval is blocked with a clear explanation.
+- [ ] The CRP stacking conflict is surfaced and blocked.
+- [ ] The payment is derived from practice cost and published share, not from a typed amount.
+- [ ] The receipt reconciles promised and paid cost-share, and any difference is explained, not hidden.
+- [ ] One payment posts after the lag and survives the year boundary and NAV.
+- [ ] The application, work and payment history remain inspectable.
+
+## Core dependencies (out of scope)
+
+- Cost-share math, practice cost basis, payment lag, eligibility checks, calibration bands and posting are engine-owned. The UI presents the split and reconciles the result.
+- CRP enrollment state belongs to the CRP program; the UI reads it for the conflict check.
+- Field conservation condition is derived by the environmental systems; the UI displays it.

@@ -1,0 +1,101 @@
+# Deferred payment and storage fees - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/72-deferred-payment-fee-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Choose your payday: take cash now, or take a better price later and wait for it - knowing exactly what the waiting costs, who owes you, and when the money lands. A farmer who understands deferred payment gets paid more; one who doesn't gets surprised by fees and defaults.
+
+## Goals
+
+- Make the offer comparison honest: cash today versus deferred price minus the storage fee, side by side.
+- Make the fee visible and non-negotiable: a per-bushel-per-day schedule with the exact days and the total.
+- Make the receivable feel real: a promise from a buyer with a due day, a standing score and a default risk.
+- Teach buyer risk: if the buyer defaults, a haircut applies and the player sees it.
+- Guarantee one collection: the receivable becomes cash once on the due day.
+
+## Where it appears
+
+- **Guided Farm:** a "Grain Offers" card with cash and deferred columns, a Receivables panel, and a Collection calendar.
+- **Manual:** More Tools > Markets > Deferred sale, plus Records > Receivables.
+- **AI cockpit:** a settlement job view showing the offer compared, the fee charged, the receivable booked and the collection.
+
+## Core loop
+
+1. **Compare** cash versus deferred on a grain offer.
+2. **Read** the fee breakdown: bushels x days x the published rate.
+3. **Accept** the deferred offer and see the net receivable booked.
+4. **Track** the due day and the buyer's standing.
+5. **Collect** cash on the due day - or see the default haircut.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Compare offers | Grain Offers card | Lot, outlet | Shows cash now versus deferred net |
+| View fee schedule | Offer sheet > "Fee details" | Bushels, days | Shows the per-bushel-per-day fee and total |
+| Accept deferred | Offer sheet > "Deferred" | Lot, quantity, term | Books a receivable net of the fee |
+| View receivable | Records > Receivables | - | Shows buyer, amount, due day and standing |
+| Collect / track | Collection calendar | - | Shows the due day and the posted cash |
+| Check buyer | Buyer card > Standing | Buyer | Shows reliability and default history |
+
+## Screens and panels
+
+- **Offer comparison:** two columns - "Cash today" and "Deferred: 45 days" - with gross price, storage fee, net price and the difference highlighted.
+- **Fee breakdown:** bushels, days, rate per bushel-day and total, with a sentence: "Storing 5,000 bu for 45 days costs $180.00."
+- **Receivables ledger:** rows with buyer, amount, booked day, due day, status and a risk chip.
+- **Collection calendar:** due days with expected cash, grouped by buyer.
+- **Buyer risk card:** standing score, band and past defaults, with a plain warning when the buyer is weak.
+- **Empty state:** "No deferred offers yet. Grain buyers post them after harvest."
+
+## Feedback and consequences
+
+- **Before commitment:** cash versus deferred net, the exact fee, the due day and the buyer's standing.
+- **After commitment:** journal line ("Deferred grain sale: 18,000 gross, storage fee 180, receivable 17,820 due day 320"), the recalibrated cash forecast and the receivables entry.
+- **Warnings:** "This buyer has a poor payment history - a default would cost you 20%", "The storage fee grows every day after the term", "Collection day is in 3 days".
+- **Never hide:** the fee, the default risk or the due day.
+
+## Progression and unlocks
+
+- **New player:** a simple cash-versus-deferred choice with a short term.
+- **Mid game:** longer terms, multiple buyers and the receivables ledger.
+- **Later:** the collection calendar, buyer standing history and the AI cockpit's cash-flow forecast.
+
+## Failure and recovery
+
+- "The buyer defaulted. A haircut of 20% was applied to the receivable." -> button "See buyer history".
+- "This sale was withdrawn before collection." -> the receivable is cleared and the journal shows the reversal.
+- "The fee can't be waived - it's set by the published schedule." -> the field is read-only with a tooltip.
+- "The due day hasn't arrived yet." -> button "View calendar".
+
+## Workers and automation
+
+- Hauling and storing the grain are work orders; the crew panel shows the time.
+- A receivables monitor can alert before a due day; it never re-books a sale.
+- AI mode: the cockpit shows the model's cash-versus-deferred choice and the realized outcome.
+
+## Accessibility and comfort
+
+- The comparison is a two-column table with a text summary, not a chart alone.
+- Danger (default risk) uses text and icon, not color alone.
+- Money uses tabular figures with currency and thousands separators.
+- Dates are shown as day numbers and human labels.
+- Keyboard path from Grain Offers -> offer -> fee details -> accept -> confirm.
+
+## Acceptance criteria
+
+- [ ] A student can compare cash versus deferred and understand the fee without JSON or tool names.
+- [ ] The fee is itemized (bushels, days, rate) before acceptance.
+- [ ] The net receivable, due day and buyer standing are visible at booking.
+- [ ] A player-entered fee has no effect, and the UI says the schedule is fixed.
+- [ ] The buyer-default haircut is explained with its amount.
+- [ ] Collection posts cash exactly once on the due day and is visible in the journal.
+- [ ] A withdrawn or rebooked sale fails closed and is explained.
+- [ ] The receivables ledger and collection calendar agree.
+
+## Core dependencies (out of scope)
+
+- The storage-fee schedule, default haircut percentage and recovery rate are engine calibration.
+- Buyer default markers are an engine/market rule; the UX shows risk only when the state supports it.
+- Receivable booking and Night collection are finance-system rules.
+- NAV treatment of receivables is a scoring rule.

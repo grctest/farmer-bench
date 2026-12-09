@@ -1,0 +1,101 @@
+# Potato PVY and blackleg (provisional) - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/pest-07-potato-provisional-diseases.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are the potato grower who has heard about PVY and blackleg and wants to know what they mean for your crop. The honest answer, for now, is: these are research-in-progress diseases. The fantasy is trust - the game shows you two distinct problems with their own profiles, clearly marks them provisional, and never fakes a loss or hides them behind late blight.
+
+## Goals
+
+- Present PVY and blackleg as **two separate** entries, each with its own profile, never collapsed into one.
+- Mark them clearly as **provisional / research in progress** wherever they appear.
+- Explain the relationship with late blight: late blight is the active problem when potato fields resolve; PVY and blackleg are informational until implemented.
+- Never invent a loss, a treatment charge or a resistance penalty for a provisional disease.
+- If a loss is claimed anywhere, it must be real and settled; otherwise say "not yet simulated".
+- Keep scouting able to surface each entry honestly.
+
+## Where it appears
+
+- **Guided Farm:** potato field card secondary line "Other potato risks: PVY (provisional), Blackleg (provisional)"; Inbox only for real events; Records -> Pest encyclopedia entries; suggestion "Learn about potato virus Y".
+- **Manual:** More Tools -> Crop protection -> pest list; scout form with a "provisional" tag; encyclopedia; field history.
+- **AI cockpit:** problem-resolution trace showing late blight as active and the two provisional entries as informational; a "no settlement" badge.
+
+## Core loop
+
+1. **Notice** the provisional entries while managing potatoes.
+2. **Open** each entry and read its host, conditions, control cost and the provisional notice.
+3. **Scout** and see whether the entry is surfaced as informational only.
+4. **Observe** that late blight is the active problem and no extra cost is charged.
+5. **Harvest and sell** with no phantom loss from provisional diseases.
+6. **Check back** later as research progresses.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Open encyclopedia entry | Records -> Pests | Entry | Profile + provisional notice |
+| Scout field | Field card -> Scout | Field | Active problem plus informational provisional list |
+| Read late-blight card | Field card | - | Active problem, pressure, treatment |
+| Set watch | Provisional entry -> Bell | Entry | Inbox note if a real event occurs (no fake loss) |
+| Report a problem | Entry -> Feedback | Text | Player feedback stored for the team |
+
+## Screens and panels
+
+- **Two encyclopedia cards:** "Potato virus Y (PVY)" and "Blackleg", each with its own host, conditions, control cost ($38/acre and $32/acre shown as reference), efficacy (55% / 50%) and maximum loss (30% / 28%), plus a prominent **Provisional** ribbon.
+- **Provisional notice block:** "This disease is modeled provisionally. It may not yet affect your crop. We will never show you a loss we did not simulate."
+- **Field card secondary list:** informational only, visually quieter than the active late-blight card.
+- **AI trace:** "Active: late blight. Informational: PVY, blackleg. No settlement applied."
+- **Empty state:** "No provisional disease events this season."
+
+## Feedback and consequences
+
+- **Honesty first:** any figure shown for a provisional disease is labeled "reference only - not charged".
+- **No phantom money:** no ledger line, no grade loss and no resistance change unless a real path exists.
+- **No silent collapse:** opening either entry shows its own distinct numbers and name.
+- **If a real path appears later:** the entry upgrades from Provisional to Active with a journal note and a clear explanation.
+- **Late blight precedence:** "Late blight takes precedence on potatoes this week."
+
+## Progression and unlocks
+
+- Appears when the player first grows potatoes or opens the pest encyclopedia.
+- The provisional ribbon stays until the disease is promoted; later seasons may reveal a changelog note.
+- Learning objective: understand the difference between a documented risk and a simulated one.
+
+## Failure and recovery
+
+| Situation | Message | Recovery |
+|---|---|---|
+| Provisional entry scouted | "PVY is provisional - no loss applied." | Read the entry; no action needed |
+| Player expects a spray | "No treatment is charged for a provisional disease." | Treat the active problem instead |
+| Entries collapsed in UI | "Each disease has its own entry." | Reopen from the list |
+| Reported bug | "Thanks - your note was recorded." | Continue |
+
+## Workers and automation
+
+- No crew actions for provisional diseases; the agronomist can explain their status.
+- Automation never queues a spray for a provisional problem.
+- If the disease is promoted later, existing alerts and duties can be enabled.
+
+## Accessibility and comfort
+
+- Provisional status is text + icon + pattern, not color alone.
+- Keyboard path into each encyclopedia card.
+- Units and numbers read as words; screen-reader labels "provisional, reference only".
+- No motion required.
+
+## Acceptance criteria
+
+- [ ] A student sees PVY and blackleg as two distinct entries with distinct profiles.
+- [ ] Each is clearly marked provisional wherever it appears.
+- [ ] Late blight is the active potato problem and is never shadowed.
+- [ ] No phantom loss, charge or resistance is applied for a provisional disease.
+- [ ] The UI explains the difference between documented and simulated risk.
+- [ ] Any future promotion of a disease is announced and explained.
+- [ ] Rejections and no-ops are specific and non-destructive.
+
+## Core dependencies (out of scope)
+
+- Whether PVY and blackleg get live pressure, treatment and settlement paths.
+- First-match ordering among potato diseases.
+- Degree-day bands, thresholds and resistance constants for each profile.

@@ -1,0 +1,110 @@
+# Egg shell quality - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/19-egg-shell-quality-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The student feels like an egg producer at the grading table: every cracked shell is money on the floor, and a well-run hen house with good shells and happy hens earns the premium the carton promises.
+
+## Goals
+
+- Make egg quality visible: shell grade, cracks, dirt, size and the price each one commands.
+- Show the revenue effect of shell quality in dollars per dozen, not a vague multiplier.
+- Teach housing and ranging as quality levers: crowding, nesting, feed, heat and access to range.
+- Make guide compliance a checklist with a payoff, so the player knows what the premium is for.
+- Compare buyers: carton buyer, breaker, direct/CSA, each with different standards and prices.
+- Keep the egg room loop fast and satisfying: collect, grade, pack, sell, cull.
+
+## Where it appears
+
+- **Guided Farm:** an Egg room card in Holdings, the morning collection task, the Housing guide card on the hen house and buyer offers in the Market desk.
+- **Manual:** the collection, grading, packing and sale forms, the housing and range controls and Records → Livestock → Eggs.
+- **AI cockpit:** a decision card showing the model reading shell quality and guide status, then choosing a buyer or a housing change.
+
+## Core loop
+
+1. **Notice.** "Egg room: 42 dozen collected · 3 cracked · shells good".
+2. **Read.** The Egg room shows grade counts, the price per dozen per grade, and the housing guide status.
+3. **Choose.** The player picks a buyer, sets aside cracked eggs for the breaker, or invests in housing or range.
+4. **Confirm.** The sale dialog previews dozens by grade, the premium lines and the net.
+5. **See.** A settlement statement and an updated hen-house card.
+6. **Do next.** The player culls old hens, adjusts feed or range, and schedules the next collection.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Collect eggs | Egg room → Collect | hen house | Dozens collected, cracks recorded |
+| Grade eggs | Egg room → Grade | batch | Counts by grade and defect |
+| Sell eggs | Market desk → Buyer | dozens, grade, buyer | Preview and statement |
+| Set aside breaker eggs | Egg room → Breaker | dozens | Lower-price but non-zero route |
+| Read the housing guide | Hen house → Guide | none | Checklist and premium status |
+| Adjust housing or range | Hen house → Manage | space, nesting, range | Cost and expected quality effect |
+| Cull hens | Hen house → Cull | count | Reduced flock, meat/compost value |
+| Read history | Records → Livestock → Eggs | date range | Production, grade, prices |
+
+## Screens and panels
+
+- **Egg room.** A tray view with grade counts, a crack meter, dirty eggs, and the current value at each buyer.
+- **Price per dozen card.** Carton, breaker and direct prices, with the premium lines (range, housing guide, grade) shown separately.
+- **Housing guide card.** A checklist (space per hen, nest boxes, range access, feed, enrichment) with met/unmet status and the premium each unlocks.
+- **Range premium card.** Access hours, weather, and the premium applied to eggs sold, not just a score.
+- **Buyer offers.** Carton buyer, breaker, CSA/direct, each with standards, volume cap, pickup and price.
+- **Hen house card.** Flock size, age, health, housing tier, range status and expected shell quality.
+- **Empty state.** "No eggs yet. Hens start laying after they settle in."
+
+## Feedback and consequences
+
+- Before selling: dozens by grade, defects, premium lines and net per buyer.
+- Before investing in housing or range: cost, expected premium, and payback in weeks.
+- After: a statement and a journal line with the realized premium or loss.
+- A shell-quality drop is attributed: "Cracks up 4% after heat stress; consider ventilation".
+- The guide premium is always shown as applied or not applied; never implied.
+
+## Progression and unlocks
+
+- First hens: collect and sell eggs with a simple grade.
+- After the first sale: the guide checklist and range.
+- After the first quality dip: housing management and culling.
+- Later: specialty egg contracts, direct channels and egg products.
+
+## Failure and recovery
+
+- **High crack rate:** the card names a likely cause (crowding, age, calcium, heat) and a lever.
+- **No buyer for a grade:** the breaker route and the storage limit are shown.
+- **Eggs spoiled by heat or cold:** the loss is recorded with the cause, and a ventilation action appears.
+- **Housing guide unmet:** the checklist shows exactly which item and what it would add.
+- **Flock too old:** a cull-and-replace recommendation with the economics.
+
+## Workers and automation
+
+- Collection and grading consume worker time; the plan queue shows the morning egg chore.
+- Automation can "collect every morning" and "alert on crack rate > 5%", with a rule summary and a log.
+- A poultry duty can manage housing and health; the player still approves culls.
+
+## Accessibility and comfort
+
+- Grades and defects are text labels with counts; color is secondary.
+- Prices always show per dozen and the total.
+- The tray has a list view for screen readers and narrow screens.
+- Housing checklist items are plain sentences with met/unmet words.
+- Reduced motion disables collection animations.
+
+## Acceptance criteria
+
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The egg room shows grade counts, defects and value before selling.
+- [ ] Every premium or discount is a named line on the statement.
+- [ ] Guide compliance shows what is met, what is missing and what it pays.
+- [ ] A range or housing premium is only claimed if it is actually applied.
+- [ ] A quality drop names a likely cause and a next action.
+- [ ] The same seed produces the same production, grades and prices.
+
+## Core dependencies (out of scope)
+
+- Whether the shell-quality multiplier and grade multiplier feed the paid price.
+- Whether the housing guide and range premiums reach settlement or only a score.
+- Poultry production, health and housing models that set shell quality.
+- Buyer standards and price data for egg channels.

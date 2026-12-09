@@ -1,0 +1,103 @@
+# Structure and land sale - gameplay UX prompt
+
+> Adapted from `prompts/sales-prompts/51-structure-land-sale-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You own a barn and a field. You want to sell the field - but there is a crop growing on it - so you learn the rules, harvest or abandon, pay the closing costs, and watch the proceeds land. The barn, meanwhile, is part of your net worth, and the game is honest about whether it can be sold.
+
+## Goals
+
+- Make land a real asset you can buy and sell, with gain, closing costs and cash.
+- Block a land sale under a growing crop explicitly, with the reason and the way out.
+- Treat structures honestly: if there is no sale path, show them as held assets that contribute to net worth - never a dead button.
+- Show the net-worth effect of a land sale: parcel leaves the land bucket, cash arrives.
+- Teach the difference between a machine (depreciating) and land (appreciating or stable).
+
+## Where it appears
+
+- **Guided Farm:** a "Holdings" card with land and structures; a parcel card with a sale action; a blocked-sale card when a crop is growing; the net-worth card.
+- **Manual:** Holdings > Land, parcel detail, and Finance > Net worth.
+- **AI cockpit:** a holdings view showing the model's sale attempt, block reason and proceeds.
+
+## Core loop
+
+1. **Notice** a parcel or structure in Holdings, with its value and use.
+2. **Open** the parcel and read the sale sheet: estimated value, capital gain, closing costs, net.
+3. **Attempt** a sale; if a crop is growing, see the block and the options.
+4. **Resolve** it: harvest, abandon the crop, or wait.
+5. **Confirm** the sale and see the settlement.
+6. **Check** cash and net worth: the parcel is gone from the land bucket.
+7. **Review** structures: held, valued, and clearly marked if unsellable.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| View holdings | Holdings card | Filter land / structures | Parcel and structure list with values |
+| Open parcel | Holdings > Land | Parcel | Map, acreage, soil, crop, structures, value |
+| Preview sale | Parcel > Sell | - | Value, capital gain, closing costs, net |
+| Resolve growing crop | Block card | Harvest / abandon / wait | Clears or holds the block |
+| Sell parcel | Parcel > Sell | Buyer (if any) | Cash posted, parcel leaves the farm |
+| View structure | Holdings > Structures | Structure | Type, value, use, saleable status |
+
+## Screens and panels
+
+- **Holdings overview:** a map or list of parcels with acreage, current crop, structures and estimated value; a structures list with type, condition and value.
+- **Parcel detail:** map tile, soil quality, crop status, structures on the parcel, estimated market value, and the sale button (disabled with a reason when blocked).
+- **Sale sheet:** gross value, basis, capital gain (with the tax note if any), closing costs, net proceeds; a comparison to keeping the parcel (expected annual income).
+- **Growing-crop block:** "This parcel has 42 acres of corn growing (harvest day 240). Land cannot be sold until the crop is harvested or abandoned." -> buttons "Harvest", "Abandon the crop", "Wait".
+- **Structure card:** if no sale path exists, a clear "Held asset - contributes to net worth, no sale available" state with the value.
+- **Settlement ticket:** parcel id, gross, costs, net, and the buyer.
+- **Empty state:** "You own no land beyond your home farm."
+
+## Feedback and consequences
+
+- **Before commitment:** the net proceeds and what the farm loses (the parcel's future income and any structures on it).
+- **After commitment:** journal line ("Sold parcel P-14 (80 acres): gross $X, closing costs $Y, gain $Z, net $N"), cash and net-worth changes.
+- **Warnings:** "A crop is growing here", "This parcel contains your only grain bin", "The capital gain is taxable at settlement".
+- **Never hide:** closing costs, capital gain, or the fact that structures have no sale path.
+
+## Progression and unlocks
+
+- **New player:** the home farm is fixed; a first lease or small parcel purchase is introduced early, and the sale sheet is shown with a simple net.
+- **Mid game:** owning multiple parcels, structures, and the growing-crop block.
+- **Later:** capital-gains planning, structure value in net worth and land-assembly strategy.
+- **AI cockpit:** the holdings view unlocks after the player uses AI mode.
+
+## Failure and recovery
+
+- "This parcel cannot be sold while a crop is growing. Harvest it on day 240 or abandon it now." -> buttons "Harvest", "Abandon", "Wait".
+- "No buyer for this parcel today." -> "Try next week" with the date.
+- "This structure has no sale path. It stays on your balance sheet." -> no fake button; a "what is this worth" link.
+- A blocked sale mutates nothing and the block card persists until resolved.
+
+## Workers and automation
+
+- Harvesting before a sale is a work order; the crew panel shows the schedule.
+- AI mode: the cockpit shows the model's parcel choice, the block it hit and how it resolved it.
+
+## Accessibility and comfort
+
+- Keyboard path from Holdings to the parcel to the sale sheet.
+- The block is stated in text with the date, not only a greyed button.
+- Values are tabular with acreage units and currency.
+- The map has a list alternative for screen readers.
+- Reduced motion removes the parcel fly-out animation.
+
+## Acceptance criteria
+
+- [ ] A student can open a parcel and see its value, gain, costs and net before selling.
+- [ ] A parcel under a growing crop is blocked with the reason and at least one way forward.
+- [ ] Selling posts cash, removes the parcel and updates net worth.
+- [ ] No button is offered for an action that cannot happen; unsellable structures say so.
+- [ ] The settlement ticket reconciles to the preview.
+- [ ] The capital gain and closing costs are visible line items.
+- [ ] A blocked sale leaves the farm unchanged.
+
+## Core dependencies (out of scope)
+
+- Land values, capital gain and closing-cost formulas are engine values; the UI displays them.
+- A dedicated structure-sale path does not exist in the core; if the game promises one, it is engine/tool work.
+- Parcel ownership, leases and transfers come from the land/lease engine.
+- NAV buckets for land and structures come from the scoring engine.

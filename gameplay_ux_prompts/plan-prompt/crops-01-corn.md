@@ -1,0 +1,116 @@
+# Corn (field) - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/crops-01-corn.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The student feels like a first-year row-crop farmer who can read a cornfield: pick the right ground, time the planting, feed the crop, survive tasselling weather, bring the combine in at the right moisture and turn a graded lot into a fair check.
+
+## Goals
+
+- Make corn the approachable "learn the season" crop: a full plant → tend → harvest → store → sell loop with no hidden steps.
+- Teach the four big corn levers in plain language: planting timing, nitrogen, water at flowering, and harvest moisture.
+- Make the continuous-corn penalty and the soybean/alfalfa rotation credit visible before the player commits a field.
+- Turn every yield loss into a named, explainable cause (crusting, heat at tassel, frost, disease, header mismatch, wet grain).
+- Show storage as a real decision: dry it, aerate it, sell it now, or gamble on the price and risk spoilage.
+- Reward stewardship: no sprays beside foraging hives, safe bin entry, and no over-application of nitrogen on wet ground.
+
+## Where it appears
+
+- **Guided Farm:** the spring plan board ("Corn fits River Bottom"), the Field card, the Today checklist, the Harvest banner, the Market desk and the Storage tab.
+- **Manual:** the Field drawer, the Crop guide (Records → Crops → Corn), the action palette entries for plant, fertilize, irrigate, scout, spray, harvest, dry, store and sell, plus schema-driven forms for each.
+- **AI cockpit:** a Corn job card showing the stand stage, stress chips, predicted harvest window and the plain-language trace of every tool call the model makes on this crop.
+
+## Core loop
+
+1. **Notice.** A field is idle in spring, or the Field card shows a corn stand with a stress chip ("Water short at flowering", "Heat spike at tassel", "Frost risk before maturity").
+2. **Choose.** The player opens the Crop guide, compares corn against the hybrids and rotation options, picks a field, a variety and a nitrogen plan.
+3. **Confirm.** The planting dialog previews seed, fertilizer, lime, machine and crew cost, the planting-window position, the soil-temperature gate and the projected insurance deadline.
+4. **See.** The field advances through stages on the map and in the Field card; each stress event appears as a journal line with a cause and a suggested response.
+5. **Do next.** The player scouting, sprays, irrigates, splits nitrogen, books the combine at the right moisture, routes the grain to a bin or dryer, then sells the graded lot.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Read the corn guide | Records → Crops → Corn | none | Window, stages, soil hints, rotation notes and market channels |
+| Choose a field for corn | Spring plan board or Field drawer | Field, crop, variety | Field plan staged with a rotation-fit hint |
+| Plant | Field card → Plant, or action palette | Variety, population, depth, seedbed check | Work order queued; soil-temperature and trafficability gates shown |
+| Apply nitrogen | Field card → Fertilize | Product, rate, timing | Timing advice against the uptake curve; cost preview |
+| Scout | Field card → Scout | Field | Pest/disease/stand report with a recommended window |
+| Spray | Field card → Spray | Product, rate, machinery | Label window, bee-hazard adjacency and PHI/REI shown |
+| Irrigate | Field card → Irrigate | Field, amount | Water-use hint and water cost |
+| Harvest | Field card → Harvest | Header, combine, speed, moisture target | Drydown forecast, expected loss and dockage preview |
+| Dry or store | Storage tab → Bin / Dryer | Bin, batch, target moisture | Cost, safe-storage band and spoilage risk |
+| Sell | Market desk → Sell corn | Channel, lot, timing | Settlement ticket with grade, shrink and net check |
+
+## Screens and panels
+
+- **Corn crop guide.** A hero card with a season ribbon (planting window, optimum band, final planting day, harvest window), "This crop likes / struggles with" soil and weather chips, a rotation-memory explainer, and a "What can go wrong" checklist linking to scouting.
+- **Field card.** A stage timeline (planted → emergence → vegetative → flowering → grain fill → mature), a stand count, a water/nitrogen/heat/disease chip row, a pollination note at flowering, and the next best action button.
+- **Planting dialog.** Soil-temperature gauge against the 10 °C gate, trafficability badge, seed-variety comparison table with maturity and trait trade-offs, population estimate, cost breakdown and the insurance final-planting marker on the window ribbon.
+- **Nitrogen planner.** A simple split-application timeline with a "how much is left in the soil" bar, a leaching/denitrification warning on wet ground, and the cost per pound.
+- **Harvest readiness panel.** Moisture gauge against the 15–20% market band and the 13–15% safe-storage band, a severe-moisture warning near 22%, a drydown forecast, the matched-header check and expected shrink and drying cost before the player books the combine.
+- **Grain ticket and lot card.** Grade, test weight, moisture, dockage and a "how this price was built" expander.
+- **Bin and dryer workspace.** Each bin is a card with moisture, temperature, days held, prepped/bated state, spoilage risk and aeration status; the dryer shows batches, fuel and cost.
+- **Market desk.** Channel comparison (spot elevator, co-op contract, direct CSA, food hub, identity-preserved), standing and reputation notes, and a settlement preview that always matches what the player will actually receive.
+- **Empty states.** "No corn on the farm yet" offers a short guided plant-a-field walkthrough; "No lots in storage" explains that harvest fills a bin or the grain goes to a buyer.
+
+## Feedback and consequences
+
+- Before commitment: full cost, yield estimate band with the reasons behind it, planting-window loss slope, moisture discount and the insurance deadline.
+- After commitment: a journal entry per material event with a cause, a magnitude and a suggested next step ("Crusted stand after 24 mm rain; replant would cost $X and recover Y bu").
+- Every stress chip expands into a short "why" card with the stage, the weather or soil cause and the mitigation.
+- Spoilage, shrink and grade loss must always show as bushels and dollars, not an unexplained lower sale price.
+- Pollinator adjacency is a visible warning before a flowering spray, not a post-hoc fine.
+
+## Progression and unlocks
+
+- Corn is available in the opening spring as a starter crop, with the hybrid and the 95/105/115-day varieties revealed as the player finishes the first planting tutorial.
+- Nitrogen splitting, irrigation scheduling and grain drying unlock as guided lessons after the first harvest.
+- Identity-preserved corn appears after the player has met a specialty buyer or completed a food-hub delivery.
+- Continuous-corn pressure is taught the second time corn follows corn: the Field card shows the 5/10/15% penalty and offers a rotation comparison.
+
+## Failure and recovery
+
+- **Too early or too late planting:** the dialog states the expected loss in bushels, offers the next field or a replant, and never blocks the player without an explanation.
+- **Untrafficable field:** the work order is refused with "The field is too wet to carry a machine", the next dry-window estimate, and no charge.
+- **Broken or mismatched machine:** the work order rolls back, the player keeps the seed, and the card offers "Book the right header" or "Hire a custom combine".
+- **Wet grain or hot bin:** a red bin card shows the spoilage clock, the dryer option and the "sell now at a discount" option side by side.
+- **Rejected or unsellable lot:** the lot card explains the reason (severe moisture, sample grade, mycotoxin suspicion, lost IP contract), offers drying, a grade-haircut spot sale, feed diversion or a hard stop, and never silently creates cash.
+- **Duplicate or impossible request:** a plain toast ("This order is already booked for today") with no charge.
+
+## Workers and automation
+
+- Corn work orders show the machine, the crew and the hours they consume; a queued order explains what it is waiting for (machine busy, crew unavailable, phase locked).
+- The Crew panel supports a "corn harvest crew" preset: combine, grain cart or truck, operator and truck driver.
+- Automation rules can be set for aeration, dryer start/stop and nitrogen reminders; each rule shows what it will do and requires a one-time confirmation.
+- Hired custom work is offered as a price and lead-time card when the player's own combine is unavailable.
+
+## Accessibility and comfort
+
+- Full keyboard path for plant → tend → harvest → store → sell, with focus visible on every card and dialog.
+- Units are always labeled (bu/ac, lb/ac, °C, mm, $/bu) and a settings toggle switches bushels and hectares without changing the underlying numbers.
+- Stress chips pair color with an icon and text; grade and moisture never rely on color alone.
+- The stage timeline and weather ribbon honor reduced-motion settings; no essential information is carried only by an animation.
+- Numbers use grouped thousands and a consistent cents format; every price shows the unit.
+- Plain-language mode replaces agronomic jargon with a short definition on first use.
+
+## Acceptance criteria
+
+- [ ] A student can go from empty field to sold corn without reading JSON or a tool name.
+- [ ] The planting dialog shows the window position, soil-temperature gate and insurance deadline before the player commits.
+- [ ] Every yield-loss event has a named cause, a magnitude and a suggested response in the journal.
+- [ ] The harvest panel previews moisture, shrink, drying cost and storage risk before the combine is booked.
+- [ ] A badly stored lot visibly loses value, and the bin card explains why.
+- [ ] Every sale channel shows the same graded settlement the player actually receives, and no caller-supplied price path exists in the UI.
+- [ ] A rejected or unsellable lot has a defined next action and never turns into unexplained cash.
+- [ ] A flowering spray beside hives shows the hazard before the player confirms.
+- [ ] Replaying the same season reproduces the same rotation penalty and the same storage outcome for the same choices.
+
+## Core dependencies (out of scope)
+
+- The physiological yield model, weather generation, disease pressure and nutrient uptake curves that decide the actual bushels.
+- The market price simulation and the scoring formula that converts a season into a FarmBench score.
+- Catalog data for varieties, machine capacities and grain-handling profiles.
+- Cross-year save semantics needed by any crop whose harvest crosses the season boundary.

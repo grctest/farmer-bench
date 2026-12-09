@@ -1,0 +1,110 @@
+# Mulcher - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/equipment-22-mulcher.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The cover crop has done its job, and you are the one who decides when to stop it. You chop the stand, keep the nitrogen in the system, and leave a clean mat of residue that feeds the next crop. Done in the right order, it feels like free fertility.
+
+## Goals
+
+- Make cover-crop termination a meaningful decision: when to terminate, how much biomass N is on the table, and what residue remains.
+- Teach the order effect: mulch before tillage earns an establishment bonus; mulch after the window does not.
+- Make the two operations distinct: `mulch` for residue management, `terminate_cover` for ending the cover.
+- Keep the mulcher's wear, service, breakdown, repair and lay-up in the same asset page.
+- Be honest about calibration: show only what the engine consumes.
+- Every termination traceable to nitrogen, residue and the next crop.
+
+## Where it appears
+
+- **Guided Farm:** a "Terminate cover" card when the cover is mature; a **Cover Termination Planner** with biomass N and residue preview; a mulch-order tip card; a next-crop benefit card.
+- **Manual:** the mulcher in the machinery roster; `mulch` and `terminate_cover` work-order forms; calibration; repair and lay-up forms; the cover-crop panel.
+- **AI cockpit:** a termination job view showing the model's timing choice, biomass N booked, residue, and the following crop's establishment bonus.
+
+## Core loop
+
+1. **Notice** - the cover panel shows "Cover: 82% biomass potential - terminate before planting".
+2. **Choose** - open the planner; decide terminate now, wait for more biomass, or mulch only.
+3. **Adjust** - pick the operation (mulch vs terminate), depth if exposed, and the field.
+4. **Confirm** - the preview shows biomass N credit, residue cover, establishment bonus if mulch precedes till, fuel, hours and cost.
+5. **See** - the cover ends, the N credit and residue post to the field, and the next planting card shows the bonus.
+6. **Continue** - plant, till, or leave the residue to break down.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy / lease mulcher | Shop > Machinery | New, used or lease | Cash or lease posts; 0-day lead |
+| Attach | Mulcher card > Attach | 75 hp+ tractor | Attachment bound; 0.5 h charged |
+| Mulch | Field card, plan queue | Field, depth, operator | Work order runs; residue chopped; diesel and hours charged |
+| Terminate cover | Cover card, plan queue | Field, operator | Cover state ends; biomass N credit booked; diesel and hours charged |
+| Calibrate | Mulcher card > Maintenance | Calibration | Clock reset if live; cost posts |
+| Service / repair | Mulcher card | Standard, express, yard | Quote, downtime, condition restored |
+| Winter lay-up | Mulcher card > Winter | Confirm | Fee posts; unavailable until reactivated |
+| Sell / auction | Holdings > Mulcher | Private or auction | Proceeds or receivable |
+
+## Screens and panels
+
+- **Cover Termination Planner:** field picker with cover species, biomass estimate, days to planting, trafficability; operation toggle; preview of N credit, residue, establishment bonus, fuel, hours and cost.
+- **Cover panel:** stand photo/illustration, biomass meter, N estimate, expected residue after termination, and a "terminate now / wait" recommendation.
+- **Order tip:** "Mulch before tillage earns a +2.5% establishment leg. Mulch after tillage and you miss it." with a plan-order shortcut.
+- **Mulcher asset page:** condition ring, hours, service due, calibration status (read-only if no live consumer), attached tractor.
+- **Shop compare card:** new / used / lease, 75 hp, 4.6 m, 8 ac/h.
+- **Records:** termination log with biomass N, residue and next-crop outcome.
+
+## Feedback and consequences
+
+- **Before commitment:** biomass N estimate, residue cover, establishment bonus (or the note that the order is wrong), fuel, hours, cost, and a trafficability warning.
+- **After commitment:** the cover ends, the N credit appears in the field nutrient panel, the residue meter rises, and the next planting card shows the bonus or its absence.
+- **Timing matters:** terminating too early shows a lower N estimate; too late shows a planting-window conflict.
+- **Wrong order:** mulching after tillage shows "No establishment bonus - residue came too late" rather than silently withholding it.
+- **Immature cover:** "Biomass still building - terminating now gives little N" with a wait option.
+- **Wear:** a low-condition mulcher covers fewer acres and leaves a poorer residue mat.
+
+## Progression and unlocks
+
+- Unlocks with the first cover crop; the first termination is guided with a fixed timing recommendation.
+- Later unlocks: timing choice, mulch-vs-terminate, order planning with tillage, calibration awareness, service and repair.
+- Knowledge cards: "Covers, N and residue", "Terminate before the window", "Order matters: mulch, then till".
+
+## Failure and recovery
+
+- **Underpowered tractor:** hp comparison and picker.
+- **Untrafficable field:** refusal with next window.
+- **Missing operator:** queue with assignment shortcut.
+- **Grounded or broken mulcher:** out-of-service card, ETA, repair.
+- **Immature cover:** warning and wait option, not a silent low-N termination.
+- **Failed cold start / rejected repair / failed auction:** unchanged state and next step.
+- **Retry:** no double-terminated cover, no double N credit, no double fuel.
+
+## Workers and automation
+
+- Mulching/termination is a crew duty with a tractor-operator requirement.
+- A cover plan can be queued ("terminate 3 days before planting, then till") and delegated; the queue enforces the order and shows the bonus at stake.
+- The AI cockpit shows the model's termination timing, N booked and the downstream crop effect.
+
+## Accessibility and comfort
+
+- Keyboard: operation toggle and field picker are operable; the preview precedes the primary action.
+- N and residue are shown as numbers plus a simple bar, not color alone.
+- Reduced motion removes the residue animation.
+- Units shown (ac, ac/h, kg N, %, h, L, hp, m); money with separators.
+- The cover panel has a text summary for screen readers.
+
+## Acceptance criteria
+
+- [ ] A student can terminate a cover crop and see the N and residue result without reading JSON or a tool name.
+- [ ] `mulch` and `terminate_cover` are presented as distinct actions with distinct results.
+- [ ] The establishment bonus is previewed when mulch precedes tillage and explained when it is missed.
+- [ ] Terminating an immature cover warns about low N and offers to wait.
+- [ ] Fuel, hours, condition and cash change exactly once.
+- [ ] Calibration appears only if it has a live effect.
+- [ ] The termination log persists and is inspectable.
+- [ ] Retrying a rejected job does not double-charge or double-terminate.
+
+## Core dependencies (out of scope)
+
+- The exact biomass-N, residue, establishment-bonus and yield math, fuel burn and cover growth are engine-owned.
+- Working width, tractor requirement and operations come from the catalog.
+- Whether a mulcher calibration debit has a settlement consumer is engine-dependent; if not, show calibration as read-only status rather than a live dial.
+- Repair quotes, downtime and auction economics are engine numbers.

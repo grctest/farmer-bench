@@ -1,0 +1,114 @@
+# The equipment dealer - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/contractors-22-equipment-dealer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The student walks into a machinery dealership where the salesperson is friendly, knowledgeable and also paid when you buy: the fun is learning to separate good advice from a good sales pitch, and to plan a machine purchase around delivery time, financing and the work window it has to hit.
+
+## Goals
+
+- Teach the machine-buying decision end to end: advice, quote, new versus used, options, financing, delivery and repair.
+- Make the seller conflict visible at the moment of choice, without making the dealer useless or evil.
+- Teach lead time as a planning constraint: a new machine can take weeks, a used machine is here now with a condition and hours history.
+- Make the loan real: principal, rate, term, monthly or per-season payment and total interest.
+- Make auction, relist and repair costs explicit before the player commits.
+- Reward the player who asks for a quote, compares, and buys before the work window closes.
+
+## Where it appears
+
+- **Guided Farm:** the Shop's Machinery tab, the dealer card in the Advisors section, the field card's "machine unavailable" suggestion and the equipment purchase checklist.
+- **Manual:** the dealer showroom panel, the quote builder, the financing calculator, the repair bay and the action palette entries for request advice, request quote, buy, finance, repair and cancel.
+- **AI cockpit:** an Equipment Dealer job card showing the advice, the quote, the conflict badge and the model's purchase reasoning.
+
+## Core loop
+
+1. **Notice.** A work order is waiting on a machine, or the Shop shows a machine the player will need next season.
+2. **Choose.** The player opens the dealer, reads the advice with its accuracy and bias shown, and builds a quote for a new or used machine.
+3. **Confirm.** The quote card shows price, options, calibration kit, delivery date, loan cost and auction/relist terms before purchase.
+4. **See.** The order tracker shows the lead-time calendar and the machine arrives, binds to work orders and appears in the equipment list.
+5. **Do next.** The player schedules the machine, books a repair if needed, and reviews whether the purchase paid for itself.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Ask the dealer for advice | Dealer panel → Advice | Topic (machine type, new vs used, repair) | Advice card with accuracy, bias, seller-conflict badge and owner-hours cost |
+| Request a quote | Dealer panel → Quote | Machine, new/used, options, kit | Itemized quote with delivery estimate and fees |
+| Compare new vs used | Quote → Compare | Two quotes | Price, condition, hours, warranty and delivery side by side |
+| Configure options | Quote → Options | Factory options, calibration kit | Price delta and what each option changes |
+| Finance | Quote → Finance | Down payment, term | Payment schedule, total interest and cash-flow preview |
+| Place the order | Quote → Buy | Confirmation | Order tracker entry and cash/loan settlement preview |
+| Track delivery | Shop → Orders | none | Calendar with delivery date and work-window overlap |
+| Request repair | Dealer panel → Repair bay | Machine, fault | Repair quote, downtime estimate and loan/repair alternatives |
+| Cancel or relist | Order tracker → Manage | Order, reason | Cancellation terms, auction or relist fee and refund preview |
+| Sell at auction | Auction tab | Machine, reserve | Expected range, fees and net proceeds |
+
+## Screens and panels
+
+- **Dealer showroom.** New and used machine cards with price, tier, lead time, condition, hours and a short "good for" line.
+- **Advice card.** The dealer's recommendation in plain language, with an "accuracy: fair, may lean toward what it sells" badge and a one-tap "get a second opinion" link to the other advisors.
+- **Quote builder.** A line-item sheet: machine, options, calibration kit, delivery, auction/relist terms and the loan. Every line is editable and removable, and the total updates live.
+- **New vs used comparison.** Delivery timeline, condition, hours, expected repair cost and warranty side by side.
+- **Financing calculator.** Down payment, rate, term and a chart of payments and remaining balance with total interest called out.
+- **Order tracker.** A timeline from order to delivery, with the work window it must hit and a warning if it will miss.
+- **Repair bay.** Machine health, fault list, repair quote, downtime and a "repair versus replace" hint.
+- **Auction tab.** Consignment terms, expected sale range, fees and net.
+- **Empty states.** "No quote yet" explains how to build one; "No orders in progress" points to the showroom.
+
+## Feedback and consequences
+
+- Before any purchase: the full quote, the delivery date, the work-window overlap, the loan total and the cancellation terms.
+- The seller conflict is shown as a badge on every advice card, with a short explanation and a link to a non-selling source.
+- Advice quality is presented as a band, not a false promise: "usually right, sometimes optimistic."
+- A late delivery is visible as a missed work window with the cost of hiring a contractor as an alternative.
+- Auction/relist fees are shown before the player lists or cancels, never as a surprise deduction.
+- Every machine purchase appears in the ledger and NAV with its loan liability.
+
+## Progression and unlocks
+
+- The dealer appears after the first machine breakdown or the first work order that needs a machine the farm lacks.
+- Used machines unlock after the first new-machine purchase, as a cheaper but riskier option.
+- Financing unlocks when the player has a positive credit standing or a first profitable season.
+- Factory options and calibration kits unlock with the precision-agriculture lesson.
+- The auction tab unlocks after the first machine sale or upgrade.
+
+## Failure and recovery
+
+- **Not enough cash:** the dialog offers financing, a cheaper used machine or cancelling, with no silent negative balance.
+- **Order too late for the window:** a warning with the contractor alternative and a cancel option before delivery.
+- **Wrong machine for the job:** the work order card names the missing capability and links to the right dealer category.
+- **Failed repair or repeat fault:** the repair bay shows the diagnosis, the cost so far and the replace option.
+- **Duplicate order:** a plain message and no double charge.
+- **Cancellation:** the fee and refund are shown before confirmation.
+
+## Workers and automation
+
+- The dealer relationship can be delegated to a foreman duty "handle machinery quotes" with a spend limit and an approval step.
+- Automation can alert when a machine's condition falls below a threshold or a work window is approaching without a machine.
+- The AI cockpit can run a "buy, finance or hire" job that compares the three options.
+
+## Accessibility and comfort
+
+- Quotes are tables with labeled columns and a spoken total; the financing chart has a table alternative.
+- Conflict and accuracy badges use icon + text, not color alone.
+- All money is formatted with the unit and grouped digits; percentages are labeled.
+- The purchase flow is fully keyboard operable with a visible focus ring and a confirmation step.
+
+## Acceptance criteria
+
+- [ ] A student can request advice, build a quote, compare new versus used and see delivery time before buying.
+- [ ] The seller conflict is visible on every advice card, with a path to a second opinion.
+- [ ] The loan preview shows payment, term and total interest before commitment.
+- [ ] A delivery that misses the work window is warned about, with an alternative.
+- [ ] Auction, relist and repair fees are shown before they are charged.
+- [ ] Every purchase appears in the ledger and NAV, with the loan as a liability.
+- [ ] A cancelled or duplicate order never mints money.
+- [ ] Every irreversible action has a preview and a confirmation.
+
+## Core dependencies (out of scope)
+
+- The machine catalog, tier lead times, used-machine condition and repair cost model.
+- The advice accuracy/bias draw and the conflict representation.
+- The equipment-loan pricing and settlement engine.
+- Auction/relist fee rules and the scheduler's work-order binding.

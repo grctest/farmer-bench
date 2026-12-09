@@ -1,0 +1,118 @@
+# Flower cutter - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/equipment-42-flower-cutter.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are cutting flowers at dawn with a small crew, filling buckets before the heat and the rain ruin the bloom. It is delicate, time-sensitive work: the right bloom stage, a clean cut, a fast trip to the cooler, and a florist who pays for quality.
+
+## Goals
+
+- Make the cutter a real machine with a real crew: acquire (7-day lead), mount on a tractor, bind a qualified cutting crew, cut at a stem rate, and pay wages.
+- Enforce the exact scope: `cut_flowers` and `sunflower_flowers` only. Never fall back to a combine, corn header or generic mower.
+- Make bloom stage, rain, cooler capacity and grade the core decisions.
+- Make per-cut labour hours and the wage bill visible.
+- Support wear, service, repair, lay-up, resale and NAV.
+
+## Where it appears
+
+- **Guided Farm:** Shop card "Flower cutting implement"; field quick action "Cut flowers"; Plan-queue chore; Inbox bunch report; journal; cooler card; crew panel; suggestion "Cut before the rain".
+- **Manual:** Machinery tools (buy, lease, configure), cutting work-order form with crew binding, cooler handoff.
+- **AI cockpit:** Trace shows the cutter, crew, per-cut hours, bloom decision, cooler destination and sale.
+
+## Core loop
+
+1. **Notice** a flower block at the right bloom stage and the forecast.
+2. **Choose** buy, lease or hire; check the 7-day lead.
+3. **Confirm** the tractor, cutter and cutting crew.
+4. **Cut** and see stems per hour, crew hours and wage cost.
+5. **Move** stems into the cooler within capacity.
+6. **See** the bunch grade and projected sale value.
+7. **Decide** next: sell, hold, service, repair or lay up.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy / lease cutter | Shop → Equipment | Payment tab | Asset after 7-day lead |
+| Configure | Machine detail → Configure | Tractor, cutter | Mounted setup |
+| Bind cutting crew | Work order → Crew | Qualified workers | Crew assigned; hours per cut estimated |
+| Cut flowers | Field quick action | Field, crew, cutter | Work order; stems cut; wages posted |
+| Move to cooler | Pass card → Cooler | Bunches, cooler | Stored within capacity |
+| Service / repair | Machine detail | Option | Cost, downtime, restored condition |
+| Lay up / sell | Machine detail | Shed / sale type | Stored or disposed |
+
+## Screens and panels
+
+- **Shop card:** "Flower cutting implement", crop chips "Cut flowers, Sunflower flowers" only, 7-day delivery, price figures, and a "Crew-operated" badge.
+- **Pre-cut dialog:** bloom stage, acres, expected stems/ac, crew size and skill, per-cut hours, wage estimate, weather, cooler space, and a cost preview.
+- **Pass card:** acres cut, stems harvested, bunches, crew hours, cooler fill.
+- **Cooler card:** capacity, bunches inside, temperature, days held, and a "move to sale" action.
+- **Bunch/lot card:** flower type, stems, grade, cold-chain entry time, and value.
+- **Crew panel:** assigned workers, qualification, fatigue, hours, wages posted.
+- **Journal:** cut, labour, grade and sale lines.
+
+## Feedback and consequences
+
+- **Before:** per-cut hours, wage cost, bloom grade forecast, rain risk, cooler capacity.
+- **After:** stems, grade, wage line, wear, condition.
+- **No-substitute rule:** if the player selects a combine, corn header or mower for a flower cut, the UI refuses: "Only the flower cutting implement can cut flowers. A combine or mower would damage the bloom." This refusal must be non-destructive and offer the cutter.
+- **Crew missing:** "A qualified cutting crew is required. Nobody is assigned."
+- **Crew unqualified:** "This worker is not qualified for flower cutting."
+- **Blocked queue:** "Field is too wet - crew queued until it dries."
+- **Cooler full:** "The cooler is full - 40 bunches max. Sell or expand."
+- **Rain on bloom:** "Rain will lower the grade of open blooms. Cut now or wait."
+
+## Progression and unlocks
+
+- Appears when the player plants cut flowers or sunflowers.
+- Tutorial chain: acquire → crew → cut one block → cooler → sell.
+- Later objectives: hit a premium grade, cut before rain, keep the cooler from overflowing, and run a second season with the same cutter.
+
+## Failure and recovery
+
+| Situation | Message | Recovery |
+|---|---|---|
+| 7-day lead not cleared | "Cutter arrives in N days." | Plan the window or lease |
+| Out-of-scope crop | "This cutter only cuts cut flowers and sunflower flowers." | Pick the right field |
+| Combine substitution | "A combine cannot cut flowers." | Use the cutter |
+| Mud/frost/rain | Specific reason + effect | Wait or accept with grade warning |
+| Full cooler | "Cooler full." | Sell, move or expand |
+| Missing/unqualified crew | "Assign a qualified crew." | Crew picker |
+| Dry tank | "Refill queued." | Wait |
+| Grounded machine | "Repair first." | Repair |
+| Rejected quote/sale | Specific reason | Retry |
+
+## Workers and automation
+
+- The cutting crew is the heart of this machine: qualification, per-cut hours, fatigue and wages all show in the crew panel.
+- Batch: assign crew, cut field A, move to cooler, sell.
+- No robotic cutting; queued work resolves at Night with a labour report.
+
+## Accessibility and comfort
+
+- Keyboard: crew picker, bloom-stage info, confirm.
+- Stems, bunches, hours, wages all with units.
+- Grade uses text + chip.
+- Weather risk is a sentence.
+- Reduced motion.
+- Screen-reader labels on worker and cooler lists.
+
+## Acceptance criteria
+
+- [ ] A student can acquire, crew, cut, cool and sell without JSON.
+- [ ] The exact two-crop scope is enforced and explained.
+- [ ] No combine/header/mower can complete a flower cut.
+- [ ] Per-cut hours and wages are shown before and after.
+- [ ] A missing or unqualified crew blocks the cut.
+- [ ] Bloom stage and rain affect grade.
+- [ ] Cooler capacity gates the harvest.
+- [ ] Wear/service/repair/lay-up/resale settle once.
+- [ ] The AI cockpit can replay the crew and grade decisions.
+
+## Core dependencies (out of scope)
+
+- Cutting is not yet a schedulable work-order operation or specialty for `cut_flowers`; this is a core scheduler dependency. The UI must show the queue state honestly.
+- Stem rate, bloom grade and cold-chain math live in the engine.
+- The flower cooler is a capital asset with its own basis; capacity is engine-side.
+- Resale fee math is engine-side; the UI shows the published fee lines.

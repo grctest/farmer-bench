@@ -1,0 +1,105 @@
+# Elevator buyer - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-14-elevator-buyer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You pull into the elevator with a load, and you know exactly what it is worth before you dump it. Moisture, grade, dockage and handling are all on the ticket, the line is what it is, and your standing with the buyer is something you've earned. No surprises at settlement.
+
+## Goals
+
+- Make a grain sale a transparent ticket: gross, shrink, dockage, grade, handling, freight and net.
+- Teach quality: wet grain is rejected or docked, and drying before the sale can pay.
+- Make the elevator a real place: operating hours, finite slots, a queue shared with NPC farms.
+- Make standing matter for price and terms, and make it earnable.
+- Keep the buyer as a counterparty with no invented person or home life.
+
+## Where it appears
+
+- **Guided Farm:** the Elevator screen, the Sell grain flow, the Slot calendar, the Queue board and the Settlement ticket.
+- **Manual:** elevator slot, marketing and sale tools in the tool browser with lot, grade and negotiation forms.
+- **AI cockpit:** a sale job view with slot booking, queue, grading, negotiation rounds and the final ticket.
+
+## Core loop
+
+1. **Notice.** A lot says "Ready to sell", "Too wet", or "Elevator closes in 3 h".
+2. **Choose.** Open the sale flow and pick a lot, a slot and a channel.
+3. **Check.** The ticket preview shows moisture disposition, grade, dockage, shrink, handling and net.
+4. **Confirm.** Book the slot and deliver. The queue board tracks position.
+5. **Settle.** The ticket posts payment, and the records show the receipt and the net.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Book a slot | Elevator screen → Slots | day, time, load | Slot reserved or queued |
+| Sell grain | Lot card → Sell, or Elevator → Sell | lot, quantity, channel | Preview and then a settlement ticket |
+| Dry a lot | Lot card → Dry | target moisture | Lot becomes sellable at a cost |
+| Negotiate | Sale flow → Negotiate | counter | A round is used and terms respond |
+| Read the ticket | Records → Settlement tickets | ticket | Full itemized settlement |
+| Check standing | Elevator screen → Buyer | none | Standing band and what it changes |
+| Rebook a lost slot | Queue board → Rebook | new slot | Queue position resets |
+
+## Screens and panels
+
+- **Elevator screen:** buyer name, standing band, operating hours, today's capacity, and quick links to Sell, Slots and Queue.
+- **Slot calendar:** a week view of finite slots with availability, your bookings and contention from NPC farms.
+- **Queue board:** your position, estimated wait, and the unload window.
+- **Sale preview:** a ticket-shaped panel with each line: gross, moisture shrink, dockage, grade discount, handling, freight, net. A "why" tooltip explains each line.
+- **Settlement ticket:** the final receipt with a paid or receivable stamp.
+- **Negotiation panel:** rounds left, buyer's move, relationship bar, expiry.
+- **Empty state:** "Nothing ready to sell. Harvest or dry a lot first."
+
+## Feedback and consequences
+
+- **Before commitment:** every deduction as a line with its reason, plus "if you dry first, you'd gain about $X".
+- **Warnings:** "Moisture too high: the elevator will reject this lot." "Out of operating hours." "This slot is contested; your standing puts you third."
+- **After commitment:** the queue updates, then the ticket posts. The journal records the net and the buyer's standing change.
+- A replayed ticket is impossible: the receipt shows "paid" once and stays paid.
+
+## Progression and unlocks
+
+- **First harvest:** basic spot sale with a simple ticket.
+- **After the first wet lot:** drying and moisture disposition.
+- **After the first queue:** slots and the queue board.
+- **After the first negotiation:** the rounds panel and standing effects.
+- **Later:** multiple buyers, contracts, and comparing net across outlets.
+
+## Failure and recovery
+
+- **Wet lot:** "Too wet to accept. Dry it, or try a buyer that takes wet grain at a dock." Buttons: Dry, See other buyers.
+- **Out of hours:** "The elevator is closed. Next window is tomorrow at 7." Button: Book tomorrow.
+- **Lost or double-booked slot:** "That slot was taken." Button: Choose another.
+- **Excessive dock:** the ticket explains each deduction and offers "renegotiate" if rounds remain.
+- **Replayed ticket:** blocked with "This ticket is already paid" and the receipt shown.
+- **Low standing:** "Terms are worse at this standing." Shows what would improve it.
+
+## Workers and automation
+
+- Hauling to the elevator can be assigned to a logistics driver or a contractor; the sale flow links to the haul run rather than duplicating it.
+- No automation sells grain without confirmation. The player can set a price target and receive an alert.
+- AI mode shows the sale decision, the negotiation, and the final net.
+
+## Accessibility and comfort
+
+- The ticket is a real table with labelled rows and a total, readable by screen readers.
+- Moisture and grade are shown as numbers plus words ("18%, too wet").
+- Queue position is text plus an ETA range.
+- Slot calendar supports keyboard navigation and has a list view.
+- Money columns align and use the same currency format everywhere.
+- Reduced motion removes the truck animation; the queue list remains.
+
+## Acceptance criteria
+
+- [ ] A student can sell a lot and explain the net from the ticket without reading JSON.
+- [ ] Moisture, grade, dockage and handling are visible before the player commits.
+- [ ] Operating hours and slot contention are visible, and a slot cannot be double-booked.
+- [ ] Standing affects terms and the effect is stated.
+- [ ] A ticket cannot be replayed for a second payment.
+- [ ] A rejected or docked lot shows a specific reason and a next action.
+
+## Core dependencies (out of scope)
+
+- Handling fees, moisture shrink, grade discounts, dockage, hours, queue draws, slot allocation and negotiation profile math are engine rules. The UX presents them.
+- The buyer counterparty is a reputation key with no named person in the catalog; showing a buyer staff identity would require catalog work.
+- No home-life dimension exists for the buyer, and none should be designed.

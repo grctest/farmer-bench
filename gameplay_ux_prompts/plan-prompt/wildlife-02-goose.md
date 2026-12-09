@@ -1,0 +1,104 @@
+# Goose pressure - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/wildlife-02-goose.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Spring brings the flocks, and they land on your young crop like a feathered hail storm. You want to see them coming on the season wheel, weigh a noisy deterrent against the damage, and feel the relief when the field comes back after they move on.
+
+## Goals
+
+- Make goose pressure seasonal and short-windowed: the player should prepare before the flock, not after.
+- Show pressure against the break-even threshold before any control is bought.
+- Make damage visible on the crop, capped and honestly estimated.
+- Keep controls bounded (four per field), temporary and subject to habituation.
+- Teach observation hygiene: an old sighting is not a licence to act.
+
+## Where it appears
+
+- **Guided Farm:** `Wildlife` chip with a goose silhouette and pressure band, a Goose detail card, suggestion cards ("Geese are in season near the pond - protect the seedling field"), journal and inbox.
+- **Manual:** `More Tools` -> `Crops` / `Wildlife` for scouting and controls; field detail with species and controls.
+- **AI cockpit:** a `Wildlife` job view with the observation, threshold, control and damage outcome.
+
+## Core loop
+
+1. **Read** the season wheel and the pressure band before the window opens.
+2. **Scout** the field for a fresh count.
+3. **Decide** with the threshold card: a control above break-even, nothing below it.
+4. **Install** a deterrent and watch its days and habituation.
+5. **Review** the damage estimate and the next season's start.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Scout field | Goose card | Field | Fresh observation, expires in 30 days |
+| Install control | Goose card | Field, control | Charges cost, adds control (max 4) |
+| View economy | Goose card | Field | Pressure, threshold and control cost |
+| Remove control | Control list | Control | Ends its effect |
+| View damage | Field detail | Field | Estimated crop loss |
+| View season | Goose card | Species | Active window and peak day |
+
+## Screens and panels
+
+- **Goose card:** silhouette, pressure meter, threshold marker, season wheel with the active window and peak, and a `flock` badge during the window.
+- **Observation line:** `Scouted day 22 - 14 birds, pressure 0.71` with an age chip and `Scout again`.
+- **Threshold card:** break-even in plain words and in ¢.
+- **Control list:** type, cost, efficacy, days left, habituation, `Remove`.
+- **Damage card:** ¢ and share of crop value, with the 40% cap stated.
+- **Season summary:** a sentence such as "Geese are around for the early season; the peak comes later than the active window in this profile" when the numbers disagree - shown, not hidden.
+- **Empty state:** "No geese recorded. Scout near water to start a log."
+
+## Feedback and consequences
+
+- **Before install:** cost, efficacy, duration, and a break-even verdict.
+- **After install:** journal line, control appears, damage estimate updates next day.
+- **Warnings:** flock season opening, pressure rising, stale observation, cap reached, control habituated.
+- **Never hide:** that a control is temporary, or that the damage cap exists.
+
+## Progression and unlocks
+
+- **New player:** first geese on the seedling field after the first spring; guided scouting.
+- **Mid game:** multiple species and control rotation.
+- **Later:** habitat choices near water, guardian animals, and mastery badges ("Protected the seedling field through the flock", "Never bought below break-even").
+
+## Failure and recovery
+
+- `This sighting is out of season.` -> `Record anyway` or `Scout again`.
+- `Observation is stale - 31 days old.` -> `Scout again`.
+- `This field already has 4 controls.` -> `Remove one`.
+- `Not enough cash.` -> shows the gap and the cheapest control.
+- `This control has been habituated.` -> `Replace it`.
+- `Already installed on this field.` -> `View it`.
+- Nothing is spent on a refusal.
+
+## Workers and automation
+
+- Control installation is a work order with crew and hours.
+- A guardian dog appears as a living control with condition and morale.
+- AI mode: the cockpit shows whether the model checked the season and the threshold.
+
+## Accessibility and comfort
+
+- Keyboard path from field card -> goose card -> action -> confirm.
+- Season and pressure use text plus icons.
+- The season wheel has a text summary.
+- Units on amounts; tabular figures.
+- Reduced motion: static wheel and instant updates.
+
+## Acceptance criteria
+
+- [ ] A student can scout and decide on a control without reading JSON or a tool name.
+- [ ] The goose season and pressure are visible before the window.
+- [ ] Damage is a crop effect, not only a note.
+- [ ] Controls show cost, efficacy, duration and habituation.
+- [ ] Below-threshold purchases are discouraged.
+- [ ] The cap and stale-observation rules are enforced with reasons.
+- [ ] The result appears in the journal/inbox and a rejection changes nothing.
+
+## Core dependencies (out of scope)
+
+- Seasonal pressure, damage per animal-day, the cap and threshold are engine calibration.
+- Control catalog values, habituation and duration are engine and catalog data.
+- The active-days window and peak are profile values; the UI renders both.
+- Crop damage reaching the lot is engine settlement.

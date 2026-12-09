@@ -1,0 +1,101 @@
+# Lime - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/input-03-lime.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+The agronomist's report says the field is sour, and you can see it: pale plants and fertilizer that never seems to work. You spread lime now, wait out the lag, and next season the crop finally uses what you feed it.
+
+## Goals
+
+- Show field pH against the crop's comfortable band and explain why it matters in plain language.
+- Let the player buy lime in tons, line up the lime-capable spreader, and apply at a chosen rate.
+- Make the lag honest: pH moves over time, not on the day of spreading; the card says when movement begins.
+- Cap the benefit: more lime is not better; the pH ceiling is shown and respected.
+- Show the payoff: better pH -> better nutrient availability -> better yield and quality.
+
+## Where it appears
+
+- **Guided Farm:** `Soil pH` card in the field drawer; `Lime recommended` suggestion; a spreader-requirement chip; the lime application card in the plan queue.
+- **Manual:** `More tools` -> `Nutrients` -> `Apply lime`; spreader kit check; ton inventory panel.
+- **AI cockpit:** a soil timeline with pH, lime applications and the model's reason.
+
+## Core loop
+
+1. **Notice** - the soil card shows `pH 5.6 - below the crop band (6.0-6.8)`.
+2. **Read** - the lime card recommends tons per acre, shows the price, the ceiling and the lag.
+3. **Check equipment** - the spreader chip is green (`Lime spreader available`) or red with a link to hire or buy one.
+4. **Apply** - review tons, cost and expected pH by a future day; confirm.
+5. **See** - the field shows `Lime applied - pH begins to move after N days`; later the pH gauge rises and the nutrient panel shows better sufficiency; the harvest report credits the change.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Buy lime | Shop > Inputs | Tons | Debits cash once, adds ton inventory |
+| Check spreader | Lime card | - | Shows whether a lime-capable spreader is available |
+| Apply lime | Field -> Lime | Field, tons/acre | Queues the application, consumes tons |
+| View pH trend | Field -> Soil | - | pH history with target band |
+| Adjust rate | Application wizard | Tons/acre | Recomputes cost and expected pH, capped at the ceiling |
+| Cancel queued load | Plan queue card | Confirm | Returns the order before it executes |
+
+## Screens and panels
+
+- **pH gauge:** the current pH on a band from acid to alkaline, with the crop's comfortable range highlighted and `low / in band / high` in words.
+- **Lime card:** `Recommended 2.1 t/ac`, `Price $X/t`, `pH ceiling 7.0`, `pH starts moving after N days`, and `Spread by Day 40 to affect this crop`.
+- **Lag timeline:** a strip `Spread -> first movement -> settled`, with dates, so the lag is visible rather than surprising.
+- **Spreader chip:** `Lime spreader: available` or `not available` with `Hire contractor` / `Buy spreader` links.
+- **History:** lime loads by field and season with tons, cost and the pH result.
+- **Empty state:** `No lime in the shed` with a `Buy` shortcut.
+
+## Feedback and consequences
+
+- **Before commitment:** tons, cost, expected pH change, the lag, and whether a spreader is lined up.
+- **On application:** inventory down, cash down once, a journal line and a plan-queue card.
+- **While waiting:** the field says `Lime working - pH movement begins Day N`; no immediate credit is shown.
+- **After the lag:** the pH gauge rises, the nutrient panel updates, and the field delta card explains the change.
+- **Warnings:** `Rate above the pH ceiling - the extra lime is wasted`, `No lime spreader available - hire one or your load waits`, `This field will not move before harvest`.
+
+## Progression and unlocks
+
+- Unlocks with the first soil test showing low pH, or the `Sweeten the soil` objective.
+- Tutorial 1: read the pH band. Tutorial 2: apply lime with a spreader lined up. Tutorial 3: compare the nutrient panel before and after the lag.
+- Later layers: zone-based lime, a two-season pH plan, and a `Soil steward` badge for bringing a field into band without overshooting.
+
+## Failure and recovery
+
+- `No lime spreader available.` Offers a contractor or the equipment dealer and keeps the load ready.
+- `No lime in inventory.` Offers `Buy` and keeps the form filled.
+- `This rate is above the pH ceiling.` Shows the capped rate and explains why.
+- `Hopper capacity exceeded - split into two loads.` Offers the split.
+- A rejected load consumes nothing and posts nothing.
+
+## Workers and automation
+
+- Spreading is a work order with the lime-capable spreader and a crew; the plan queue shows hours and fuel.
+- Automation can remind the player when a field drops below its crop's pH band.
+- The AI cockpit shows the model's rate and timing choice with the expected pH path.
+
+## Accessibility and comfort
+
+- pH carries a number and a word; the gauge is not colour-only.
+- Tons show `t/ac` or `t/ha` per the unit setting, always with the unit.
+- The lag timeline is readable as plain text and dates.
+- The wizard is keyboard-complete with focus return.
+- Reduced motion removes the gauge sweep and shows the final value.
+
+## Acceptance criteria
+
+- [ ] A student can explain why lime is applied now but helps later.
+- [ ] The pH band, recommendation, ceiling and lag are visible before the load is committed.
+- [ ] A missing spreader is caught before the application is queued.
+- [ ] Over-application past the ceiling is capped or warned with a reason.
+- [ ] pH visibly moves after the lag and the nutrient panel reflects it.
+- [ ] Cash and ton inventory move exactly once.
+- [ ] Rejections leave the form and inventory intact.
+
+## Core dependencies (out of scope)
+
+- The pH response curve, the lag length, the pH ceiling, `phQualityFactor` and the ton conversion are engine-owned.
+- Spreader capability and hopper capacity are equipment rules owned by the machinery seam.
+- Whether lime can be applied in any season or only in a window is an engine rule.

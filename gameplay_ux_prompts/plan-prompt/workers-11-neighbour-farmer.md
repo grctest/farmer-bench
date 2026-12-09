@@ -1,0 +1,104 @@
+# Neighbour farmer (Hansen Family Farm) - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/workers-11-neighbour-farmer.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You are a good neighbour and a sharp operator at the same time. Hansen Family Farm is next door, and your relationship with them is a working asset: you trade, lend, borrow, notify before you spray and repair things when they go wrong. At the same time, Hansen Farms is a competitor for the same elevator slots, and you never confuse the two.
+
+## Goals
+
+- Make a neighbour relationship legible as standing, history and current terms, not a hidden number.
+- Turn good behaviour into better terms and bad behaviour into visible, repairable cost.
+- Teach the difference between a neighbour relationship and a competing NPC farm.
+- Make shared capacity (elevator slots) feel fair and negotiated.
+- Keep lend/borrow honest: a machine leaves, comes back and is accounted for.
+
+## Where it appears
+
+- **Guided Farm:** the Neighbours directory, the neighbour detail card, trade and lend/borrow dialogs, complaint prompts and the elevator slot board.
+- **Manual:** community, reputation, trade, donation and complaint tools in the tool browser.
+- **AI cockpit:** a relationship view with standing history, trade decisions, complaint events and NPC competition for slots.
+
+## Core loop
+
+1. **Notice.** The neighbour card shows a standing change, a trade offer, a complaint or a contested elevator slot.
+2. **Choose.** Open the neighbour and pick an action: trade, lend, borrow, donate, notify or respond.
+3. **Confirm.** Preview the terms derived from standing, the inventory and cash movement, and any return obligation.
+4. **See.** Standing updates with a reason, the history timeline gains an entry, and the trade or transfer settles.
+5. **Next.** Repair a complaint, return a borrowed machine, or rebook a slot.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Open a neighbour | Neighbours directory | neighbour card | Detail panel with standing, band, distance and history |
+| Trade | Neighbour card → Trade | good, quantity, buy or sell | Standing-adjusted price preview and settlement |
+| Lend equipment | Machine card → Lend, or neighbour card | machine, return date | Machine transfers with condition and a return obligation |
+| Borrow equipment | Neighbour card → Borrow | machine, return date | Machine arrives with condition and a due-back date |
+| Donate | Neighbour card → Donate | good, quantity | Genuine transfer, no cash minted |
+| Notify before spraying | Spray planner → Notify, or neighbour card | window | Notification recorded in the history |
+| File or respond to a complaint | Neighbour card → Complaints | kind, response | Standing changes with a recorded reason |
+| Book a shared elevator slot | Elevator queue board | slot, load | Slot reserved or queued with fairness shown |
+
+## Screens and panels
+
+- **Neighbours directory:** cards for each neighbour with an icon that distinguishes relationship types (family farm, co-op, food bank, town, water body) and a standing band badge.
+- **Neighbour detail:** name, kind, acres, main crop, distance and bearing, standing with a band, a plain-language "what this affects", and a history timeline of trades, complaints and repairs.
+- **Competitor card:** a separate visual treatment for the NPC farm with its own label ("Competing farm"), acreage, crew, machines and contractor share.
+- **Trade dialog:** good picker, quantity, standing-adjusted price, and a compare line against spot.
+- **Lend/borrow sheet:** machine, condition, return date, and an outstanding-obligation banner until returned.
+- **Elevator slot board:** available slots, who is queued, your position, and whether standing helped you.
+- **Empty state:** "No neighbours nearby yet. Explore the map."
+
+## Feedback and consequences
+
+- **Before commitment:** the standing band, the exact price effect ("Friendly: 3% better terms"), and what the trade or transfer does to inventory and cash.
+- **Warnings:** "This complaint is open. Terms will stay worse until you respond." "Borrowed machine due back in 2 days."
+- **After commitment:** standing changes with a signed delta and a reason, a history entry, a journal line, and a settlement for trades.
+- Complaints escalate visibly; repeated complaints must not be a log-only notice.
+
+## Progression and unlocks
+
+- **First week:** the neighbour directory and a simple trade.
+- **After the first spray near a neighbour:** the notify-before-spraying prompt.
+- **After the first complaint:** the respond and repair flow.
+- **Later:** lend/borrow, donations, shared elevator contention and multi-neighbour comparisons.
+
+## Failure and recovery
+
+- **Hostile trade refusal:** "Hansen won't deal at hostile standing. Respond to their complaint or donate to rebuild trust." Buttons: Respond, Donate.
+- **Unreturned machine:** "Borrowed tractor is 3 days late. Hansen is losing trust." Button: Return machine.
+- **Standing collapse:** the band drops and the card lists the reasons and the repair options.
+- **Lost elevator slot:** "Your slot was taken while you were queued." Button: Rebook.
+- **Invalid trade:** "You don't have that much corn." The trade rolls back with no inventory or cash movement.
+
+## Workers and automation
+
+- The neighbour is a counterparty, not a worker, but the same standing system drives terms. The Crew panel and Neighbours directory share the same band vocabulary so students learn one concept.
+- The NPC farm acts on its own: it books slots, delivers grain and competes. The cockpit can show its recent moves as a timeline.
+- Automation: none by default. The player can pin a neighbour to the dashboard, but every trade is confirmed.
+
+## Accessibility and comfort
+
+- Standing is always shown as number, band word and a short reason list.
+- The two Hansen entities are distinguished by name, icon and a text label, never color alone.
+- Timelines are keyboard-scrollable and listed in reverse chronological order.
+- Trade quantities accept typed values and show available stock.
+- Reduced motion removes map pulse effects; the slot board remains a readable table.
+- Complaint dialogs explain the complaint kind in plain words before the player responds.
+
+## Acceptance criteria
+
+- [ ] A student can trade with a neighbour and see standing affect the price without reading JSON.
+- [ ] The neighbour relationship and the competing NPC farm are never shown as the same entity.
+- [ ] A complaint lowers standing visibly and offers an actionable repair path.
+- [ ] Lend/borrow creates a return obligation that stays visible until the machine comes back.
+- [ ] A shared elevator slot shows contention and fairness, and cannot be double-booked.
+- [ ] A rejected trade leaves inventory and cash unchanged.
+
+## Core dependencies (out of scope)
+
+- Standing deltas, complaint magnitudes, drift risk, NPC behavior and elevator slot allocation are engine rules. The UX presents them.
+- The neighbour catalog entry (acres, crop, distance, standing) is catalog data; the UX reads it.
+- No home-life or social relationship is simulated, and the UX should not suggest one.

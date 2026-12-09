@@ -1,0 +1,106 @@
+# Field zones - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/land-07-field-zones.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+You stop seeing a field as one flat rectangle and start seeing it as a neighbourhood: a wet corner, a sandy ridge, a rich hollow. You split it into management zones - up to six - and treat each one like it deserves: its own seed rate, its own spray day, its own harvest slice. Precision farming that finally looks like farming.
+
+## Goals
+
+- Make zones visible everywhere: on the map, on the field card and in work orders.
+- Let the player create zones from soil samples or draw them by hand, bounded to 1-6 zones whose acres add up to the field.
+- Show each zone's soil and yield potential in a readable band, not a raw number.
+- Allow zone-scoped planting, spraying and harvesting without silently turning into a whole-field order.
+- Keep a heterogeneous field honest: the rollup must expose the lagging zone, not average it away.
+- Explain blocked zone work in plain language (spray interval, re-entry, plant-back, buffer).
+- Persist zones, zone soil and zone history across seasons.
+
+## Where it appears
+
+- **Guided Farm:** a "Zones" tab on every field detail; a zone overlay on the farm map; a zone briefing card in the inbox when something differs; zone chips on the field card.
+- **Manual:** More Tools index > Fields (create zones, edit zones, plant/spray/harvest by zone); the schema-driven zone form with a field picker and a zone picker; the Records directory field entry.
+- **AI cockpit:** a zone briefing view showing each zone's stage, soil and next action, and the model's zone-scoped calls.
+
+## Core loop
+
+1. **Notice** a zone alert: "Zone 3 is drying slower than the rest of the field."
+2. **Open** the zone board and compare zones side by side.
+3. **Choose** one or several zones and an action - plant, spray, harvest.
+4. **Commit** the zone-scoped work order after a preview of acres, seed, cost and blocks.
+5. **See** the per-zone result in the journal - and the field rollup that still shows the outlier.
+6. **Next season:** zone histories carry forward and inform the next plan.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Create zones from samples | Zones tab > From samples | Sample points | 1-6 zones with soil and acres |
+| Draw or edit zones | Zones tab > Edit | Shapes, yield potential | Bounded zone set; acres must match |
+| Set yield potential | Zone editor | 0-200% | Zone potential saved and shown |
+| Plant a zone | Zone board > Plant | Zone, crop, seed | Zone-scoped planting order |
+| Spray a zone | Zone board > Spray | Zone, product | Blocked zones refused with a reason |
+| Harvest a zone | Zone board > Harvest | Zone | Per-zone lot and history entry |
+| View zone history | Zone board > History | Zone | Past crops and outcomes |
+
+## Screens and panels
+
+- **Zone board:** one row or card per zone with a name, acres, soil texture, a yield-potential bar with a band label ("Excellent / Good / Fair / Poor"), current crop and stage, moisture and trafficability, and an alert chip.
+- **Zone editor:** the field map with draggable zone shapes and a simple table underneath; a live acre counter against the field total; the zone count against 1-6; a yield-potential slider per zone; a "Reset to samples" option.
+- **Zone briefing:** per-zone stage, next action, weather and the next enabling tool.
+- **Heterogeneous rollup:** "Field average 82% - but Zone 3 is at 41%. Inspect Zone 3." with a link.
+- **Work-order preview:** zone chips, total acres, seed or product, estimated cost, and any blocked zone with its reason.
+- **Empty state:** "This field has no zones yet. Create them from a soil sample or draw them by hand."
+
+## Feedback and consequences
+
+- **Before commitment:** acre total versus field total, zone count, per-zone expected yield, spray blocks, and the cost per zone.
+- **After commitment:** one journal line per zone, with the field total beneath it.
+- **Warnings:** zones exceed the field, fewer than one or more than six, a zone with zero acres, a blocked spray, a zone that has no soil record.
+- **Rollup honesty:** a zone that failed or lagged is always named in the field summary; it is never folded into an average without a flag.
+
+## Progression and unlocks
+
+- Unlocks with the first soil test or on a field large enough to be worth splitting.
+- Tutorial chain: view a sample-based zone set -> edit one boundary -> plant one zone -> harvest one zone.
+- Later: hand-drawn zones, per-zone irrigation, zone history comparison across seasons, and multi-field zone templates.
+
+## Failure and recovery
+
+- "Zones cover 38.4 of 40.0 acres. Adjust the shapes to match the field." -> the acre counter highlights the gap.
+- "A field can have 1-6 zones. Merge two zones before adding another."
+- "Zone 2 is under a 14-day spray interval; the earliest harvest is Aug 3." -> "View the interval".
+- "This nozzle has a buffer near the creek; Zone 1 is inside it." -> "Choose another product or zone".
+- "The zone plan was not saved. The field is unchanged." -> the editor stays open with the draft.
+
+## Workers and automation
+
+- Zone work orders bind a machine and crew per zone; the crew panel shows each zone task and its status.
+- The irrigation controller can be linked to specific zones from the zone card.
+- AI mode: the cockpit shows the model reading the zone briefing and choosing zone slices; the player can compare that with their own plan.
+
+## Accessibility and comfort
+
+- Zones use labels and patterns as well as color.
+- The map overlay has a keyboard-editable table alternative; dragging is never required.
+- Yield potential is announced as a number with a band word.
+- The zone board is a real table with headers and captions.
+- Reduced motion removes the map hover animation.
+- Focus moves from the field card to the zone board and back.
+
+## Acceptance criteria
+
+- [ ] A student can create, edit and use zones without reading JSON or a tool name.
+- [ ] The zone count and acre total are validated before the plan is saved.
+- [ ] Each zone shows its soil, yield potential and current state.
+- [ ] A zone-scoped order never becomes a whole-field order without an explicit choice.
+- [ ] A blocked zone spray names the reason and the next valid date or zone.
+- [ ] The field rollup names any lagging zone instead of hiding it in an average.
+- [ ] Zone histories survive into the next season.
+- [ ] Zones are readable by keyboard and screen reader.
+
+## Core dependencies (out of scope)
+
+- Soil sampling, zone soil derivation, yield-potential effect on harvest and zone NAV are engine models.
+- Spatial realism gating (`realism_v1`) and the bit-identical `standard` path are engine rules.
+- Per-zone weather and microclimate come from the weather system; the UI displays them.

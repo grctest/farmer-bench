@@ -1,0 +1,110 @@
+# Broiler batch - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/animals-02-broiler.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Take a batch of chicks from the brooder to market weight in about nine weeks, nursing them through starter, grower and finisher feed and one big payday at sale - the classic "raise them well, then sell the whole batch" loop.
+
+## Goals
+
+- Make the batch feel like a single living unit with a clear age, weight, feed-conversion and health story.
+- Teach phase feeding: the right ration at the right age, and why an abrupt switch costs gain.
+- Make the one-shot sale legible: no value accrues daily; the batch is worth money only when sold at the right weight.
+- Reward good brooder warmth, water, bedding and biosecurity; punish neglect visibly.
+- Keep the cycle repeatable: a second batch can start right after the first.
+
+## Where it appears
+
+- **Guided Farm:** a Poultry card with a batch strip (age, weight, phase, FCR), a Batch detail screen, and suggestions such as "Your batch is approaching market weight - book a sale".
+- **Manual:** livestock tools (`buy_livestock`, `manage_poultry`, ration, health, sale, manure) with the batch as the selected entity.
+- **AI cockpit:** the model's broiler tool calls, the phase it chose, the sale decision and the resulting ledger line in the job view.
+
+## Core loop
+
+1. **Notice** the batch card: day of grow-out, average weight, current phase, feed conversion and any heat or health alert.
+2. **Choose** - place chicks, adjust the brooder, change ration phase, treat, or sell the batch.
+3. **Confirm** with a preview: cost, expected weight at sale, estimated carcass value, and the trade-off of selling now versus waiting.
+4. **See** the outcome in the journal ("Batch sold at 3.5 kg average - 130¢/lb, grade A"), the inbox and the cash line.
+5. **Restart** the brooder for the next batch from the empty-state card.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Place chicks | Shop > Animals, or Batch > "Place batch" | Head count (300-2,500), housing | Debits cash at the published per-head price; starts the grow-out timer |
+| Set brooder warmth / bedding | Batch > Home tab | Brooder settings | Warmth and dry bedding improve early survival; cold or wet bedding penalizes health |
+| Move to pen | Batch > Home tab | Pen | Frees the brooder; overcrowding past capacity is refused |
+| Change ration phase | Batch > Feed tab | Starter / grower / finisher | Matches feed to age; a mid-phase switch shows a 7-day transition penalty |
+| Refill water | Batch > Feed tab | - | Keeps intake up; a water gap raises FCR and mortality |
+| Treat / call vet | Batch > Health tab | Treatment, vet | Costs money, starts a withdrawal that blocks sale |
+| Sell batch | Batch > Sell tab | Buyer (live or processing) | One settlement at graded live weight; this is the only moment value is realized |
+| Spread manure | Holdings > Manure | Field, amount | Returns nutrients within setback and capacity |
+
+## Screens and panels
+
+- **Batch header:** chicks remaining, day N of ~63, average kg, phase chip (Starter <=21 d, Grower <=42 d, Finisher), FCR, mortality count, health meter.
+- **Home:** brooder and pen cards with capacity bars, warmth gauge, bedding condition, stocking density and ventilation note.
+- **Feed:** a three-step phase stepper with the active phase, the daily kg and water demand, and a warning when the player is feeding the wrong phase.
+- **Growth:** a weight curve with the batch's dot, a target band for market weight (about 3.5 kg), and a "days to target" estimate.
+- **Health:** disease cards, withdrawal countdown, treatment log.
+- **Sell:** "Value is realized at sale" explainer, a live-weight slider-free quote table by grade, and a compare-now-vs-wait panel (feed cost per day versus weight gain per day).
+- **Empty state:** "No batch in the brooder. Placing a batch costs X¢/chick and takes about nine weeks to market."
+
+## Feedback and consequences
+
+- **Before commitment:** placement cost, brooder capacity, expected phase schedule, feed cost per day, and sale estimate range.
+- **After commitment:** journal lines for each phase change, weekly weight check-ins, and a prominent final sale line with grade and payout.
+- **Warnings:** heat window incoming, brooder too cold, water empty, wrong-phase ration, withdrawal active, batch past nine weeks with FCR worsening.
+- **A hard rule shown in the UI:** the batch is `live_sale_only`; it must never show a rising daily asset value. Any "worth today" figure is labelled an estimate, not a settled value.
+
+## Progression and unlocks
+
+- **New player:** tutorial objectives "Place your first batch" -> "Keep the brooder warm" -> "Sell at market weight".
+- **Mid game:** the phase stepper and FCR readout unlock after the first batch; the incubator/hatchery tab appears with the shared poultry lifecycle.
+- **Later:** multiple batches, contract buyers and the AI cockpit batch comparison unlock as the farm grows.
+
+## Failure and recovery
+
+- "A broiler batch must be between 300 and 2,500 chicks." -> "Adjust the count".
+- "This pen is at capacity. Move or sell birds first." -> "Open pen".
+- "You are feeding grower ration to starter-age chicks - gain will suffer." -> "Switch to starter".
+- "This batch is under a 4-day withdrawal and cannot be sold." -> "View withdrawal".
+- "Heat stress is cutting intake. Add water and ventilation now." -> "Adjust care".
+- "The batch was depopulated under a disease control order. Indemnity posted; sales are blocked in the control zone." -> persistent card.
+- Rejections never destroy the batch and always name the enabling action.
+
+## Workers and automation
+
+- Chores (feed, water, bedding, mortality pickup, health watch) appear as work orders that crew can take; the crew panel shows coverage and gaps.
+- The auto feeder and egg collector-style machines are shown as assets with condition and power; the batch screen says which chores they cover and which still need a person.
+- AI mode: the cockpit shows the phase decisions, the sale timing reasoning and any skipped chore.
+
+## Accessibility and comfort
+
+- Keyboard path from map to batch card to tabs to dialog; focus trapped in the sale confirmation.
+- Phase names are spelled out in text, not just color.
+- Weight and FCR use tabular figures with units; "3.5 kg" is never shown as a bare number.
+- The growth chart has a text summary ("day 45: 2.4 kg, on track for day 63").
+- Reduced motion turns off the weight-ticker animation; no flashing on mortality events.
+
+## Acceptance criteria
+
+- [ ] A student can place, feed, care for and sell a batch without reading JSON or a tool name.
+- [ ] Placement, ration switches and sale have a preview and confirmation.
+- [ ] The sale and payout appear in the journal/inbox and are inspectable.
+- [ ] The UI never shows unrealized daily value for a growing batch as if it were cash or NAV.
+- [ ] The active ration phase and the phase boundaries are visible, with a warning for wrong-phase feeding.
+- [ ] A mid-cycle ration switch shows the transition penalty before it is applied.
+- [ ] Heat, water and bedding problems surface before the batch is lost.
+- [ ] Withdrawal blocks the Sell action and gives the days remaining.
+- [ ] The sale quote shows grade, live weight and price per lb, and no control can override them.
+- [ ] Manure from the batch is visible and usable by the farm.
+- [ ] After sale, the next batch can start from the empty state in two clicks.
+
+## Core dependencies (out of scope)
+
+- Growth curves, FCR, mortality, heat coefficients and the exact phase boundaries are engine calibration.
+- Carcass grading and the live/processing buyer gates are engine/catalog truth; the UI displays the settled grade and price.
+- HPAI natural draw and control-zone rules are engine rules surfaced as events.
+- Market prices for meat chickens and feed are catalog values; UI renders them.

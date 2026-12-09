@@ -1,0 +1,126 @@
+# Flower grading line - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/processing-07-flower-grading-line.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+Your cut flowers come in from the field in armloads. You are the florist-packhouse manager: sort each bunch by quality, drop the stems into the cooler, wrap the best ones, maybe tie a bouquet, and send them to a florist before they fade. It is the most tactile line on the farm - a grading table full of color where quality decides the price.
+
+## Goals
+
+- Make the flower grading line a complete, satisfying chain: fresh intake, grading, cooling, packing, optional bouquets, pricing and sale to a florist.
+- Make grades legible and fair: **florist A, florist B, florist C and cull** derived from the actual stems and bunches, never from a label the player (or a caller) types.
+- Make cooling and packing feel like they **preserve** quality rather than free degradation.
+- Give each grade a trustworthy, source-set price - no caller-supplied price anywhere.
+- Show how long bunches hold and how they decay on the line.
+- Make labour, energy and packaging costs visible per batch.
+- Make the line contribute to NAV and have resale value.
+- Be honest if a piece is not yet in the game: show "research in progress", never a fake result.
+
+## Where it appears
+
+- **Guided Farm:** Shop -> Processing -> Flower grading line; Harvest -> "Send flowers to grading"; Holdings -> Flower line card; Inbox "Bunches are wilting" / "Bouquet order ready"; Plan-queue "Grade flower bunches" / "Pack and cool"; suggestion "Florist A bunch - sell premium"; journal.
+- **Manual:** More Tools -> Flower grading; intake form; grading table; cooler controls; packing form; bouquet recipe; status; sale to florist; ledger.
+- **AI cockpit:** bunches in, grade distribution, cooler state, shelf-life countdown, labour/energy cost per batch, bouquet margin, NAV.
+
+## Core loop
+
+1. **Harvest** cut flowers or sunflowers.
+2. **Send** fresh bunches to the line.
+3. **Grade** - see A/B/C/cull assigned from stem quality, not from a label.
+4. **Cool** to slow decay.
+5. **Pack** or **make a bouquet**.
+6. **Price** - read the grade's market price.
+7. **Sell** to the florist buyer.
+8. **Review** grade mix, waste and margin.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Build line | Shop -> Flower grading | - | Line built; capital charged |
+| Intake bunches | Line card -> Intake | Fresh flower lot | Bunches recorded with stem quality and cut date |
+| Grade | Grading table -> Grade | Batch | florist A/B/C/cull assigned from persisted quality |
+| Cool | Cooler -> Cool | Batch | Decay slowed; grade preserved |
+| Pack | Packing -> Pack | Batch, pack size | Packed product with cost posted |
+| Make bouquet | Bouquet bench -> Recipe | Grade mix, wrap | Value-added bouquet lot |
+| Price check | Sale panel | Grade | Read-only price by grade |
+| Sell | Market -> Florist | Lot, quantity | Cash at source price |
+| Inspect | Lot -> Details | - | Grade, age, hold life, value |
+
+## Screens and panels
+
+- **Line card:** intake capacity, cooler temperature, bunches in each grade, oldest bunch age, labour and energy per day, next action.
+- **Grading table:** a visual bench of bunches; each gets a grade stamp with the reason ("long stems, no blemish -> A"). A summary bar of A/B/C/cull.
+- **Cooler panel:** temperature, capacity, decay rate, "cooling preserves grade" explanation, and a warning when bunches are warm too long.
+- **Packing and bouquet bench:** pack options, bouquet recipes with a margin preview (inputs by grade, wrapper cost, output value).
+- **Price board:** florist A/B/C prices, read-only, with the buyer's acceptance rules (cull never sells at premium).
+- **Shelf-life strip:** hold life per grade, decay curve and days remaining.
+- **Cost panel:** labour, cooling energy and packaging per batch, all itemized.
+- **Empty state:** "No fresh flower bunches - harvest cut flowers or sunflowers."
+
+## Feedback and consequences
+
+- **Before intake:** freshness check; only fresh bunches are accepted.
+- **Before grading:** estimated grade mix based on stem quality, never a guaranteed split.
+- **Before packing/bouquet:** all costs, expected grade, and the price each grade earns.
+- **After each step:** journal line, ledger entry for labour/energy/packaging, and updated grade distribution.
+- **Decay:** "Bunches lost a grade - they sat warm for 2 days." Cooling visibly slows this.
+- **No forged value:** the UI never offers a grade or a price field; the reasons for a grade are shown instead.
+- **Cull honesty:** cull bunches cannot be sold as premium; the florist buyer's rules explain why.
+- **Not yet built:** if a step is not in the current build, show "Coming soon - research in progress" and disable the action; never simulate a fake success.
+
+## Progression and unlocks
+
+- Unlocks with the first cut-flower or sunflower harvest.
+- Tutorial: intake -> grade -> cool -> sell one bunch.
+- Then: pack, then bouquet making.
+- Later objectives: raise the A-grade share, keep waste under a target, and build a bouquet brand margin.
+- Complexity grows from one line to a full packhouse.
+
+## Failure and recovery
+
+| Situation | Message | Recovery |
+|---|---|---|
+| Not fresh | "These bunches are too old to grade." | Compost or cull; harvest fresher next time |
+| Wrong crop | "This line takes cut flowers and sunflowers only." | Choose a valid lot |
+| Over capacity | "Intake is full - cool or sell some bunches." | Clear the backlog |
+| Cooler full | "Cooler capacity reached." | Sell, pack or expand |
+| Warm too long | "Bunches are wilting - cool them now." | Cool immediately |
+| No cash for packaging | "Packing needs $X; you have $Y." | Sell a few bunches or borrow |
+| Cull to premium buyer | "Cull bunches cannot be sold as florist A." | Sell to a lower outlet or compost |
+| Not implemented | "This step is still being researched." | Use the available steps |
+
+## Workers and automation
+
+- Grading crew and packer duties; a florist contact can advise on grade mix.
+- Optional duty: "Cool fresh bunches immediately after harvest" and "Pack all A-grade bunches".
+- Bouquet making can be queued as a repeatable job with a recipe and a stop condition.
+- No auto-sale at a player price; the florist buyer price is fixed by the market.
+
+## Accessibility and comfort
+
+- Keyboard path through intake, grading table, cooler and sale.
+- Grades use letters + shapes + color; never color alone.
+- Units: bunches, $/bunch, $, days, °C.
+- The grading table has a list view for screen readers.
+- Reduced-motion option for wilting animation.
+- All decay and cost changes announced as text.
+
+## Acceptance criteria
+
+- [ ] A student can take fresh bunches through grading, cooling, packing and sale without JSON.
+- [ ] Grades A/B/C/cull come from stem quality and are explained, never typed in.
+- [ ] No screen offers a price input; every price is read-only.
+- [ ] Cooling slows decay; packing preserves grade.
+- [ ] Bouquet economics show inputs, costs and output value.
+- [ ] Labour, energy and packaging costs are itemized.
+- [ ] The line has resale/NAV value shown once.
+- [ ] Unimplemented steps are honestly disabled, not faked.
+- [ ] Cull cannot reach the premium florist outlet.
+
+## Core dependencies (out of scope)
+
+- The flower grading line, florist grades and bouquet output do not exist in the current build; they need engine and catalog work.
+- Stem-quality derivation, grade rules, decay rates and price table.
+- Labour/energy/packaging cost model, NAV/resale, and the florist buyer outlet.

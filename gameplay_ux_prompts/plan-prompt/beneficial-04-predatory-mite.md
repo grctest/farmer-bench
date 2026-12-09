@@ -1,0 +1,100 @@
+# Predatory mite release - gameplay UX prompt
+
+> Adapted from `prompts/plan-prompt/beneficial-04-predatory-mite.md`. Focus: player-facing UX in FarmBench's Guided Farm, Manual and AI modes.
+
+## Player fantasy
+
+"I saw leaf spots spreading and brought in a living control instead of another chemical." The player feels like a careful grower who understands that beneficials are not only for insects, and who sets realistic expectations for a slower, gentler treatment.
+
+## Goals
+
+- Present predatory mites accurately: gray leaf spot (a disease, not an insect), 2,000¢ per acre, 28 days active, provisional 0.25 efficacy (the lowest band).
+- Teach the difference between pest control and disease pressure management without pretending the mite is a fungicide.
+- Make the lower efficacy honest: show the band, the suppression floor and the recommendation to scout more often, so the player is not disappointed by a silent outcome.
+- Keep the 28-day window, cap, duplicate rule and expiry visible.
+- Compare with a fungicide on cost, duration, residue and expected effect.
+- Link the release to disease severity readings and harvest quality.
+
+## Where it appears
+
+- **Guided Farm:** a "Leaf spots in Field 4" card under disease pressure (not the pest list); a planner that explains the living-control option; a countdown card and expiry reminder.
+- **Manual:** Shop → Field supplies → Beneficials; field → Health tab with disease severity and release history; More Tools index for scouting and release forms.
+- **AI cockpit:** the model's disease scouting, chosen beneficial, cost and the follow-up severity reading.
+
+## Core loop
+
+1. The player scouts or reads a disease alert and sees gray leaf spot severity.
+2. They open the planner and compare predatory mites with a fungicide: cost, duration, efficacy band and residue.
+3. They choose mites, review 2,000¢ × acres, the 28-day window and the cap count.
+4. They confirm; the field shows an active release with days remaining.
+5. They scout again to see whether severity stabilised or fell, and decide whether to repeat or switch.
+
+## Actions and controls
+
+| Action | Entry point | Inputs | Result |
+|---|---|---|---|
+| Scout field health | Field → Health tab | Field | Disease severity and spread trend |
+| Compare treatments | Severity card → "Treat" | Field | Mite versus fungicide with trade-offs |
+| Release mites | Planner → "Release" | Field, acres, optional lot | 28-day release written; 2,000¢/acre charged |
+| View releases | Health tab | None | Target, days remaining, suppression band, status |
+| Re-release | Expired release row | Field | New release subject to cash and cap |
+
+## Screens and panels
+
+- **Disease pressure card:** gray leaf spot severity, spread trend, affected area and a "What can I do?" action. It is visually and verbally separate from the insect pest card so players do not expect mites to eat aphids.
+- **Treatment comparison:** mite card labelled "Living control (disease)" versus fungicide, with cost, duration, efficacy band, residue notes and a "best when" line.
+- **Release dialog:** field, acres, price, total, cap meter, 28-day expiry date and a note that the band is lower than chemical options and should be paired with scouting.
+- **Active release card:** species, target disease, days remaining, band, scout action.
+- **History table:** includes expired rows and any observed severity change.
+
+## Feedback and consequences
+
+- **Before commitment:** total cost, the lower efficacy band with provenance, the window and the comparison with a fungicide.
+- **After commitment:** ledger line, active badge, journal entry, and a scouting reminder scheduled before expiry because the effect is subtle.
+- **Honest outcome copy:** "Severity held steady" and "Severity improved" are distinct; the UI never rounds a flat result up to a win.
+- Cap, duplicate and cash rejections are specific and charge nothing.
+- Expired releases stay visible with the observed outcome.
+
+## Progression and unlocks
+
+- Unlocks with the first gray leaf spot finding. The first use is guided and explicitly framed as a lower-efficacy option; later the player learns when it is worth it (early, low severity, resistant varieties, organic goals).
+- The certification goal can make this more attractive, linking to the organic and pollinator-friendly journeys.
+
+## Failure and recovery
+
+- **No gray leaf spot present:** disabled with "No disease pressure found; scout again if leaves changed".
+- **Wrong field:** the field picker shows severity so the player can choose correctly.
+- **Cap reached:** release list with expiry dates.
+- **Duplicate:** existing release highlighted; no charge.
+- **No cash:** shortfall and options.
+- **Expired:** history row with "Release again".
+- Every message names the field and the next valid step.
+
+## Workers and automation
+
+- Releases can be batched through the plan queue across fields; the batch preview lists each field's total.
+- A crew duty for beneficial releases shows the field and species when scheduled.
+- The AI cockpit pairs each release with the disease reading that motivated it and the later outcome.
+
+## Accessibility and comfort
+
+- Disease and pest panels are distinguished by headings and text, not colour alone.
+- The efficacy band is shown as "provisional 0.25" with a source line and a short explanation of the floor.
+- Tables have real headers and tabular numbers with units.
+- Severity bars carry text values; charts have data-table alternatives.
+- Reduced motion removes pulses and bar animations.
+
+## Acceptance criteria
+
+- [ ] A student can tell that predatory mites target gray leaf spot, a disease, and not insects.
+- [ ] The efficacy band is shown as provisional and lower than the chemical alternative, with provenance.
+- [ ] The total cost and 28-day expiry are visible before confirmation.
+- [ ] Active releases and expired history are both inspectable.
+- [ ] Cap, duplicate and cash errors are specific and non-destructive.
+- [ ] The follow-up severity result distinguishes stable from improved.
+- [ ] The release is linked to the harvest outcome in the journal.
+
+## Core dependencies (out of scope)
+
+- Disease-pressure modelling, suppression and harvest settlement are core-owned; the UI presents the provisional band and observed severity.
+- Cash-only purchasing is a catalog limitation; a lot picker appears only when real beneficial lots exist.
