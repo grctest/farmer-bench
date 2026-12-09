@@ -283,3 +283,15 @@ the colonies to the field and `activePollinationContractColonyIds` excludes them
 Counts: confirmed 5, corrected 1, invalidated 0, new 2. Runtime not re-probed
 (no dispatcher probe authorized; fixed setup seed 42, current ruleset, "standard
 diversified farm", 365 days).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-APIARY-DEPOSIT` - Pollination deposit refunded once on cancel; re-accept refused. Source: `tools/livestock/registry-apiary-contracts.ts`. Test: `tests/unit/engine/enh-apiary-deposit.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

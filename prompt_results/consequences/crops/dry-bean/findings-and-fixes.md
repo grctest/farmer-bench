@@ -120,3 +120,16 @@ not converted by a test weight today - the risk is purely the parameter naming.
 
 Counts: 2 confirmed / 0 corrected / 0 invalidated / 3 new. No runtime probe was run; all
 dispositions are source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONE-LOTID` - Zone harvest lot ids are year-scoped. Source: `engine/crop-zones.ts`. Test: `tests/unit/engine/enh-zone-lot-id.test.ts`.
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

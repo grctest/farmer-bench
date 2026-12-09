@@ -96,3 +96,19 @@ M1 is kept in this section for continuity but was re-graded to Low in the enhanc
 - L3 - **Confirmed** (Low): `daysToPeak` still unwrapped.
 - NEW-01..NEW-04 - **New**, as above.
 - Invalidated: none. Superseded: none. Needs-runtime: none for these findings; the profit counterfactual remains runtime-not-re-probed (see verification.md).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| M1 | Low | OPEN | `foundation.ts:667-672` still bands `predationRiskBand` on `herd.predation.events.length`; the observation band is modelled but this secondary readout diverges. No register fix. |
+| M2 | Medium | OPEN | `predation.ts:726-737` still records only `head`/`kind` per event; no season head/value attribution in source. No register fix. |
+| L1 | Low | BY-DESIGN | `lat.md/machinery-labor.md` (Labor): all nightly domain passes, including predation, are collected in the shared helper and run on owner-only farms; implemented at `labor-system.ts:486-505`. |
+| L2 | Low | OPEN | `livestock-tick-helpers.ts:32-78` fox path still reads only species/housing/`predatorProofed`, never predation controls or guardians. No register fix. |
+| L3 | Low | OPEN | `predation.ts:466` still computes `daysToPeak: profile.peakDay - state.clock.day` without wrapping. No register fix. |
+| NEW-01 | Medium | OPEN | `livestock-tick.ts:845-853` still sums every retained kill event into each night's `predationLossCents`. No register fix. |
+| NEW-02 | Low | OPEN | `predation.ts:899-909` still diffs bare day-of-year `lastHygieneDay` (`herd-state.ts:394`), silent across a year boundary. No register fix. |
+| NEW-03 | Low | OPEN | `livestock-tick-helpers.ts:49-50` removes fox head before `livestock-tick.ts:1810` computes `deaths`, so no death movement is appended. No register fix. |
+| NEW-04 | Low | OPEN | `predation.ts:590-596` still overwrites `pestCount` with a fresh seeded draw instead of reducing the current count. No register fix. |
+<!-- closure-pass:end -->

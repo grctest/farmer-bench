@@ -142,3 +142,17 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
 - Proposed fixes: all valid as written after the `F17-3` correction; `F17-1` and `F17-7` touch the same wetness/humidity inputs and should land together. No collision with another assigned report in this batch.
 - Runtime: not re-probed (no dispatcher probe authorized).
 - Counts: **6 confirmed, 1 corrected, 0 invalidated, 0 new**.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F17-1 | High | OPEN | `src/farmbench/engine/pests.ts:797-801` still returns `Math.max(rainHours, dewHours)` instead of accumulating wetness; no register fix. |
+| F17-2 | High | OPEN | Observation still publishes `greenhouseDiseaseFactor` (`src/farmbench/engine/observe-views.ts:2311-2314`) while settlement uses `greenhouseSettlementDiseaseFactor` (`agronomy.ts:1677-1679`); no register fix. |
+| F17-3 | Medium | OPEN | The forecast alert still scans every `PEST_PROFILES` entry (`src/farmbench/engine/observe-alerts.ts:1916-1942`), including provisional profiles that `profileForCropState` excludes (`pests.ts:544-546`; `lat.md/precision-agronomy.md:51` names it the single authority); no register fix. |
+| F17-4 | Medium | OPEN | `src/farmbench/engine/pests.ts:665-677` still feeds one scouting scalar to weeds, insects and disease; no register fix. |
+| F17-5 | Medium | OPEN | `src/farmbench/engine/agronomy.ts:1611-1617` still calls `pestPressureComponents` without `weather` although the signature accepts it (`:896-899`); no register fix. |
+| F17-6 | Low | OPEN | `src/farmbench/engine/pests.ts:896` still defaults canopy susceptibility to 1, and `crop-zones.ts:1745-1755` passes none; no register fix. |
+| F17-7 | Low | OPEN | `src/farmbench/engine/weather.ts:488-497` still ignores wind and floors humidity at 30, and `harvest-moisture.ts:353-356` still falls back to neutral; no register fix. |
+<!-- closure-pass:end -->

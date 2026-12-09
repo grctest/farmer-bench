@@ -100,3 +100,18 @@ NEW-01 valid but must be coordinated with H1 so the cohort scaling is applied on
 
 Collisions: H1 and NEW-01 edit the same lines (`livestock-husbandry.ts:466-467`) - apply together, not as
 independent patches. M1's fix should reuse `beddingAgeDays` rather than introduce a second helper.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 | High | OPEN | `headLost += Math.ceil(herd.head * brooder.mortalityRate)` still scales by total herd head (`livestock-husbandry.ts:467`); `newbornHeadFor` exists at `:145-155` and the creep path uses `pigletHead` (`:476-479`). No register fix. |
+| M1 | Medium | DUPLICATE | `prompt_results/agent-environmental-readiness-v2/livestock-cold-winter-ration-farmer/findings-and-fixes.md#M3` - 2-day day-only alert (`observe-alerts.ts:1639-1641`) vs 7-day day-only view (`observe-views.ts:2600-2606`) vs year-aware `beddingAgeDays` (`livestock-husbandry.ts:795-804`). |
+| M2 | Medium | DEFERRED | `herdDiscipline` reads herd-level `creepZoneWarmed` (`livestock-husbandry.ts:477`); `CohortState` (`state/realism-contracts.ts:84-95`) carries no warmth field, so per-cohort protection needs new cohort state first. |
+| M3 | Medium | OPEN | Brooder temperature is fabricated as `tMaxC - 0.5*min(4, age)` when unset (`livestock-husbandry.ts:458-463`), and the `:453-456` gate assesses an adult flock with a leftover `brooderTempC` at age 0. No register fix. |
+| L1 | Low | OPEN | Newborn window is `<= 7` (`livestock-husbandry.ts:197-199`) while brooder/creep use `<= 21` (`:454-474`); no documented policy says why the windows differ. |
+| L2 | Low | OPEN | `rainFactor = precip <= 0 ? 0.3 : ...` (`livestock-ration.ts:1304`), and the legs multiply unnormalised at `:1305-1307`, so a dry cold field still carries a third of rain exposure. |
+| NEW-01 | Medium | OPEN | Same lines as H1: `mortalityRate += brooder.mortalityRate` and `headLost += ...` (`livestock-husbandry.ts:466-467`) are both settled (`livestock-tick.ts:903-905,943-947` into `livestock-tick-helpers.ts:445-461`). No register fix. |
+| NEW-02 | Low | DUPLICATE | `prompt_results/agent-environmental-readiness-v2/livestock-cold-winter-ration-farmer/findings-and-fixes.md#M2` - `winterBeddingShortfall` still returns inactive for `beddingAgeDays === null` (`livestock-husbandry.ts:816-823`). |
+<!-- closure-pass:end -->

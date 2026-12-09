@@ -92,3 +92,16 @@ Severity-ranked. Counts: Critical 0, High 0, Medium 2, Low 4.
 All six are source-verified; runtime was not re-probed. The verdict stays **Partially functional**:
 the calendar, bloom bonus and blackout are live, while the calendar conversion, cash-crop blackout,
 placement stage gate and between-blooms dearth remain incomplete.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F33-01 | Medium | OPEN | Flat `(month - 1) * 30 + day` still used (`engine/bees.ts:681-682`, `engine/observe-views.ts:2821-2822`); the real authority `runDayFromCalendarDate` (`core/calendar.ts:131-139`) is not called. |
+| F33-02 | Medium | OPEN | `lastForageCutDay` is still written only by pasture forage harvest (`tools/registry/field-work.ts:1665`) and grazing (`engine/forage.ts:548-549`); cash-crop harvest never stamps it. |
+| F33-03 | Low | OPEN | The placement bloom test is still crop-id only (`tools/livestock/registry-livestock-bees-actions.ts:181-183`); `apiaryPlacementFactor` is a pure site lookup (`engine/bees.ts:170-178`). |
+| F33-04 | Low | OPEN | No-seam hives still keep `bloomMultiplier = 1` and `blooming = inNectarSeason` (`engine/bees.ts:1165-1191`). |
+| F33-05 | Low | OPEN | `BLOOM_CROPS` is still `canola, sunflower, pumpkin, potato, alfalfa, cover_mix` (`engine/apiary-quality.ts:824-831`). |
+| NEW-01 | Low | OPEN | A standing non-bloom field still returns `nectarMultiplier: 1` with the dearth note (`engine/apiary-quality.ts:886-893`), consumed at `engine/bees.ts:1187-1198`. |
+<!-- closure-pass:end -->

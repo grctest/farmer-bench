@@ -92,3 +92,16 @@ Severity-ranked. Counts: Critical 0, High 0, Medium 3, Low 3.
 All six are source-verified; runtime was not re-probed. The verdict stays **Partially functional**:
 the hazard and coordination levers are real, while the hazard factor, adjacency assumptions,
 notice scoping and the pollinator gate remain coarse.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F36-01 | Medium | OPEN | `beeHazardYieldFactor` still takes two booleans and returns constant 0.88 (`engine/crop-quality.ts:2036-2042`); the caller passes booleans (`engine/crop-completion-harvest.ts:1090-1099`). |
+| F36-02 | Medium | OPEN | Contract path still passes `hivesAdjacent: true` (`engine/bees.ts:1622-1626`) while the daily path uses `driftExposure > 0` (`:1152`). |
+| F36-03 | Low | OPEN | `notifyPollinators` validates the field only and stores `apiaryId` verbatim (`engine/sprayer-hygiene.ts:783-796`). |
+| F36-04 | Low | OPEN | `pollinatorNoticeActive` matches `fieldId` plus date window only; `apiaryId` is never read (`engine/sprayer-hygiene.ts:867-883`). |
+| F36-05 | Low | OPEN | `bloomSpray` still ORs field flowering with `inNectarSeason` (`engine/bees.ts:1153-1156`). |
+| NEW-01 | Medium | OPEN | `coloniesForaging` is still global apiary presence (`tools/work-order-label-checks.ts:175,486`), consumed by `pollinatorAllowed` (`engine/application-constraints.ts:448-456`). |
+<!-- closure-pass:end -->

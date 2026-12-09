@@ -36,3 +36,13 @@ farm / 365 days; runtime not re-probed.
 - M1 Confirmed; part of the proposed fix (preserve the original cause on extend) is already implemented at `power-system.ts:278-283`.
 - L1 Confirmed (`power-system.ts:215-224`).
 - Counts: confirmed 2, corrected 1, invalidated 0, new 0.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 | High | OPEN | `tools/registry/operations.ts:855-890` still reports only current power state, reserve alert, export quote and standalone surplus; `powerLoadSheddingPolicy` (`power-system.ts:741-756`) publishes current state only. No multi-day/season outage-cost projection. No register fix. |
+| M1 | Medium | OPEN | `report_grid_outage` still forwards `extend` (`operations.ts:794-795`) without documenting it (`:787-788`); the bound is still `min(MAX_OUTAGE_DAYS, max(priorRemaining, days))` (`power-system.ts:284-286`). Cause preservation on extend is already implemented (`:278-283`). |
+| L1 | Low | BY-DESIGN | `power-system.ts:215-217` returns `true` when no power seam exists - a deliberate neutral default (grid assumed up). Residual: `get_power_status` (`operations.ts:858-863`) does not distinguish "no backup configured" from verified availability. |
+<!-- closure-pass:end -->

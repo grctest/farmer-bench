@@ -52,3 +52,15 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 | NEW-01 | - | New (High): declared/exposed alias mismatch fails V9 by construction | - |
 
 Counts: confirmed 4, corrected 0, invalidated 0, new 1. Evidence classes: all source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-13-01 | Medium | OPEN | `tools/registry.ts:955-957` still returns only `nonPlaceholderTools()`; the provider path is `providers/prompt.ts:1062-1081` via `exportToolSchemas` |
+| F-13-02 | Low | OPEN | `tools/tool-codes.ts:898-903` still normalizes result codes; tool names resolve in `tools/registry.ts:871-876` |
+| F-13-03 | Low | OPEN | `providers/prompt.ts:324-367` still slices the `Available tools:` text line at `maxNames` (200) |
+| F-13-04 | Low | OPEN | `runner/dispatcher.ts:522-534` (admission set) still does not filter `PLACEHOLDER_TOOL_NAMES`; discovery does at `providers/prompt.ts:329-331` |
+| NEW-01 | High | OPEN | `tools/registry.ts:951-957` vs `:1021-1036`: `exportToolSchemas` appends alias entries, so `measureToolBoundary` (`validity/capabilities.ts:283-296`) reports `declaredToolsOnly=false`; no register fix |
+<!-- closure-pass:end -->

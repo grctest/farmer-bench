@@ -76,3 +76,18 @@ The tool description says it returns "mineralization and denitrification fluxes"
 - NEW-03: added (mineralization promised but not returned).
 - Fix collisions: NEW-01 and F-1 both touch nitrogen retention but in different paths (zone commit vs booking); they are complementary and neither regresses the other. F-2's improved fix overlaps F-4's ledger proposal - apply one authority (prefer reading the ledger) to avoid two sources.
 - Runtime not re-probed; all evidence is source-verified.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-1 | High | OPEN | `fallNitrogenOrderCheck` still defaults `springPrecipMm` to 0 (`src/farmbench/tools/work-order-planning.ts:422`) and the registry forwards only the caller value (`src/farmbench/tools/registry-work-orders.ts:1642-1644`); `wetSpringRetentionFromHistory`/`precipMmBeforeDay` (`src/farmbench/engine/nutrient-timing.ts:65-100`) remain uncalled. |
+| F-2 | High | OPEN | `get_nitrogen_balance` (`src/farmbench/tools/registry/observability.ts:2639-2674`) still omits `onsetWfps`/`fullWfps` (defaults 0.6/1.0 at `src/farmbench/engine/soil.ts:917-918` vs live 0.5/0.75 at `:453-454`), hardcodes `wfps > 0.6` (`observability.ts:2669`) and uses drainage capacity (`:2658-2665`). |
+| F-3 | Medium | OPEN | The persona lens is still a starting-pool counterfactual (nitrate 80/5, ammonium 15; arms `retained`/`leached`) at `src/farmbench/runner/lifecycle-drivers-environmental.ts:796-802`. |
+| F-4 | Medium | OPEN | `nitrogenProcessLedger` still appears only in `src/farmbench/engine/soil.ts` (`:23`, `:646-650`) and is never exposed by `observe-views.ts` or the observability tools. |
+| F-5 | Low | DEFERRED no measured nitrate-loss band data to calibrate the 0.15 cap and 50 mm drainage basis (`src/farmbench/engine/soil.ts#nitrateLeachingKgHa`); the quarter-day basis shrink at `:609` is re-derived (cap binds at 1.875 mm per quarter-day update). |
+| NEW-01 | Medium | OPEN | Zoned fertilize still calls `applyFertilizerToZones` without `nitrogenEfficacy` (`src/farmbench/engine/crop-zone-commit.ts:1234-1243`) while the field path applies the persisted retention (`src/farmbench/engine/crop-operations.ts:516-529`); the kernel would honour it (`src/farmbench/engine/spatial-nutrients-spray-health.ts:551-559`). |
+| NEW-02 | Medium | OPEN | Unincorporated urea still passes `rainMmBeforeIncorporation: 0` (`src/farmbench/engine/crop-operations.ts:513`); `ureaIncorporationEfficacyFromHistory` (`src/farmbench/engine/nutrient-timing.ts:106`) remains uncalled. |
+| NEW-03 | Low | OPEN | The `get_nitrogen_balance` description promises mineralization (`src/farmbench/tools/registry/observability.ts:2632`) but its data object (`:2646-2673`) returns none. |
+<!-- closure-pass:end -->

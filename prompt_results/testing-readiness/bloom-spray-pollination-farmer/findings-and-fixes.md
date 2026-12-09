@@ -81,3 +81,15 @@ Counts: confirmed 0, corrected 0, invalidated 0, new 2. Verdict: Fully functiona
 
 Original: Critical 0 · High 0 · Medium 0 · Low 0.
 Enhanced: Critical 0 · High 1 · Medium 0 · Low 1.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-APIARY-DEPOSIT` - Pollination deposit refunded once on cancel; re-accept refused. Source: `tools/livestock/registry-apiary-contracts.ts`. Test: `tests/unit/engine/enh-apiary-deposit.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

@@ -98,3 +98,15 @@ Severity legend as in the brief. **Counts: Critical 0 · High 1 · Medium 1 · L
 | NEW-01 | Added — unvalidated caller `positionId` (Low) |
 | NEW-02 | Added — long-exercise realized P&L omits premium (Low) |
 | — | Invalidated: none. Corrected: none. Superseded: none. Needs-runtime: OP-F1's live exploit magnitude (not authorized to probe). |
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-OPT-FLOOR` - Floor price not stored on plain options. Source: `tools/registry/advanced-systems.ts; engine/options.ts`. Test: `tests/unit/tools/enh-option-floor.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

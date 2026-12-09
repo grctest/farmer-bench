@@ -76,3 +76,15 @@ Ranked Critical / High / Medium / Low. No Critical or High findings were proven.
 - F18-B: Confirmed at `diversification.ts:134-139`. Fix: valid as written.
 - NEW-01: New - energy retirement forfeits structure resale proceeds while digester retirement realizes them.
 - Counts: confirmed 1, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 1.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

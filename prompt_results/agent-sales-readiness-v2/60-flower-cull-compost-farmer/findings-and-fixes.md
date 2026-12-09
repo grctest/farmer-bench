@@ -155,3 +155,15 @@
 | NEW-02 | New |
 
 Counts: 5 confirmed / 1 corrected / 0 invalidated / 2 new.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-LIEN-OUTLETS` - Lien guard applied to forced-sale disposal and every consumed lot. Source: `tools/registry/market-channels.ts; tools/registry/storage.ts`. Test: `tests/unit/engine/enh-lien-outlets.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

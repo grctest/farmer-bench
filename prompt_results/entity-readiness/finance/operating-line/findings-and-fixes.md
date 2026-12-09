@@ -100,3 +100,15 @@ Severity legend: Critical = core-loop blocker / state corruption / harness crash
 | NEW-01 | Added — permanent no-new-debt/consent markers (Medium) |
 | NEW-02 | Added — repayment response echoes the request, not the payment (Low) |
 | — | Invalidated: none. Superseded: none. Needs-runtime: none. The inverted emergency-micro distress gate is EM-01 in `finance/emergency-microloan` and is deliberately not duplicated here. |
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-EM-01` - Distress gate un-inverted for emergency micro-credit. Source: `tools/registry/finance.ts; engine/credit.ts`. Test: `tests/unit/tools/enh-finance-integrity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

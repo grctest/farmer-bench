@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS`, `src/farmbench/engine/events.ts#hotDayStreak`, `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`.
 - Relevant changed files: `src/farmbench/engine/events.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/tools/registry/events.ts`.
-- Resolved since the matching audit: D-05 is resolved: the strict `===5` gate is now `>=` with `HEAT_DOME_REQUIRED_HOT_DAYS = 1`; D-06 interval/severity publishing and public arming are live.
+- Resolved since the matching audit: D-05 is resolved: the strict `===5` gate is now `>=`, and the dome now arms after the calibrated multi-day streak (`HEAT_DOME_REQUIRED_HOT_DAYS = 5`). Per-crop flowering heat-kill is decoupled from the dome constant and reads `floweringHeatMinimumHotDays()`; D-06 interval/severity publishing and public arming are live.
 - Remaining high-priority caveat: [High] the dome still cannot fire from weather on the audit seeds and severity/compounding do not reach crop stress; profit is a proxy.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/heat-dome-extreme-farmer/findings-and-fixes.md`.

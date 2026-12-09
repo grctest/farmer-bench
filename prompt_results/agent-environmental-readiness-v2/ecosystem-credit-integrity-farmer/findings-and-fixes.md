@@ -84,3 +84,28 @@ No Critical or High findings. One Medium and two Low, all source-verified (origi
 | NEW-03 | Low | New - duplicate expiry-settlement owners |
 
 Counts: confirmed 2, corrected 1, invalidated 0, new 3. Overall verdict unchanged: Partially functional.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB55-M1 | Medium | OPEN | Verification still gates on logged practice actions and evidence presence (`ecosystemEvidenceValid`, `src/farmbench/engine/ecosystem-markets.ts:200-226`), and credits stay acres × years × rate with no outcome delta (`:129-149`). |
+| FB55-L1 | Low | OPEN | `enrollLandEnterprise` is still the land-enterprise lease (`src/farmbench/engine/land-enterprises.ts:169`) and the credit observation still carries no `enablingTool` (`src/farmbench/engine/observe-views.ts:1620`). |
+| FB55-L2 | Low | OPEN | FIX-ECO-CLAWBACK landed the day-adjusted cancel path and cash-capped payable (`src/farmbench/tools/registry/programs.ts:1705`, `:1726-1769`); term-end expiry still settles with no permanence check (`src/farmbench/engine/ecosystem-markets.ts:666-758`). |
+| NEW-01 | Medium | OPEN | `enroll_ecosystem_market` still skips the duplicate/stacking guards the season tool uses (`src/farmbench/tools/registry/advanced-systems.ts:1777-1857`; guards at `src/farmbench/tools/registry/programs.ts:1558-1592`). |
+| NEW-02 | Low | OPEN | `settle_ecosystem_credits` still dedupes and marks on `note === 'credits settled'` with no typed settle fields or ledger once-key (`src/farmbench/tools/registry/advanced-systems.ts:1964`, `:2002`). |
+| NEW-03 | Low | OPEN | Expiry settlement still has two owners: `src/farmbench/engine/financial-lifecycle.ts:242-325` recomputes and can expire a verified record unpaid, alongside `src/farmbench/engine/ecosystem-markets.ts:666-758`. |
+<!-- closure-pass:end -->

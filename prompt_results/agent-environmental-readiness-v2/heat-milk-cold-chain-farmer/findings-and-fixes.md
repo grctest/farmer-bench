@@ -108,3 +108,21 @@ Enhancement pass: 5 confirmed · 2 corrected · 1 invalidated · 1 new.
 | NEW-01 | — | New (Medium) |
 
 Counts: 5 confirmed, 2 corrected, 1 invalidated, 1 new.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-H1 | High | OPEN | `coolerFailure` still comes from `isEventActive` (`livestock.ts:393-397`); `service_cooler` (`animal-care.ts:2019-2060`) writes only `herd.cooler` and neither clears nor suspends the event. No register fix. |
+| F-H2 | High | OPEN | The loss block is still guarded by `tankDumpShareValue >= 1` (`livestock-tick.ts:632-658`); a graded share only scales new production (`livestock-tick-helpers.ts:526`). No register fix. |
+| F-M1 | Medium | OPEN | Sale path now aggregates `bulkTankObservation(welfareHerds)` (`registry-livestock-sales.ts:853`), but observation/status callers still pass `[herd]` (`observe.ts:309, 557`, `observe-views.ts:2653, 2676, 3667`, `animal-care.ts:1931`). |
+| F-M2 | Medium | OPEN | Tick reads the event (`livestock.ts:393-397`); alerts infer failure from same-day notices (`observe-alerts.ts:1706-1714`). No shared `coolerFailureFor` accessor. |
+| F-M3 | Medium | OPEN | `get_dairy_status` publishes graded values, but `get_herd_status` remains binary: `(herd.tankTempC ?? 3) > 3 || cooler?.working === false` (`foundation.ts:653-656`). |
+| F-M4 | Medium | OPEN | `nextTankTempC` still returns `Math.min(ambient, Math.max(TANK_TEMP_TARGET_C, ...))` with no milk-freezing floor or penalty (`dairy-operations.ts:245-248`). |
+| F-L1 | Low | BY-DESIGN | Invalidated: `milkSpoilageShare` is applied as a sale-time revenue haircut (`registry-livestock-sales.ts:1186-1190`); the proposed Night quantity-loss variant was not the stated defect and remains absent. |
+| F-L2 | Low | OPEN | `ambientC: runWx.tMaxC` is still applied as every tick's ambient rather than a diurnal/tick-hour value (`livestock-tick.ts:1529`). |
+| NEW-01 | Medium | OPEN | Per-herd Night dump settlement (`livestock-tick.ts:632-658`) still disagrees with the head-weighted sale gate/discount (`registry-livestock-sales.ts:853, 1156-1169`); no shared basis. |
+
+Counts: 9 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 0 deferred, 8 open, 0 needs-runtime.
+<!-- closure-pass:end -->

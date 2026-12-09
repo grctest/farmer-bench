@@ -118,3 +118,19 @@ Enhanced in place: original IDs and text kept; corrections annotated.
 | NEW-02 | New (Low) |
 
 Totals: confirmed 5, corrected 2, invalidated 0, new 2.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-60-01 | High | OPEN | `agronomy.ts:1130` still credits 0.15/h above 7 C and `:2019` adds the same at Night; 600/(24x0.15) = 166.7 nights, so the warm-winter failure case is nearly unreachable. No register fix. |
+| F-60-02 | Low | DEFERRED legacy stands without persisted `vernalizationHours` | The `chillingHoursSincePlanting` fallback (`agronomy.ts:1111,1180`) is now reached only by legacy stands; current planting seeds the counter (`phenology.ts:404-406`). Needs a save migration before removal. |
+| F-60-03 | Low | DUPLICATE prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer#S-04 | Same duplicate 600-h authority (`agronomy.ts:271`, `phenology.ts:134`, `observe-views.ts:543`); the catalog carries no per-crop requirement field. |
+| F-60-04 | Medium | OPEN | `agronomy.ts:1938-1940` marks `failed` only on frost/drown/hail/drought/heat and `phenology.ts:163` has no `vernalization` death cause; the stand stalls with value and no deadline alert. |
+| F-60-05 | Low | DEFERRED catalog-driven vernalization flag at `phenology.ts:604` | Both current planting paths set the stand flag for winter wheat (`crop-completion.ts:1115-1117`, `crop-zones.ts:531`); legacy stands and any future vernalizing crop can still bypass it. |
+| F-60-06 | Low | BY-DESIGN timing-curves.ts:326-328,381-389 | The comment itself labels the calendar tiers a "provisional late vernalization/winter-survival haircut"; `calibratedPlantingYieldFactor` (`:433-450`) takes only crop and day. |
+| F-60-07 | Low | DEFERRED per-cell soil temperature input | `quarterlyCropGdd` receives the field-average soil temperature (`agronomy.ts:1181`); zoned stands bypass it entirely (NEW-01), so per-cell chill needs the zone path first. |
+| NEW-01 | High | OPEN | `crop-zones.ts:531` flags a zoned winter-wheat stand, but `advanceZoneTick` (`:671-694`) uses plain `gddForDay` and passes no `vernalizationHoursDelta`; `isZoneMature` (`:707-711`) still accepts 0.95 GDD. |
+| NEW-02 | Low | OPEN | `vernalizationReadout` (`observe-views.ts:538-554`) publishes hours and the 600-h requirement for every stand with no crop or vernalization check. |
+<!-- closure-pass:end -->

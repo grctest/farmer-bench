@@ -148,3 +148,19 @@ $50 cost with the unpaid remainder to payables (`safety.ts:164-228`) (source-ver
 | NEW-01 | - | New (Medium) | Heat never scales the strain rate |
 
 Counts: confirmed 8, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-58-01 | Medium | OPEN | Night injuries still only increment `labour.injuries` (`labor-system.ts:813`); `get_safety_status` reads `safety.incidents` and filters out `WORKER_INJURY` (`observe.ts:1473,1489-1497`). |
+| F-58-02 | Medium | OPEN | Owner early return at `labor-system.ts:666-679`; the owner wellbeing path never reads `heatInjuryFactor` or the strain rate. |
+| F-58-03 | Medium | OPEN | `ergonomicInjuryRate` applies certified `0.75` (`safety-system.ts:34`) while `certifiedRateMultiplier` is `0.5` (`safety.ts:6-8`). |
+| F-58-04 | Medium | OPEN | No expected-loss readout; heat factor 1.48 at 38 C on base 0.0002 (`safety-system.ts:7-18,73-76`). The coefficient calibration itself needs a runtime probe. |
+| F-58-05 | Low | DUPLICATE | `prompt_results/agent-readiness-v6/worker-safety-ppe-farmer#WSP-02` (PPE coverage and single-item factor; the `fall_harness` hazard 1 detail belongs to the same PPE authority). |
+| F-58-06 | Low | OPEN | Injury kind still `kinds[day % kinds.length]` (`labor-system.ts:264-270`). |
+| F-58-07 | Low | DUPLICATE | `prompt_results/agent-readiness-v6/worker-safety-ppe-farmer#WSP-04` (status uses `shiftHours`, roll uses accrued hours). |
+| F-58-08 | Low | OPEN | Denied bin entry still books a $50 incident (`bin-entry.ts:219-224`). |
+| NEW-01 | Medium | OPEN | `ergonomicInjuryRate` has no heat input (`safety-system.ts:24-39`); the roll calls it before the heat-scaled branch (`labor-system.ts:231-255`). |
+<!-- closure-pass:end -->

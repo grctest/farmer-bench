@@ -78,3 +78,16 @@ Severity-ranked with exact file/symbol fixes.
 All six are source-verified; runtime was not re-probed. The verdict stays **Pass with caveats**: the
 weather-gated forage path is live, but the readout/loop bloom authority differs and honey grade is
 still weather-independent.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| M1 | Medium | OPEN | `pollinationForageWeather` is still exported with no caller (`engine/agronomy.ts:418`); the live path is `canonicalPollinationFactor` (`engine/agronomy-field-weather.ts:8-28`). |
+| M2 | Medium | OPEN | `honeyGrade` still takes only moisture/purity/crystallization/residue/smoke (`engine/apiary-quality.ts:128-134`); `honeyGradeFromHiveState` defaults purity 92 and moisture 17.5 with no dearth input (`:691-709`). |
+| L1 | Low | OPEN | Out-of-band `tempScore` still floors at 0.2 (`engine/apiary-quality.ts:421-427`); the wind term also floors at 0.2 (`:429`). |
+| L2 | Low | OPEN | `forageIndex` still scores `tMaxC` (`engine/apiary-quality.ts:421-427`) while `forageWeatherFactor` scores the mean (`engine/bees.ts:743-747`); no shared temperature helper. |
+| L3 | Low | OPEN | Sync comment still says "(38 C)" (`engine/apiary-quality.ts:39-40`) against `FORAGE_MAX_BLOOM_TEMP_C = 35` (`:36`); 18 is still a literal (`:425`). |
+| NEW-01 | Medium | OPEN | Readout uses calendar `apiaryBloomActive(clock.day)` (`engine/observe-views.ts:2808`) while the nightly loop uses field `bloomBonusForField(...).blooming` (`engine/bees.ts:1170-1190`). |
+<!-- closure-pass:end -->

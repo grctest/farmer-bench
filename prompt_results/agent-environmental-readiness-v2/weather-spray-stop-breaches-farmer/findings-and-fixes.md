@@ -67,3 +67,15 @@ Ranked Critical → High → Medium → Low. Every finding is source-verified un
 - NEW-01: added (dead `sprayTicketReworkHours` / `sprayTicketsForAudit`).
 - No fix collides with another report: the washoff and drift-term changes are local to `crop-interventions.ts` / `crop-operations.ts`; NEW-01 touches only `spray-ticket-terms.ts` and its (absent) consumers.
 - Runtime not re-probed (no dispatcher probe authorized); evidence is source-verified only.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB53-M1 | Medium | OPEN | `sprayRainWashoffFactor` still has no caller outside its definition (`src/farmbench/engine/crop-interventions.ts:304`); no register fix covers it - wire it into `applySprayWorkOrder` or delete the export. |
+| FB53-L1 | Low | OPEN | `applySprayTicketDriftTerm` (`src/farmbench/engine/spray-ticket-terms.ts:188`) still has no call site; `src/farmbench/engine/crop-operations.ts:1163` calls `sprayTicketDriftMultiplier` directly - route through the wrapper or delete it. |
+| FB53-L2 | Low | OPEN | Preview still reads `state.clock.day` (`src/farmbench/tools/registry/observability.ts:2801`) while settlement reads `completedClock.day` (`src/farmbench/engine/crop-operations.ts:1173`); align the preview clock with the settlement clock. |
+| FB53-L3 | Low | BY-DESIGN `src/farmbench/engine/scheduler/index.ts:632-637` | Mid-job pause is deliberately gated on `strictTicketPolicy`, stamped only by `withStrictTicketPolicy` (`src/farmbench/tools/registry-work-orders.ts:145-164`) when `ticketPolicy: 'strict'` (`:2138`); advisory is the intended default and prices at completion. |
+| NEW-01 | Low | OPEN | `sprayTicketReworkHours` (`src/farmbench/engine/spray-ticket-terms.ts:222`) and `sprayTicketsForAudit` (`:352`) still have no caller and no public-barrel export; distinct capabilities from FB53-L1 - wire them or delete them. |
+<!-- closure-pass:end -->

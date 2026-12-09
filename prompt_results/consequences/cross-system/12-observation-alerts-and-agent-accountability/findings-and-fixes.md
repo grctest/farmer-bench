@@ -127,3 +127,15 @@ no additional defect beyond O1-O5 with the required evidence standard.
 
 Counts: 3 confirmed / 2 corrected / 0 invalidated / 0 new. Nothing needed
 runtime: no dispatcher probe was authorized and runtime was not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-SOILTEST-ENVELOPE` - Malformed soil-test conditions and missing seed return envelopes, not throws. Source: `tools/registry/field-work.ts`. Test: `tests/unit/tools/enh-handler-envelopes.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

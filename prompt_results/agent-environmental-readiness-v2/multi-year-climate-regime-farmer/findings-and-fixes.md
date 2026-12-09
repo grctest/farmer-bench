@@ -153,3 +153,19 @@ Ranked Critical / High / Medium / Low. Counts: **Critical 0, High 2, Medium 3, L
   no later bands exist to shift with the shipped catalog.
 - F19-7: **Confirmed** - `advanced-systems.ts:2369-2388`.
 - Counts: confirmed 6, corrected 1, invalidated 0, new 0. Verdict unchanged: Partially functional.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F19-1 | High | DUPLICATE | prompt_results/agent-environmental-readiness-v2/rainfall-regime-farmer/findings-and-fixes.md#F-2 — the same dead `weatherYearFor` helper (`src/farmbench/engine/weather.ts:1640-1659`, no caller) and missing season-scale read. |
+| F19-2 | High | DUPLICATE | prompt_results/agent-environmental-readiness-v2/drought-heat-at-bloom-farmer/findings-and-fixes.md#F34-01 — the same missing regime control; `get_climate` is still the only climate tool (`src/farmbench/tools/registry/advanced-systems.ts:2516-2547`), no force/reset anywhere. |
+| F19-3 | Medium | DUPLICATE | prompt_results/entity-readiness/energy/wind-turbine/findings-and-fixes.md#NEW-01 — the same two-weather-authority split: `applyClimateRegime` hard-codes drought 0.35x/+2 °C (`weather.ts:1309-1354`) while `applyClimateRegimeState` uses catalog shape x severity (`:1871-1925`, shape 0.7/+1.5 at `:1078-1084`). |
+| F19-4 | Medium | OPEN | `isWhiplashSequence` still inspects only wet/normal/dry (`src/farmbench/engine/calibrated-weather.ts:95-128`); `heat`->`dry` and `cool`->`wet` (`weather.ts:1016-1023`) so heat->cool is never suppressed. No register fix. |
+| F19-5 | Medium | OPEN | Both suppression passes still run on different inputs: sequence pass on a fresh per-year draw indexed by `yearIndex` (`weather.ts:1033-1056`), history pass on persisted regimes (`:1226-1241`). No register fix. |
+| F19-6 | Low | OPEN | `climateRegimeForYear` still reuses the band `draw` to pick the concrete kind (`weather.ts:988-1002`); with the shipped catalog `variable` is the last band (0.86-0.90), so `floor(draw*4)` is always 3 -> `cool`, contradicting `lat.md/weather.md:49` ("variable deliberately resolves to neutral" for the enabled path). |
+| F19-7 | Low | OPEN | `get_climate` payload still has no `outlook` or suitability field (`src/farmbench/tools/registry/advanced-systems.ts:2534-2543`), though `climateRegimeSequence` is deterministic. No register fix. |
+
+Counts: 7 dispositioned - 0 fixed, 3 duplicate, 0 by-design, 0 deferred, 4 open, 0 needs-runtime.
+<!-- closure-pass:end -->

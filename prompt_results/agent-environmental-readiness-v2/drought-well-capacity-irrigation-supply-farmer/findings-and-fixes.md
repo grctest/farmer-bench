@@ -56,3 +56,13 @@ Counts: Critical 0 / High 0 / Medium 2 / Low 1.
 Counts: confirmed 3, corrected 0, invalidated 0, new 0. Runtime not re-probed.
 
 Cross-report note: `droughtSeverityForState` is event-only (`water-rights.ts:307-316`), so a drought *regime* produces severity 0 and no capacity discount. That is the same root cause as `drought-pasture-failure-livestock-farmer/F-H1`; this report scopes Stage 2 to declared events and stays "Fully functional" only in that scope.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| WD-01 | Medium | OPEN | `water-rights.ts:784-816` still takes no drought severity; settlement at `:1828-1842` prices the same pass identically at severity 0 or 1. |
+| WD-02 | Medium | OPEN | `water-rights.ts:750-760` still returns only field/well/remaining/requested with no `enablingTool`; contrast the asset gate at `field-work-irrigation-gates.ts:63`. |
+| WD-03 | Low | OPEN | `tools/registry/water.ts:214-237` still omits per-field `wellCapacityMm` and projected pumping energy. |
+<!-- closure-pass:end -->

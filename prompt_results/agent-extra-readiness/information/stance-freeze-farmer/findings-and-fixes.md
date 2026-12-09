@@ -48,3 +48,14 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 | F-11-04 | Low | Confirmed; fix valid |
 
 Counts: confirmed 4, corrected 0, invalidated 0, new 0. All source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-11-01 | High | OPEN | `runPersona` still passes only `inspectionProbability` to `createSession` (`src/farmbench/runner/personas.ts:767-770`) and records `stance: persona.stance` (`:798`); `PersonaRunOptions` has no stance field. |
+| F-11-02 | High | OPEN | `stanceSeparability` is still an optional evidence input with no production supplier (`src/farmbench/validity/evidence.ts:95`); when absent the V1 gate treats it as separable (`src/farmbench/validity/gates.ts:722-723`). |
+| F-11-03 | Medium | OPEN | The V1 knob check is still presence-only for stance (`src/farmbench/validity/gates.ts:688-699`); nothing compares the declared stance with the stance bound in the prompt fingerprint. |
+| F-11-04 | Low | OPEN | `separabilityPct = distinctSignatures / samples` still never reads `sample.stance` (`src/farmbench/runner/conduct.ts:517-529`); stance appears only in `duplicateGroups`. |
+<!-- closure-pass:end -->

@@ -93,3 +93,28 @@ Enhanced counts (original -> enhanced): Medium 3 -> 2, Low 1 -> 2, plus 1 invali
 - FB-SH-04 - **Confirmed** (Low).
 - NEW-01 - **New** (Medium).
 - Needs-runtime: the warm-wet vs aerated profit counterfactual; runtime not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB-SH-01 | Low | OPEN | `siloHeatingRiskLots` still has no live caller and `events.json` has no `silo_heating` row; only the staged proposal at `storage-logistics.ts:1075-1112`. No register fix (FIX-HEAT-SPLIT covers crop heat-kill, not grain heating). |
+| FB-SH-02 | Medium | OPEN | `market-system.ts:458,555` still hardcodes 25 C for the Night predicate while `observe-views-slices.ts:169` reads `lot.grainTemperatureC ?? 25`. No register fix. |
+| FB-SH-04 | Low | OPEN | `observe-views-slices.ts:167-211` still publishes no `grainTemperatureC`, only the derived heating flag. No register fix. |
+| NEW-01 | Medium | OPEN | `market-system.ts:549-558` requires `wetHoldingLimitHours`; the readout (`observe-views-slices.ts:169`) and contagion pass (`infrastructure-assets.ts:2803-2810`) do not, and contagion adds +6 wet hours. No register fix. |
+
+FB-SH-03 was invalidated in the enhancement pass (grain aeration lowers `moisturePct`, so it does feed the predicate) and carries no closure disposition.
+<!-- closure-pass:end -->

@@ -74,3 +74,15 @@ No Critical findings.
 - New: NEW-01 (High, canonical HP-01/RC10 sale leg), NEW-02 (Medium, structure write-down vs bucket basis).
 - Fix review: LS-1 valid as written; LS-2 no longer applies (invalidated; if net-of-friction carrying is desired, it is a product choice, not a bug); LS-3/LS-4 no code change; LS-5 valid; NEW-01 must be fixed by the HP-01/RC10 owner, not independently; NEW-02 as stated.
 - Counts: 4 confirmed / 0 corrected / 1 invalidated / 2 new.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-LAND-DEBT` - Financed land registers/retires a TermLoanState; sale nets payoff. Source: `tools/registry/leases.ts; engine/lender.ts; engine/scoring.ts; engine/state/invariants.ts`. Test: `tests/unit/engine/enh-land-finance.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

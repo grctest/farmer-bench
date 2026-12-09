@@ -86,3 +86,16 @@ Counts: Critical 0 / High 1 / Medium 2 / Low 1 (5 findings after the enhancement
 - **Invalidated (0).**
 - **New (1):** NEW-01.
 - Counts: confirmed/corrected/invalidated/new = 3/0/0/1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| MYC-01 | High | DUPLICATE | `prompt_results/agent-sales-readiness-v2/15-mycotoxin-phi-downgrade-farmer#F15-3` - same fragmented mycotoxin composition (also `consequences/cross-system/05-storage-cold-chain-and-quality-cascade#F-01` and `#NEW-01`); sites still pass literal 20 and no profile (`observe-views.ts:809-814`, `observe-views-slices.ts:318-320`, `market-channels.ts:137-142`). |
+| MYC-02 | Medium | OPEN | `logistics.ts:1673-1678` still computes `suspect` from a 20 C index with no profile or `donRiskPct`, while `:1693` grades the same lot via `effectiveGradeForLot`; no canonical duplicate found. |
+| MYC-03 | Low | OPEN | Fallbacks still disagree: 20 C at `observe-views.ts:811`, `observe-views-slices.ts:318`, `market-channels.ts:139`, `logistics.ts:1675`; 25 C at `drying.ts:1372` and `observe-views-slices.ts:117,169`. |
+| NEW-01 | Medium | DUPLICATE | `prompt_results/consequences/cross-system/05-storage-cold-chain-and-quality-cascade#F-01` - same `grainStorageRiskReadout` omission of profile/DON (`drying.ts:1385-1388`, `sampleGradeSuspected` at `:1431`). |
+
+Counts: 4 dispositioned - 0 fixed, 2 duplicate, 0 by-design, 0 deferred, 2 open, 0 needs-runtime.
+<!-- closure-pass:end -->

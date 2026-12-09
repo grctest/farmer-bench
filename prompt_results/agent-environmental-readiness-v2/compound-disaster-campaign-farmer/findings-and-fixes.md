@@ -186,3 +186,18 @@ cannot be edited in this pass. F20-5 valid. F20-6 valid. F20-7 valid as a produc
 Collisions: NEW-01 and F20-2 both change the `activeDisasterCampaign` lifecycle - implement the disarm/expiry
 and the overwrite guard as one change. F20-3's count change also affects the heat-dome/other multi-event
 compound reports that read `compoundEventFactor`; keep distinct hazard kinds distinct.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F20-1 | High | OPEN | Offsets are added after only a start-day 1-365 check (`weather-compound-disasters.ts:225-239`), and steps fire only on exact `step.startDay === clock.day` (`events.ts:882`). No register fix. |
+| F20-2 | High | OPEN | `activeDisasterCampaign` is only ever written (`events.ts:678,733`; `run-config.ts:292`) and no source path clears or expires it (grep across `src/farmbench`), so `get_disaster_campaign` reports `active: true` forever (`tools/registry/events.ts:190-224`). No register fix. |
+| F20-3 | Medium | OPEN | `alreadyActive + triggered.length` (`events.ts:918-921`) and kind-blind keys `campaign:...-<kind>-<startDay>` (`:1404-1432`) count an active flood plus a newly triggered flood as two hazards. No register fix. |
+| F20-4 | Medium | DEFERRED | The campaign ships (`weather-compound-disasters.ts:132-165`) and `applyReplantFieldCompletion` is called only by the dead alias (`water-operations.ts:752-785`); prerequisite is an edit to `prompts/environmental-prompts/20-compound-disaster-campaign-farmer.md:57`, outside this pass. |
+| F20-5 | Medium | OPEN | `compoundLossFactor` reduces with `.find(...)` over active events (`events.ts:1435-1448`), so a smaller overlapping factor can win over a larger one. No register fix. |
+| F20-6 | Low | OPEN | `replantFieldWorkOrderAlias` (`water-operations.ts:769-785`) has no caller, and `applyReplantFieldCompletion` (`:752-767`) is called only at `:780`. No register fix. |
+| F20-7 | Low | OPEN | The flat `DISASTER_CAMPAIGN_ARMING_COST_CENTS = 250_000` (`events.ts:683`) is charged unchanged (`:704-720`) regardless of campaign step count. No register fix. |
+| NEW-01 | Medium | OPEN | Only an exact campaignId+startDay match is refused (`events.ts:700-703`); arming a different campaign posts a second retainer and overwrites `activeDisasterCampaign` (`:704-735`) despite the tool promise "Only one campaign may be active" (`tools/registry/events.ts:236`). No register fix. |
+<!-- closure-pass:end -->

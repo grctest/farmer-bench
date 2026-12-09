@@ -128,3 +128,15 @@ Counts: **0 Critical · 2 High · 3 Medium · 2 Low**.
 | NEW-01 | New (Medium): expired sensors exhaust `MAX_SENSORS` |
 
 Enhanced counts: **0 Critical · 2 High · 4 Medium · 2 Low** (confirmed 5 / corrected 2 / invalidated 0 / new 1).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-MMP-AU` - MMP filing records effective AU; handler RangeErrors become envelopes. Source: `tools/registry/compliance.ts; engine/manure-management.ts; engine/state/manure-invariants.ts`. Test: `tests/unit/engine/enh-mmp-capacity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

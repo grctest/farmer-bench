@@ -178,3 +178,17 @@ None.
 
 Counts: 4 confirmed, 1 corrected, 0 invalidated, 2 new. No finding was superseded or needed
 runtime probing; every claim above is source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-FUTURES-MARK` - Futures mark uses the entry quote (single price authority). Source: `engine/markets.ts; tools/registry/markets.ts; engine/market-system.ts`. Test: `tests/unit/engine/enh-futures-mark.test.ts`.
+- `FIX-ZONE-LOTID` - Zone harvest lot ids are year-scoped. Source: `engine/crop-zones.ts`. Test: `tests/unit/engine/enh-zone-lot-id.test.ts`.
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

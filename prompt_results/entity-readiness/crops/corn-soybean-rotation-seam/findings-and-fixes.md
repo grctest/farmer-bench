@@ -62,3 +62,15 @@ Re-verified against current source; no runtime probe was performed.
 Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. The overall verdict is unchanged (Partially functional; economic viability not established).
 
 Fixes reviewed: SEAM-01's two alternatives are both valid (document + invariant, or de-duplicate the credit); SEAM-02 and SEAM-03 are cleanup/documentation fixes with no cross-report collision.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-FIELDHIST` - Same-year double crop accepted; ordering still enforced. Source: `engine/field-history.ts; engine/state/invariants-extra.ts`. Test: `tests/unit/engine/enh-field-history-invariant.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

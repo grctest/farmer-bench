@@ -84,3 +84,17 @@ Medium 3, Low 2).
 Totals: confirmed 5, corrected 1, invalidated 0, new 1. Runtime not re-probed
 (seed 42, current ruleset, "standard diversified farm", 365 days); all
 dispositions are source-verified.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-1 | High | OPEN | `observe.ts:551-556` still passes no field/catalog option; `weather.ts:634-636` still gates `isWetDay`/`pWetTomorrow` on `catalog`. |
+| F-2 | Medium | OPEN | `wetStateForDay` callers remain only `weather.ts:390` and `observe-views.ts:1717`; `weatherYearFor` (`weather.ts:1640`) has no production caller. |
+| F-3 | Medium | OPEN | `rainfall-regime-farmer` is still the `soilLens` over soil N/P/K at `lifecycle-drivers-environmental.ts:782-788`, not a precipitation counterfactual. |
+| F-4 | Medium | OPEN | `AMES_ANCHOR.wetDayThresholdMm` is 0.25 (`calibrated-weather.ts:30`) while the wet day is the unfloored Markov state (`weather.ts:402-407`); stationary count ~124/yr vs 101.8. |
+| F-5 | Low | DEFERRED | Markov convention unconfirmed (`calibrated-weather.ts:132-138`); prerequisite: external Plan 29 calibration source. |
+| F-6 | Low | OPEN | `observe-views.ts:1707-1713` still maps `heat`→`dry` and `variable`→`normal`; `climateKind` is not returned. |
+| NEW-01 | Medium | OPEN | `calibrated-weather.ts:53-67` still pro-rates 959 mm linearly although generator normals total 805 mm (`weather.ts:196-213`, `:391-401`); `observe-views.ts:1740-1748` publishes both gaps. |
+<!-- closure-pass:end -->

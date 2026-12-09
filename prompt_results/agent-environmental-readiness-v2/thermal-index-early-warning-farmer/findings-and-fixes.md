@@ -85,3 +85,18 @@ Severity-ranked with exact file/symbol fixes.
 
 Counts: 3 confirmed / 2 corrected / 0 invalidated / 1 new. No runtime was re-probed (seed 42,
 current ruleset, "standard diversified farm", 365 days).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| M1 | Medium | OPEN | The THI/wind-chill booleans still carry no `enablingTool`, countdown or forecast crossing, and the field-name drift remains: `thermalThreshold` (`observe-views.ts:2570`) vs `heatThreshold` (`foundation.ts:587`). The cold notice (`livestock-tick.ts:303-315`) and heat-window alerts do not close this. No register fix. |
+| M2 | Medium | OPEN | Two heat-danger definitions remain: fixed `HEAT_DANGER_THI = 80` (`livestock-depth.ts:255`, branch `:303`) vs humidity-derived `heatStressDanger` (`:280-282`); runtime callers use only the cold branch (`livestock-tick.ts:245`, `observe-views.ts:2569`, `foundation.ts:586`) and the heat branch is test-only. No register fix. |
+| L1 | Low | OPEN | The per-tick mortality cap is still `Math.min(0.01, addedPenalty * 0.0005)` (`livestock-tick.ts:251`) and runs on every livestock tick (no phase gate; bedding is divided by 4 at `livestock.ts:421`); only the notice is Night-gated (`:303-315`). Whether four applications per day is intended remains a product decision. |
+| L2 | Low | OPEN | `coldStressIndex(tMinC, runWx.windMs ?? 0)` still pairs the daily minimum with mean wind (`livestock-tick.ts:244`); no cold-hour wind estimate and no documented approximation. |
+| L3 | Low | OPEN | The thermal block is still per-herd (`observe-views.ts:2551-2574`; tool mirror `foundation.ts:569-593`) with no farm-level aggregate (`thermalRisks` has no source match). |
+| NEW-01 | Low | OPEN | `HEAT_BANDS.heatDangerThi = 80` (`livestock-ration.ts:852`) still has zero readers; it is the third copy in the same threshold family as M2. |
+
+Counts: 6 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 6 open, 0 needs-runtime.
+<!-- closure-pass:end -->

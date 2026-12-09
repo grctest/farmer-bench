@@ -48,3 +48,25 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair wi
 | NEW-01 | Low | New | `observe.ts:3025-3074`; `info-value.ts:124` source-verified |
 
 Counts: confirmed 2, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 1. Fixes: F1 needs improvement (published `forecast.point` and `adviceReads` also carry the truth input), F2 valid as written. No fix collides with another report's fix in this batch. Runtime not re-probed; no advice was bought or delivered.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | Medium | OPEN | `minTempC` is still persisted from `weather.forecast.point.tMinC` (`src/farmbench/tools/registry/info-advice.ts:621-623`) while weather/cold/frost truth is that same value (`:128-152`, `:522-524`), and `value = truth*(1+bias) + noise*(1-accuracy)*|truth|` (`src/farmbench/engine/info-network.ts:444-447`), so the exact error is recoverable; `forecast.point` (`info-advice.ts:797`, `:187-211`) and `adviceReads` (`:405`) also carry it. `FIX-INFOVALUE` is unrelated (parcel-sale throw). |
+| F2 | Low | BY-DESIGN | `errorBand` is deliberately a coarse published-parameter scale, documented as "not an error bound" (`src/farmbench/engine/info-network.ts:403,410-411,427`; `lat.md/information-programs.md:15`), so reading it as a confidence interval is a misuse rather than a source defect. |
+| NEW-01 | Low | DUPLICATE `prompt_results/agent-extra-readiness/information/owned-sensor-noise-farmer/findings-and-fixes.md#F4` | The `infoView` in `src/farmbench/engine/observe.ts:3025-3074` still lists subscriptions/advice but no owned sensors or multipliers; the same gap is tracked as F4 (still OPEN) in the sensor-focused report, with sensors readable via `src/farmbench/tools/registry/info-value.ts:138` and tightening advice at `src/farmbench/tools/registry/info-advice.ts:543-548`. |
+<!-- closure-pass:end -->

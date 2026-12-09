@@ -83,3 +83,15 @@ Ranked findings for the layer-photoperiod egg-output lens. Counts: **0 Critical,
 | ENV75-L2 Night does not post egg lot | Confirmed | `poultry.ts:636-720`; `species-husbandry.ts:346-444` |
 
 Counts: confirmed 3, corrected 2, invalidated 0, superseded 0, needs-runtime 0, new 0. All claims are source-verified; no runtime was probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| ENV75-M1 light programme free | Medium | OPEN | No register fix; `poultry.ts:406-425` still returns `costCents: 0` with no ledger posting. |
+| ENV75-M2 first-batch only | Medium | DUPLICATE prompt_results/entity-readiness/animals/layer-hen/findings-and-fixes.md#NEW-02 | Same `findIndex` first `laying`/`rearing` limit at `poultry.ts:413-420`; canonical layer-hen NEW-02. |
+| ENV75-M3 static shell quality | Medium | OPEN | `shellQualityPct` only written at `poultry.ts:163,370,451,678`; no feed/health input. |
+| ENV75-L1 status factors | Low | OPEN | `registry/poultry.ts:249` publishes `layerLayMultiplier(batch)` without clock or molt override; `poultryFlockObservation` omits the age factor. |
+| ENV75-L2 Night does not post egg lot | Low | BY-DESIGN lat.md/livestock-systems.md:151 | Design states `collect_eggs` books the nightly accrual and never mints units; Night owns accrual, collection owns the lot (`species-husbandry.ts:346-444`). |
+<!-- closure-pass:end -->

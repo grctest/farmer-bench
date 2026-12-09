@@ -128,3 +128,15 @@ Severity-ranked. Every finding is source-derived; none was runtime-probed. No so
 | NEW-01 | New: zoned pumpkin harvest bypasses produce quality/frost/holding |
 
 Counts: 7 confirmed / 1 corrected / 0 invalidated / 1 new. No finding was superseded. All dispositions are source-verified; no runtime probe was authorized.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

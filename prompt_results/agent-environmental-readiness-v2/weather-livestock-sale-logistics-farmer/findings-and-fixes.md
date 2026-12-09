@@ -83,3 +83,17 @@ Enhanced in place: original IDs and text kept; corrections annotated.
 | NEW-02 | New (Low) |
 
 Totals: confirmed 4, corrected 0, invalidated 1, new 2.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| M1 | Medium | OPEN | A miss rewrites `amountCents` to the reduced value (`livestock.ts:702-724`) with no loss posting; settlement then credits receivables only by that reduced amount (`market-system.ts:1022-1052`), leaving the difference unexplained. |
+| M2 | Medium | OPEN | `processorPickupOutcome` (`livestock-health.ts:399-465`) takes no capacity input and labels the residual miss `CAPACITY` (`:450-456`); `processor_queue` is read-only and no reschedule action exists (`tools/livestock/registry-livestock.ts:300`). |
+| L1 | Low | OPEN | `processorPickupRisk` reads actual due-day weather through `weatherForStateRead` (`foundation.ts:327-346`) and names it `forecast`, so it is an oracle. |
+| L2 | Low | OPEN | Only the post-miss notice publishes the penalty (`livestock.ts:717`); no pre-sale discount schedule appears in the processor or channel readouts (`foundation.ts`, `markets.ts`). |
+| L3 | Low | BY-DESIGN registry-livestock-sales.ts:503-504,517-528 | `schedulePickup` is `input.schedulePickup === true || channel === 'processor'` for every product; the honey block only validates honey channel names. Already fixed in source. |
+| NEW-01 | Low | OPEN | The pickup-risk `try/catch` returns `'low'` on any resolver failure (`foundation.ts:347-349`), indistinguishable from genuinely calm weather. |
+| NEW-02 | Low | OPEN | Delay settlement only cuts `amountCents` by `penaltyPct` (`livestock.ts:702-724`); no carcass weight or grade dock derives from `weatherSeverity` even though processing grade helpers exist (`livestock-processing.ts`). |
+<!-- closure-pass:end -->

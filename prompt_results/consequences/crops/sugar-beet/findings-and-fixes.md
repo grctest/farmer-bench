@@ -73,3 +73,16 @@ No prior `prompt_results/consequences/crops/sugar-beet/` report existed in this 
 | NEW-02 | New (Low): dormant `settledValueFactor` branch with a latent grade bypass |
 
 Counts: 1 confirmed / 2 corrected / 0 invalidated / 2 new. No runtime probe: seed 1, standard ruleset, "standard diversified farm", 365-day horizon, not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+- `FIX-FIELDHIST` - Same-year double crop accepted; ordering still enforced. Source: `engine/field-history.ts; engine/state/invariants-extra.ts`. Test: `tests/unit/engine/enh-field-history-invariant.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

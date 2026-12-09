@@ -103,3 +103,18 @@ Enhanced counts after the enhancement pass: one Medium and five Low (two new).
 Counts: 4 confirmed, 0 corrected, 0 invalidated, 2 new. Evidence classes: all
 source-verified; no committed-artifact, runtime-probed or historical evidence was added, and
 runtime was not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB56-M1 | Medium | OPEN | `lifecycle-drivers-environmental.ts:1512-1514` still registers only a `saleLens` over forage lot value; no cut-timing/curing counterfactual exists. |
+| FB56-L1 | Low | OPEN | `forage.ts:1047-1048` still branches on `corn_silage`, while `FORAGE_CROPS` (`:80-103`) has only alfalfa/cover_mix and cuts are gated by `isForageCropId` (`:424`). |
+| FB56-L2 | Low | OPEN | `forage.ts:693-698` still skips `advanceCuring` on the cut day. |
+| FB56-L3 | Low | OPEN | `forage.ts:952-953` still prices moisture as binary 1 / 0.75 at the safe-band ceiling. |
+| NEW-01 | Low | OPEN | Spoilage still consumes the inventory lot (`forage.ts:720-729`) with no `losses`/`inventory` posting, unlike the combustion path (`:759-781`). |
+| NEW-02 | Low | OPEN | `forageAlerts` (`forage.ts:1595-1650`) return type still omits `enablingTool` on every alert. |
+
+Counts: 6 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 6 open, 0 needs-runtime.
+<!-- closure-pass:end -->

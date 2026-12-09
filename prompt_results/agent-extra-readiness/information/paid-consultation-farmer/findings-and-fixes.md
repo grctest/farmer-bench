@@ -63,3 +63,14 @@ Ranked by severity. Evidence class source-verified unless noted.
 | NEW-01 | - | New (Medium): duplicate consult id after cancel + same-day rebook | - |
 
 Counts: confirmed 3, corrected 0, invalidated 0, new 1. Evidence classes: all source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F06-01 | Low | DUPLICATE | `prompt_results/entity-readiness/contractors/veterinarian#NEW-02` - same lifetime per-specialist count against a per-year cap; still present at `engine/consultation.ts:1335-1336` and `tools/registry/consultation.ts:187-191` |
+| F06-02 | Low | OPEN | `engine/consultation.ts:373-378` still tests `Math.abs(delta) >= 0` before the window bound; no register fix covers it |
+| F06-03 | Low | OPEN | `engine/consultation.ts:1123-1124` still returns `'none'`; copied at `:1354`, `:1373` and `tools/registry/consultation.ts:225` |
+| NEW-01 | Medium | DUPLICATE | `prompt_results/entity-readiness/contractors/accountant#NEW-02` (Critical) - same id reuse after cancel from `CONSULT-<year>-<day>-<requests.length>` at `engine/consultation.ts:437` |
+<!-- closure-pass:end -->

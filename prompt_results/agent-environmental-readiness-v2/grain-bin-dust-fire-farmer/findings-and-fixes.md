@@ -54,3 +54,13 @@
 - Invalidated: none (0)
 - New: NEW-01 (Low) (1)
 - Runtime not re-probed: the fixed setup (seed 42, current ruleset, "standard diversified farm", 365 days) was not executed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-51-M1 | Medium | OPEN | `binDustFireRisk` still calls `mycotoxinRiskIndex` without a handling profile or equilibrium context (`bin-entry.ts:156-170`) while the sale-grade path supplies them (`drying.ts:876-962`); no register fix. |
+| F-51-L1 | Low | OPEN | `recordBinEntry` still posts only the 10% value loss to the ledger while subtracting 2% of bushels from the lot (`bin-entry.ts:350-377`); no register fix. |
+| NEW-01 | Low | OPEN | `STORAGE_DUST_REFUSAL_THRESHOLD` (`infrastructure-assets.ts:1847`, index at `:1899-1990`) and `BIN_DUST_FIRE_LOSS_THRESHOLD` (`bin-entry.ts:141`, index at `:156-170`) are both 60 but score different models; no register fix. |
+<!-- closure-pass:end -->

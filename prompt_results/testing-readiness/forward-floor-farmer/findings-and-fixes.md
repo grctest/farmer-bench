@@ -117,3 +117,15 @@ Critical 0 · High 0 · Medium 1 · Low 2.
 - New findings: none.
 
 Counts: confirmed 3, corrected 0, invalidated 0, new 0.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-OPT-FLOOR` - Floor price not stored on plain options. Source: `tools/registry/advanced-systems.ts; engine/options.ts`. Test: `tests/unit/tools/enh-option-floor.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

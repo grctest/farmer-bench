@@ -180,3 +180,17 @@ Re-verified: `src/farmbench/engine/bees.ts:924-934` still compares against the l
 | NEW-01 | - | New (Low) | Day-365 establishment immediately winter-drawn |
 
 Counts: confirmed 6, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F37-1 | Medium | OPEN | No register fix; the winter-loss block `bees.ts:1480-1541` still posts no ledger write-off for removed colonies. |
+| F37-2 | Medium | BY-DESIGN | `bees.ts:1537` labels the projection "advisory, removals are per-colony rolls"; `lat.md/livestock.md:9` keeps calibrated survivor helpers advisory, not settlement authority. |
+| F37-3 | Low | OPEN | Stale day-1 caveat still in `prompts/environmental-prompts/37-winter-colony-survival-farmer.md:56`; checkpoints are `[30,120,240]` at `bees.ts:1073`. |
+| F37-4 | Low | OPEN | Checkpoints key off `completedClock.day` (`bees.ts:1073-1095`), so late-established colonies miss draws; no register fix. |
+| F37-5 | Medium | DEFERRED | Real: settlement only at day-365 night (`bees.ts:1480-1482`). Prerequisite: a multi-year apiary scenario or a documented spring carry-in valuation; the default horizon is frozen at 365 days (`lat.md/core-primitives.md:39`). |
+| F37-6 | Low | OPEN | Feed alert still compares against the literal `4 * 14` (`bees.ts:924-926`). |
+| NEW-01 | Low | OPEN | The day-365 draw has no establishment-age filter (`bees.ts:1491-1517`). |
+<!-- closure-pass:end -->

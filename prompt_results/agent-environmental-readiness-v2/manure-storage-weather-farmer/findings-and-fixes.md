@@ -104,3 +104,18 @@ Ranked. Source-verified unless labelled otherwise. Nothing reproduced at runtime
 | F-59-08 export needs pool and storage; price undisclosed | Confirmed | `manure-storage.ts:762-767`; `registry/manure-storage.ts:179-195` |
 
 Counts: confirmed 7, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 0. All source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-59-01 soft compost gates after charge | Medium | BY-DESIGN lat.md/environmental-systems.md:21 | "Free will with fines": a setback breach stays committable, cuts efficacy and records a violation; the winter ban likewise cuts efficacy (`lat.md/tests/unit-engine.md:2551`). |
+| F-59-02 turn labour accrued, not paid | Medium | DUPLICATE prompt_results/entity-readiness/manure/compost-windrow/findings-and-fixes.md#CW-05 | Same accumulate-turn-hours, post-once-at-cure root (`manure-storage.ts:652-667,927-972`). |
+| F-59-03 status alerts ids only / hidden ledger | Low | OPEN | `registry/manure-storage.ts:124-172`; no canonical finding found. |
+| F-59-04 regional weather in compost gate | Low | OPEN | `manure-storage.ts:1037` still calls `dailyWeather`; `fieldWeatherProfileForField`/`weatherForField` exist at `weather.ts:902-913,939`. |
+| F-59-05 daysToFull equal-split projection | Low | OPEN | `manure-storage.ts:703-717` divides pooled fill by facility count while Night fill is headroom-proportional (`:579-588`). |
+| F-59-06 species fallback to beef | Low | OPEN | `manure-storage.ts:306-314` maps only layer/broiler/sheep/swine/dog; goat is a known species at `species-husbandry.ts:267`. |
+| F-59-07 overflow fine unconditional / once per episode | Low | DUPLICATE prompt_results/testing-readiness/pit-overflow-and-carcass-farmer/findings-and-fixes.md#F2 | Same once-per-episode mark at `manure-storage.ts:589-622`; F2 owns recurrence, the negative-cash branch is a policy residual. |
+| F-59-08 export needs pool and storage; price undisclosed | Low | DUPLICATE prompt_results/entity-readiness/manure/pit/findings-and-fixes.md#NEW-01 | Same herd-pool bound on haul at `manure-storage.ts:762-767`; NEW-01 owns the single mass authority, price-source disclosure is a residual. |
+<!-- closure-pass:end -->

@@ -72,3 +72,16 @@ Counts (after enhancement pass): **Critical 0 · High 1 · Medium 3 · Low 1**. 
 - NEW-01 New (Medium) - enrollment terms can make a policy unclaimable; the lifecycle driver does it.
 - Fix dispositions: F68-1 Valid as written; F68-2 Needs improvement; F68-3 Valid as written (contingent on F68-1: with the asset fallback removed, only incident/event claims carry a loss day); F68-4 Needs improvement.
 - Collisions: F68-2 and NEW-01 both change what `claimPayoutCents` receives - apply them together. F68-4's status wiring depends on F68-2's penalty exposure. No collision with the other enh-090 reports.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-NONCROP-INS` - Non-crop loss day and total-loss evidence are state-derived. Source: `tools/registry/insurance.ts; engine/non-crop-insurance.ts`. Test: `tests/unit/engine/enh-noncrop-insurance.test.ts`.
+- `FIX-DISASTER-DAYS` - Disaster notice window and loss day use the persisted clock. Source: `tools/registry/disaster-aid.ts; engine/disaster-aid.ts; tools/registry/logistics.ts`. Test: `tests/unit/tools/enh-disaster-notice-days.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

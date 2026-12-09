@@ -145,3 +145,19 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 | N1 | Low | New - inconsistent price for flood protection |
 
 Counts: confirmed 7, corrected 1, invalidated 0, new 1. Overall verdict unchanged: Partially functional.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | High | BY-DESIGN `src/farmbench/engine/infrastructure-assets.ts:1636-1640` | The one-shot event key and single-night protection consumption are documented design ("per-event budget rather than a per-night stack"); the Night caller passes one flood event id (`src/farmbench/engine/events.ts:1206-1225`). |
+| F2 | High | OPEN | `check_cold_chain` still stamps `coldStore: true` on every structure (`src/farmbench/engine/emergency-response.ts:270-278`) and `coldStoreDamagedIds` is still unconsumed (`src/farmbench/engine/infrastructure-assets.ts:1649`, `:1834`). |
+| F3 | Medium | OPEN | `move_machinery`/`sandbag` still protect every machine/structure farm-wide (`src/farmbench/engine/emergency-response.ts:250-269`). |
+| F4 | Medium | OPEN | `major_flood` still has no `liveTrigger` and reports `unmodelled` (`src/farmbench/engine/calibrated-weather.ts:332-341`, `:417-425`); the catalog flood event remains separate (`src/farmbench/catalog/data/events/events.json:49-57`). |
+| F5 | Medium | BY-DESIGN `src/farmbench/engine/infrastructure-assets.ts:130-131` | Cold-store protection is deliberately partial (`COLD_STORE_FLOOD_PROTECTION_FACTOR = 0.5` applied at `:1722-1725`); the `protect_flood_assets` description overstates full protection. |
+| F6 | Medium | OPEN | Structures still expose no `coldStore` and incident status no at-risk asset list (`src/farmbench/engine/observe.ts:2265-2273`, `:2342-2354`). |
+| F7 | Low | DEFERRED product decision on neglect escalation | `MAX_UNMITIGATED_LOSSES = 4` caps postings and containment cuts loss by up to 75% (`src/farmbench/engine/emergency-response.ts:162`, `:595-609`); whether neglect compounds is a design choice. |
+| F8 | Low | BY-DESIGN `src/farmbench/engine/infrastructure-assets.ts:121-125` | `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` is the published per-event budget; severity at/above 1 saturates it (`src/farmbench/engine/events-breadth.ts:26`). |
+| N1 | Low | OPEN | During a flood window `protect_flood_assets` charges nothing (`src/farmbench/tools/registry/infrastructure.ts:817-871`) while the incident `sandbag` action costs 2,500c (`src/farmbench/engine/emergency-response.ts:442`). |
+<!-- closure-pass:end -->

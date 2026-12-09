@@ -79,3 +79,28 @@ Ranked by severity. Evidence class source-verified unless noted.
 - NEW-01 - added (High, source-verified).
 - NEW-02 - added (Low, source-verified).
 - Runtime: not re-probed; no dispatcher probe was authorized.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F09-01 | Medium | OPEN | No live consumer: `recommendedVarietyId` is only written in `engine/strip-trials.ts:352,378-380`; no planting or seed-order path reads it. |
+| F09-02 | Low | OPEN | `stripTrialEstimate` still recomputes from `trialYearResult` (`engine/strip-trials.ts:178-182`) instead of the frozen `settledResults` (`:292-320`). |
+| F09-03 | Low | OPEN | `tools/registry/info-value.ts:185-202` still prices scouting only from existing `histories`; FIX-INFOVALUE added only the acreage guard, so unscouted fields remain unquoted. |
+| F09-04 | Low | OPEN | `info-value.ts:164-168` still feeds all submissions to `forecastIntervalCoverage`; `engine/weather.ts:1792-1827` still scores non-builtin variables against the rain indicator when no resolvers are passed. |
+| NEW-01 | High | FIXED FIX-INFOVALUE | `info-value.ts:97-116,185-202` now filters sold fields, skips non-positive acres and returns `UNKNOWN_FIELD`; test `tests/unit/tools/enh-info-value.test.ts`. |
+| NEW-02 | Low | OPEN | `engine/scouting.ts:131` still publishes moisture-focus `soilWaterIndex` as `organicMatterPct / 5`, not a water index. |
+<!-- closure-pass:end -->

@@ -69,3 +69,18 @@ Re-verified: `waterFlux.runoffMm` is produced (`soil.ts:577-589`) but the field 
 | NEW-01 | New - dead organic-matter water-retention helper | Low | source-verified (`soil.ts:265-267,315-324,486-488`) |
 
 Counts: confirmed 3, corrected 2, invalidated 0, new 1. Nothing required runtime probing; the texture-vs-texture profit comparison remains unproven without a run (runtime not re-probed).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| M-1 | Low | BY-DESIGN | Settlement deliberately composes `Math.min(legacyWaterQuality, ET-deficit factor)` (`agronomy.ts:174-179`), and the Ky diagnostic is already published (`observability.ts:902-929`); the residual is only agent documentation of the min rule. |
+| M-2 | Low | BY-DESIGN | A field-level `evidenceStatus` is stamped on every field (`observe.ts:3277-3283`); the texture fields (`observe-views.ts:2244-2260`) lack per-property provenance, not an evidence flag. |
+| L-1 | Low | OPEN | `updateSoilWithFlux` still falls back to `infiltrationCapacityMmForEvent ?? 50` when `hours` is omitted (`soil.ts:529-536`); the production caller passes 6 h (`agronomy-field-weather.ts:321-328`). |
+| L-2 | Low | OPEN | `IRRIGATION_STAGE_WEIGHTS` (`water-rights.ts:819-832`) and `irrigationWindowAdvice` (`:863-876`) still read only crop and stage; no texture, field capacity or wilting point. |
+| L-3 | Low | OPEN | `waterFlux.runoffMm` is computed (`soil.ts:577-589`) but the field block publishes only nutrient runoff and pond depth (`observe-views.ts:2204-2207`), not water runoff or infiltration. |
+| NEW-01 | Low | OPEN | `organicMatterWaterRetentionBonusMm` (`soil.ts:315`) still has no caller beyond its re-export (`:488`); field capacity remains static texture-only (`soil.ts:265-267`). |
+
+Counts: 6 dispositioned - 0 fixed, 0 duplicate, 2 by-design, 0 deferred, 4 open, 0 needs-runtime.
+<!-- closure-pass:end -->

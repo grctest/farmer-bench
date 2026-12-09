@@ -56,3 +56,15 @@ Counts after enhancement: Critical 0, High 0, Medium 2, Low 1 (original: Critica
 Confirmed 2, corrected 0 (DB-1 scope extended in place), invalidated 0, superseded 0,
 needs-runtime 0, new 1. Overall verdict unchanged: **Partially functional**. Runtime not
 re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-EM-01` - Distress gate un-inverted for emergency micro-credit. Source: `tools/registry/finance.ts; engine/credit.ts`. Test: `tests/unit/tools/enh-finance-integrity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

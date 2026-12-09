@@ -215,3 +215,16 @@ All findings are **source-verified**; no dispatcher probe was run.
 
 Counts: confirmed 6, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 3. All
 evidence is source-verified; runtime not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PP-GATE` - Prevented planting requires unplanted/unharvested acres, capped and re-checked. Source: `tools/registry/insurance.ts; engine/insurance-engine.ts`. Test: `tests/unit/engine/enh-prevented-planting.test.ts`.
+- `FIX-DISASTER-DAYS` - Disaster notice window and loss day use the persisted clock. Source: `tools/registry/disaster-aid.ts; engine/disaster-aid.ts; tools/registry/logistics.ts`. Test: `tests/unit/tools/enh-disaster-notice-days.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

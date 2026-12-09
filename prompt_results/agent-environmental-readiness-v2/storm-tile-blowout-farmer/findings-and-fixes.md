@@ -83,3 +83,14 @@ fix, and positive + negative regression scenarios.
 - F-49-L1 Corrected (Low): `manage_water` exists as the livestock water tool (`livestock.ts:142`); the hint is wrong-domain, not dangling.
 - NEW-01 New Medium: `get_drainage_status` blowout probability uses regional weather without drought suppression, unlike the live per-field roll.
 - Counts: confirmed 2, corrected 1, invalidated 0, new 1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-49-H1 | High | OPEN | `tile-drainage.ts:572-588` still multiplies `waterwayCondition` by 0.7 on blowout, and `repairTileBlowout` (`:591-599`) still returns without restoring it. No register fix. |
+| F-49-M1 | Medium | DUPLICATE `prompt_results/agent-environmental-readiness-v2/soil-erosion-runoff-farmer#F-3` | Same tile-gated waterway sediment settlement (`agronomy.ts:1467-1482`; F-3 is the canonical instance with the physics argument). Residual for this report: `get_drainage_status` (`infrastructure.ts:917-959`) still exposes no sediment kg/ha. |
+| F-49-L1 | Low | OPEN | `infrastructure.ts:958` still returns `enablingTool: 'manage_water'` for a healthy tiled field; `manage_water` is the livestock water tool (`tools/livestock/livestock.ts:180-194`), while outlet/drainage work belongs to `manage_water_ops` (`lat.md/land-water.md:103`). |
+| NEW-01 | Medium | OPEN | `get_drainage_status` still computes `rainMm`/`windMs` from regional `weatherForRunDay` and calls `stormTileBlowoutProbability` (`infrastructure.ts:887-902,936-953`); the live roll uses `weatherForField` with drought-zero rain (`agronomy-field-weather.ts:137-145,177-190`). No register fix. |
+<!-- closure-pass:end -->

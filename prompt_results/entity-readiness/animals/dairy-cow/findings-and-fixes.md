@@ -72,3 +72,15 @@ None added. The open questions were documentation drift (DC-F03, DC-F04, DC-F06)
 - DC-F06: Invalidated (Low) - catalog row exists and reaches dairy merit.
 - New: 0.
 - Runtime: not re-probed (no probe authorized).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-DAIRY-CULL` - Dairy replacement priced from persisted lactation state. Source: `engine/dairy-operations.ts; tools/livestock/registry-livestock.ts`. Test: `tests/unit/engine/enh-dairy-cull.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

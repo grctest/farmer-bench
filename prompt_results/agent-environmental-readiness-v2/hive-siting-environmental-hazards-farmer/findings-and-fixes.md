@@ -79,3 +79,17 @@ Enhancement pass: 4 confirmed · 0 corrected · 0 invalidated · 1 new.
 | NEW-01 | — | New (Medium) |
 
 Counts: 4 confirmed, 0 corrected, 0 invalidated, 1 new.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 | High | OPEN | `manageBeesPlace` still upserts the seam only when `briefing.seam`/`seamFromPlan` exists and omits `siteKind` (`registry-livestock-bees-actions.ts:216-223`); reposition stamps it (`:1250-1255`) and the daily system reads `seam.siteKind` (`bees.ts:1100-1109`). No register fix. |
+| H2 | High | OPEN | `apiary-quality.ts:667-684` still returns per-day values only; no siting projection tool exists (`quotes.ts:1180-1200`, no `project_*siting*` symbol in `src/farmbench`). No register fix. |
+| M1 | Medium | OPEN | `quotes.ts:1147-1174` still defaults `neighbourDistanceKm` to 5 and populates `nearestSensitiveNeighbour` from `state.fields`, not `nearestSensitiveNeighbour(state)` (`community.ts:899`). |
+| L1 | Low | OPEN | `sitingHazardFactor`/`driftExposureFactor` are still written only by the daily system (`bees.ts:1433-1434`); place/reposition neither clear nor recompute them. |
+| NEW-01 | Medium | OPEN | Three `driftExposureFactor` producers remain: `apiary-quality.ts:787` (assessment), `bees.ts:1434` (persisted spray-order), `foundation.ts:867` / `observe-views.ts:2730` (placement-distance). No shared accessor or basis label. |
+
+Counts: 5 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 5 open, 0 needs-runtime.
+<!-- closure-pass:end -->

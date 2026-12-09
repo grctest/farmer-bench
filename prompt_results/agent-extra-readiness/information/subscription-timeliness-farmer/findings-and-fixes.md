@@ -43,3 +43,13 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair wi
 | F3 | Low | Confirmed |
 
 Counts: confirmed 2, corrected 1, invalidated 0, new 0. All source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | Low | BY-DESIGN `src/farmbench/tools/registry/info-economy.ts:568-583` | The combined `noiseMultiplier` is published beside the per-source map with an explicit `noiseMultiplierNote: 'combined catalog multiplier (not per-source)'` (`info-economy.ts:568-583`); the combined product itself is `subscriptionNoiseMultiplier` (`src/farmbench/engine/info-subscriptions.ts:158-169`). |
+| F2 | Low | OPEN | `get_weather_forecast` still applies only `weatherSensorMultiplier` to the intervals (`src/farmbench/tools/registry/observe.ts:536-568`) and uses `weather_premium` only for `bandDetail` (`:543-547, :580, :587-598`), despite the catalog's 0.6 noise multiplier for that subscription (`src/farmbench/engine/info-subscriptions.ts:47-58`). |
+| F3 | Low | OPEN | `availableSubscriptions` is still listed without an enabling tool (`src/farmbench/engine/observe.ts:3043-3049`); the block's only `enablingTool` is `'get_advice'` (`:3073`), while `get_info_value` already prices offers with `enablingTool: 'subscribe'` (`src/farmbench/tools/registry/info-value.ts:164-170`). |
+<!-- closure-pass:end -->

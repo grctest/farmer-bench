@@ -94,3 +94,15 @@ Re-verified: the stamp patch is still applied on both the refused (`:1688`) and 
 | RH-05 | Corrected - Low -> High; no annual cap (High) + automatic lay-up (Medium) |
 
 Counts: 1 confirmed / 2 corrected / 2 invalidated / 0 new. No runtime probe was performed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

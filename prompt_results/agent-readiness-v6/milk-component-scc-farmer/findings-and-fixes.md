@@ -68,3 +68,15 @@ Ranked. None are runtime-probed.
 - NEW-02 - New (Low).
 - MC-01, MC-02 - Resolved items re-checked and still resolved (`registry-livestock-sales.ts:819-820`; `registry-livestock.ts:1710-1715`).
 - Counts: confirmed 3, corrected 0, invalidated 0, new 2.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-MILK` - Milk shipment components/SCC aggregated across all settled lots. Source: `tools/livestock/registry-livestock-sales.ts; engine/dairy-operations.ts`. Test: `tests/unit/engine/enh-milk-shipment-pricing.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

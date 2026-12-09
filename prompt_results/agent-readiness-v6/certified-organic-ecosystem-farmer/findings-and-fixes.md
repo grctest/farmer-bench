@@ -112,3 +112,15 @@ available today; keep the due-date fallback for legacy orders. (source-verified)
 | NEW-02 | New | `programs.ts:224-227,1212-1284`; `ecosystem-markets.ts:600-620,807-810` |
 
 Counts: 2 confirmed / 0 corrected / 0 invalidated / 2 new. Runtime not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

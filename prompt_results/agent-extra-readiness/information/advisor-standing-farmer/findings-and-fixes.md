@@ -100,3 +100,15 @@ The audit brief's suspected seam "`advisorAdvice` has no non-test caller" is sta
 | NEW-01 | - | New (Low) | Caller can supply the standing band |
 
 Counts: confirmed 4, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| AS-1 | High | DEFERRED | Weight stays display-only: `info-advice.ts:398,733` publish it with `standingEffect: 'none'` and `advisoryOnly: true`, and `lat.md/engine-support.md:23-25` calls the advisors read models. Prerequisite: a product decision to thread it through the fidelity chain or rename it to a documented hint. |
+| AS-2 | Medium | OPEN | `informationNetworkSnapshot` has no advisor/standing keys (`info-economy.ts:144-182`); `get_info_network` returns it unchanged (`observe.ts:1521-1536`). |
+| AS-3 | Medium | OPEN | `standingRating` never feeds `reputationPriceMultiplier` (`reputation.ts:108-112`, live at `market-sale-paths.ts:621`). |
+| AS-4 | Low | OPEN | `get_standing` description still reads "Return counterparty standing." (`observe.ts:1422`) while the payload leads with the farm's own band. |
+| NEW-01 | Low | OPEN | `advisorAdvice` honours a caller-supplied band via `state.standing ?? standingRating(...)` (`advisories.ts:69-75`). |
+<!-- closure-pass:end -->

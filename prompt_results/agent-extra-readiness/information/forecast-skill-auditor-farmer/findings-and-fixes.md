@@ -80,3 +80,27 @@ After the enhancement pass: Medium 3 (F08-01, F08-02, NEW-01), Low 2 (F08-03 cor
 | NEW-01 | Medium | New | `weather.ts:1815`; `marketing-plan.ts:628-634` source-verified |
 
 Counts: confirmed 3, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 1. Fixes: F08-01 valid but incomplete (extended to coverage), F08-02 valid as written, F08-03 fix is now a documentation/schema-scope fix, F08-04 needs improvement (prefer explicit unscored reasons over replay fallback). No fix collides with another report's fix in this batch. Runtime not re-probed; no forecast was submitted or scored at runtime.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F08-01 | Medium | OPEN | `src/farmbench/engine/marketing-plan.ts:490` still resolves weather truth with `dailyWeather(seed, submission.targetDay)`, ignoring `targetYearIndex` and the climate regime applied by `weatherForRunDay` (`src/farmbench/engine/weather.ts:1932-2025`). `FIX-INFOVALUE` is unrelated (parcel-sale throw). |
+| F08-02 | Medium | OPEN | `src/farmbench/tools/registry/info-value.ts:164-168` still passes every submission, including price, to `forecastIntervalCoverage` with no `verifiedVariables`; the unknown-variable fallthrough is still the rain indicator (`src/farmbench/engine/weather.ts:1819-1827`), while `lat.md/information-programs.md:17` says the legacy figure is weather-only. |
+| F08-03 | Low | BY-DESIGN | The submission union (`src/farmbench/engine/info-state.ts:128-133`) is deliberately narrower than the weather `confidence` shape (`src/farmbench/engine/weather.ts:143,183-191`); `lat.md/weather.md:21` treats confidence as forecast output, not a submission schema, and the residual is only an undocumented interface mismatch. |
+| F08-04 | Low | BY-DESIGN | Pending until a market close exists is documented at `lat.md/marketing-channels.md:59`, and replay fallback is explicitly opt-in at `src/farmbench/engine/marketing-plan.ts:126-151`; the recorded close is the price authority. |
+| NEW-01 | Medium | OPEN | `src/farmbench/engine/weather.ts:1815` still scores interval coverage against `dailyWeather(seed, submission.targetDay)`, and the wrapper at `src/farmbench/engine/marketing-plan.ts:634` passes no climate, so year/regime are ignored even though the past-date guard (`weather.ts:1802-1813`) uses `targetYearIndex`. |
+<!-- closure-pass:end -->

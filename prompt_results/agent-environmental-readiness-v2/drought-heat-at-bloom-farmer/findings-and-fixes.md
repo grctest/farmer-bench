@@ -76,3 +76,27 @@ Severity-ranked. Counts: Critical 0, High 0, Medium 3, Low 2.
 | F34-05 | Low | Confirmed | Low |
 
 Counts: confirmed 4, corrected 1, invalidated 0, new 0. Runtime not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F34-01 | Medium | BY-DESIGN `lat.md/weather.md#Climate regimes` | Regimes are drawn per crop year by `climateRegimeForYear` and agents read them through `get_climate`; the tool surface exposes no setter. |
+| F34-02 | Low | BY-DESIGN `src/farmbench/engine/bees.ts:426-431` | Honey gain is multiplied by `forageWeather`, which already carries drought desiccation (`apiary-quality.ts:107-110`); `nectarFlow` is an internal intermediate, so adding drought there would double-count (see fix assessment). |
+| F34-03 | Medium | FIXED FIX-HEAT-SPLIT | Kill gate now reads per-crop `FLOWERING_HEAT_RULES[].minimumHotDays` (`agronomy.ts:262-268`, `:1810`, `:1924`); test `tests/unit/engine/enh-heat-thresholds.test.ts`. |
+| F34-04 | Low | FIXED FIX-HEAT-SPLIT | Dome arming is now 5 hot days (`events.ts:536`); the declared 35 C band is marked `aspirational` with an accurate `liveTrigger` note (`calibrated-weather.ts:350-362`) and the stale agronomy comment is gone. |
+| F34-05 | Low | DUPLICATE `prompt_results/agent-environmental-readiness-v2/flowering-heat-shatter-farmer#F-06` | Same unused corn-hardcoded wrapper (`timing-curves.ts:275-287`); F-06 owns the fix. |
+<!-- closure-pass:end -->

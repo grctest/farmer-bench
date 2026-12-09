@@ -161,3 +161,15 @@ into SP-03 and SP-10 rather than duplicated as new ids.
 Counts: **9 confirmed / 1 corrected / 0 invalidated / 0 new** (+1 unresolved: SP-09).
 Cross-report fix collisions: SP-05 = WD-04 (waste-duty); SP-07 = MP-01 (management-plan);
 SP-01 shares the `applyFinishedCompost` fix with the compost-windrow audit.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-MMP-AU` - MMP filing records effective AU; handler RangeErrors become envelopes. Source: `tools/registry/compliance.ts; engine/manure-management.ts; engine/state/manure-invariants.ts`. Test: `tests/unit/engine/enh-mmp-capacity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

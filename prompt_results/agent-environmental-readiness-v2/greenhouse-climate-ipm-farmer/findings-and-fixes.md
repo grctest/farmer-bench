@@ -158,3 +158,24 @@ Ranked. Every finding is source-verified unless labelled otherwise. No finding w
 Counts: 10 confirmed, 1 corrected, 0 invalidated, 1 new. Evidence classes: all
 source-verified; no committed-artifact, runtime-probed or historical evidence was added, and
 runtime was not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-57-01 | High | OPEN | Double charge still current: `automation.ts:784-794` posts base energy for all structures before `greenhouse-climate.ts:454-462` charges climate energy (`climateFieldIds` skip at `:485` only guards the fallback loop at `:477-493`). No register fix. |
+| F-57-02 | Medium | OPEN | `chargeGreenhouseEnergy` still returns silently on short cash (`greenhouse-climate.ts:316-317`); residual posts its notice but skips the debit (`:338-362`). No register fix. |
+| F-57-03 | Medium | DEFERRED | Real: `greenhouse-climate.ts:265-289` prices degree-hours only as disease pressure and `:21-25` prices heat 6x vent. Prerequisite: a calibration/design decision on a warmth or frost-avoidance credit (calibration registry), no register fix. |
+| F-57-04 | Low | OPEN | `registry/greenhouse.ts:218-253` and `observe-views.ts:2299-2321` still publish no energy rate or weather multiplier. |
+| F-57-05 | Low | OPEN | `releaseGreenhouseBeneficials` (`greenhouse-climate.ts:571-601`) leaves `stickyCount`; the pest alert still keys on it (`:700-708`). |
+| F-57-06 | Low | OPEN | `greenhouse-climate.ts:431-462` still charges from `climate.mode` even when a fault forced `inside = outside + 3`. |
+| F-57-07 | Low | OPEN | `activeGreenhouseBeneficialReleases` (`:498-516`) still re-dates legacy counts to the current ordinal. |
+| F-57-08 | Low | OPEN | `dailyWeather` still used at `greenhouse-climate.ts:243,277,300,432`; the greenhouse paths never call `fieldWeather`. |
+| F-57-09 | Low | OPEN | Degree-hours still accrue in every mode (`:469`) but are priced only through the heat-mode term (`:279-288`). |
+| F-57-10 | Low | OPEN | Humidity alert (`:682-689`) and scout-due alert (`:709-720`) still omit `enablingTool`. |
+| F-57-11 | Low | OPEN | `:147-164` still returns ok with `clearProtectedStructureSeams(state, installed?.id ?? '')`, which no-ops for an unknown id (`protected-cultivation.ts:173-180`). |
+| NEW-01 | Low | OPEN | `scoutGreenhouse` (`:527-568`) still stamps the cooldown and returns a count after the fail-open 1,000c charge. |
+
+Counts: 12 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 1 deferred, 11 open, 0 needs-runtime.
+<!-- closure-pass:end -->

@@ -140,3 +140,17 @@ read them. The remaining items are documentation and constant-hygiene issues.
 
 Counts: 2 confirmed / 2 corrected / 0 invalidated / 1 new. No runtime was re-probed (seed 42,
 current ruleset, "standard diversified farm", 365 days); the economic magnitude stays unmeasured.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F79-1 | Low | OPEN | `HEAT_SPIKE_PROBABILITY` is still private (`src/farmbench/engine/weather.ts:218`) and the published band is still a separate literal set (`observe-views.ts:472-474`) emitted from two duplicated readouts (`:751-759`, `:1774-1782`). No register fix. |
+| F79-2 | Low | DEFERRED | Only the prompt still cites `yield.ts#floweringHeatYieldFactor` (`prompts/environmental-prompts/79-summer-heat-spike-farmer.md:35`); the owner is `timing-curves.ts:699` (called at `agronomy.ts:1820`) and `lat.md/crops.md:41` is already correct. Prerequisite: prompt edit, outside this pass's editable scope. |
+| F79-3 | Low | OPEN | Duplicate draw/uplift is still in both regime functions (`src/farmbench/engine/weather.ts:1357-1372`, `:1892-1907`); the resolver still applies exactly one branch (`:1962-1977`), so chaining would double-count. No register fix. |
+| F79-4 | Medium | OPEN | Public forecast still calls `forecastWeatherWithConfidence` with no field/catalog (`src/farmbench/tools/registry/observe.ts:551-556`), so `forecastWeather` reads raw `dailyWeather` (`weather.ts:597-598`); no heat-spike marker is published. The temperature leg shares rainfall-regime F-1's root; the marker flag is not covered there. |
+| NEW-01 | Medium | OPEN | `dailyWeather` still has no heat-spike draw (`src/farmbench/engine/weather.ts:369-457`); it lives only in the regime wrappers (`:1357-1372`, `:1892-1907`), so direct callers such as the no-field forecast (`:597-598`) see unspiked weather. No register fix. |
+
+Counts: 5 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 1 deferred, 4 open, 0 needs-runtime.
+<!-- closure-pass:end -->

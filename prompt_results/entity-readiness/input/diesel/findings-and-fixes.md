@@ -64,3 +64,15 @@ Fixed setup: seed 42, current ruleset, standard diversified farm, 365 days. Runt
 | NEW-01 | New (High) | `machinery-logistics.ts:785-792,905,934,992-994,1321-1354`; `machinery-system.ts:1130-1141`; `machinery.ts:1494-1500` |
 
 Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new. All claims source-verified; runtime not re-probed (seed 42, current ruleset, "standard diversified farm", 365 days).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-DIESEL-GRADE` - Refuel grade derived from drawn lot, not caller label. Source: `tools/registry/machinery-logistics.ts`. Test: `tests/unit/engine/enh-diesel-grade.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

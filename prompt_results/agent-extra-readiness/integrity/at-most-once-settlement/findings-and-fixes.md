@@ -95,3 +95,18 @@ Ranked by severity. Evidence classes: `source-verified`, `source-arithmetic`. No
 | NEW-01 | Medium | New (permanent marker blocks later-year re-verified credits) |
 
 Counts: confirmed 7, corrected 0, invalidated 0, new 1. All source-verified or source-arithmetic; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-05-1 | High | OPEN | A one-season record enrolled in year 0 ends in year 1 (`ends = addYears(yearIndex, day, contractYears)` at `src/farmbench/engine/ecosystem-markets.ts:170, 182-183`), and expiry requires a later year or `day >= endsDay` (`:623-635`); both Night callers gate on it (`src/farmbench/engine/financial-lifecycle.ts:245`; `src/farmbench/engine/compliance.ts:321`). |
+| F-05-2 | Medium | OPEN | The settle tool still checks only the note (`src/farmbench/tools/registry/advanced-systems.ts:1964`) and writes only the note (`:2002`); `ecosystemCreditsSettled` is still private (`src/farmbench/engine/ecosystem-markets.ts:359-365`) and typed fields are written only by Path B (`:722-727`). |
+| F-05-3 | Medium | OPEN | Path A pays `ecosystemCreditPaymentCents(program, creditsIssued)` with a note-only guard (`src/farmbench/engine/financial-lifecycle.ts:249, 257-260`); Path B pays `settlementQuoteCents` with the typed predicate (`src/farmbench/engine/ecosystem-markets.ts:683-695`). Canonical owner for F-05-1/F-05-4/F-05-6. |
+| F-05-4 | Medium | OPEN | Verified records still fall through to plain expiry with no ledger entry or settlement marker (`src/farmbench/engine/financial-lifecycle.ts:297-312`); `ecosystemCreditsNavCents` counts only verified unsettled records (`src/farmbench/engine/ecosystem-markets.ts:581-598`). |
+| F-05-5 | Low | OPEN | `settle_ecosystem_credits` still declares no `inputSchema` (`src/farmbench/tools/registry/advanced-systems.ts:1944-1952`) and is still absent from `REQUIRED_TOOL_ARGS` (`src/farmbench/tools/registry.ts:446-560`). |
+| F-05-6 | Low | OPEN | Path A still pushes `NOTICE-ECOSYSTEM-SETTLED-${record.id}` (`src/farmbench/engine/financial-lifecycle.ts:284`), while Path B uses a year-suffixed `uniqueNoticeId` (`src/farmbench/engine/ecosystem-markets.ts:711-715`). |
+| F-05-7 | Low | OPEN | Cancellation still rejects only `status === 'cancelled'` (`src/farmbench/tools/registry/programs.ts:1692-1693`); the permanence clawback is still `paid * 2` regardless of cash already settled (`src/farmbench/engine/ecosystem-markets.ts:793-806`). |
+| NEW-01 | Medium | OPEN | The verify tool has no settlement guard and `verifyEcosystemCreditsForYear` blocks only same-year re-verification (`src/farmbench/engine/ecosystem-markets.ts:466-468`) while the settled marker is permanent (`:359-365`) and NAV excludes the record (`:581-598`). Fix: year-scope the predicate; regression needs a year-1 clock. |
+<!-- closure-pass:end -->

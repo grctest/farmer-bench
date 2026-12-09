@@ -88,3 +88,28 @@ Tally: **Critical 0 · High 2 · Medium 2 · Low 2** (6 findings). Enhanced tall
 - Invalidated: none (0)
 - New: none (0)
 - Collision: F-02 shares the `HEAT_DOME_REQUIRED_HOT_DAYS` constant with `heat-dome-extreme/H-01`; fixes must be coordinated, not applied independently.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-01 | High | OPEN | `floweringHeatGroup` (`crop-zones.ts:1570-1608`) still returns undefined for potato, sugar beet, rye, dry bean and alfalfa, and `agronomy.ts:1812-1814` still gates on the coarse `flowering` stage; `FIX-HEAT-SPLIT` does not cover band or coverage. |
+| F-02 | High | OPEN | `FIX-HEAT-SPLIT` set `HEAT_DOME_REQUIRED_HOT_DAYS = 5` (`events.ts:536`), but the live 32 °C trigger still differs from the declared 35 °C band and `heat_dome` remains `aspirational: true` (`calibrated-weather.ts:349-362`); seed reachability still needs a run. |
+| F-03 | Medium | OPEN | Heat is still applied inside the compound at `agronomy.ts:2031-2042`; no register fix. |
+| F-04 | Low | OPEN | Non-soybean crops still share `shatterLossFactor` (`timing-curves.ts:719-734`, `crop-completion-harvest.ts:588-602`); no register fix. |
+| F-05 | Low | OPEN | `agronomy.ts:1816-1818` still uses `localWeather.tMaxC` and increments `floweringHotDays` only at night; no register fix. |
+| F-06 | Low | OPEN | `floweringHeatFactor` still hard-codes corn (`timing-curves.ts:275-287`) and has no production caller; no register fix. |
+<!-- closure-pass:end -->

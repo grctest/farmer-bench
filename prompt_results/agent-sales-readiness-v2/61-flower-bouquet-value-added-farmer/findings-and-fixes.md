@@ -108,3 +108,15 @@ Counts: Critical 0, High 1, Medium 3, Low 2. Enhancement pass: 5 confirmed, 1 co
 - `NEW-01` New (Medium): direct finished-good settlement is unpriced at `sellSpotLot`.
 - `NEW-02` New (Medium): direct outlet pays booked cost while product outlet pays the register price.
 - Totals: confirmed 5, corrected 1, invalidated 0, new 2.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-BOUQUET-GRADE` - Finished bouquet grade prices the direct sale. Source: `tools/registry/market-channels.ts`. Test: `tests/unit/engine/enh-bouquet-grade.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

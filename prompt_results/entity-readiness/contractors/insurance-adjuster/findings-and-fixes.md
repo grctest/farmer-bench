@@ -256,3 +256,17 @@ still fails the covenant, and a cancelled policy never satisfies it.
 Counts: confirmed 4 · corrected 2 · invalidated 0 · new 2. No finding was
 invalidated. Evidence classes: all source-verified; nothing runtime-probed;
 no committed-artifact or historical evidence used to establish current status.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PP-GATE` - Prevented planting requires unplanted/unharvested acres, capped and re-checked. Source: `tools/registry/insurance.ts; engine/insurance-engine.ts`. Test: `tests/unit/engine/enh-prevented-planting.test.ts`.
+- `FIX-NONCROP-INS` - Non-crop loss day and total-loss evidence are state-derived. Source: `tools/registry/insurance.ts; engine/non-crop-insurance.ts`. Test: `tests/unit/engine/enh-noncrop-insurance.test.ts`.
+- `FIX-DISASTER-DAYS` - Disaster notice window and loss day use the persisted clock. Source: `tools/registry/disaster-aid.ts; engine/disaster-aid.ts; tools/registry/logistics.ts`. Test: `tests/unit/tools/enh-disaster-notice-days.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

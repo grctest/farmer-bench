@@ -73,3 +73,15 @@ Counts: Critical 0, High 0, Medium 1, Low 2.
 
 Counts: 3 confirmed / 0 corrected / 0 invalidated / 0 new. No runtime was re-probed (seed 42,
 current ruleset, "standard diversified farm", 365 days).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB-TC-01 | Medium | OPEN | Still three bands 0.9/0.95/1 and `weatherForRunDay({ seed, day, yearIndex })` without `climate` (`transplants.ts:347-350`); the factor is still applied at hand-off (`:390-395`). No register fix. |
+| FB-TC-02 | Low | OPEN | The batch readout still lists only ids, cells, health and ready windows (`greenhouse.ts:254-266`); `weatherFactor`/`tMinC` are still computed only inside hand-off (`transplants.ts:347-350`, `:390-395`). |
+| FB-TC-03 | Low | OPEN | No paired cold-vs-warm counterfactual exists in `runner` (no transplant lens); only single-day unit callers exist, so the economic delta still needs a run. Add a scripted pair reporting population, yield and NAV. |
+
+Counts: 3 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 3 open, 0 needs-runtime.
+<!-- closure-pass:end -->

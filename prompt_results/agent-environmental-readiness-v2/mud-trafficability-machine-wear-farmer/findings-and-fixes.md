@@ -148,3 +148,18 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 - F7: **Confirmed** - `soil.ts:1369-1377`.
 - NEW-01: **New** - Low; mud wear/fuel ignores the WFPS branch.
 - Counts: confirmed 6, corrected 1, invalidated 0, new 1. Verdict unchanged: Partially functional.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | High | OPEN | `src/farmbench/engine/work-windows.ts:189-193` still defaults `trafficable = true`; `src/farmbench/tools/registry/work-windows.ts:48` still passes `field?.trafficable ?? true`. No register fix. |
+| F2 | High | OPEN | `createWorkOrder` is still a pure builder (`src/farmbench/engine/scheduler/work-orders.ts:569-656`); the wrapper gate (`src/farmbench/tools/registry-work-orders.ts:653-657`) is still the only order-creation check. |
+| F3 | Medium | OPEN | `src/farmbench/engine/scheduler/index.ts:613,893` still gate on cached `field.trafficable`; `trafficableSourceTick` still observer-only. Overlaps `wet-traffic-compaction#WTC-03` (order gate) and `seam-ordering#SEO-H1` (tick ordering) but is the distinct dispatch site. |
+| F4 | Medium | OPEN | `src/farmbench/engine/machinery-system.ts:302-307` still pauses only when the soil reason is `'frozen'`; saturated ground relies on the scheduler. |
+| F5 | Medium | NEEDS-RUNTIME | Saturated-day share for seed 42 requires a run. The stale doc figure is real: `lat.md/weather.md:63` says ~95% field capacity while `src/farmbench/engine/soil.ts:402,410,466-470` refuses at 0.85 PAW or 0.75 WFPS. |
+| F6 | Low | OPEN | `machineFuelBurnL` still takes numeric uplifts only (`src/farmbench/engine/machinery.ts:1472-1493`), no weather context. |
+| F7 | Low | OPEN | `coverFractionForField` (`src/farmbench/engine/soil.ts:1369-1377`) still feeds runoff/erosion (`runoffForField:1379`), not trafficability; the prompt inventory still lists it (`prompts/environmental-prompts/47-mud-trafficability-machine-wear-farmer.md:54`). |
+| NEW-01 | Low | OPEN | `weatherWearMultiplier`/`terrainFuelUplift` still classify mud from PAW only (`src/farmbench/engine/machinery.ts:187,218-221,244-247`) although `MachineWeatherContext.trafficabilityReason` is populated (`machinery-system.ts:193-195`); the gate also refuses at WFPS >= 0.75 (`soil.ts:410,466-470`). |
+<!-- closure-pass:end -->

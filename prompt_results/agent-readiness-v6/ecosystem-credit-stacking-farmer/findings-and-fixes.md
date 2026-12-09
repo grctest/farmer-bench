@@ -42,3 +42,15 @@ Ranked: Critical, High, Medium, Low.
 - F101-03: Confirmed at `programs.ts:1268-1284` vs `ecosystem-markets.ts:610-620`. Fix: valid as written.
 - F101-01 (prior lead): Confirmed resolved at `catalog/ecosystem-markets.ts:20-26`; not counted as a new finding.
 - Counts: confirmed 1, corrected 1, invalidated 0, superseded 0, needs-runtime 0, new 0.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

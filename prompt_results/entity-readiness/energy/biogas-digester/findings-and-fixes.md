@@ -179,3 +179,15 @@ Re-derived against the current tree with read/grep only (no runtime probe; see `
 | NEW-01 | Medium | New | orphaned payable after `retire_enterprise` (`diversification.ts:773-865`) |
 
 Counts: 6 confirmed / 0 corrected / 0 invalidated / 1 new. Fix review: BG-01's fix must keep the published 1.2/0.6/0.1 constants as the single basis (it feeds `energyNavDeltaCentsPerAcre` too); BG-05's species filter must not break the declared flat-contract decision; NEW-01 collides with the solar/wind retirement fixes and should be resolved by the single energy-lifecycle owner.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

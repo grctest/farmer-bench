@@ -143,3 +143,15 @@ Counts: 7 confirmed / 0 corrected / 0 invalidated / 5 new.
 - **New:** NEW-01 (High), NEW-02 (Medium), NEW-03 (Medium), NEW-04 (Low), NEW-05 (Low).
 - Fix assessment: M1 valid (run before the year index advances); M2 valid (do not duplicate the establishment successor path); M3 valid; L1 needs improvement (shared `equipment` account - see Improved fix); L2 valid; L3 none required; L4 valid.
 - Collision: all fixes touch shared perennial-block code also covered by 18-apple-orchard, 19-grape-vineyard and 21-cherry-orchard - apply once.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PERENNIAL-NAV` - Perennial block structure not sellable while live; lien/harvest guards. Source: `engine/perennial-blocks.ts; tools/registry/structures.ts`. Test: `tests/unit/engine/enh-perennial-block-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

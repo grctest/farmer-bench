@@ -190,3 +190,17 @@ No finding is invented; each cites current source. Evidence class in brackets.
 Totals: confirmed 4, corrected 1, invalidated 0, new 2. Runtime not re-probed
 (seed 42, current ruleset, "standard diversified farm", 365 days); all
 dispositions are source-verified.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB-PLB-01 | High | OPEN | `agronomy.ts:1500-1529` is still the only blight-pressure writer; `crop-operations.ts` spray completion writes no `cropQuality`; no register fix covers it. |
+| FB-PLB-02 | Medium | OPEN | `agronomy.ts:1526-1529` still overwrites `cropQuality` each Night from the instantaneous value; `crop-quality.ts:63-102` has no accumulation input. |
+| FB-PLB-03 | Low | OPEN | Harness exists (`lifecycle-drivers-environmental.ts:1611`) but no potato/blight lens is registered; add the sprayed-vs-unsprayed pair. |
+| FB-PLB-04 | Medium | OPEN | `crop-quality.ts:93-96` still counts potato seasons with no recency weight or per-year de-duplication. |
+| FB-PLB-05 | Low | OPEN | `crop-quality.ts:98` still indexes `canopy[input.stage]` unguarded. |
+| NEW-01 | Medium | OPEN | `crop-completion-harvest.ts:222`, `:387` remove only `cropStand`; `observability.ts:1074-1076` publishes the stale `blightPressure` unconditionally. |
+| NEW-02 | Low | OPEN | `crop-quality.ts:2017-2021` sprayed branch `clamp(1 - p*0.1, 0.9, 1)` is below the unsprayed `1` when `p < 0.3`. |
+<!-- closure-pass:end -->

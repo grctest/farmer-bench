@@ -109,3 +109,15 @@ Final counts: 1 Critical, 0 High, 3 Medium, 2 Low - 4 confirmed, 1 corrected, 0 
 Cross-report note: MP-01 is the same invariant fault as `PIT-01` and `LAG-01`; NEW-01 shares MP-01's capacity authority. The 5-year retention/cap note is shared with the other manure reports' MP-04-style notes.
 
 Fix assessment: MP-01 is valid but incomplete - align the construction-permit quote with the persisted capacity as well (NEW-01). MP-02 and MP-03 are valid as written. MP-04 is a valid direction; today only one shared constant needs to move. MP-05 is documentation-only. NEW-01's fix is as proposed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-MMP-AU` - MMP filing records effective AU; handler RangeErrors become envelopes. Source: `tools/registry/compliance.ts; engine/manure-management.ts; engine/state/manure-invariants.ts`. Test: `tests/unit/engine/enh-mmp-capacity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

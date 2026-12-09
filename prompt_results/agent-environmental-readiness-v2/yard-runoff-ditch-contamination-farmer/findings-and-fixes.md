@@ -153,3 +153,16 @@ because the conveyance stage is central to this lens, not a localized helper dri
 | NEW-01 | - | New (Medium) | Drainage uses regime-blind `dailyWeather` |
 
 Counts: confirmed 4, corrected 1, invalidated 0, new 1. Runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F78-1 | High | OPEN | `scheduler/index.ts:2100-2106` passes no containment; defaults are false/true at `automation.ts:312-313`. `lat.md/environmental-systems.md:67` documents a dormant opt-in, but no tool exposes the opt-in. |
+| F78-2 | High | OPEN | `contaminationRisk` still has no consumer; routed ids only feed the `YARD_RUNOFF_TO_DITCH` notice (`automation.ts:321,373-390`). |
+| F78-3 | Medium | OPEN | No yard readout in `EnvironmentalDerivedReadout`; only `drainageRetention` is published (`observe-views.ts:451,725-727,2491`). |
+| F78-4 | Medium | DUPLICATE | `prompt_results/agent-environmental-readiness-v2/yard-runoff-ditch-contamination-farmer#F78-1` - `useRunoffAuthority` is a field of the same missing `DrainageContainmentInput` (`automation.ts:297-304`), and F78-1's fix passes it. |
+| F78-5 | Medium | OPEN | `yardRunoffRouting` returns a unitless risk and takes no waterway input (`tile-drainage.ts:686-708`); the conveyance helpers serve field erosion only. |
+| NEW-01 | Medium | OPEN | `advanceDrainageNight` uses `dailyWeather(seed, day)` with the default `'normal'` regime (`automation.ts:291`; `weather.ts:369-373`). |
+<!-- closure-pass:end -->

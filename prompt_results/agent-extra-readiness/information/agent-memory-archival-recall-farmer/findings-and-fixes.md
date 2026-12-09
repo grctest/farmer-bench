@@ -41,3 +41,13 @@ Counts: Critical 0, High 0, Medium 0, Low 3.
 | ME-3 | Low | Confirmed | `memory.ts:571-582` source-verified |
 
 Counts: confirmed 3, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 0. All three fixes assessed valid as written. Runtime not re-probed; no archive-overflow or persist/restore probe was run.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| ME-1 | Low | OPEN | `src/farmbench/engine/memory.ts:607-618` still compares entries with order-sensitive `JSON.stringify`, so a semantically identical entry with reordered fields is archived as `overwritten`; `canonicalStringify` exists at `src/farmbench/core/canonical.ts:11`. No register fix covers memory. |
+| ME-2 | Low | OPEN | `isStringArray([])` is still `true` (`src/farmbench/engine/memory.ts:190-195`) and `refs` still delegates to it (`:203-205`), while `lat.md/agent-memory.md:13` requires a non-empty string array. No register fix covers memory. |
+| ME-3 | Low | OPEN | The `deleteSection` branch (`src/farmbench/engine/memory.ts:571-582`) still deletes only `sections[deleteSection]` and never removes or archives `entries[deleteSection]`. No register fix covers memory. |
+<!-- closure-pass:end -->

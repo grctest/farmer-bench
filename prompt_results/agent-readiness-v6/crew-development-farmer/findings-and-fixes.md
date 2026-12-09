@@ -125,3 +125,15 @@ The workforce tech tree dispatches to real engine mutations; the findings are a 
 | NEW-01 | New (Critical) |
 
 Confirmed 7 · Corrected 0 · Invalidated 0 · New 1. No finding was invalidated; none was runtime-probed (fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days - runtime not re-probed).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-TASKBOUND` - Task-assignment bound returns validation, retires settled tickets, no id reuse. Source: `engine/task-assignments.ts; engine/delegation.ts`. Test: `tests/unit/engine/enh-task-bound.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

@@ -73,3 +73,17 @@ Fix assessment: Needs improvement - add a condition argument (default 100) and k
 | NEW-01 | New - metered basis hidden from status | Low | source-verified (`diversified-enterprises.ts:892-897`; `diversification.ts:477-504`) |
 
 Counts: confirmed 3, corrected 1, invalidated 0, new 1. No runtime probe was run; the fixed-seed revenue comparison across radiation years remains unproven at runtime (runtime not re-probed).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 | High | OPEN | No clock gate: `settle_energy_contracts` sums all `ENERGY_SETTLEMENT_DAYS = 365` (`diversification.ts:268-284`; `diversified-enterprises.ts:281`) then stamps `lastSettledYearIndex` (`:774-776,879-899`). Cross-report #4 still lists solar idempotency open. |
+| H2 | High | OPEN | `energyPaybackYears` still divides the flat `ENERGY_ECONOMICS` constant (`diversified-enterprises.ts:379-382`), and `energyWeather` still exposes only day, solarMjToday and windMs (`diversification.ts:464-476`). |
+| M1 | Low | BY-DESIGN | The contracted floor is published economics (`diversified-enterprises.ts:108,824-838`); the guaranteed share is about 20% because contractedShare is about 0.5 (`:284,820-823`). The real gap, no `floorBinding` in the payload (`:910-922`), is carried by NEW-01. |
+| L1 | Low | OPEN | `energyNavDeltaCentsPerAcre` still adds the flat `annualRevenueCentsPerAcre` and takes no structure condition (`diversified-enterprises.ts:384-400`). |
+| NEW-01 | Low | OPEN | `energySiteStatus` still publishes only `lastSettledYearIndex` and `lastSettledWindMultiplier` (`diversification.ts:477-504`) although the metered basis is persisted (`diversified-enterprises.ts:892-897`); no `floorBinding` flag. |
+
+Counts: 5 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 0 deferred, 4 open, 0 needs-runtime.
+<!-- closure-pass:end -->

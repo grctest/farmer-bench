@@ -112,3 +112,15 @@ Ranked by severity. Every finding cites a source chain; no runtime probe was run
 | New | NEW-01, NEW-02 |
 
 Fix assessments: P2-H1 valid as written (add the pen-spread warning surface - `applyPenManureZoneSpread` returns the plan but `applyZoneDECommit` drops its warnings, `crop-zone-commit.ts:105-131`; the direct manure tool already returns `setbackBreach`, `tools/registry/manure.ts:667`). P2-H2 valid but incomplete: the sync must be one-way (field/zone soil -> grid) and must not double-apply with P4-M3's nutrient write-back. P2-M1 valid. P2-M2 needs improvement: the producer has no machine identity, so derive `sharedEquipment` from the order's machine binding. P2-M3 improved (see above). P2-L1 valid. P2-L2 improved (zero-fraction guard).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONE-NAV` - Zone yield potential applied once to NAV. Source: `engine/realism/zone-nav.ts; engine/scoring.ts`. Test: `tests/unit/engine/enh-zone-nav.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

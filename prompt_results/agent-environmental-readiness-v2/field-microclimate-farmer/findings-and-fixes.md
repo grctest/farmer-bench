@@ -116,3 +116,20 @@ Findings are ordered by severity. Each cites the exact file/symbol and a concret
 | N2 | Low | New - outlook year wrap |
 
 Counts: confirmed 8, corrected 0, invalidated 0, new 2. Overall verdict unchanged: Partially ready.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 | High | OPEN | Both harvest callers still gate on regional `dailyWeather(...).tMinC` with only the protected-structure buffer (`src/farmbench/tools/registry-work-order-harvest.ts:535`, `:876`; `src/farmbench/engine/protected-cultivation.ts:93-97`). |
+| M1 | Medium | OPEN | Profile fields still reach `cellDelta` only under `microclimateGridCouplingEnabled` (`src/farmbench/engine/spatial/grid-tick.ts:1240-1246`; `src/farmbench/engine/run-config.ts:360-364`). |
+| M2 | Medium | OPEN | `cellDelta` still adds only the frost pocket while `standardCellWeatherFor` adds clamped elevation + pocket (`src/farmbench/engine/spatial/weather-field.ts:228-232` vs `:400-414`). |
+| M3 | Medium | OPEN | `fieldWeatherProfileForField` always returns a number, so the outlook spreads `drydownRateOverridePctPerDay: 0` for an unset profile (`src/farmbench/tools/registry/quotes.ts:1110-1113`; `src/farmbench/engine/weather.ts:902-913`). |
+| M4 | Medium | OPEN | `fieldWeather` still adds the raw pocket while `frostPocketOffsetForProfile` clamps to ±3 and adds elevation, and the setter accepts ±5 (`src/farmbench/engine/weather.ts:883-887`, `:767-782`; `src/farmbench/tools/registry/quotes.ts:1026-1034`). |
+| L1 | Low | OPEN | The just-declared `frostForecastMinC` is still tested for `undefined` (`src/farmbench/tools/registry-work-order-harvest.ts:517-536`, `:855-877`). |
+| L2 | Low | OPEN | `perpendicular > width / 2` still returns first, leaving `perpendicular > width` unreachable (`src/farmbench/engine/weather.ts:1552-1555`). |
+| L3 | Low | OPEN | The row-level `enablingTool` is still `manage_work_windows` for a row whose payload is the microclimate profile (`src/farmbench/tools/registry/observability.ts:2391-2401`). |
+| N1 | Low | OPEN | The work-window verdict is still computed once from "any field trafficable" and copied into every field row (`src/farmbench/tools/registry/observability.ts:2353-2356`, `:2391-2400`). |
+| N2 | Low | OPEN | The 7-day outlook still wraps `day` but keeps `state.clock.yearIndex` (`src/farmbench/tools/registry/quotes.ts:1094-1106`). |
+<!-- closure-pass:end -->

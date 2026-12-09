@@ -112,3 +112,26 @@
 All four are source-verified; runtime was not re-probed. The original verdict stands: the
 humidity→equilibrium→moisture→fan-cost→grade chain is live, while drying fuel pricing and the
 bean heat ceiling are incomplete.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-DRY-FUEL` - Drying fuel charged when no persisted dryer. Source: `engine/drying.ts; tools/registry/storage.ts`. Test: `tests/unit/engine/enh-drying-fuel.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-52-M1 | Medium | FIXED FIX-DRY-FUEL | `tools/registry/storage.ts:989,1091` now charge `dryerFuelCostCents(fuelGallons)` with no persisted-dryer branch; `tests/unit/engine/enh-drying-fuel.test.ts` covers the no-dryer and capacity-limited paths. |
+| F-52-L1 | Low | OPEN | `StorageAir` is still an unbranded interface (`engine/storage-logistics.ts:115-120`) and `AerateGrainInput` still accepts raw air numbers (`engine/drying.ts:1722-1729`); no register fix covers it. |
+| NEW-01 | Medium | OPEN | `manage_storage` still calls `planDryerBatch` without `{dryingTempC, cropId}` (`tools/registry/storage.ts:889-895`), so `maxDryingAirTempCForCrop('dry_bean') = 35` (`engine/drying.ts:794-810`) never runs on the live path. |
+| NEW-02 | Low | OPEN | The capacity-limited heat branch still values with pre-shrink `plan.acceptedBu` (`tools/registry/storage.ts:1146-1152`) while the merged quantity uses `partial.lot.quantity` (`:1131`). |
+<!-- closure-pass:end -->

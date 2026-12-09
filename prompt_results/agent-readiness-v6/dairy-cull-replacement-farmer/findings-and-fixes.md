@@ -66,3 +66,15 @@ Ranked by severity. Every finding cites source read during this audit. No source
 | DC-04 | Confirmed (Low) |
 
 Confirmed 4 · Corrected 0 · Invalidated 0 · New 0. No original finding was invalidated and no new defect met the evidence standard; none was runtime-probed (fixed setup: seed 42, `realism_v1`, "standard diversified farm", 365 days, livestock detail `individual` - runtime not re-probed).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-DAIRY-CULL` - Dairy replacement priced from persisted lactation state. Source: `engine/dairy-operations.ts; tools/livestock/registry-livestock.ts`. Test: `tests/unit/engine/enh-dairy-cull.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

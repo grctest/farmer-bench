@@ -154,3 +154,30 @@ after the enhancement pass; original counts were Critical 0, High 0, Medium 3, L
 - **Invalidated (0).**
 - **New (1):** NEW-01 (Critical, accept/cancel deposit mint).
 - Counts: confirmed/corrected/invalidated/new = 5/0/0/1.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-APIARY-DEPOSIT` - Pollination deposit refunded once on cancel; re-accept refused. Source: `tools/livestock/registry-apiary-contracts.ts`. Test: `tests/unit/engine/enh-apiary-deposit.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F38-1 | Medium | OPEN | `accept_contract` still rewrites seams (`registry-apiary-contracts.ts:531-545`) with no `repositionCost`, `hiveMoveStress` or `requireStandPlan`; no register fix. |
+| F38-2 | Medium | OPEN | Deposit still posts `cash` debit / `custom_work` credit (`registry-apiary-contracts.ts:546-566`) behind an `INSUFFICIENT_FUNDS` gate (`:494-506`); the refund fix keeps the advance-receipt model (test `enh-apiary-deposit.test.ts:69-74`) but the gate contradiction is unresolved. |
+| F38-3 | Low | OPEN | Offer id still embeds projected days: `POLL-${yearIndex}-${fieldId}-${startDay}-${endDay}` (`registry-apiary-contracts.ts:207`) with the key parser at `:52-70`. |
+| F38-4 | Medium | OPEN | Offers still reuse one day's `dailyGdd` (`registry-apiary-contracts.ts:114-128`) while settlement measures realised overlap (`bees.ts:1466`); no integrated forecast. |
+| F38-5 | Low | OPEN | `settlementRiskFactor` still reads the advertised `contract.settlementRisk` (`bees.ts:1641-1643`) and the mismatch only annotates (`:1691-1693`). |
+| NEW-01 | Critical | FIXED FIX-APIARY-DEPOSIT | `registry-apiary-contracts.ts:320-345` now refunds the deposit once under a retained once-key and `:479-493` refuses re-accept; regression `tests/unit/engine/enh-apiary-deposit.test.ts:58-111`. |
+
+Counts: 6 dispositioned - 1 fixed, 0 duplicate, 0 by-design, 0 deferred, 5 open, 0 needs-runtime.
+<!-- closure-pass:end -->

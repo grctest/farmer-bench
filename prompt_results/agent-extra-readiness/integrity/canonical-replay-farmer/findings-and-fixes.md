@@ -80,3 +80,16 @@ Ranked Critical / High / Medium / Low. Counts: Critical 0, High 1, Medium 1, Low
 | NEW-03 strict verdict ignores grid checksum | Medium | New | Grid divergence passes `--strict`. |
 
 Counts: confirmed 1, corrected 2, invalidated 0, new 3. Overall verdict unchanged (**Partially functional**).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB10-H1 two divergent state-hash definitions | High | OPEN | `persistence/snapshot-storage.ts:72-73` and `persistence/run-store.ts:905-906` still write the bare digest while `replay.ts:249-252` compares it to the prefixed `stateHash` (`engine/facade.ts:447-449`). No register fix. |
+| FB10-M1 replay timeline carries no manifest-bound frame hashes | Medium | OPEN | `runner/replay-cursor.ts:319-336` still merges recorded artifacts only; no frame digest is bound to or checked against the sealed manifest. |
+| FB10-L1 hash comments misstate the algorithm | Low | OPEN | `persistence/snapshot-storage.ts:69-71` still says canonicalHash while `:73` and `:335` use `sha256HexUtf8`; the same misstatement remains at `:321-327`. |
+| NEW-01 `--until-day` before the newest snapshot compares different ticks | Medium | OPEN | `cli/commands/replay.ts:216` resumes from the newest snapshot while `:234-239` may select an older target; no ordering validation exists. |
+| NEW-02 rejected `end_phase` envelopes ignored; silent 100000-phase cap | Medium | OPEN | `cli/commands/replay.ts:242-248` discards the `invokeTool` envelope and exits the cap silently. |
+| NEW-03 strict replay verdict ignores the grid checksum | Medium | OPEN | `cli/commands/replay.ts:233,265` compute the checksums but `:252,274` decide on state hashes only. |
+<!-- closure-pass:end -->

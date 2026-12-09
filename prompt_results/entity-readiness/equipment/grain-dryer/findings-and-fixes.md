@@ -161,3 +161,15 @@ Counts: **Critical 0 · High 2 · Medium 2 · Low 1**. Enhancement pass: +1 Medi
 - GD-05: Confirmed.
 - NEW-01: New (Medium, latent behind GD-02).
 - Counts: confirmed 4 / corrected 1 / invalidated 0 / new 1.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-NIGHT-DRY` - Night drying settles shrink/value/grade/heat like dry_batch. Source: `engine/automation-effects.ts`. Test: `tests/unit/engine/enh-dryer-night.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

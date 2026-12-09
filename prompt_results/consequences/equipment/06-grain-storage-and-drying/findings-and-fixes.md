@@ -65,3 +65,15 @@ No prior audit of this folder exists under `prompt_results/`; nothing to mark re
 | F3 | Corrected | Medium -> High: no production path ever creates `state.dryer` |
 | F4 | Confirmed | Registry still calls `dryGrainLot` without `dryingTempC` |
 | NEW-01 | New | `NO_DRYER_FUEL` names `refuel_generator`, which cannot refuel a dryer |
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-DRY-FUEL` - Drying fuel charged when no persisted dryer. Source: `engine/drying.ts; tools/registry/storage.ts`. Test: `tests/unit/engine/enh-drying-fuel.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

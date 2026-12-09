@@ -55,3 +55,15 @@ No core-loop defect was proven in this bounded source pass; the two items below 
 | NEW-01 | New (High) |
 
 Confirmed 2 · Corrected 0 · Invalidated 0 · New 1. No original finding was invalidated; none was runtime-probed (fixed setup: seed 42, `realism_v1`, "standard diversified farm", 365 days - runtime not re-probed).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

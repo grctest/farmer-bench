@@ -112,3 +112,19 @@ Summary: 0 Critical, 3 High, 4 Medium, 2 Low.
 - No new findings: the surrounding authority split is already covered by WD-03/WD-04/WD-07, and no additional source-verified defect was found that is not a facet of those.
 - Fix collisions: WD-03 and WD-04 both change the label/continuous boundary - apply them together (one decision function using `DRIFT_MIN_WIND_MS`) or the tolerance fix alone will leave the unit mismatch. WD-05 and WD-07 both touch `driftComplaintRisk`'s inputs; WD-05's per-field geometry should land first so WD-07's unified odds read the same geometry.
 - Runtime not re-probed; all evidence is source-verified.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| WD-01 | High | OPEN | `maxDistanceM: Math.max(2000, distance * 2)` at `src/farmbench/engine/crop-interventions.ts:300` and `src/farmbench/engine/crop-operations.ts:994` still flattens decay to 0.5 beyond 1 km (`src/farmbench/engine/weather.ts:1609`); bee/observation callers use the 2000 m default. |
+| WD-02 | High | OPEN | Booking still reads regional `dailyWeather` (`src/farmbench/tools/registry/field-work.ts:390`) while settlement uses `fieldWeather` (`src/farmbench/engine/crop-interventions.ts:270-284`); `get_drift_risk` is regional too (`src/farmbench/tools/registry/community.ts:1833`). |
+| WD-03 | High | OPEN | `DRIFT_RISK_TOLERANCE = 0.35` (`src/farmbench/engine/application-constraints.ts:33`) still coexists with `SPRAY_DRIFT_RISK_TOLERANCE = 0.25` (`src/farmbench/engine/community.ts:784`); the label remains binary `driftOffTarget` (`application-constraints.ts:531`) and `complaintLikely` still exists (`:472`). |
+| WD-04 | Medium | OPEN | `DRIFT_MIN_WIND_MPH = 5` (`src/farmbench/engine/application-constraints.ts:22`) is still compared in mph while continuous pivots are 5 m/s (`src/farmbench/engine/weather.ts:1629`, `src/farmbench/engine/community.ts:757`); `DRIFT_MIN_WIND_MS` (`application-constraints.ts:26`) has no consumer. |
+| WD-05 | Medium | OPEN | `driftComplaintRisk` (`src/farmbench/engine/community.ts:743-781`) still takes no field-source geometry (farm-origin `NEIGHBOUR_BEARING_DEG`), and `applySprayDriftComplaints` calls it without the geometry it built (`src/farmbench/engine/crop-interventions.ts:395-402`). |
+| WD-06 | Medium | OPEN | Undefined wind direction still leaves `alignment = 1` (`src/farmbench/engine/community.ts:770-776`). |
+| WD-07 | Medium | OPEN | Complaint odds remain `factor * 1.5 * driftCover * driftMultiplier * (1 + risk)` (`src/farmbench/engine/crop-interventions.ts:403-406`) while booking holds on the risk tolerance (`src/farmbench/tools/registry/field-work.ts:391-401`). |
+| WD-08 | Low | OPEN | The hard `if (alignment > 60) return 0` is still at `src/farmbench/engine/weather.ts:1607`. |
+| WD-09 | Low | OPEN | `const effectiveMagnitude = magnitude ?? 0.5 + risk` is still at `src/farmbench/engine/community.ts:843`. |
+<!-- closure-pass:end -->

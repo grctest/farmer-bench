@@ -198,3 +198,20 @@ recorded as F76-3, not as a High.
 Counts: 4 confirmed, 1 corrected, 0 invalidated, 3 new. Evidence classes: all
 source-verified; no committed-artifact, runtime-probed or historical evidence was added, and
 runtime was not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F76-1 | Medium | OPEN | Re-verified: `registry-livestock-parasites.ts:149-162` and `herd-work.ts:500-557` write treatments only, never `state.paddocks`; no register fix covers it. |
+| F76-2 | Medium | OPEN | `grazing.ts:379-440` still neither reads nor writes `parasiteLoad`; only `restPaddockGrowth` (`:361-364`) decays it. No register fix. |
+| F76-3 | Low | OPEN | Prompt caveat still at `prompts/environmental-prompts/76-graze-rest-parasite-load-farmer.md:52` although `livestock-tick.ts:862-945` prices the load. |
+| F76-4 | Low | OPEN | `observe-views.ts:684-685` still publishes per-rest-day decay and `enablingTool: manage_livestock action=drench`; contingent on F76-1/F76-2. |
+| F76-5 | Low | BY-DESIGN | Calibration constant `livestock-tick.ts:166` (`PARASITE_CONSEQUENCE_MORTALITY_SHARE = 0.0001`); the report requires no fix, only calibration provenance if changed. |
+| NEW-01 | Medium | OPEN | `intercropping.ts:398-409` persists no herd-paddock link; `livestock-husbandry.ts:1011-1024` reads only `state.paddocks`. No register fix. |
+| NEW-02 | Low | OPEN | `tools/registry/housing.ts:234` rests 7 days through `restPaddockGrowth`; `grazing.ts:413` adds 1 per Night. No register fix. |
+| NEW-03 | Low | OPEN | `registry-livestock-parasites.ts:103-162` accepts any product with a fixed 48-tick withdrawal; `TREATMENT_PRODUCT_RULES` is checked only at `herd-work.ts:465-473`. |
+
+Counts: 8 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 0 deferred, 7 open, 0 needs-runtime.
+<!-- closure-pass:end -->

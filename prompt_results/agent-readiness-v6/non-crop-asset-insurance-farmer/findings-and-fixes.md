@@ -79,3 +79,15 @@ Ranked by severity. Every finding is source-verified against the current tree.
 - NEW-01: **New** (Medium) - incident evidence unbound to the insured asset.
 - NEW-02: **New** (Low) - silent policy overwrite on re-registration.
 - Invalidated: none.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-NONCROP-INS` - Non-crop loss day and total-loss evidence are state-derived. Source: `tools/registry/insurance.ts; engine/non-crop-insurance.ts`. Test: `tests/unit/engine/enh-noncrop-insurance.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

@@ -53,3 +53,15 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 | F-12-05 | Low | Confirmed (re-verified `perturbation.ts:215-222`, `:256-258`) | Valid as written |
 
 Counts: confirmed 4, corrected 1, invalidated 0, new 0. Evidence classes: all source-verified; runtime not re-probed (no `--seed 1` baseline-vs-renamed hash diff was run).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-12-01 | Medium | DUPLICATE | `prompt_results/agent-extra-readiness/validity/publication-gate#F-01-03` - its scope correction reports the same unsupplied `verifyProfileParity`; `validity/production-verifiers.ts:97-113` still omits it |
+| F-12-02 | Medium | OPEN | `runner/perturbation.ts:153-177` still reverses only hectare-named keys while `:288-305` converts all `AREA_KEYS`; grep confirms no `unitsHint=true` caller |
+| F-12-03 | Low | OPEN | `runner/perturbation.ts:233-239` still renames only the `Available tools:` line |
+| F-12-04 | Low | OPEN | Three copies remain: `runner/perturbation.ts:12-17`, `engine/state/advanced-systems-state.ts:7-12`, `engine/state/invariants-advanced-systems.ts:49-55` |
+| F-12-05 | Low | OPEN | `runner/perturbation.ts:215-222` still does unbounded `split/join`, applied at `:256-258` |
+<!-- closure-pass:end -->

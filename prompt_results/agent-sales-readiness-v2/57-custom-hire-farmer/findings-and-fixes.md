@@ -264,3 +264,15 @@ Ranked Critical / High / Medium / Low. Evidence classes: source-verified unless 
 
 Counts: 10 confirmed / 1 corrected / 0 invalidated / 1 new. No finding was superseded; F57-01 and
 F57-02 interact but have distinct root causes (once-key vs price authority).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-CUSTOM-ONCE` - Custom-work settlement keyed on persisted completion evidence. Source: `tools/registry/finance.ts; engine/finance.ts`. Test: `tests/unit/tools/enh-finance-integrity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

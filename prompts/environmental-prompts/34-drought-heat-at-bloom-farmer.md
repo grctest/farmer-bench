@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`.
 - Relevant changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/observe.ts`.
-- Resolved since the matching audit: F34-01 five-day streak is resolved by `HEAT_DOME_REQUIRED_HOT_DAYS = 1` in the flowering kill gate; the hedge lens, regime application, drought→honey path and calibrated extreme gating are all live.
+- Resolved since the matching audit: F34-01 five-day streak is addressed by the heat-threshold split - the flowering kill gate now reads the per-crop `floweringHeatMinimumHotDays()` instead of the dome constant (`HEAT_DOME_REQUIRED_HOT_DAYS = 5` arms the dome only); the hedge lens, regime application, drought→honey path and calibrated extreme gating are all live.
 - Remaining high-priority caveat: [High] the 35 C corn flowering-heat threshold is still above the audit seeds' peak tMax and drought desiccation floors at 0.30/0.44.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/drought-heat-at-bloom-farmer/findings-and-fixes.md`.

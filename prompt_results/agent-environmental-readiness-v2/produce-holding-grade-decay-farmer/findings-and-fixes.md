@@ -66,3 +66,14 @@ Ranked findings for the produce-holding grade-decay lens. Counts: **0 Critical, 
 
 Totals: confirmed 3, corrected 0, invalidated 0, new 1. Runtime not re-probed
 (seed 42, current ruleset, "standard diversified farm", 365 days).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| ENV74-M1 | Medium | OPEN | `observe-views-slices.ts:160-225` still has no produce branch (`grainReadout` gated only by `!rootLot && !flowerLot` at `:167-170`); `get_storage_status` root/flower rows only (`observability.ts:262-307`). |
+| ENV74-M2 | Medium | OPEN | `advanceStoredCropQuality` still takes no ledger (`crop-quality.ts:1218-1222`); produce branch writes value at `:1400-1412`; Night caller `agronomy.ts:2155-2171` posts nothing. Canonical for root-frost NEW-01. |
+| ENV74-L1 | Low | OPEN | Hours from whole-day ordinals at `crop-quality.ts:1223`, `:1330-1332`, `:1374` and `storage.ts:2540-2548`; `SimClock` ticks available. |
+| NEW-01 | Low | OPEN | Same `grainReadout` gate `observe-views-slices.ts:167-170`; produce lots emit grain fields. Fix overlaps ENV74-M1. |
+<!-- closure-pass:end -->

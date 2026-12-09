@@ -54,3 +54,15 @@ No Critical, High or Medium findings. Three Low findings, all source-verified.
 - FB54-L3: **Confirmed** - `community.ts:1399-1402,1291-1292`; fix improved to reuse
   `complaintTargetForKind` (`:960-983`).
 - Counts: confirmed 2, corrected 1, invalidated 0, new 0. Verdict unchanged: Fully functional.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB54-L1 | Low | OPEN | The fixed 7-day dedup still guards all three paths: wildlife `src/farmbench/engine/community.ts:1281-1287`, security `:1330-1335`, causal `:1431-1436`. No register fix. |
+| FB54-L2 | Low | OPEN | `communityStandingMultiplier`/`communityTermsMultiplier` (`community.ts:142-153`) are still read only at neighbour-gated sites (`tools/registry/community.ts:178-179,439,1009`; `tools/work-order-planning.ts:546`); spot/elevator/coop paths ignore standing. No register fix. |
+| FB54-L3 | Low | OPEN | Event complaints still route drift/runoff to `nearestSensitiveNeighbour` and every other kind to `neighbours[0]` (`community.ts:1399-1402`); wildlife fallback `:1291-1292`. `complaintTargetForKind` (`:960-983`) exists and is used for causal signals (`:1440`) but not by the event loop. No register fix. |
+
+Counts: 3 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 3 open, 0 needs-runtime.
+<!-- closure-pass:end -->

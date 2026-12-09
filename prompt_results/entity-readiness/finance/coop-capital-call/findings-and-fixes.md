@@ -144,3 +144,15 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days; ru
 | NEW-01 | Medium | New | Year-scoped debt key strands a defaulted call after rollover. |
 
 Counts: **5 confirmed / 1 corrected / 0 invalidated / 1 new**. Fix collisions: COOP-01's "one call id per year" fix would also close the duplicate-settlement path in COOP-02, but COOP-02 must still be fixed for two calls already persisted (e.g. member + engine in the same year) because a data migration cannot assume one item; COOP-04's liability fix and NEW-01's key fix touch the same funds seam and should be implemented together.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-COOP` - Co-op capital calls settle from live state, not a stale snapshot. Source: `engine/coop-system.ts`. Test: `tests/unit/engine/enh-coop-capital-calls.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

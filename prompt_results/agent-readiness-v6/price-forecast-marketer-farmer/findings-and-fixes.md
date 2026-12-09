@@ -179,3 +179,15 @@ source tracing. Every finding is **source-verified** unless stated.
 
 Counts: 4 confirmed, 1 corrected, 0 invalidated, 1 new. Enhanced totals: Medium 2, Low 4, High 0,
 Critical 0. No runtime was re-probed; every claim above is source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

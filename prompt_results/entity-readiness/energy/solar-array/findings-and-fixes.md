@@ -262,3 +262,15 @@ Re-verified: `diversification.ts:699-772` (energy branch: no proceeds posting) v
 | NEW-01 | Medium | New - disposal proceeds double-apply condition |
 
 Counts: 9 confirmed / 0 corrected / 0 invalidated / 1 new. Fix assessments: EN-SOL-09 needs improvement (do not reuse the double-conditioned helper); all others are valid as written, but EN-SOL-01's fix is the same canonical fix as PE-01/EN-WIN-01 and must land once in `power-system.ts`. Line numbers in some stage documents have drifted after refactors; the cited symbols all still exist. No runtime probe was performed; all dispositions are source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

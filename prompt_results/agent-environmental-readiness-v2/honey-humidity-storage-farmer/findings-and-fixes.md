@@ -75,3 +75,15 @@ The prompt asks to confirm whether `relativeHumidityForDay` ever reaches `drySto
 - Proposed fixes: `F35-01`, `F35-02`, `F35-04` and `NEW-01` fixes are valid as written; `NEW-01` and `F35-02` should land together because both touch the same defaults. `F35-01` must not remove the caller override without keeping the Night roll's persisted climate as the fallback (it feeds `F35-04` and the harvest grade read). No collision with another assigned report in this batch.
 - Runtime: not re-probed (no dispatcher probe authorized).
 - Counts: **3 confirmed, 1 corrected, 0 invalidated, 1 new**.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F35-01 | Medium | OPEN | `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts:33-39` still takes caller climate and `:57-64` broadcasts it to every colony with no infrastructure or energy gate; no register fix. |
+| F35-02 | Low | OPEN | `src/farmbench/engine/observe-alerts.ts:2369-2370` still defaults 15 °C/60% versus 20 °C/55% in `registry-livestock-bees-storage.ts:33-37`; no register fix. |
+| F35-03 | Low | OPEN | `src/farmbench/engine/apiary-quality.ts:128-134` honeyGrade still has no storage-climate input; harvest is corrected (`registry-apiary-harvest.ts:248-284`) but `observe.ts:574-587` still grades from nonexistent fields; no register fix. |
+| F35-04 | Low | OPEN | The storage action (`registry-livestock-bees-storage.ts:33-39`) still never reads weather while the Night roll does (`bees-winter-storage.ts:107-115`); no register fix. |
+| NEW-01 | Medium | OPEN | `src/farmbench/engine/observe-alerts.ts:2356-2372` still reads `moisturePct`/`floralPurityPct`/`storedDays`; `ApiaryState` (`bees.ts:256-315`) persists `honeyMoisturePct`/`honeyFloralPurityPct`/`storageDays`; no register fix. |
+<!-- closure-pass:end -->

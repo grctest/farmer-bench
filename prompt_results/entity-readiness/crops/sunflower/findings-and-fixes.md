@@ -150,3 +150,15 @@ Re-derived against the current tree with read/grep only (no runtime probe; see `
 | SUF-10 | Low | Confirmed | `storage-logistics.ts:1048`, no production caller |
 
 Counts: 10 confirmed / 0 corrected / 0 invalidated / 0 new. Fix review: none of the proposed fixes collides with another consumer - SUF-01/05 touch the shared zoned-harvest helper (also used by grain and flowers), so the fix must keep the flower overlay branch (see `_synthesis/02-cross-report-conflicts.md` §8); SUF-03's generalisation of `finalStandFraction` would also change every crop with a non-null catalog fraction, so it must be regression-tested across crops rather than applied blindly.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

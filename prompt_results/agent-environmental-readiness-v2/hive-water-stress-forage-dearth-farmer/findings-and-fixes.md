@@ -78,3 +78,15 @@ Ranked findings for the hive-water-stress forage-dearth lens. Counts: **0 Critic
 - Proposed fixes: `ENV73-H1`, `ENV73-M1`, `ENV73-M2`, `ENV73-L1` and `NEW-01` fixes are valid as written; `ENV73-H1` should be coordinated with the shared `updateColony` caller set (all apiary paths use it), and no fix collides with another assigned report in this batch.
 - Runtime: not re-probed (no dispatcher probe authorized).
 - Counts: **4 confirmed, 0 corrected, 0 invalidated, 1 new**.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| ENV73-H1 | High | OPEN | `src/farmbench/engine/bees.ts:440-445` still applies the unconditional `+1` recovery before the water/dearth debits at `:1236-1252`; no register fix. |
+| ENV73-M1 | Medium | OPEN | `src/farmbench/engine/bees.ts:1192-1196` still flags drought dearth while `:1236-1246` debits only `(1 - bloomMultiplier)`, which is 1 without a field seam (`:1166-1191`); no register fix. |
+| ENV73-M2 | Medium | OPEN | `src/farmbench/engine/labor-system.ts:183-192` still falls through to `return true`, contradicting `lat.md/livestock.md:41`, and no chore hours post at `registry-livestock-bees-actions.ts:433-440`; no register fix. |
+| ENV73-L1 | Low | OPEN | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:470` still prices requested litres while `:516` caps stored litres; no register fix. |
+| NEW-01 | Low | OPEN | Refill still starts from `waterL ?? 0` (`registry-livestock-bees-actions.ts:516`) while draw/observation use the 4 L default (`bees.ts:120`, `:136`); no register fix. |
+<!-- closure-pass:end -->

@@ -111,3 +111,17 @@ Summary: 0 Critical, 3 High, 4 Medium, 1 Low.
 - Invalidated: FR-06 (frost quality risk reaches lot price) (1)
 - New: none (0)
 - Runtime not re-probed: the realised economic effect of one armed night on `--seed 1`.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FR-01 | High | OPEN | Gates and arming still read regional `dailyWeather(...).tMinC` (`registry-work-order-planting.ts:124-136`, `registry-work-order-harvest.ts:517-543`, `water-operations.ts:438-449`) while kill uses field-local `frostKillMinC` (`agronomy-field-weather.ts:146-154`); the harvest-gate subset overlaps `field-microclimate-farmer#H1`, but the planting and arming sites have no canonical report. No register fix. |
+| FR-02 | High | OPEN | `frostProtectionOutcome` still caps survival at 0.85/0.7 (`water-rights.ts:1335-1348`) and the guard still adds `FROST_GUARD_BUFFER_C = 3` (`agronomy.ts:1847-1849`); the survival factor applies even on frost-free nights (`:1830-1839`); no register fix. |
+| FR-03 | High | DUPLICATE `prompt_results/entity-readiness/water/frost-and-winterisation#FW-01` | Same dead parity delegate: live sites call `frostHarvestGate` directly (`registry-work-order-harvest.ts:537-544`, `:878-883`, `registry-work-orders.ts:682-686`). |
+| FR-04 | Medium | DUPLICATE `prompt_results/agent-readiness-v6/planting-window-farmer#P28-01` | Same duplicate tender authority: `weather.ts:49-56` private 5-crop list versus `water-rights.ts:1202-1204`. |
+| FR-05 | Medium | DUPLICATE `prompt_results/entity-readiness/water/frost-and-winterisation#FW-03` | Same lenient engine default: `armFrostProtection` validates only field/day/cash and `protectedCropFor` treats undefined `cropId` as protected (`water-operations.ts:442-443`). |
+| FR-07 | Medium | OPEN | The tool still passes only `field?.cropStand?.cropId` (`tools/registry/water-operations.ts:129-147`), so block-only fields remain invisible to frost eligibility; no canonical id. |
+| FR-08 | Low | OPEN | Remaining arming capacity is still returned only in arm results (`water-operations.ts:366-412`), not in the orientation read; no register fix. |
+<!-- closure-pass:end -->

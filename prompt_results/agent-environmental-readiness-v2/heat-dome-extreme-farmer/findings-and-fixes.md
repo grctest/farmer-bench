@@ -262,3 +262,36 @@ Summary: 2 Critical, 3 High, 4 Medium, 1 Low.
 | NEW-02 | — | New (Low) |
 
 Counts: 8 confirmed, 2 corrected, 0 invalidated, 2 new.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H-01 | Critical | FIXED | FIX-HEAT-SPLIT: `HEAT_DOME_REQUIRED_HOT_DAYS` is now 5 (`events.ts:536`), `heatDomeTriggerBand` publishes it (`events.ts:548-559`), and flowering heat-kill is decoupled to per-crop rules; test `tests/unit/engine/enh-heat-thresholds.test.ts`. |
+| H-02 | Critical | OPEN | Still no active-dome guard before push (`events.ts:792-797`); the id is per night (`events.ts:835`) and `activeHazardCount` keys `event:${event.id}` (`events.ts:1412-1426`), so overlapping domes inflate compounding. No register fix. |
+| H-03 | High | OPEN | `tMaxUpliftC` still has only writers (`events.ts:63, 391, 858, 907`) and the tool readout (`registry/events.ts:153-155`); no weather or agronomy reader applies it. |
+| H-04 | High | OPEN | `observe-views.ts:1700-1706` still resolves the pack as `state.climate?.enabledExtremePack ?? []`, while `events.ts:768-771` and `registry/events.ts:117-120` use the full fallback chain. |
+| H-05 | High | FIXED | FIX-HEAT-SPLIT: the kill gate now uses `floweringHeatMinimumHotDays` per crop (`agronomy.ts:1810, 1920-1931`), not the dome-arming constant; `enh-heat-thresholds.test.ts` covers soybean surviving one hot day and corn's calibrated one-day minimum. Dome independence is now explicit by design (`agronomy.ts:1926-1928`). |
+| H-06 | Medium | OPEN | `domeLossPerDay` is still `activeDome?.impactBandMidpoint` (`agronomy.ts:1585`), the fixed 0.075 midpoint; event severity/magnitude never reaches agronomy, and `livestockHeatMortality` still has no reader. |
+| H-07 | Medium | OPEN | `registry/events.ts:121-124` still sets `triggered = dome !== undefined` with no active-window or year check. |
+| H-08 | Medium | OPEN | `events.ts:776-782` still special-cases the dome to `extremeAnnualProbability('heat_dome')`, not scaled by `shockFrequencyMultiplier`. |
+| H-09 | Medium | BY-DESIGN | Opt-in July gate is documented deliberate behaviour: `lat.md/weather.md:15` ("Live-hazard enforcement is opt-in"); the flag defaults off at `run-config.ts:318-320`. Residual: `get_extreme_outlook` does not disclose whether the gate is on. |
+| H-10 | Low | OPEN | `events.json:170` is `0.1667` versus exact `1/6` from `calibrated-weather.ts:352, 436-444`; no invariant test, and the catalog value is unused for the dome (`events.ts:776-782`). |
+| NEW-01 | Low | OPEN | `stagedEventNotices` still skips `heat_dome` (`events.ts:313`); the onset notice still carries no `enablingTool` except fire (`events.ts:1064-1076`). |
+| NEW-02 | Low | OPEN | `registry/events.ts:108-155` still branches only `enabled`/`annualProbability`/`triggerBasis` on `eventId`; arming, streak, impact band and `triggered` remain heat-dome values for any requested id. |
+
+Counts: 12 dispositioned - 2 fixed, 0 duplicate, 1 by-design, 0 deferred, 9 open, 0 needs-runtime.
+<!-- closure-pass:end -->

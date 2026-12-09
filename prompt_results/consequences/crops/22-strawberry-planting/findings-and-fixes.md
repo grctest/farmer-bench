@@ -250,3 +250,15 @@ Fix assessment: every fix proposed for a confirmed original finding is valid as 
 NEW-02..NEW-05 fixes are the same fixes as the sibling orchard reports - apply them once in the
 shared code rather than per report. NEW-01's fix must not rely on `DUPLICATE_LOT` alone (it
 disappears when the prior lot is sold).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PERENNIAL-NAV` - Perennial block structure not sellable while live; lien/harvest guards. Source: `engine/perennial-blocks.ts; tools/registry/structures.ts`. Test: `tests/unit/engine/enh-perennial-block-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

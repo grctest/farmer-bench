@@ -65,3 +65,14 @@ Correction: the original counts line claimed `Low: 3` while listing F05-02, F05-
 - NEW-01 - added (Medium, source-verified).
 - README verdict changed Fully functional -> Partially functional because of NEW-01.
 - Runtime: not re-probed; no dispatcher probe was authorized.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F05-01 | Medium | OPEN | `adviceAlerts` still has only two callers, `tools/registry/info-advice.ts:406,763`; the observation alert list (`engine/observe-views.ts:3392-3434`) still spreads imagery and consultation alerts but not advice. |
+| F05-02 | Low | OPEN | `engine/imagery.ts:87-92` still falls back to `orderedYearIndex` when `validUntilYearIndex` is absent. |
+| F05-03 | Low | OPEN | `ImageryAlert` (`engine/imagery.ts:349-356`) still lacks `fieldId`/`productId`, expired readings are still `severity: 'low'` (`:376`), and the filter at `:368` is still redundant. |
+| NEW-01 | Medium | OPEN | `engine/state/invariants-extra.ts:1695` still compares day-of-year only (`validUntilDay < orderedDay`), so a year-wrapped order from `imagery.ts:195-206` is still rejected. |
+<!-- closure-pass:end -->

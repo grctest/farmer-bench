@@ -144,3 +144,15 @@ owner for the year key.
 
 Counts: confirmed 3, corrected 1, invalidated 0, superseded 0, needs-runtime 0,
 new 1.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ZONE-NAV` - Zone yield potential applied once to NAV. Source: `engine/realism/zone-nav.ts; engine/scoring.ts`. Test: `tests/unit/engine/enh-zone-nav.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

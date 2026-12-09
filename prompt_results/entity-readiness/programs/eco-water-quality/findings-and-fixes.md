@@ -172,3 +172,15 @@ Severity counts: Critical 0, High 3, Medium 3, Low 2.
 
 Counts: 8 confirmed, 0 corrected, 0 invalidated, 4 new. Runtime not re-probed: seed 42,
 current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

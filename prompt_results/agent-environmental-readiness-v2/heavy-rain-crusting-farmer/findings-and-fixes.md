@@ -120,3 +120,21 @@ Enhancement pass: 5 confirmed · 1 corrected · 1 invalidated · 2 new.
 | NEW-02 | — | New (Low) |
 
 Counts: 5 confirmed, 1 corrected, 1 invalidated, 2 new.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-1 | High | OPEN | `COUNTERFACTUAL_SPECS` still registers `heavy-rain-crusting-farmer` as a `fieldLens` over compaction + soil N (`lifecycle-drivers-environmental.ts:774-781`). No register fix. |
+| F-2 | High | OPEN | `crustingRainFieldTransform` still patches `rainMmLast48h` (`lifecycle-drivers-environmental.ts:498`), while crusting reads `rainMmLast24h`/`stand.crustRain48hMm` (`crop-zones.ts:1670-1675`) and `rainMmLast48h` is overwritten nightly (`weather.ts:118-121`). |
+| F-3 | Medium | OPEN | Accumulators are still written only on the Night tick (`agronomy.ts:1523-1525`), while `get_field_status` publishes them (`observability.ts:617-620`) beside the tick-fresh stand crust read (`observability.ts:2717-2720`). |
+| F-4 | Medium | OPEN | `registry-work-order-planting.ts:785-793` still passes `survivingStandFraction: 0.1`, `replantYieldFraction: 0.75`, `populationFactor: 1`; `remainingSeasonGdd` is already computed at `:772`. |
+| F-5 | Medium | BY-DESIGN | Invalidated: harvest population comes from the planting-time `populationFactor` (`crop-completion.ts:1118`), while crust enters yield only through `physicalQuality` (`agronomy.ts:1783-1786`); there is no second population channel. The inverse gap is NEW-01. |
+| F-6 | Low | DEFERRED | `crustingStandFactor` still hardcodes `'loam'` (`timing-curves.ts:244`) but has no in-tree callers; prerequisite: an external-caller migration or public-API removal decision for the exported advisory alias. |
+| F-7 | Low | OPEN | `preEmergence` is still `stage === 'planted' || 'emergence'` (`crop-zones.ts:1676-1678`); post-emergence crust loss is neither applied nor documented at the tool surface. |
+| NEW-01 | Medium | OPEN | Crust updates `emergedPlantsPerAcre` telemetry (`agronomy.ts:1977`) but never `populationFactor`, which harvest uses (`crop-completion.ts:1118`); `crop-operations.ts:2065-2088` updates emerged population only. |
+| NEW-02 | Low | OPEN | `observability.ts:2749-2750` still returns `stand?.replantRecommended ?? (trigger && feasible)`, so a persisted flag overrides `replantFeasible: false` in the same payload. |
+
+Counts: 9 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 1 deferred, 7 open, 0 needs-runtime.
+<!-- closure-pass:end -->

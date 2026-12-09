@@ -52,3 +52,13 @@ Counts: Critical 0 / High 0 / Medium 1 / Low 2.
 - No new findings: the neighbouring source was re-read and the remaining wet-base/double-count issues reduce to WTC-01/WTC-02.
 - Fix collisions: none with other reports; WTC-01 and WTC-02 both touch wetness folds but at different authorities (write vs settlement), and applying both keeps one persisted authority.
 - Runtime not re-probed; all evidence is source-verified.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| WTC-01 | Medium | OPEN | Both writers still pass only `saturation` (`src/farmbench/engine/crop-operations.ts:1715-1722`, `src/farmbench/engine/crop-completion.ts:1187-1210`) though `compactionUplift` prefers `waterFilledPoreSpace` (`src/farmbench/engine/soil-grading.ts:107`); harvest settlement already passes live WFPS (`src/farmbench/engine/crop-completion-harvest.ts:731`). |
+| WTC-02 | Low | OPEN | `soilGradingQualityFactor` still re-adds a machine-free `compactionUplift` wet uplift (`src/farmbench/engine/soil-grading.ts:536-543`) on top of the persisted compaction. |
+| WTC-03 | Low | OPEN | The order gate still uses `field.trafficable \|\| trafficOverride` (`src/farmbench/tools/registry-work-orders.ts:653-657`) rather than `isTrafficable(field.soil)` (`src/farmbench/engine/soil.ts:677-679`). |
+<!-- closure-pass:end -->

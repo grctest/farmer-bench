@@ -82,3 +82,16 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair wi
 - F5 - confirmed; fix valid with the advice-consumer addition.
 - NEW-01 - added (Medium, source-verified).
 - Runtime: not re-probed; no dispatcher probe was authorized.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | High | OPEN | No `recalibrate_sensor` tool is registered (grep over `src/farmbench/tools` finds none) and `sensorRecalibrationAction` (`engine/sensor-irrigation.ts:371-391`) still has no caller, while the notice at `:142` names the phantom tool. |
+| F2 | High | OPEN | `moistureNoiseMultiplier` still prefers `publishedSensorNoiseMultiplier` over stored accuracy/drift (`engine/sensor-irrigation.ts:187-190`), so the Night drift loop and paid recalibration still change no advice. |
+| F3 | Medium | OPEN | Work-order/advice gates still call `forecastWeatherWithConfidence` directly without the owned-sensor multiplier: `tools/registry-work-order-harvest.ts:220`, `tools/registry/field-work-advisory.ts:198`, `tools/registry/info-advice.ts:129`. |
+| F4 | Low | OPEN | The `infoView` block (`engine/observe.ts:3025-3074`) still lists subscriptions/advice only, with no owned-sensor or multiplier entry. |
+| F5 | Low | OPEN | `sensorCapitalCents` still counts every `sensor.active` (`engine/scoring.ts:234-240`), `SensorState` still has no expiry (`engine/state/sensing-state.ts:17-43`), and no `active: false` write exists for sensors. |
+| NEW-01 | Medium | OPEN | `advanceSensorDriftNight` still emits a day-unique `SENSOR_DRIFT_DUE` notice on every Night that drift increases (`engine/sensor-irrigation.ts:120-147`), flooding the bounded notice list. |
+<!-- closure-pass:end -->

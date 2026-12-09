@@ -194,3 +194,19 @@ NEW-02 valid.
 Collisions: F1's transform change overlaps any other report that prices the `cold_start` lens; F2's
 `probability` move is local to `createMachinerySystem` and does not touch the heat-dome constant collision
 documented in the cross-report synthesis.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | High | OPEN | `COLD_START_DRIVER_SPEC` still steps one `end_phase`, and the arm transform pre-stamps condition 95/35, `laidUp`/`winterDiesel` and `outOfService` (`runner/lifecycle-drivers-environmental.ts:1961-2014`); the priced lens runs 365 days (`:2013`), so the delta stays transform-dominated. No register fix. |
+| F2 | Medium | OPEN | `coldRisk` is computed at `engine/machinery-system.ts:378-383` but `probability += coldRisk` sits inside `if (inRegime)` (`:441-448`); acquired machines are `winterExposureEligible: true` (`tools/registry/machinery.ts:1158`), so the no-tank branch is normal for implements. No register fix. |
+| F3 | Medium | OPEN | `get_machinery_status` returns `coldStartRiskPct: null` whenever `fuelTankL === undefined` (`tools/registry/machinery.ts:741-748`) even though `coldExposureApplicable` is true via `winterExposureEligible` (`:723-725`). No register fix. |
+| F4 | Medium | DEFERRED | No warm-up action exists (grep `warm_machine|warm_up|warmUp|preheat|block_heater` over `src/farmbench` is empty); prerequisite is a product decision plus a new tool entry in `tools/registry/machinery-logistics.ts` alongside `refuelToolEntry` (`:777`). |
+| F5 | Medium | OPEN | `machineCapabilityVerdict` refuses on `winterDiesel !== true` regardless of tank presence (`engine/scheduler/machine-capability.ts:266-284`); `winterDiesel` is written only by `refuel` (`tools/registry/machinery-logistics.ts:942,971,1054`), which requires a tank. No register fix. |
+| F6 | Low | DEFERRED | Both constants live in `engine/machinery.ts` (`COLD_WEAR_MULTIPLIER` `:195`, `COLD_START_UPSET_PCT` `:1505`; the report's `:181/:1491` are stale), not `machinery-system.ts`; prerequisite is an edit to `prompts/environmental-prompts/45-cold-start-machinery-farmer.md`, outside this pass. |
+| F7 | Low | DUPLICATE | `prompt_results/agent-environmental-readiness-v2/equipment-winter-lay-up-farmer/findings-and-fixes.md#F5` - same 8-point cap (`machinery.ts:1553`) and `max(0.1, 1/(1+count*0.25))` decay (`machinery-system.ts:2578-2582`); `coldExposureCount` is read only for that decay, never for breakdown. |
+| NEW-01 | Medium | OPEN | `coldStartRiskPct` is written only when `coldRisk > 0` (`machinery-system.ts:500,517,523`); `refuel` never clears it, status trusts the persisted value (`tools/registry/machinery.ts:744-748`) and the alert has no freezing/`winterDiesel` gate (`observe-alerts.ts:1519-1526`). No register fix. |
+| NEW-02 | Low | OPEN | The `get_machinery_status` description says no-tank implements are exempt from cold soak (`tools/registry/machinery.ts:637`) while `coldExposureApplicable` (`:723-725`) and the Night pass (`machinery-system.ts:2556-2562`) soak any `winterExposureEligible` machine. No register fix. |
+<!-- closure-pass:end -->

@@ -170,3 +170,15 @@ input) vs `:28-33` (`biologicalYield` applies the daily quality product).
 
 Counts: 5 confirmed / 0 corrected / 0 invalidated / 0 superseded / 1 new.
 Runtime was not re-probed; all claims above are source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-NITRATE` - Soil-test nitrate tops the pool up to the measured stock (no double count). Source: `engine/soil-test.ts`. Test: `tests/unit/engine/enh-nitrate-credit.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

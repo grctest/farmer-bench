@@ -164,3 +164,18 @@ Enhanced counts (original -> enhanced): High 2 -> 2, Medium 2 -> 2, Low 3 -> 4 (
 - F18-7 - **Confirmed** (Low).
 - NEW-01 - **New** (Low).
 - Invalidated/superseded: none. Needs-runtime: the fixed-seed P&L comparison (runtime not re-probed).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F18-1 | High | OPEN | `work-windows.ts:105-113` still draws smoke uniformly (0-100) independent of season/fire; documented at `lat.md/weather.md#Work windows` but uncalibrated. No register fix. |
+| F18-2 | High | OPEN | `tools/registry/work-windows.ts:48` still calls `assessWorkWindow(state, trafficable)` with no events/tick; dispatch passes them at `scheduler/index.ts:614-618`. No register fix. |
+| F18-3 | Medium | OPEN | `work-windows.ts:94-121` still reads only the `weather.ops` stream, not the day's weather or convective intensity. No register fix. |
+| F18-4 | Medium | OPEN | `scheduler/index.ts:587-593` still gates observed smoke/lightning on the strict flag, and strict mode re-draws `workWindowForDay` instead of the cached seam plus events. No register fix. |
+| F18-5 | Low | DEFERRED | Prompt caveat at `prompts/environmental-prompts/18-smoke-lightning-work-window-farmer.md:55` is stale; `restartDelayHours` is consumed at `carry-over.ts:671-676`. Prerequisite is the prompt update, outside this pass's editable scope. |
+| F18-6 | Low | OPEN | `tools/registry/work-windows.ts:56` still returns alert ids only; messages live in `workWindowAlerts`. No register fix. |
+| F18-7 | Low | OPEN | `work-windows.ts:72-74` still stores only `today`; no marginal-band or reopened alert. No register fix. |
+| NEW-01 | Low | OPEN | `work-windows.ts:200,221-227` spray verdict uses `sprayTrafficable ?? true`, ignoring the positional `trafficable` that harvest/outdoor honour. No register fix. |
+<!-- closure-pass:end -->

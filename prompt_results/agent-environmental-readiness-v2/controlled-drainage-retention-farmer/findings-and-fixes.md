@@ -96,3 +96,14 @@ NEW-01 valid.
 
 Collisions: FB-CD-03 and NEW-01 both touch the effective-coefficient reader; land NEW-01 first. FB-CD-01's
 semantics change also affects `tileBlowoutProbability`, which reads the same retention helper.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB-CD-01 | Medium | OPEN | Controlled outlet retention grows `min(0.6, 0.35 + min(age,30)/100)` (`water-operations.ts:703-716`) while `outletBlocked` is a fixed 0.25 derate (`tile-drainage.ts:192`); the lens asks whether retention grows with days blocked (prompt §3.2, caveat at line 52). No register fix. |
+| FB-CD-02 | Low | OPEN | No paired open-vs-retained lens exists in `COUNTERFACTUAL_LENSES`/`COLD_START_LENSES` or the scripted scenarios (grep of `src/farmbench/runner` for outlet/drainage finds no counterfactual); add a scripted pair reporting workable days, yield and NAV. |
+| FB-CD-03 | Low | DUPLICATE | `prompt_results/agent-readiness-v6/tile-drainage-farmer/findings-and-fixes.md#IC-63-2` - `wetSpotPondingDays` reads the design coefficient at `tile-drainage.ts:346-349`. |
+| NEW-01 | Medium | DUPLICATE | `prompt_results/entity-readiness/infra/controlled-drainage-outlet/findings-and-fixes.md#FD-01` - `effectiveDrainageCoefficientMmPerDay` calls `outletControlFactor(field)` with no day (`tile-drainage.ts:193`), and the blowout helpers pass `outletSetDay` as "now" (`:492-495`). |
+<!-- closure-pass:end -->

@@ -71,3 +71,16 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days. Ru
 - NEW-01 - added (Low, source-verified).
 - Citation correction in `verification.md`: `play.ts:179` calls `applyAgentObservability`, not `applyObservability`.
 - Runtime: not re-probed; no dispatcher probe was authorized.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-10-01 | Medium | OPEN | `runner/observability.ts:213-239` still spreads the observation and filters only `notices`; `noticeCount`, `noticesDropped` and `actionableNotices` stay stale (the `missing` branch sets only `noticeCount` at `:265`). |
+| F-10-02 | Low | OPEN | `runner/observability.ts:190` still returns early for `full`, before `reportKey` is computed at `:194`. |
+| F-10-03 | Low | BY-DESIGN lat.md/providers.md:43 | The doc states read projection is intentional: `applyAgentObservability` is "applied only to reads by the dispatcher - canonical state is never included or mutated"; projection code at `runner/dispatcher-transcript.ts:71-80`. |
+| F-10-04 | Low | OPEN | `MISSING_RECORD_KEYS` still includes `alerts`/`deadlines` (`runner/observability.ts:292-315`) for generic reads, while `get_observation` uses `applyObservability` (`dispatcher-transcript.ts:91`) whose missing branch (`observability.ts:242-274`) leaves them intact. |
+| F-10-05 | Low | OPEN | `unobservableCriticalAlerts` is still prompt-only (`providers/prompt.ts:536-553`); the `get_observation` path (`dispatcher-transcript.ts:91-94`) still attaches nothing. |
+| NEW-01 | Low | OPEN | `observationKey` still includes `observation.tick` (`runner/observability.ts:87-94`) and feeds the omission draw (`:158,193`), so `missing` omissions vary per tick and `observationDelta` (`engine/observe.ts:3592-3608`) reports phantom changes. |
+<!-- closure-pass:end -->

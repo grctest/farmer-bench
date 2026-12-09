@@ -106,3 +106,15 @@ No High findings remain after re-grading F55-1 (High -> Medium); see the Medium 
 | NEW-01 | New | High; digester structure can be sold while revenue and liability remain |
 
 Counts: confirmed 4 / corrected 2 / invalidated 0 / new 1. No finding was invalidated; none was runtime-probed (runtime not re-probed).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

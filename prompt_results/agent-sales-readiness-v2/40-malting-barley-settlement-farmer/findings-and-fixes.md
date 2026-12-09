@@ -125,3 +125,15 @@ Re-verified: `crop-operations.ts:607` (protein from N), `foundation-seams.ts:261
 | NEW-01 | New (Medium, shortfall penalty dropped; shared with report 39 NEW-01) |
 
 Counts: 5 confirmed, 1 corrected, 0 invalidated, 1 new. No runtime probe was run; all dispositions are source-verified against the current tree.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-MALTING` - Malting premium requires a persisted signed contract. Source: `tools/registry/markets-specialty.ts`. Test: `tests/unit/engine/enh-malting-contract.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

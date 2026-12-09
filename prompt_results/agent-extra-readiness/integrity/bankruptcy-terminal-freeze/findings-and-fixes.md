@@ -64,3 +64,13 @@ None. Re-reading the terminal guard, its two entry points, the provider bankrupt
 | F13-3 probe not run | Low (caveat) | Confirmed | Runtime not re-probed. |
 
 Counts: confirmed 3, corrected 0, invalidated 0, new 0. Overall verdict unchanged (**Partially functional**).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F13-1 paid `get_*` mutation bypasses the bankruptcy freeze | Medium | OPEN | `runner/invoke-guards.ts:18-19` still decides on the name prefix; `tools/registry/info-advice.ts:243` keeps `get_advice` `readOnly:false`; `lat.md/runner-internals.md:29` only promises `get_*` reads. No register fix covers it. |
+| F13-2 advertised tool list disagrees with the terminated-run guard | Low | BY-DESIGN | `runner/dispatcher.ts:1627-1631` documents "none after bankruptcy" and `providers/session.ts:598,1172` use the empty list as the bankruptcy exit; the guard exemptions (`runner/invoke-guards.ts:13-19`) serve direct/audit callers. |
+| F13-3 fixed-seed dispatcher probe not executed | Low | NEEDS-RUNTIME | Requires an authorized seed-42 dispatcher/provider replay; source alone cannot measure the freeze over a full season. |
+<!-- closure-pass:end -->

@@ -172,3 +172,22 @@ enhancement pass: 0 Critical, 3 High, 4 Medium, 3 Low (HS-07 downgraded, NEW-01 
 Counts: 8 confirmed, 1 corrected, 0 invalidated, 1 new. Evidence classes: all
 source-verified; no committed-artifact, runtime-probed or historical evidence was added, and
 runtime was not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| HS-01 | High | OPEN | `agronomy.ts:1732-1736` still applies `min(1, hailRegionalIntensity * HAIL_BACKGROUND_INTENSITY_SHARE)` (constant `:250`); no register fix. |
+| HS-02 | High | OPEN | `quotes.ts:982-1072` still persists `hailRiskMultiplier` (0..3) and `locationM` with no cash posting or survey gate; no register fix. |
+| HS-03 | High | OPEN | `weather.ts:1519-1561` (metric band) and `spatial/weather-field.ts:129-172` (normalised column) remain separate with no parity assertion; agronomy/grid consume different ones. |
+| HS-04 | Medium | OPEN | `spatial/grid-tick.ts:628-635` still passes `input.hailActive ? 1 : 0`, so the salt-40 draw never discriminates fields. |
+| HS-05 | Medium | OPEN | `yield.ts:431-450` still caps loss at the stage weight (0.25 mature..0.85 emergence) versus the published `calibrated-weather.ts:365-369` band 0.4..1; no register fix. |
+| HS-06 | Medium | OPEN | `water-operations.ts:752-767` and `:769-783` still gate replant on the first failed field in array order. |
+| HS-07 | Low | OPEN | Hail is a `PREVENTED_PLANTING_EVENT_IDS` member and generic crop-loss claims settle (`insurance-engine.ts:92-100,438-538,799-894`), but no claim stores the hail event/field or prices per-field swath loss. |
+| HS-08 | Low | OPEN | `weather.ts:1553-1554` still contains the unreachable `perpendicular > width` return after the `width / 2` return. |
+| HS-09 | Low | OPEN | `weather.ts:1539` still defaults `windDirectionDeg ?? 90`. |
+| NEW-01 | Medium | OPEN | `agronomy.ts:1732-1736` background branch still bypasses `hailRiskMultiplier`, and `weather.ts:1555-1559` band-edge strength (0.175..0.35) can fall below the 0.3 background. |
+
+Counts: 10 dispositioned - 0 fixed, 0 duplicate, 0 by-design, 0 deferred, 10 open, 0 needs-runtime.
+<!-- closure-pass:end -->

@@ -94,3 +94,15 @@ Re-verified: `const STARVATION_WAIT_TICKS = 40;` is private at `src/farmbench/en
 | NEW-01 | New (Low) | Capability-blind preemption candidate selection churns active orders |
 
 Confirmed 1, corrected 2, invalidated 0 (the truck sub-claim alone, folded into F02-1's correction), new 1. Runtime not re-probed (no dispatcher probe authorized).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

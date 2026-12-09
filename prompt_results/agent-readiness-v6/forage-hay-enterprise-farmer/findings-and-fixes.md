@@ -41,3 +41,15 @@ Fixed setup for every regression scenario: seed 42, `realism_v1`, standard diver
 | H-03 | Confirmed (Low); both the lot-selection and storageId claims reproduce |
 
 Counts: 3 confirmed, 0 corrected, 0 invalidated, 0 new. Original verdict **Partially functional** -> enhanced **Partially functional** (unchanged).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

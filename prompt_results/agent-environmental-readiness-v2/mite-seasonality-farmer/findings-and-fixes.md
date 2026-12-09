@@ -127,3 +127,15 @@ enhancement pass: **Critical 0, High 0, Medium 3, Low 2** (NEW-01 added).
 - F39-4: **Confirmed** - `bees.ts:63`; `foundation.ts:828`; `observe-views.ts:2834`.
 - NEW-01: **New** - Low; season readout omits the thermal term.
 - Counts: confirmed 3, corrected 1, invalidated 0, new 1. Verdict unchanged: Partially functional.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F39-1 | Medium | OPEN | `src/farmbench/engine/bees.ts:883-897` still gates on load only (`miteLevel > MITE_HEALTH_DEBIT_THRESHOLD / 5`); season feeds severity/message, not the gate. No register fix. |
+| F39-2 | Low | OPEN | The stale caveat still lives at `prompts/environmental-prompts/39-mite-seasonality-farmer.md:57` ("quality tool omits seasonality") while `src/farmbench/tools/registry/foundation.ts:853-854` now publishes `varroaSeasonFactor`. Doc fix outstanding. |
+| F39-3 | Medium | OPEN | Five cutoffs still live across six sites: 0.1 `bees.ts:884`, 0.25 `bees.ts:327`/`:887`, 0.25 `observe-views.ts:2836`, 0.3 literal `foundation.ts:858-859`, 0.5 `bees-mite-constants.ts:4`. No named band table. |
+| F39-4 | Medium | OPEN | `MITE_SEASONAL_GAIN = 26` at `bees.ts:63`; `predictedThresholdDay: null` hard-coded at `foundation.ts:857` and `observe-views.ts:2834`. Effective rate/projection not published. |
+| NEW-01 | Low | OPEN | `varroaSeasonFactor` called without `tMaxC` at `bees.ts:883` and `observe-views.ts:2797`, but with it at `bees.ts:1226` and `foundation.ts:853-854`; the thermal term is omitted from the readouts. |
+<!-- closure-pass:end -->

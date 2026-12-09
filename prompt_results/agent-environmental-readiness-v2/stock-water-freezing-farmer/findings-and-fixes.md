@@ -123,3 +123,23 @@ Counts: **High 4 · Medium 4 · Low 4** (original) -> **High 4 · Medium 5 · Lo
 - F-L4 Confirmed (water-operations.ts:677-700; registry water-operations.ts:271-308).
 - NEW-01 New Medium: trough check hides frozen state and is silent when cash is short.
 - Counts: confirmed 12, corrected 0, invalidated 0, new 1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-H1 | High | OPEN | `water-operations.ts:549-597`: the paid ice-breaking branch still posts only the ledger entry and notice; `stockWaterClearDay` is written only when `clear` (`:584-588`), so the trough stays frozen. No register fix. |
+| F-H2 | High | OPEN | `observe-alerts.ts:2485-2489` still sets `RESERVE_REPORT_INPUT.tMinC = DEFAULT_ALERT_T_MIN_C = 10`, `reserveAlerts(state)` is called without `tMinC` (`:2637`), and `waterOpsAlerts` replays only frost arms plus `troughChecks.slice(-3)` (`water-operations.ts:1005-1041`). |
+| F-H3 | High | OPEN | `livestock-husbandry.ts:1893-1913` still reads only the latest trough check plus `stockWaterClearDay`; `thaw` (`tools/livestock/registry-livestock.ts:2254-2316`) sets `waterQuality.heated`/`frozenFraction` but never the clear day. |
+| F-H4 | High | OPEN | `paddockTMinC` (`tools/registry/housing.ts:73-87`) still ignores a caller `tMinC` (echoed via `ignoredTMinC` at `:699-702,712`) and falls back to `?? 10`; no forecast-day override. |
+| F-M1 | Medium | OPEN | Tools still call `dailyWeather` (`water-operations.ts:264-265,537`) while the tick uses regime-aware `weatherForRunDay` (`livestock.ts:400-405`). No register fix. |
+| F-M2 | Medium | OPEN | Two usable-water formulas remain: `1 - frozen * 0.9` at `livestock-reserves.ts:321-325` and `grazing.ts:496`, versus `1 - frozen` at `livestock-tick-helpers.ts:208-216`. |
+| F-M3 | Medium | OPEN | Heater authorities still differ: `water-operations.ts:260-263` honours herd water quality and clear day, `:538` reads only `heatedTroughs`; `effectiveWaterHeated` (`livestock-husbandry.ts:728-738`) still has no caller there. |
+| F-M4 | Medium | OPEN | `water-operations.ts:278-284`: with no `water_system` structure and no failed pump, `supplyL` is the raw reserve; `freezeFraction` (`:264-267`) is not applied. No register fix. |
+| F-L1 | Low | OPEN | `grazing.ts:470-477` refuses at `frozen >= 0.5` while `:489-497` discounts by `1 - frozen * 0.9`; no shared constant and no `land-water#Water operations` documentation of the thresholds. |
+| F-L2 | Low | OPEN | `grazing.ts:261-273` still multiplies forage demand by `waterShare`, and `GrazeResult` (`:292-307`) still carries no thirst tier or welfare signal. |
+| F-L3 | Low | OPEN | `water-operations.ts:573` and `livestock-tick.ts:439` still say "use heat_trough or thaw"; no `heat_trough` tool exists (heater is `manage_water_ops` action `heater`, `tools/registry/water-operations.ts:180-208`). |
+| F-L4 | Low | BY-DESIGN | `tools/registry/water-operations.ts:286-287` documents that `setDrainageBlocked` only locates/validates the field and the pure tile helper is the single writer; the registry applies `setOutletBlocked` itself (`:288-298`). Residual: a direct engine caller gets `ok: true` with unchanged state (`water-operations.ts:695-699`). |
+| NEW-01 | Medium | OPEN | The registry `trough` action still returns only `{ id }` (`tools/registry/water-operations.ts:165-179`), and `checkStockWater` pushes the frozen notice only when ice-breaking was charged (`water-operations.ts:549-575`), so a frozen trough with short cash is silent. |
+<!-- closure-pass:end -->

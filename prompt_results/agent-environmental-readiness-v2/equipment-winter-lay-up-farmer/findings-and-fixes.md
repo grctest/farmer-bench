@@ -130,3 +130,18 @@ Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, ru
 | NEW-01 | Low | New - through-year cover not honoured by the lay-up tool |
 
 Counts: confirmed 5, corrected 2, invalidated 0, new 1. Overall verdict unchanged: Partially functional.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | High | OPEN | `applyMachineLayUp` still runs `automatic = true` and posts `MACHINE_LAY_UP_COST_CENTS` per idle machine with no cash guard (`src/farmbench/engine/machinery-system.ts:2404-2474`). |
+| F2 | Medium | OPEN | The literal keeps the `NOT_REQUESTED` arm unreachable and `layUpRequested` is still cleared by tool and Night path (`src/farmbench/engine/machinery-system.ts:2405-2425`; `src/farmbench/tools/registry/machinery-logistics.ts:1645`). |
+| F3 | Medium | OPEN | `applyMachineLayUp` and `applyMachineColdExposure` remain module-private (`src/farmbench/engine/machinery-system.ts:2404`, `:2534`). |
+| F4 | Medium | BY-DESIGN `src/farmbench/tools/registry/structures.ts:479-485` | One `machine_shed` id is structural (duplicate build refused) and lay-up cover is that shed's sq_ft capacity (`src/farmbench/engine/machinery-system.ts:2389-2402`); overflow is announced with `NO_COVERED_SHED`. |
+| F5 | Medium | DEFERRED product decision on neglect escalation | The 8-point cap and 0.1 decay floor are deliberate formula (`src/farmbench/engine/machinery.ts:1539-1556`; `src/farmbench/engine/machinery-system.ts:2574-2582`); whether neglect should compound is a design choice. |
+| F6 | Low | OPEN | `get_machinery_status` still omits `layUpThroughYearIndex`, cover-active and `daysUntilFreeze` (`src/farmbench/tools/registry/machinery.ts:763-766`). |
+| F7 | Low | DEFERRED prompt/reference inventory regeneration | The inventory text is prompt-owned, not in the source tree; `COLD_WEAR_MULTIPLIER` (`src/farmbench/engine/machinery.ts:195`) is cold-relevant while `sellAutomationAsset`/`workWindowGateForOrder` are not lay-up symbols. |
+| NEW-01 | Low | OPEN | The tool still guards only `layUpYearIndex === yearIndex` (`src/farmbench/tools/registry/machinery-logistics.ts:1534-1543`) while cover honours `layUpThroughYearIndex` (`src/farmbench/engine/machinery-system.ts:2351-2361`). |
+<!-- closure-pass:end -->

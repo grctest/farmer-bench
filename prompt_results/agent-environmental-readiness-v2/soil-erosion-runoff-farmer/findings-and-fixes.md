@@ -88,3 +88,20 @@ Re-verified: description at `observability.ts:2487-2488`, payload at `:2505-2519
 | NEW-02 | New - wrong enabling tool | Low | source-verified (`observability.ts:2488,2518`; `field-work.ts:1664-1689`) |
 
 Counts: confirmed 5, corrected 1, invalidated 0, new 2. Nothing required runtime probing; the fixed-seed profit question (F-1) remains unproven without a run (runtime not re-probed).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-1 | High | OPEN | `lifecycle-drivers-environmental.ts:789-795` still registers `soilLens('soil-erosion-runoff-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['conserved','eroded'])`, and `soilLens` only patches soil (`:426-440`); no erosion driver is varied. |
+| F-2 | Medium | OPEN | `community.ts:1026-1036` still triggers on any field with `erosionLossKgHa > 25` and scales by field count; the managed-field annual floor is already above 25 (`soil.ts:1242-1245`). |
+| F-3 | Medium | DUPLICATE | Same root defect as `prompt_results/agent-environmental-readiness-v2/storm-tile-blowout-farmer#F-49-M1`: settlement still gates waterway sediment on `drainage?.tileInstalled === true` (`agronomy.ts:1475-1482`). |
+| F-4 | Medium | OPEN | `get_erosion_status` still omits `runoffMm` (`observability.ts:2496-2499`; fallback `soil.ts:1434-1437`) and `get_drainage_risk` still passes `runoffMm: rainMm` (`observability.ts:2434-2441`), while settlement passes `runoffDepthMm` (`agronomy-field-weather.ts:353-360`). |
+| F-5 | Low | OPEN | `coverFractionForField` unchanged (`soil.ts:1369-1377`): stand presence plus residue only, ignoring tillage system, living cover and erosion history. |
+| F-6 | Low | OPEN | The `get_erosion_status` description still promises waterway sediment (`observability.ts:2487-2488`) while the payload returns only `waterwayConditionPct` (`:2515-2517`). |
+| NEW-01 | Low | OPEN | Residue is double-counted: `coverPct` comes from residue-bearing `coverFractionForField` (`agronomy-field-weather.ts:303-306`) and residue is passed again (`agronomy.ts:1453-1458`; `soil.ts:1241,1244,1375`). |
+| NEW-02 | Low | OPEN | `get_erosion_status` still sets `enablingTool: 'get_soil_report'` (`observability.ts:2518`) while advertising a cover-management lever; the lever is `set_tillage_system` (`field-work.ts:1664-1689`). |
+
+Counts: 8 dispositioned - 0 fixed, 1 duplicate, 0 by-design, 0 deferred, 7 open, 0 needs-runtime.
+<!-- closure-pass:end -->

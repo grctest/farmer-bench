@@ -80,3 +80,15 @@ originally Medium 1 / Low 1).
 Totals: confirmed 2, corrected 1, invalidated 0, new 3. Runtime not re-probed
 (seed 42, current ruleset, "standard diversified farm", 365 days); all
 dispositions are source-verified.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| RFC-01 | Medium | OPEN | `observe-alerts.ts:3290`, `:3468-3469` still map root/clamp notices to `configure_root_store`, which writes only temp/RH/ventilation (`storage.ts:2701-2703`); `protect_clamp` is at `storage.ts:1856-1857`. |
+| RFC-02 | Low | OPEN | `observability.ts:262-300` and `observe.ts:418-453` still expose no projected frost loss or forecast `tMinC`. |
+| NEW-01 | Medium | DUPLICATE | prompt_results/agent-environmental-readiness-v2/produce-holding-grade-decay-farmer/findings-and-fixes.md#ENV74-M2 — same unposted Night write-down; the canonical posting helper must also cover the frost writer (`agronomy.ts:2164-2170`). |
+| NEW-02 | Low | OPEN | `storage.ts:2241-2247` still defaults `clampCondition` to `protected` when omitted, and the tool description (`:2197-2198`) does not document the default. |
+| NEW-03 | Medium | OPEN | Exposure is still gated on the seeded frost event (`agronomy.ts:1247-1249`, `:2164-2167`), not sub-zero `tMinC`; `crop-quality.ts:491-493` returns when inactive. |
+<!-- closure-pass:end -->

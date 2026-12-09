@@ -137,3 +137,15 @@ Enhancement pass (source-first re-verification, no runtime probe): 3 confirmed, 
 
 Counts: confirmed 3, corrected 0, invalidated 1, new 2. No runtime probe was authorized; every
 disposition is source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-COOP` - Co-op capital calls settle from live state, not a stale snapshot. Source: `engine/coop-system.ts`. Test: `tests/unit/engine/enh-coop-capital-calls.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

@@ -43,7 +43,7 @@ bun run serve:types
 bun run serve:test
 ```
 
-The root page is a launch chooser between human play (`/play`) and the AI cockpit (`/ai`); `/overview` keeps the operator dashboard. The server binds `127.0.0.1:4310` by default. Binding a non-loopback interface requires `--token`, and provider keys are never sent to the browser. Human results carry a separate label and stay off the AI leaderboard.
+The root page is a launch chooser between Guided Farm (`/game`), manual play (`/play`) and the AI cockpit (`/ai`). Run the Astro project through Bun (`bun run web:dev`, `bun run web:build`): under Node on Windows, Tailwind v4 registers an ESM loader hook that can intercept Astro's virtual build modules and fail with `Cannot find module .../astroDist/renderers.mjs`. The server binds `127.0.0.1:4310` by default. Binding a non-loopback interface requires `--token`, and provider keys are never sent to the browser. Human results carry a separate label and stay off the AI leaderboard.
 
 ## Development
 

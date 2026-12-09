@@ -161,3 +161,15 @@ Evidence classes: source-verified unless stated. Runtime: not re-probed.
 - Counts: 4 confirmed / 0 corrected / 0 invalidated / 1 new.
 - Evidence classes: all 5 source-verified; runtime not re-probed; 1 superseded
   (NEW-01 -> F57-01); 0 needs-runtime.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-CUSTOM-ONCE` - Custom-work settlement keyed on persisted completion evidence. Source: `tools/registry/finance.ts; engine/finance.ts`. Test: `tests/unit/tools/enh-finance-integrity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

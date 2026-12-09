@@ -61,3 +61,15 @@ Fixed setup: seed 42, current ruleset, opening scenario "standard diversified fa
 - NEW-02: **New** (Medium) - rent priced on caller acres/AUM beyond the bound field.
 - Stage-3/verification correction: `establish_paddock` **does** exist as a public tool (`tools/registry/housing.ts:1053`); the original "no public paddock-creation tool" claim was wrong.
 - Invalidated: none.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PADDOCK` - Paddock forage/value derived from engine state, not caller price. Source: `engine/housing.ts; tools/registry/housing.ts`. Test: `tests/unit/engine/enh-paddock-pricing.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

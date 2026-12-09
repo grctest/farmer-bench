@@ -186,3 +186,20 @@ Re-verified: `burnFactorsForSoil` is defined at `spatial-nutrients-spray-health.
 - **Invalidated (0).**
 - **New (1):** NEW-01.
 - Counts: confirmed/corrected/invalidated/new = 5/3/0/1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| N-01 | High | OPEN | `spatial/grid-tick.ts:753-758` credits `mineralizedN` into `kernels.ts:140-143`; no writer debits `organicMatterPct` (only the allocation fill at `layers.ts:113-118` exists), and no register fix covers it. |
+| N-02 | Medium | DUPLICATE | `prompt_results/agent-environmental-readiness-v2/wet-soil-nitrogen-loss-farmer#NEW-01` - `crop-zone-commit.ts:1234-1243` passes no `nitrogenEfficacy` to `applyFertilizerToZones`, while the scalar path applies retention at `crop-operations.ts:517-528`. |
+| N-03 | Low | BY-DESIGN | `crop-nutrients.ts:258-264` keeps the N wrapper over `yield.ts:102-109` by design (single-writer comment); it is numerically identical to `nutrientSufficiency` (`soil.ts:807`), so only maintenance drift remains. |
+| N-04 | Medium | OPEN | `get_nutrient_status` (`observability.ts:2590-2618`) still publishes no burn headroom; burn thresholds remain in `spatial-nutrients-spray-health.ts:254-301`; no register fix. |
+| N-05 | Low | OPEN | `lat.md/nutrient-herd-detail.md:17` still says `applyCropNutrientUptake` credits OM mineralization, but the scalar function (`crop-nutrients.ts:192-322`) has no mineralization term; the live term is spatial (`grid-tick.ts:753-758`). |
+| N-06 | Low | OPEN | `yieldPotential` (`yield.ts:16-25`) still carries no nutrient term; nutrients enter only via `dailyQualityProduct` (`phenology.ts:740`) and field status exposes no channel breakdown. |
+| N-07 | Low | OPEN | `get_nutrient_status` profile stays instantaneous from persisted uptake and current GDD (`observability.ts:2563-2577`) while settlement accumulates `qualityHistory` (`phenology.ts:717-735`); no accumulated channel is published. |
+| NEW-01 | Medium | DUPLICATE | `prompt_results/agent-extra-readiness/spatial/14-layer-inventory-farmer#NEW-01` - same write-once N/P/K rasters (`layers.ts:113-115,154-156`; uptake from `grid-tick.ts:738-765` discarded except quality). |
+
+Counts: 8 dispositioned - 0 fixed, 2 duplicate, 1 by-design, 0 deferred, 5 open, 0 needs-runtime.
+<!-- closure-pass:end -->

@@ -65,3 +65,15 @@ Enhanced in place: original IDs and text kept; corrections annotated.
 | NEW-01 | New (Medium) |
 
 Totals: confirmed 2, corrected 2, invalidated 0, new 1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 | High | OPEN | `events.ts:1183-1198` passes only `assetIds`; `infrastructure-assets.ts:1264-1274` then skips the field filter and applies full regional damage to every structure, while assets do use the swath (`:1304-1314`). |
+| M1 | Medium | BY-DESIGN lat.md/weather.md:13-15 | `CALIBRATED_EXTREMES` (`calibrated-weather.ts:315-399`) is published metadata; live-hazard enforcement is documented opt-in and `extremeEnabled` has only the heat-dome engine caller (`events.ts:655`) plus the outlook (`tools/registry/events.ts:130`). |
+| M2 | Low | DEFERRED NEW-01 | The targeted fire write (`events.ts:1055-1063`) has no storm stamp, but the general loop stamps it today through `STRUCTURE_DAMAGE_EVENT_IDS` (`infrastructure-assets.ts:113-119,1281-1287`); fix NEW-01 and add the stamp in the same change. |
+| L1 | Low | BY-DESIGN machinery.ts:535-547 | `applyStructureConditionWrite` already recomputes `resaleValueCents` from the full-condition basis; the stale claim is contradicted, no code change. |
+| NEW-01 | Medium | OPEN | `fire` is in `STRUCTURE_DAMAGE_EVENT_IDS` (`infrastructure-assets.ts:113-119`), so the targeted 25-point burn (`events.ts:992-1003,1055-1063`) is followed by the farm-wide severity x 40 loop (`:1183-1198`). |
+<!-- closure-pass:end -->

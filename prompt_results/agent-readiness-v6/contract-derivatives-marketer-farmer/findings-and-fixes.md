@@ -133,3 +133,15 @@ Counts: 3 confirmed, 0 corrected, 0 invalidated, 1 new. No proposed fix was
 wrong as written; NEW-01's fix (server-side ids or a uniqueness check) is
 independent of L1 (expiry clamp) and L2 (floor schema), and applying it does not
 regress option settlement.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-OPT-FLOOR` - Floor price not stored on plain options. Source: `tools/registry/advanced-systems.ts; engine/options.ts`. Test: `tests/unit/tools/enh-option-floor.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

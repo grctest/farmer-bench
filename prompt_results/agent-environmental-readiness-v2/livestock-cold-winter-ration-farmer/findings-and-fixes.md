@@ -83,3 +83,17 @@ Severity counts: **High 1 · Medium 3 · Low 2.** Enhanced counts: **High 0 · M
 | NEW-01 winterRation water outputs unconsumed | New (Low) | `grazing.ts:547-590`; `livestock-tick.ts:1337-1392` |
 
 Counts: confirmed 3, corrected 1, invalidated 2, superseded 0, needs-runtime 0, new 1. All source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 confined housing heated-water default | Low | BY-DESIGN lat.md/tests/unit-engine.md:1177 | Published test spec: "confined barns stay heated: no freeze, no ice labor; range freezes"; default at `grazing.ts:559`. |
+| M1 cold uplift only off-season | Medium | OPEN | `livestock-tick.ts:1328-1392` still gates the whole uplift block on `winterActive`; the thermal penalty applies regardless at `:236-252`. |
+| M2 never-bedded herd escapes shortfall | Medium | DUPLICATE prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer/findings-and-fixes.md#NEW-02 | Same `beddingAgeDays === null` skip at `livestock-husbandry.ts:816-823`. |
+| M3 bedding windows/year index | Medium | DUPLICATE prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer/findings-and-fixes.md#M1 | Same 2-day/day-only versus year-aware `beddingAgeDays` inconsistency (`observe-alerts.ts:1639-1641`; `observe-views.ts:2600-2610`; `livestock-husbandry.ts:786-804`). |
+| NEW-01 winterRation water outputs unconsumed | Low | OPEN | `grazing.ts:547-590`; no caller reads `frozenWaterFraction`/`iceBreakingHoursPerDay` (`livestock-tick.ts:1337-1392`). |
+
+L1 and L2 were already invalidated in the enhancement pass (clamped coverage sentinel; shelter applies to the whole cold leg) and are not re-dispositioned.
+<!-- closure-pass:end -->

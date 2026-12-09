@@ -72,3 +72,15 @@ Ranked. Evidence classes: source-verified unless stated. Runtime was not re-prob
 Counts after enhancement: Critical 1 · High 0 · Medium 2 · Low 0.
 
 Confirmed 2 · Corrected 0 · Invalidated 0 · New 1.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-APIARY-DEPOSIT` - Pollination deposit refunded once on cancel; re-accept refused. Source: `tools/livestock/registry-apiary-contracts.ts`. Test: `tests/unit/engine/enh-apiary-deposit.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

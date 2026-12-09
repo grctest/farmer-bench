@@ -98,3 +98,15 @@ Counts: 2 confirmed / 1 corrected / 0 invalidated / 6 new.
 - **Needs-runtime:** none - every disposition is source-settled.
 - **New:** NEW-01 (High), NEW-02 (Medium), NEW-03 (Medium), NEW-04 (Medium), NEW-05 (Low), NEW-06 (Low).
 - Shared fixes (NEW-01, NEW-02, NEW-03, NEW-04, NEW-05, NEW-06) also appear in the sibling orchard reports 19/20/21; apply once in the shared engine/registry code.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PERENNIAL-NAV` - Perennial block structure not sellable while live; lien/harvest guards. Source: `engine/perennial-blocks.ts; tools/registry/structures.ts`. Test: `tests/unit/engine/enh-perennial-block-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

@@ -87,3 +87,20 @@ Enhancement pass (re-verified against current `src/farmbench`): original finding
 | NEW-02 | New - zoned planting skips compaction uplift | Medium | source-verified (`crop-zones.ts:466-547`, `crop-completion.ts:1187-1238`) |
 
 Counts: confirmed 1, corrected 3, invalidated 1, new 2. Nothing needed runtime probing; no counterfactual profit run was performed (runtime not re-probed).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H-1 | High | OPEN | Still hardcoded: `plantZone` passes `soilClassMultiplier: 1` at `crop-zones.ts:501` and `:543`, and the zone plant commit (`crop-zone-commit.ts:645-860`) writes no class. No FIX-* in the register covers zoned planting. |
+| M-1 | Low | BY-DESIGN | Single deliberate application: the class enters stand potential at `crop-completion.ts:810,1039` (via `yield.ts:20`), and harvest passes `soilClass: undefined` on purpose (`crop-completion-harvest.ts:699-700`) to avoid a second 0.72x. The zoned residual is NEW-01. |
+| L-1 | Low | BY-DESIGN | Documented intent: the within-horizon window is the default (`lat.md/crops.md:19`); the three-season rule runs only on an explicit request (`soil-grading.ts:453-464`) and the reasons stay distinct (`:500-502`). |
+| L-2 | Low | BY-DESIGN | The gate is the rock trap's purpose: `rockIngestionOutcome` returns zero damage when `trapEngaged` (`harvest.ts:517-528`) and `rockPresent` derives from stone load (`crop-completion-harvest.ts:863`); an independent roll would remove trap protection. |
+| NEW-01 | High | OPEN | `settleZonedHarvest` (`crop-zone-commit.ts:294`) never applies `soilGradingQualityFactor`; its only caller is the whole-field path (`crop-completion-harvest.ts:699`). FIX-ZONED-SETTLE closed moisture/grade/combine/storage/straw/nutrients, not soil grading. |
+| NEW-02 | Medium | OPEN | The zone plant commit (`crop-zone-commit.ts:645-860`) updates only zones; no wet-ground `compactionUplift` or +0.15 saturation base is written, unlike `crop-completion.ts:1187-1238`. No register fix. |
+
+M-2 was invalidated in the enhancement pass (the observation fields are already published, `observe-views.ts:2063-2082`), so it carries no disposition.
+
+Counts: 6 dispositioned - 0 fixed, 0 duplicate, 3 by-design, 0 deferred, 3 open, 0 needs-runtime.
+<!-- closure-pass:end -->

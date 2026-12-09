@@ -345,3 +345,16 @@ Re-derived against the current tree with read/grep only (no runtime probe; see `
 | WW-04 | Low | Confirmed | all `winter_wheat.json` provenance rows are low confidence |
 
 Counts: 24 confirmed / 0 corrected / 0 invalidated / 0 new. Fix review: the highest-value fixes are shared-surface fixes (zoned harvest/plant settlement, `finalStandFraction`, `REPLANT_TRIGGERS`) and must not be implemented per-crop - they collide with the sunflower/canola/soybean reports and with the flower overlay branch (`_synthesis/02-cross-report-conflicts.md` §8). WW-H04's fix must choose one owner for the straw once-key rather than adding a second stamp writer.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-PP-GATE` - Prevented planting requires unplanted/unharvested acres, capped and re-checked. Source: `tools/registry/insurance.ts; engine/insurance-engine.ts`. Test: `tests/unit/engine/enh-prevented-planting.test.ts`.
+- `FIX-ZONED-SETTLE` - Zoned harvest settles moisture/grade/combine/storage/straw/nutrients like whole-field. Source: `engine/crop-zones.ts; engine/crop-zone-commit.ts; engine/crop-completion.ts`. Test: `tests/unit/engine/enh-zoned-harvest-settlement.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

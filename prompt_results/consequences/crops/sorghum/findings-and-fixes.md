@@ -68,3 +68,15 @@ No prior `prompt_results/` for sorghum were found in this workspace; nothing to 
 | S1 | Confirmed (Low); stage-map line corrected to `yield.ts:278` | Valid as written |
 | S2 | Confirmed (Low) | Valid as written |
 | NEW-01 | New (High) - one hot day satisfies the "multi-day" heat dome | - |
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

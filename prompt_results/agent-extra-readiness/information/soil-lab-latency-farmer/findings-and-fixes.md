@@ -99,3 +99,31 @@ Counts: Critical 0, High 0, Medium 2, Low 3 (original) -> High 1, Medium 2, Low 
 | NEW-03 | Low | New (unreachable filing-time settlement) |
 
 Counts: confirmed 4, corrected 1, invalidated 0, new 3. All source-verified; runtime not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-SOILTEST-ENVELOPE` - Malformed soil-test conditions and missing seed return envelopes, not throws. Source: `tools/registry/field-work.ts`. Test: `tests/unit/tools/enh-handler-envelopes.test.ts`.
+- `FIX-NITRATE` - Soil-test nitrate tops the pool up to the measured stock (no double count). Source: `engine/soil-test.ts`. Test: `tests/unit/engine/enh-nitrate-credit.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| SL-1 | Medium | BY-DESIGN `lat.md/precision-agronomy.md:25` | The work order warns but does not override the requested N rate; `lat.md/precision-agronomy.md:25` documents this and the agent's responsibility. Current code still only pushes `corn_underfed` (`src/farmbench/tools/registry-work-orders.ts:1494-1498`). |
+| SL-2 | Low | OPEN | `soilTestSamplingConditions` still reads only work-order/manure history, soil water and weather (`src/farmbench/tools/registry/field-work-advisory.ts:291-359`); `scout_field_visit` persists a scouting record (`src/farmbench/tools/registry/info-economy.ts:661-668`) that never reaches it. |
+| SL-3 | Low | BY-DESIGN `src/farmbench/tools/registry/field-work.ts:1036` | Supplied conditions are explicitly documented as ignored and echoed (`field-work.ts:1036`) and returned as `ignoredArgs: ['samplingConditions']` with `samplingConditionsSource: 'field_state'` (`:1352-1355`); also `lat.md/precision-agronomy.md:27`. (FIX-SOILTEST-ENVELOPE covers malformed conditions only.) |
+| SL-4 | Medium | OPEN | `nitrateCreditSettlement` is stamped (`src/farmbench/engine/soil-test.ts:564-569`) but no tool publishes it; `get_soil_report` still shows only the prospective `nitrateCredit` block (`src/farmbench/tools/registry/observe.ts:1038-1058`). |
+| SL-5 | Low | OPEN | `settleSoilTestNitrateCredits` still runs inside strip-trial settlement (`src/farmbench/engine/strip-trials.ts:332`, scheduled from `src/farmbench/engine/finance-system.ts:201`). |
+| NEW-01 | High | FIXED FIX-NITRATE | Settlement now tops the pool up to the measured stock (`appliedKgHa = min(credit, measured - current)` at `src/farmbench/engine/soil-test.ts:551-562`); regression covered by `tests/unit/engine/enh-nitrate-credit.test.ts` (no re-add, bounded pool, two tests settle once). |
+| NEW-02 | Low | OPEN | Work-order reader still passes `activeGrowingConditions: false` and decays unconditionally (`src/farmbench/tools/registry-work-orders.ts:1449-1464`), while the report/MRTN readers pass `field.cropStand !== undefined` (`src/farmbench/tools/registry/observe.ts:764-773`). |
+| NEW-03 | Low | OPEN | The filing-time branch still applies `creditedKgHa` to soil when `resultsAvailable` (`src/farmbench/tools/registry/field-work.ts:1264-1276, 1302-1309`) without writing `nitrateCreditSettlement`; unreachable today but the mutation can be deleted now. |
+<!-- closure-pass:end -->

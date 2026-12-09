@@ -49,3 +49,13 @@ None. The close tool, the ledger guard, the reopen surface and the report consum
 | FB12-L1 close marker in program applications | Low | Confirmed | Marker and its consumers unchanged. |
 
 Counts: confirmed 3, corrected 0, invalidated 0, new 0. Overall verdict unchanged (**Partially functional**).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB12-H1 `close_period` immediately unseals the ledger | High | BY-DESIGN | `lat.md/tool-catalog.md:31` documents "keeping the ledger postable thereafter via an application marker"; `tools/registry/finance-tax.ts:397-401` stores `closed:false` and `engine/ledger.ts:502-549` has no reopen path. |
+| FB12-M1 no persistent closed-period status surfaced to the agent | Medium | OPEN | `tools/registry/finance-tax.ts:438-445` (`get_balance_sheet`) still omits `closed`/`closedAtTick`/closed periods and `tools/registry/finance.ts:1090-1119` (`get_credit_status`) is credit-only. |
+| FB12-L1 closed-period idempotency keyed in the program-applications namespace | Low | BY-DESIGN | `lat.md/tool-catalog.md:31` specifies an application marker; `tools/registry/finance-tax.ts:383-385,403` implement it, and `engine/credit.ts:457-475` only reads `credit_rating:` entries, so the marker is not misparsed. |
+<!-- closure-pass:end -->

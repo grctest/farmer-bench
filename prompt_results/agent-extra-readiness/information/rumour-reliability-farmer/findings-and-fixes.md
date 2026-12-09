@@ -52,3 +52,14 @@ Ranked Critical / High / Medium / Low. Every finding cites a file/symbol pair wi
 | F4 | Low | Corrected: `rumourTruthRate` has one caller (`:236`); `:295` is `rumourReliability` | Needs improvement (corrected call sites) |
 
 Counts: confirmed 3, corrected 1, invalidated 0, new 0. Evidence classes: all source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F1 | Medium | OPEN | `engine/info-network.ts:647-658`; sole live call is advice fidelity at `tools/registry/info-advice.ts:565`; `attend_event` still promises risk reduction at `tools/registry/info-events.ts:32` |
+| F2 | Medium | OPEN | `engine/info-network.ts:149-154`, `:236`, `:240-242` - `evidenceStrength` is still the clamped draw, not calibrated evidence |
+| F3 | Low | BY-DESIGN | `src/farmbench/engine/info-network.ts:186-187` (rumour is "an observation, never a state change"); `lat.md/information-programs.md` §Advice and rumours ("rumour generation never mutates the farm") |
+| F4 | Low | OPEN | `engine/info-network.ts:148-154` still named/parameterized as a measured rate; single caller `:236` |
+<!-- closure-pass:end -->

@@ -84,3 +84,18 @@ annotated.
 | NEW-01 | New (Low) |
 
 Totals: confirmed 5, corrected 2, invalidated 0, new 1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-H1 | High | OPEN | `recordFootbath` (`livestock-husbandry.ts:158-165`) always writes `parasiteProgramme`; the standalone lameness branch runs only when it is undefined (`:551`) and the wet leg is not gated on `programmeActive` (`:905-919`). |
+| F-H2 | Medium | OPEN | `SHEAR_HEAT_RECOVERY_SHARE` (`livestock-husbandry.ts:1807`) still has no reader; the live authority is `SPECIES_HEAT_RECOVERY_SHARE.sheep` (`livestock-ration.ts:983-991`) through `heatFactorForHerd` (`:1040-1041`). |
+| F-M1 | Medium | OPEN | `lamenessScoreForHerd` (`livestock-husbandry.ts:2148-2170`) reads footbath age, wet, density and health only; `checkBarnHygiene` (`predation.ts:566-601`) writes bedding/pest/hygiene state that no lameness or fly path consumes. |
+| F-M2 | Medium | OPEN | `SHEAR_HEAT_RELIEF_MONTHS` only drives the `heatRelief` boolean (`animal-care.ts:836`); the live window is `SHEAR_RELIEF_DAYS` through `shearReliefActive` (`livestock-husbandry.ts:1823-1832`). |
+| F-M3 | Medium | OPEN | `dip_footbath` (`animal-care.ts:1882-1893`) stamps the bath without `footbathRotationId` or the +1 health the parasite path writes (`registry-livestock-parasites.ts:210-218`). |
+| F-L1 | Low | OPEN | `pestCount` is `floor(uniform(...) * 6)` (`predation.ts:590-596`), independent of prior pests, bedding or hygiene, yet it feeds predation pressure (`:831,890`). |
+| F-L2 | Low | DUPLICATE prompt_results/agent-environmental-readiness-v2/weather-fly-lameness-farmer#F-H1 | The 21-day description (`animal-care.ts:1858`) over-promises the same footbath-into-programme behaviour as F-H1; one root cause, one fix. |
+| NEW-01 | Low | OPEN | The unmanaged fly-season fallback calls `programmePenalties({ activeProgramme: true, ... })` (`livestock-husbandry.ts:425-449`), charging the FEC, wet-month and housing legs and their notices with no programme. |
+<!-- closure-pass:end -->

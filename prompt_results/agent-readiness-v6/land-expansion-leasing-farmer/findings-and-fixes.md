@@ -47,3 +47,15 @@ Re-derived against current source (no runtime probe; seed 42 / current ruleset /
 | NEW-01 | New (High; canonical HP-01) | source-verified `leases.ts:875-904`, `:1161-1166`, `invariants.ts:1158-1166`, `dispatcher.ts:1518-1534` |
 
 Counts: 2 confirmed, 0 corrected, 0 invalidated, 1 new. No finding was superseded; NEW-01 shares its root cause with HP-01 and must be fixed once, centrally.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-LAND-DEBT` - Financed land registers/retires a TermLoanState; sale nets payoff. Source: `tools/registry/leases.ts; engine/lender.ts; engine/scoring.ts; engine/state/invariants.ts`. Test: `tests/unit/engine/enh-land-finance.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

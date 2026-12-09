@@ -274,3 +274,16 @@ ruleset, "standard diversified farm", 365 days.
 
 Counts: **4 confirmed / 3 corrected / 0 invalidated / 1 new**. Runtime not
 re-probed; no dispatcher probe authorized.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-LAND-DEBT` - Financed land registers/retires a TermLoanState; sale nets payoff. Source: `tools/registry/leases.ts; engine/lender.ts; engine/scoring.ts; engine/state/invariants.ts`. Test: `tests/unit/engine/enh-land-finance.test.ts`.
+- `FIX-AUCTION-NAV` - Auction win marks NAV at amount paid; reserve reconciled. Source: `tools/registry/land-auctions.ts; catalog/data/land-auctions/auctions.json`. Test: `tests/unit/engine/enh-auction-nav.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

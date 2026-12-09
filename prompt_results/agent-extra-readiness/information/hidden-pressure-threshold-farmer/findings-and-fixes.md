@@ -56,3 +56,14 @@ Counts: Critical 0, High 1, Medium 1, Low 1.
 | NEW-01 | Low | New | `tools/registry/wildlife.ts:48`; `info-economy.ts:626-638,723-724` source-verified |
 
 Counts: confirmed 3, corrected 0, invalidated 0, superseded 0, needs-runtime 0, new 1. Fixes: HP-1 needs improvement (unregistered code, advisory path), HP-2 needs improvement (publication-only projection), HP-3 needs improvement (0.5 clamp). No fix collides with another report's fix in this batch. Runtime not re-probed; no sighting, install or harvest was executed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| HP-1 | High | OPEN | `src/farmbench/engine/wildlife.ts:672-676` still substitutes hidden `wildlifePressure` when no fresh observation exists, and `src/farmbench/tools/registry/wildlife.ts:184-188` does the same for status recommendations/payback (`:211-245`). Mirrored by WLD-VOLE-02, WLD-RABBIT-02, WLD-crow-M3, WLD-deer-M3 and WLD-goose-M3; no canonical issue registry exists yet (`_synthesis/05-execution-plan.md` W0.3). |
+| HP-2 | Medium | OPEN | `wildlifeFieldFactor` still derives from hidden `wildlifePressure` (`src/farmbench/engine/wildlife.ts:506-531`) and `get_wildlife_status` publishes it unconditionally (`src/farmbench/tools/registry/wildlife.ts:199`), so it is invertible within the 0.18 damage cap. No register fix covers wildlife. |
+| HP-3 | Low | OPEN | `scout_wildlife` still hardcodes `noiseMultiplier = 1` (`src/farmbench/tools/registry/wildlife.ts:46`) and only echoes `ignoredArgs` (`:103-105`), while `scout_field_visit` applies sensor/subscription multipliers (`src/farmbench/tools/registry/info-economy.ts:642-660`). Mirrored by WLD-crow-L1, WLD-deer-L1 and WLD-goose-L1. |
+| NEW-01 | Low | OPEN | `scout_wildlife` still posts `scoutingCostCents` without computing `scoutingOwnerHours` or calling `ownerHoursError`/`addOwnerHours` (`src/farmbench/tools/registry/wildlife.ts:48-95`), unlike `scout_field_visit` (`src/farmbench/tools/registry/info-economy.ts:626-638`). Mirrored by WLD-crow-L1, WLD-deer-L1 and WLD-goose-L1. |
+<!-- closure-pass:end -->

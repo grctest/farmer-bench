@@ -34,3 +34,15 @@ F15-01 and F15-03 were re-verified as resolved in current source and are not re-
 - F15-02: Confirmed (Medium) - still true at `diversification.ts:665-677`; fix improved.
 - F15-01 / F15-03: re-verified as resolved (not findings).
 - Counts: confirmed 1 · corrected 0 · invalidated 0 · new 0.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ENERGY-STRUCT` - Energy/digester structures cannot be sold from a live site; retire pays resale once. Source: `tools/registry/structures.ts; tools/registry/diversification.ts`. Test: `tests/unit/engine/enh-energy-structure-sale.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

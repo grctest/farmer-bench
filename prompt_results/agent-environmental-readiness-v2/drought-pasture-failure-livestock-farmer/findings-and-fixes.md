@@ -92,3 +92,19 @@ Counts: **High 2 · Medium 4 · Low 2** (original). After the enhancement pass: 
 | NEW-01 | - | New (pre-filing status requires a filing) | Medium |
 
 Counts: confirmed 8, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-H1 | High | OPEN | `events.ts:474-482` (event OR regime) still disagrees with `water-rights.ts:307-316` (event only). |
+| F-H2 | High | OPEN | `disaster-aid.ts:127-158` still requires a `drought` row in `state.events`; regime-only drought remains ineligible. |
+| F-M1 | Medium | OPEN | `tools/registry/foundation.ts:673-674` still computes `droughtForageFactor` from the regime only. |
+| F-M2 | Medium | OPEN | `livestock-tick.ts:401-416` still uses unmultiplied `daily_water_l_per_head`; `herdSufficiency` applies the 1.5x multiplier. |
+| F-M3 | Medium | OPEN | `foundation.ts:370,422` still pass unmultiplied `daily_water_l_per_head` into the reserve report. |
+| F-M4 | Medium | OPEN | `grazing.ts:129-130` comment says "zero supply" while `DROUGHT_FORAGE_FACTOR = 0.1`. |
+| F-L1 | Low | OPEN | `disaster-aid.ts:271-277` still drops events that ended while the 30-day notice window is open. |
+| F-L2 | Low | DUPLICATE `prompt_results/testing-readiness/backdated-event-ordering-probe#DA-4` | `eventCoversLossDay` is still keyed on `state.clock.yearIndex` (`disaster-aid.ts:127-158`); DA-4 owns the year-boundary filing fix. |
+| NEW-01 | Medium | DUPLICATE `prompt_results/entity-readiness/programs/feed-disaster-aid#FD-03` | Status rows still require an existing complete filing (`disaster-aid.ts:278-284`); FD-03 is the canonical pre-filing status finding. |
+<!-- closure-pass:end -->

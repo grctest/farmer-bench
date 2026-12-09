@@ -118,3 +118,16 @@ Enhanced counts (original -> enhanced): Medium 2 -> 3 (NEW-01 added), Low 3 -> 3
 - F40-5 - **Confirmed** (Low).
 - NEW-01 - **New** (Medium).
 - Invalidated/superseded: none. Needs-runtime: realised smoke-day P&L for seed 42 (runtime not re-probed).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F40-1 | Medium | OPEN | No `workWindowGate` in the apiary tool files (grep); `field-work.ts:184` gates field work only. No register fix. |
+| F40-2 | Medium | OPEN | `foundation.ts:810-817` still calls `forageIndex` without `smokeIndex`, while `observe-views.ts:2809` passes it. No register fix. |
+| F40-3 | Low | DEFERRED | Stale caveat at `prompts/environmental-prompts/40-smoke-and-bees-farmer.md:57`; `smokeTaintPct` is now published at `foundation.ts:865`. Prerequisite is the prompt/audit-notes update, outside this pass's editable scope. |
+| F40-4 | Low | OPEN | `bin-entry.ts:374` and `infrastructure-assets.ts:2251` still share `smoke_damaged`; honey lots carry no taint provenance. No register fix. |
+| F40-5 | Low | OPEN | `bees.ts:1041-1045` falls back to the `wildfire_smoke` event, but `observe-views.ts:1749-1756` reads the cached seam only. No register fix. |
+| NEW-01 | Medium | OPEN | `bees-winter-storage.ts:90-106` accrues taint and health debit per call; the apiary system runs on every phase tick (`tick.ts:87-108`, `clock.ts:4`). No register fix. |
+<!-- closure-pass:end -->

@@ -77,3 +77,18 @@ Severity-ranked. Counts: Critical 0, High 0, Medium 4, Low 3 (original) -> Criti
 - L-3 Confirmed (weather.ts:791,808 vs 1503-1509).
 - NEW-01 New Medium: grid precip factor ignores the stratiform/convective split.
 - Counts: confirmed 6, corrected 1, invalidated 0, new 1.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| M-1 | Medium | OPEN | `calibrated-weather.ts:250-290`: the 0.98 floors are still only compared against `convectiveRainCorrelation(0)` inside the assertion; `weather.ts:859-860` still draws an independent per-field temperature offset. No register fix. |
+| M-2 | Medium | BY-DESIGN | `validity/authority-map.ts:110-118` declares `standardCellWeatherFor` advisory-no-caller, exercised only by tests; live per-cell truth is `cellWeatherInputs`. Residual: duplicated precip math `weather-field.ts:396-399` vs `:251-254`. |
+| M-3 | Medium | OPEN | `tools/registry/quotes.ts:931-978` is still the only pairwise-correlation read; `buildObservation` publishes no spatialWeather slice. No register fix. |
+| M-4 | Medium | DEFERRED | Product decision on a risk-adjusted score term plus a footprint driver: `scoring.ts:1033-1044` is still one deterministic NAV, and `runner/lifecycle-drivers-environmental.ts:1094-1100` is a soil-water lens, not a diversified-vs-concentrated comparison. |
+| L-1 | Low | OPEN | `spatial/weather-field.ts:307-313` still returns `standard` before reading `delta`; `grid-tick.ts:701-706` passes no `standard`. No register fix. |
+| L-2 | Low | OPEN | `weather.ts:866-871` scales the convective share by intensity while `weather-field.ts:251-254` never reads it; overlaps NEW-01, whose fix threads `isWetDay`/`convectiveCellIntensity` and would subsume the intensity gap. |
+| L-3 | Low | OPEN | Two FNV bases remain (`weather.ts:791,808` vs `:1503-1509`); coherent identity is opt-in (`scenario.ts:494,720`, default false) and `microclimateCentroidGapM` (`:827-836`) has no caller. |
+| NEW-01 | Medium | OPEN | `weather-field.ts:249-254` still applies `(0.3 + 1.4 * correlation) * residual` unconditionally while `weather.ts:866-871` blends stratiform and convective shares; `grid-tick.ts:701-706` passes no wet-day/intensity signal. |
+<!-- closure-pass:end -->

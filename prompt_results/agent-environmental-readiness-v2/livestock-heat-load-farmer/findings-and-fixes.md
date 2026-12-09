@@ -94,3 +94,18 @@ Severity counts: **High 1 · Medium 3 · Low 2.** Enhanced counts: **High 0 · M
 | NEW-02 shelter factors ignored for intake | New (Medium) | `livestock-ration.ts:1035-1047,1173-1214` |
 
 Counts: confirmed 4, corrected 2, invalidated 0, superseded 0, needs-runtime 0, new 2. All source-verified; runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H1 thermalFactor divide/multiply | Medium | OPEN | `livestock-tick.ts:872-906` is still an exact cancellation; the two divergent heat models remain. |
+| M1 unmanaged layer double penalty | Medium | OPEN | Early return sets gain/yield to `heatFactor` (`livestock-husbandry.ts:274-279`) and the tick multiplies `baselineHeatFactor` again (`livestock-tick.ts:836-839,876-883`). |
+| M2 ventilation half-wired | Low | DUPLICATE prompt_results/agent-environmental-readiness-v2/livestock-heat-load-farmer/findings-and-fixes.md#NEW-01 | Retargeted fix is consolidation into the single mitigation authority (see NEW-01); airflow already enters `thermalFactor` and is applied at `livestock-tick.ts:261-289`. |
+| M3 two fertility models | Medium | OPEN | `heatFertilityFactor` is tMax-only (`livestock-ration.ts:890-902`), `tMaxC` optional (`:568-569`), while `thiConceptionPenalty` is humidity-aware (`livestock-breeding.ts:353-382`). |
+| L1 mitigation skipped at zero health | Low | OPEN | Early return at `livestock-ration.ts:1072`. |
+| L2 alert vs loss thresholds | Low | OPEN | `HEAT_STRESS_TEMP_C = 32` (`safety-system.ts:70`) versus `mortalityOnsetC = 35` (`livestock-ration.ts:848`). |
+| NEW-01 compounded shelter relief | Medium | OPEN | Shelter enters `mitigateThermalLoad` (`livestock-ration.ts:1080-1092`), then `1/thermalFactor` scaling (`livestock-tick.ts:261-289`) and `thermalLoadMultiplier` (`:888-905`). |
+| NEW-02 shelter factors ignored for intake | Medium | OPEN | `heatFactorForHerd` uses only `relief.applied` and the species share, never `relief.heatFactor` (`livestock-ration.ts:1035-1047`). |
+<!-- closure-pass:end -->

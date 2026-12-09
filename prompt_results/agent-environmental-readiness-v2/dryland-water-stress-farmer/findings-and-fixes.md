@@ -124,3 +124,18 @@ Tally: **Critical 0 · High 2 · Medium 3 · Low 2** (7 findings). After the enh
 | NEW-01 | - | New (Kc applied to ETm but not ETa/soil demand) | Medium |
 
 Counts: confirmed 7, corrected 0, invalidated 0, new 1. Runtime not re-probed.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| W-01 | High | OPEN | `agronomy.ts:165-180`, `:1952-1956`: irrigation events only flip the 0.85 ET counterfactual; no water is added to `SoilState.waterMm`. |
+| W-02 | High | OPEN | `weather.ts:1670-1676`: `cropId` is still accepted but unused; stage band only. |
+| W-03 | Medium | OPEN | `agronomy.ts:174-180` still composes `Math.min(legacyWaterQuality, kyFactor)` with the stage-independent `waterStress` channel. |
+| W-04 | Medium | OPEN | `agronomy.ts:235-240` still uses `etPotentialMm * 0.85` as the irrigated counterfactual. |
+| W-05 | Medium | OPEN | Rainfed isolation is still inferred from events (`agronomy.ts:1952-1956`); no run-config guard forbids irrigation. |
+| W-06 | Low | DUPLICATE `prompt_results/entity-readiness/crops/pumpkin#PK-03` | Same unmapped-crop Ky fallback (`yield.ts:222-246`); pumpkin PK-03 is the canonical instance. |
+| W-07 | Low | OPEN | `weather.ts:1661-1668` still has `mature: 0.5`; ET is still applied per tick (`agronomy.ts:1962-1963`). |
+| NEW-01 | Medium | OPEN | `agronomy.ts:1962-1963` includes `cropKc` in `ETm` while soil ET (`agronomy-field-weather.ts:321-323`; `spatial/grid-tick.ts:708`) uses bare `et0Mm`. |
+<!-- closure-pass:end -->

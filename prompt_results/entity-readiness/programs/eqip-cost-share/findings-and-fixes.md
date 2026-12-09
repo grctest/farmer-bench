@@ -171,3 +171,15 @@ No runtime probe. All findings source-verified.
 
 Counts: 6 confirmed, 1 corrected, 0 invalidated, 2 new. Runtime not re-probed: seed 42,
 current ruleset, opening scenario "standard diversified farm", horizon 365 days.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-EQIP-BIND` - EQIP requires field/practice/preapproval/evidence; cost basis real or flagged fallback. Source: `tools/registry/programs.ts`. Test: `tests/unit/tools/enh-eqip-binding.test.ts; tests/unit/tools/enh-eqip-cost-basis.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

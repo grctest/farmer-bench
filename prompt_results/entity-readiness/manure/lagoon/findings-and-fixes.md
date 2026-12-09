@@ -234,3 +234,15 @@ Final counts: 1 Critical, 1 High, 6 Medium, 3 Low - 7 confirmed, 3 corrected, 0 
 Cross-report note: LAG-01 is the same invariant fault as `PIT-01` and `MP-01`; LAG-03/LAG-04/LAG-05 are the same shared compost path as `CW-01`/`CW-02`/`CW-03` and `PIT-03`/`PIT-04`/`PIT-05`; NEW-01 is the same shared storage path as `pit` NEW-01.
 
 Fix assessment: LAG-01 is valid but incomplete - quote, persist and sweep should read one AU accessor (see `management-plan` NEW-01). LAG-02, LAG-04, LAG-06 (reuses the live `manureStorageSafe`), LAG-07, LAG-09 and LAG-10 (documentation-only) are valid as written. LAG-05 was improved above. LAG-08 should prefer `manage_manure action=repair` over extending the structure-only `repair_structure`.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-MMP-AU` - MMP filing records effective AU; handler RangeErrors become envelopes. Source: `tools/registry/compliance.ts; engine/manure-management.ts; engine/state/manure-invariants.ts`. Test: `tests/unit/engine/enh-mmp-capacity.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

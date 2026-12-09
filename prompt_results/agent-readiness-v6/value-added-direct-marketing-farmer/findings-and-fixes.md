@@ -34,3 +34,15 @@ Ranked: Critical, High, Medium, Low.
 | one-time cash-neutral write-down | - | Confirmed | `value-added-processing.ts:942-996` |
 
 Counts: confirmed 1 finding (plus the resolved-claim checks), corrected 0, invalidated 0, new 0. Runtime not re-probed; every disposition is source-verified.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-FUTURES-MARK` - Futures mark uses the entry quote (single price authority). Source: `engine/markets.ts; tools/registry/markets.ts; engine/market-system.ts`. Test: `tests/unit/engine/enh-futures-mark.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

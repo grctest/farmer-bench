@@ -61,3 +61,13 @@
 - Proposed fixes: `F-50-M1` and `F-50-L1` fixes are valid as written; `NEW-01` should be fixed in `servicePivot` itself so the `manage_water_ops` route cannot bypass it. No collision with another assigned report in this batch.
 - Runtime: not re-probed (no dispatcher probe authorized).
 - Counts: **2 confirmed, 0 corrected, 0 invalidated, 1 new**.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| F-50-M1 | Medium | OPEN | `src/farmbench/engine/water-operations.ts:600-634` still only writes `pivotUniformityPct`, and the route at `tools/registry/water-operations.ts:209-223` has no deadline awareness or warning; no register fix. |
+| F-50-L1 | Low | OPEN | `src/farmbench/engine/water-rights.ts:965-969` still accepts `winterisedYearIndex > yearIndex` as winterised; no register fix. |
+| NEW-01 | Medium | OPEN | `servicePivot` (`water-operations.ts:600-634`) still writes `pivotUniformityPct` without checking `hasIrrigationSystem` (`water-rights.ts:1114-1128`), which then makes `agronomy-field-weather.ts:253-261` treat the dryland field as irrigated; no register fix. |
+<!-- closure-pass:end -->

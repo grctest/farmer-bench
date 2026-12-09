@@ -78,3 +78,17 @@ Ranked findings for the open-air staged-grain exposure lens. Counts: **0 Critica
 - **Invalidated (0).**
 - **New (0):** no additional defect met the evidence standard in this pass.
 - Counts: confirmed/corrected/invalidated/new = 5/0/0/0.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| ENV72-H1 | High | OPEN | No cover/tarp or staging-control field or action exists in `src/farmbench` (grep for `stagingCover`, `tarp` or `cover_staged_grain` finds nothing); `drying.ts:333-344` still passes both fixed multipliers; no register fix. |
+| ENV72-H2 | High | OPEN | `drying.ts:334-346` still returns the open-air branch before the `wetHoldingLimitHours` branch, so a staged wet lot advances its clock (`storage-logistics.ts:806-832`) without wet-bin spoilage. |
+| ENV72-M1 | Medium | DUPLICATE | `prompt_results/testing-readiness/spoil-and-relabel-farmer#SPL-02` - same one-hour `wetBinSpoilageBu(quantity, 1, ...)` charge at `drying.ts:350-355` while the clock advances by phase hours (`market-system.ts:413-417`). |
+| ENV72-M2 | Medium | OPEN | `GrainNightShrinkInput` (`drying.ts:296-303`) still carries no weather and `market-system.ts:542-567` threads none, so a rain night equals a dry night; no register fix. |
+| ENV72-L1 | Low | OPEN | `grainStorageView` still builds lot rows only for `storageStructureId !== undefined` (`observe-views-slices.ts:159-170`); `StorageObservation` has no staged-lot or cover section. |
+
+Counts: 5 dispositioned - 0 fixed, 1 duplicate, 0 by-design, 0 deferred, 4 open, 0 needs-runtime.
+<!-- closure-pass:end -->

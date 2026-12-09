@@ -58,3 +58,15 @@ Counts: Critical 0, High 0, Medium 1, Low 4 (after the enhancement pass; origina
 | SCH-04 | Confirmed at `input-schema-fallbacks.ts:1413-1431`. |
 | NEW-01 | New: `dry_run` admission versus advertisement mismatch (Low). |
 | Counts | confirmed 2, corrected 2, invalidated 0, new 1. |
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-HEAT-SPLIT` - Dome arming (5 hot days) decoupled from per-crop flowering heat-kill. Source: `engine/events.ts; engine/agronomy.ts; engine/calibrated-weather.ts`. Test: `tests/unit/engine/enh-heat-thresholds.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

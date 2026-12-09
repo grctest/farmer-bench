@@ -50,3 +50,13 @@ None. The guard's call sites, the fingerprint mechanism and the persistence boun
 | FB09-L1 design-doc line reference | Low | Corrected (line) | "At dispatch" is line 43, not 41. |
 
 Counts: confirmed 1, corrected 2, invalidated 0, new 0. Overall verdict unchanged (**Partially functional**, driven by the fingerprint false positives/contamination and the unguarded commit boundary).
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| FB09-H1 catalog-reference guard missing at the persistence commit boundary | Medium | OPEN | `persistence/snapshot-storage.ts:62-107` and `persistence/run-store.ts:491-520,1179-1211` still do not call `assertNoCatalogReferences`; live calls remain facade-only (`engine/facade.ts:219,269,279,307,349`) plus `runner/dispatcher.ts:395`. No register fix. |
+| FB09-M1 fingerprint detection defeats detach and leaks catalog rows across runs | Medium | OPEN | `engine/state/catalog-reference.ts:36` keeps the module-global set, `:50-54` still fingerprint-matches, `:62-65` only adds, `:101-157` clones without marking. No register fix. |
+| FB09-L1 design doc says the guard runs "at dispatch" | Low | OPEN | `lat.md/state-seams.md:43` still says "at dispatch" while the sole dispatcher call is `runner/dispatcher.ts:395` at `createSession`. |
+<!-- closure-pass:end -->

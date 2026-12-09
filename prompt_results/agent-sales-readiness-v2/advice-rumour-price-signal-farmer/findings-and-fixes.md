@@ -95,3 +95,15 @@ Enhancement pass: 5 confirmed, 0 corrected, 1 invalidated, 0 new. Original count
 | AR-6 | Confirmed (Low) | Schema properties still `{}` (`info-advice.ts:246-270`) |
 
 All dispositions are source-verified; no runtime probe was run (not authorized). Fix collision note: none of these fixes touches `adviceSalePriceMultiplier`, so no other report's fix is regressed; AR-3's proposed change would alter the advice saturation behaviour and should not be applied.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-INFOVALUE` - get_value_of_information returns a code instead of throwing after a parcel sale. Source: `tools/registry/info-value.ts`. Test: `tests/unit/tools/enh-info-value.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

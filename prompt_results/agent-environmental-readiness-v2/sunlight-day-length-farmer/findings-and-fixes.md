@@ -165,3 +165,21 @@ Tally: **Critical 1 · High 1 · Medium 5 · Low 2** (9 findings; 1 new in the e
 Counts: 7 confirmed / 0 corrected / 0 invalidated / 1 new (S-01 retained as needs-runtime).
 No runtime was re-probed (seed 42, current ruleset, "standard diversified farm", 365 days);
 S-01's maturity outcome remains unproven.
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| S-01 | Critical | NEEDS-RUNTIME | The seed-1 maturity outcome at day 365 needs a 365-day run; the hold mechanism is still `stageForStandGdd` (`src/farmbench/engine/phenology.ts:588-613`) and the solar leg is live (`agronomy.ts:1178`, `:1334`). The proposed planting advisory against `remainingSeasonGddForDay` (`varieties.ts:247`) is still absent at initial planting. |
+| S-02 | High | OPEN | Photoperiod/vernalization are still passed only for the long-day class (`src/farmbench/engine/agronomy.ts:1158-1191`); `CropPhotoperiodResponseClass` is still only long-day or day-neutral (`:282`). No register fix. |
+| S-03 | Medium | OPEN | `DAYLIGHT_LATITUDE_DEG = 42` (`agronomy.ts:274`) vs `AMES_ANCHOR.latitudeDeg = 42.03` (`calibrated-weather.ts:20`). No register fix. |
+| S-04 | Medium | OPEN | `WINTER_WHEAT_CHILLING_HOURS = 600` (`agronomy.ts:271`) and `VERNALIZATION_REQUIRED_CHILLING_HOURS = 600` (`phenology.ts:134`) still duplicate; the elapsed-day proxy is still the fallback (`agronomy.ts:1180-1181`). Overlaps warm-winter F-60-02/F-60-03 but bundles both legs. |
+| S-05 | Medium | OPEN | `stageForStandGdd` still returns the GDD-ladder candidate directly once the vernalization hold lifts (`phenology.ts:588-613`), so one tick can skip stages. No register fix. |
+| S-06 | Medium | OPEN | `gddForDay` still applies `max(0, 1 + growingSeasonShiftDays/100)` (`phenology.ts:461`) and the shift is not published to the agent. No register fix. |
+| S-07 | Low | BY-DESIGN `src/farmbench/engine/phenology.ts:107-122` | One canonical stage-fraction table is explicit design ("canonical and must not be re-tuned here"), consumed by `stageForGdd` (`:465-479`). Per-crop fractions would be a design change, not a defect. |
+| S-08 | Low | OPEN | The ceiling is still clamped to 1 unless `allowCeiling` (`phenology.ts:1084-1091`), and `allowCeiling` is still tied to a solar input (`agronomy.ts:1190`); the flowering forecast still uses `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:14`). No register fix. |
+| NEW-01 | Medium | OPEN | Zoned `createCropStand` still omits `upperTempC` (`crop-zones.ts:524-550`) and `advanceZoneTick` passes `stand.upperTempC` (undefined becomes `Infinity`) to `gddForDay` (`:672`); the whole-field path passes `crop.gdd.upper_c` (`crop-completion.ts:1107-1108`). No register fix. |
+
+Counts: 9 dispositioned - 0 fixed, 0 duplicate, 1 by-design, 0 deferred, 7 open, 1 needs-runtime.
+<!-- closure-pass:end -->

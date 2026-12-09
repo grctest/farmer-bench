@@ -82,3 +82,15 @@ No runtime probe was run. Enhancement pass: every finding re-derived from curren
 | NEW-05 | - | New | Low |
 
 Counts: confirmed 0 / corrected 1 / invalidated 0 / new 5. No finding was invalidated; no runtime probe was authorised, so no claim here is runtime-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-NIGHT-DRY` - Night drying settles shrink/value/grade/heat like dry_batch. Source: `engine/automation-effects.ts`. Test: `tests/unit/engine/enh-dryer-night.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

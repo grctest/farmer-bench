@@ -76,3 +76,15 @@ not re-probed.
 - DAD-F05: Confirmed (Low; stale purchase-only note).
 - NEW: none - no defect beyond the shared sale/mortgage root cause was established in this entity's area.
 - Counts: 4 confirmed / 1 corrected / 0 invalidated / 0 new. Runtime not re-probed.
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-LAND-DEBT` - Financed land registers/retires a TermLoanState; sale nets payoff. Source: `tools/registry/leases.ts; engine/lender.ts; engine/scoring.ts; engine/state/invariants.ts`. Test: `tests/unit/engine/enh-land-finance.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->

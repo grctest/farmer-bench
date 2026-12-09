@@ -66,3 +66,15 @@ Severity-ranked. Original counts: Critical 0, High 2, Medium 2, Low 2. Enhanced 
 - Corrected: H-1 (severity High -> Medium; wrong-field and impact claims corrected) (1)
 - Invalidated: H-2, L-1 (2)
 - New: NEW-01 (Low) (1)
+
+<!-- closure-pass:start -->
+## Closure pass
+
+| Finding | Severity | Disposition | Evidence / canonical |
+| --- | --- | --- | --- |
+| H-1 | Medium | DUPLICATE `prompt_results/agent-environmental-readiness-v2/compound-disaster-campaign-farmer#F20-6` | Same dead replant alias: `replantFieldWorkOrderAlias` remains the only caller of `applyReplantFieldCompletion` (`water-operations.ts:752,769,780`); first-failed targeting is also noted in `hail-swath-farmer/05-response.md`. |
+| M-1 | Medium | OPEN | `soilTrafficabilityReason` (`soil.ts:464-474`) still reads only temperature and water/WFPS, never `pondDepthMm`; no register fix covers it. |
+| M-2 | Medium | OPEN | `EVENT_MAGNITUDES.flood` (`events-breadth.ts:15`) is still not read by pond depth (`agronomy-field-weather.ts:376-391`) or `INCIDENT_PLAYBOOKS.flood.lossPerDayCents` (`emergency-response.ts:47-50`); no register fix. |
+| L-2 | Low | OPEN | `get_field_status` publishes `trafficabilityReason` (`observability.ts:2470`) but not `tileReopensField` or `drainageTrafficabilityGain`; no register fix. |
+| NEW-01 | Low | OPEN | `deadlineTick` is persisted (`events.ts:1129`) and echoed (`emergency-response.ts:521`) while escalation uses `profile.deadlineDays` (`:585-601`); no register fix. |
+<!-- closure-pass:end -->

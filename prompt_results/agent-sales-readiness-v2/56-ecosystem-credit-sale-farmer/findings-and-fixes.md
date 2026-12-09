@@ -89,3 +89,15 @@ Fix assessment: F56-1's fix is valid (one persisted-quote authority for every pa
 | NEW-01 | New | Medium; cancel-tool yearsHeld disagrees with the pending-clawback projection at the anniversary boundary |
 
 Counts: confirmed 4 / corrected 1 / invalidated 0 / new 1. No finding was invalidated; none was runtime-probed (runtime not re-probed).
+
+<!-- implementation-progress:start -->
+## Implementation progress (updated)
+
+Related fixes have been implemented in source since this report was written:
+
+- `FIX-ECO-CLAWBACK` - Eco clawback caps at cash, accrues payable, day-adjusted years-held. Source: `engine/ecosystem-markets.ts; tools/registry/programs.ts; engine/land-enterprises.ts`. Test: `tests/unit/engine/enh-eco-clawback.test.ts`.
+
+Re-verify scope before re-reporting. If the specific finding is closed, mark it closed;
+if a residual gap remains, narrow the finding to that gap. Full register:
+`prompt_results/_synthesis/06-implementation-register.md`.
+<!-- implementation-progress:end -->
