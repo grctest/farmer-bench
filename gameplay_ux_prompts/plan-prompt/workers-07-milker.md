@@ -87,6 +87,40 @@ You run a dairy parlor that hums on schedule. You put a skilled milker on the he
 - Reduced motion stops the tank gauge animation; schedule changes are announced in a live region.
 - Milking blocks are large targets and reflow to a vertical list on narrow screens.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows milk needs a worker, a clean tank and healthy animals.
+- **Likely misconception:** any hand can milk and any milk can be sold. The parlor needs the milker specialty, and a treated cow's milk is held until withdrawal ends.
+- **First success:** assign a milker, run one milking, and see the tank gauge and volume update.
+- **Teaching order:** the specialty chip, the milking schedule, the tank gauge, then withdrawal and mastitis.
+- **Safe practice:** the first cow needs one milking a day, and a missed milking is recoverable if the window allows.
+
+## Usability risks
+
+- **Selling milk during withdrawal** - prevention: the milk hold banner shows the days left and the sell date, and the sale is blocked; recovery: `View animals` and wait for the release date.
+- **Ignoring a warm tank** - prevention: the gauge warns before the milk spoils; recovery: `Chill` keeps the load.
+- **Assuming the milker is a separate wage band** - prevention: the specialty chip and the worker's normal payroll row; recovery: the parlor card links to the worker.
+- **Missing a milking silently** - prevention: the schedule strip shows a labelled gap; recovery: milk now if the window allows.
+
+## Emotional experience and pacing
+
+- **Before:** the calm routine of the parlor.
+- **During:** rhythm and small urgencies at each milking block.
+- **After:** satisfaction at a good milk check; care when an animal is treated.
+- **Peak and ending:** the milk check with itemized deductions is the ending. Remove the feeling that a residue mistake is unfair.
+
+## Juice and feedback moments
+
+- **Milking done** (level 2): the milking block checks off and the volume ticks into the tank; reduced motion: instant values; sound: none.
+- **Tank chill** (level 1): the temperature number drops into the safe band with a word label; reduced motion: same; sound: none.
+- **Withdrawal hold** (level 1): the hold banner states the days left and the sell date; reduced motion: same; sound: none.
+
+## Open questions
+
+- Are two or three milking blocks a day a rhythm or a chore to a student?
+- Does the somatic cell count number mean anything without a band word?
+- Should the tank gauge show time-to-cold or only the temperature?
+
 ## Acceptance criteria
 
 - [ ] A student can assign a milker and run a milking without reading JSON.

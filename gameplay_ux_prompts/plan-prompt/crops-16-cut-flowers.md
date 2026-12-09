@@ -82,6 +82,40 @@ You are the florist-farmer: four flushes of bloom, armfuls of bouquets, and a co
 - Cooler temperature is announced on focus and in the nightly summary.
 - Full keyboard path through cut, grade, cool and sell; reduced motion stops bloom animations but keeps values.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested a specialty crop, can read a bloom stage, and knows a lot can carry a grade.
+- **Likely misconception:** flowers keep on the field once cut. The mandatory "Cool now" step with its countdown must show freshness falling immediately after a cut.
+- **First success:** complete one guided cut, grade the bunches a/b/c, move them into the cooler and sell a premium bunch.
+- **Teaching order:** the four-flush cycle, cutting at bloom, grading, the cold chain, cooler capacity, florist orders, stand termination after cut 4.
+- **Safe practice:** the first cut is guided end to end, and the cut review shows the predicted grade mix and cooler-space check before committing.
+
+## Usability risks
+
+- **Cutting with a full cooler** - prevention: the cut dialog checks cooler space and blocks with "Free space or cull first"; recovery: it offers sell, discard culls or hold.
+- **Delaying the cool step** - prevention: the "Cool now" countdown is mandatory; recovery: the freshness penalty is shown immediately and attributed to the delay.
+- **Cutting too early or too late** - prevention: the bloom meter names the stage and stem outlook; recovery: the grade inspector explains short stems or faded, seeding blooms.
+- **Trusting a warm cooler** - prevention: warm shelves carry a clear warning; recovery: the nightly report attributes grade loss to the cooler and offers a salvage sale.
+
+## Emotional experience and pacing
+
+- **Before:** florist excitement - armfuls of colour ahead.
+- **During:** a brisk, rhythmic cut-grade-cool rush against the decay clock.
+- **After:** delight at a premium bunch sale, or a clear reason a lot went cull.
+- **Peak and ending:** the first bouquet graded A is the peak; the season recap of best cut and cooler losses is the ending. Remove the panic of a silent cooler failure.
+
+## Juice and feedback moments
+
+- **Bunch lot graded** (level 2): the grade badge settles with its letter, word and shape; reduced motion: text badge only; sound: none.
+- **Bunches enter the cooler** (level 2): the freshness bar resets and the shelf fills; reduced motion: the bar value updates; sound: opt-in cooler hum.
+- **Nightly cooler report** (level 1): warm shelves drain a freshness notch with the loss attributed; reduced motion: static values; sound: none.
+
+## Open questions
+
+- Is four flushes per season the right rhythm, or does it exhaust the player before cut 4?
+- How much cooler management is fun before it becomes babysitting?
+- Do grades a/b/c/cull teach market judgement, or only a price ladder?
+
 ## Acceptance criteria
 
 - [ ] A student can cut, grade, cool and sell bunches without reading JSON or a tool name.

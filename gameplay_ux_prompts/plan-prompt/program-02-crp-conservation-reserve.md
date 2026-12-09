@@ -105,6 +105,40 @@ You walk a strip of marginal ground along the creek and decide to take it out of
 - Screen-reader labels for the parcel map (list alternative) and the timeline.
 - Reduced motion.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a parcel can be set aside from crops and that a contract can run for several years.
+- **Likely misconception:** CRP is the same as ARC/PLC with the same income limits. The rules comparison must say CRP has its own rules and no AGI or payment-limit meters.
+- **First success:** enrol one eligible parcel and see the annual payment and contract years remaining on the CRP card.
+- **Teaching order:** eligible parcel, payment rate, multi-year commitment, planting prohibition, deadlines, then the payment.
+- **Safe practice:** the commitment confirmation is a deliberate second step, and the parcel map shows the land before it locks.
+
+## Usability risks
+
+- **Planting on CRP land** - prevention: the parcel is marked locked and excluded from the planting form's picker; recovery: the violation card says stop use, contact the office and expect the payment to be withheld - never a silent fine.
+- **Not realising the commitment length** - prevention: the commitment card appears before enrol; recovery: the contract file shows years remaining and obligations; there is no auto-exit.
+- **Missing the day-137 acreage report** - prevention: timeline countdown plus Inbox letter; recovery: file late if allowed, with the penalty risk stated.
+- **Looking for an AGI meter that does not exist** - prevention: the rules note sits beside the eligibility panel; recovery: the panel never shows ARC/PLC limits.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship pride with a mild worry about the lock.
+- **During:** deliberate, contract-like, a little solemn.
+- **After:** satisfaction from conservation income; honesty when a violation is flagged.
+- **Peak and ending:** the annual payment posting is the peak; the yearly compliance review is the ending. Remove the fear of an invisible violation.
+
+## Juice and feedback moments
+
+- **Parcel enrolled** (level 2): the parcel outline fills with the conservation glyph and the contract card stamps; reduced motion: static glyph; sound: soft pencil scratch, opt-in.
+- **Payment posted** (level 2): the statement line appears with the amount and posting day; reduced motion: final values; sound: mail chime, opt-in.
+- **Violation flagged** (level 1): an amber banner names the rule and the next step, never alarm red; reduced motion: same text and icon; sound: none.
+
+## Open questions
+
+- How legible is a multi-year commitment in a game that runs season by season - should the timeline show seasons instead of years?
+- Does the planting prohibition need an in-world fence visual, or is a locked parcel enough?
+- What makes a student choose CRP over cropping marginal ground?
+
 ## Acceptance criteria
 
 - [ ] A student can find an eligible parcel, enrol, report and receive a payment without JSON.

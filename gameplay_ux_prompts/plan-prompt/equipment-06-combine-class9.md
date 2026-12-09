@@ -82,6 +82,41 @@ This is the harvest flagship: a big, fast, expensive combine that eats acres and
 - Warnings are icon + text; reduced motion keeps the tank bar readable.
 - Tabular numbers and AA contrast.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has run a harvest with the class-7 combine, or understands header match, settings windows, tank and unload.
+- **Likely misconception:** a bigger combine removes the harvest bottleneck. The 420 bu tank and 45 L/h burn usually move the bottleneck to trucks, bins and the dryer, and the 35-day lead means "order now" can still miss the window.
+- **First success:** order in time, watch the on-order countdown, then finish a field in fewer unload passes than the class-7.
+- **Teaching order:** order timing against the harvest window, capacity gain, header set, settings, then the unload and storage chain.
+- **Safe practice:** the order planner preview can be cancelled, and a rejected harvest rolls back without grain or cash moving.
+
+## Usability risks
+
+- **Ordering after the harvest window has started** - prevention: the order planner shows delivery date against the harvest window; recovery: the on-order card offers the contractor fallback or the next window.
+- **Buying capacity without grain logistics** - prevention: the unload card shows storage capacity and the wet-holding warning before the pass; recovery: a storage move or sale can be queued.
+- **Reading the capacity compare as a guaranteed acres/day** - prevention: the class 7 vs class 9 projection is labeled with its assumptions; recovery: the post-season journal shows actual acres/day.
+- **Treating the shop price as the only number** - prevention: buy, used and lease are separate labeled figures; recovery: the finance preview shows the lease obligation before confirming.
+
+## Emotional experience and pacing
+
+- **Before:** ambition and excitement at the flagship machine.
+- **During:** a sense of power and efficiency, with pressure when the grain chain backs up.
+- **After:** satisfaction if the harvest finishes on time; frustration if the chain, not the combine, was the limit.
+- **Peak and ending:** the wide tank eating acres is the peak; the harvest-window verdict is the ending. Remove buyer's remorse that no screen explains.
+
+## Juice and feedback moments
+
+- **Order confirmed** (level 2): the on-order card slides in with a countdown; reduced motion: static countdown; sound: confirm click, opt-in.
+- **First class-9 pass** (level 3): the tank bar sweeps wider than the class-7 and the acres counter runs; reduced motion: final values; sound: engine swell, opt-in.
+- **Wet-holding warning** (level 1): an amber chain icon runs from tank to dryer; reduced motion: static icon; sound: none.
+- **Unload card updates** (level 1): the tank bar and receiving capacity move together; reduced motion: numbers only; sound: none.
+
+## Open questions
+
+- Does the class-9 speed actually shift the bottleneck to grain handling, and does the UI say so early enough to matter?
+- Is the 35-day lead visible enough on the shop card, or does it need a calendar with the harvest window drawn on it?
+- Should the capacity compare include lease cash flow, not just tank, burn and price?
+
 ## Acceptance criteria
 
 - [ ] The 35-day lead is visible before ordering and tracked afterward.

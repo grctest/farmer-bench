@@ -87,6 +87,41 @@ Harvest is the payoff, and the combine is the star. This used class-7 machine is
 - Warnings pair icon and text; charts have data tables.
 - Reduced motion keeps the tank bar updated without animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field as harvest-ready and knows a combine needs a header matched to the crop and somewhere for the grain to go.
+- **Likely misconception:** any header fits any crop and faster is always better. The crop-scope mismatch costs 18% and every kph above 8 costs 1.5 points of loss, so the header selector and speed band must carry the numbers.
+- **First success:** fit the right header, harvest a small field with settings inside their windows, and unload before the 350 bu tank fills.
+- **Teaching order:** header match, tank and unload, settings windows, calibration, the loss report, storage and sale.
+- **Safe practice:** the guided "Harvest day" sequence on a small field lets the student change settings before running the pass, and a rejected harvest rolls back without minting grain.
+
+## Usability risks
+
+- **Ignoring the header mismatch warning** - prevention: a red "does not cover corn" notice with the 18% loss consequence; recovery: a one-click header suggestion.
+- **Running settings outside their windows** - prevention: the green in-window band plus a live rotor-loss estimate that names "1 point per out-of-window setting, 1.5 per kph over 8"; recovery: the loss report attributes the loss and links back to the setting.
+- **Reading the loss percentage as a settled yield** - prevention: projections are marked estimate and the graded ticket is visually separate; recovery: the journal places estimate beside actual.
+- **Overflowing the grain tank mid-pass** - prevention: the fill bar plus an unload reminder at 90%; recovery: harvest pauses with an Unload action.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation with a little worry about an old, high-hours machine.
+- **During:** absorbed focus and a rhythm as the tank fills, with a spike of tension at the unload reminder.
+- **After:** pride in graded bushels; honest disappointment, not shame, when cracked grain docks the lot.
+- **Peak and ending:** the tank filling and the unload is the peak; the loss report and storage destination is the ending. Remove the fear that a breakdown will appear without warning.
+
+## Juice and feedback moments
+
+- **Grain tank fills** (level 2): the grain level rises and the unload prompt slides in at 90%; reduced motion: numeric fill updates; sound: grain pour, opt-in.
+- **Unload** (level 2): bushels count down to the truck as the truck fills; reduced motion: final values; sound: auger, opt-in.
+- **Setting leaves its window** (level 1): an amber band tick appears and the loss number bumps; reduced motion: static tick; sound: none.
+- **Loss report** (level 1): rotor, header and cracked-grain rows settle in separately; reduced motion: same; sound: none.
+
+## Open questions
+
+- Which loss cause - rotor, header, cracked grain - is most common for a new student, and is it the one the report explains best?
+- Does the 350 bu tank force an unload decision at a useful rhythm, or does it interrupt the pass too often?
+- Is the used-machine condition penalty legible enough without a number on every field operation?
+
 ## Acceptance criteria
 
 - [ ] A student can configure a header and harvest a field without reading JSON.

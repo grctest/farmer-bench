@@ -82,6 +82,40 @@ Your neighbour grows pumpkins a short drive east, and they are sensitive to ever
 - Reduced motion stops pulsing map elements.
 - Complaint dialogs explain the complaint kind in plain language.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows wind carries spray and that a neighbour can be affected.
+- **Likely misconception:** a notification replaces the buffer. Notice is courtesy; the buffer and the wind direction still decide whether the spray is safe.
+- **First success:** plan a spray with the orchard downwind, see the buffer row satisfied, notify, and spray without a complaint.
+- **Teaching order:** the orchard card and map ring, the spray warning strip, the buffer check, then notification and complaint repair.
+- **Safe practice:** the first nearby spray is in a light wind away from the orchard, and the warning strip is visible before confirm.
+
+## Usability risks
+
+- **Spraying with a short buffer** - prevention: the strip shows "Buffer short by 12 m" in red; recovery: `Adjust` the buffer or `Wait` for the wind.
+- **Forgetting to notify** - prevention: "No notification sent yet" appears in the preview; recovery: `Notify` from the strip.
+- **Treating a complaint as log-only** - prevention: the complaint appears on the orchard card with the standing delta; recovery: `Respond`, `Donate` or `Adjust next spray`.
+- **Confusing the orchard with the generic neighbour** - prevention: the card names Orchard Ridge, its crop and its sensitivity badge; recovery: the detail view repeats distance and bearing.
+
+## Emotional experience and pacing
+
+- **Before:** awareness of the neighbour over the fence.
+- **During:** the tension of a wind direction you cannot control.
+- **After:** relief at a clean spray; regret at a complaint.
+- **Peak and ending:** the wind shifting away at the right moment is the peak; the standing history is the ending. Remove the feeling that the orchard is an obstacle rather than a neighbour.
+
+## Juice and feedback moments
+
+- **Buffer satisfied** (level 1): the warning strip turns green with the distance text; reduced motion: same; sound: none.
+- **Notification sent** (level 1): the history entry posts and the strip clears the notice warning; reduced motion: same; sound: none.
+- **Drift complaint** (level 2): the orchard card shows the standing drop with a reason and repair buttons; reduced motion: static card; sound: none.
+
+## Open questions
+
+- Is a 30 m buffer legible on the map without a scale?
+- Does notification feel meaningful if the buffer is already met?
+- Should the orchard's standing affect trade prices as much as the family farm's?
+
 ## Acceptance criteria
 
 - [ ] A student can see that Orchard Ridge is a sensitive crop and where it is.

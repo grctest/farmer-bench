@@ -80,6 +80,41 @@ Become the grower whose A-grade flowers are known by name: understand exactly wh
 - The price ladder is readable as a table and announced row by row.
 - Reduced motion disables the ladder fill animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a bunch lot has a grade and that a buyer's price differs from the base market price.
+- **Likely misconception:** the grade can be improved at the sale screen. It is earned at harvest, so the sale form must show the grade as read-only with its source.
+- **First success:** inspect an A-grade lot, compare two buyers' standing-adjusted quotes and sell at the better one.
+- **Teaching order:** read the ladder, inspect the dimensions, compare buyers, sell, then watch standing move.
+- **Safe practice:** the first sale is one lot against two buyers, with no suspension and no standing loss possible.
+
+## Usability risks
+
+- **Trying to relabel a lot at sale** - prevention: the grade field is read-only with a tooltip "comes from the lot"; recovery: the inspector shows the agronomy hints that would raise the next lot.
+- **Selling to a suspended buyer** - prevention: the buyer card shows the suspended band and the sale button is blocked; recovery: the block offers "View standing" and an alternative buyer.
+- **Misreading the haircut ladder** - prevention: each rung shows its haircut as a number and a reason; recovery: the price ladder updates live when the buyer changes.
+- **Losing standing without a cause** - prevention: the standing widget lists the last five outcomes; recovery: each delta links to the delivery that caused it.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about why a bunch graded as it did.
+- **During:** analytical engagement with the dimension bars and the buyer comparison.
+- **After:** pride when an A-grade earns a premium; motivation, not shame, at a C.
+- **Peak and ending:** the combined grade-and-standing breakdown settling is the peak; the journal line with the multiplier is the ending. Remove the feeling that the grade was a black box.
+
+## Juice and feedback moments
+
+- **Grade inspector open** (level 1): the ladder highlights the current rung with its haircut and reasons; reduced motion: same; sound: none.
+- **Buyer comparison** (level 1): the price ladder table updates per buyer as the selection changes; reduced motion: same; sound: none.
+- **Sale settled** (level 2): the net price counts up as grade and standing multipliers apply; reduced motion: final net with both multipliers shown; sound: coin drop, opt-in.
+- **Standing band change** (level 2): the band name and sparkline step up or down with the outcome; reduced motion: instant band; sound: none.
+
+## Open questions
+
+- Is a letter grade (A/B/C/cull) enough, or do students need the dimension scores explained one by one?
+- Should the cull buyer be introduced with the first cull lot or earlier as a warning?
+- Does showing the standing multiplier build trust or invite gaming?
+
 ## Acceptance criteria
 
 - [ ] A student can inspect a grade, compare buyers and sell without reading JSON or a tool name.

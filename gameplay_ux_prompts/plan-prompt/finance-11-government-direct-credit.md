@@ -97,6 +97,41 @@ The bank said no, but a government-backed credit program might say yes - if you 
 - No colour-only status; icons and labels accompany every state.
 - Reduced motion removes stepper animation only.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a bank can deny credit and that a loan is still debt.
+- **Likely misconception:** guaranteed credit is a grant. It is a loan with rate and term; the debt card and first payment must appear right after funding.
+- **First success:** read a denial, complete the plan checklist, submit, and follow the timeline to funds day.
+- **Teaching order:** the denial gate, the plan and cash flow, submission, decision and lag, disbursement and first payment.
+- **Safe practice:** the beginning-farmer scenario with a small product cap keeps the first application small.
+
+## Usability risks
+
+- **Claiming a denial that does not exist** - prevention: eligibility reads the recorded commercial decision and a typed claim returns `Not verified`; recovery: the card offers `Apply to the bank`.
+- **Missing a plan item** - prevention: the checklist shows `4 of 5 items` with each row `Done` or `Missing`; recovery: the `Fix` link opens the exact field.
+- **Expecting funds before the season ends** - prevention: the lag and funds day are shown before submission and a warning appears when they pass season end; recovery: the player can pick a shorter-lag product or cancel while pending.
+- **Double disbursement** - prevention: one application id and one accepted offer; recovery: a second attempt links the existing debt row.
+
+## Emotional experience and pacing
+
+- **Before:** the sting of a bank no, then cautious hope.
+- **During:** purposeful paperwork and an impatient wait.
+- **After:** relief at funding, tempered by the first payment date.
+- **Peak and ending:** the funds-day cash line is the peak; the debt card with the first payment is the ending.
+
+## Juice and feedback moments
+
+- **Plan item complete** (level 2): the checklist row turns `Done` and the count rises; reduced motion: instant row; sound: none.
+- **Decision arrives** (level 2): the decision card flips with its reason; reduced motion: static card; sound: none.
+- **Funds day** (level 3): the cash line and the debt row appear together; reduced motion: final state; sound: none.
+- **Lag warning** (level 1): the warning holds text beside `Continue`; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the denial gate understood as fairness or as an obstacle to argue with?
+- Which plan section is hardest for a student to fill honestly?
+- Should the wait for funds be skippable in a tutorial, or is the wait the lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

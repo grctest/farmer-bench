@@ -90,6 +90,39 @@ The student feels like an egg producer at the grading table: every cracked shell
 - Housing checklist items are plain sentences with met/unmet words.
 - Reduced motion disables collection animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has hens and collects eggs.
+- **Likely misconception:** all eggs sell at one price, or the housing guide premium is automatic. The egg room must show grade counts, and the guide card must show met/unmet items and the premium each unlocks.
+- **First success:** collect and grade a batch, sell by grade to one buyer, and see the premium lines on the statement.
+- **Teaching order:** collect, grade, sell, read the guide, improve housing or range, then cull.
+- **Safe practice:** the egg room shows value per buyer before the sale, and housing investments preview cost and payback before commitment.
+
+## Usability risks
+
+- **Cracked eggs going into a carton sale** - prevention: the crack meter and breaker route are visible at grading; recovery: set cracked eggs aside for the breaker, which pays less but not zero.
+- **Claiming a guide premium that is not applied** - prevention: the premium shows as applied or not applied on the statement; recovery: the guide card explains the missing item.
+- **Investing in housing with no payback** - prevention: the manage dialog shows expected premium and payback in weeks; recovery: the investment stays cancellable before confirmation.
+
+## Emotional experience and pacing
+
+- **Before:** the morning collection - a small ritual.
+- **During:** sorting and grading should feel like a tidy, satisfying loop.
+- **After:** pride in a clean tray and a fair check.
+- **Peak and ending:** the first premium line on the statement is the peak; the hen-house card at a higher housing tier is the ending.
+
+## Juice and feedback moments
+
+- **Collection** (level 2): eggs fill the tray with grade counts and cracks flagged; reduced motion: counts only; sound: soft cluck, opt-in.
+- **Sale statement** (level 2): grade and premium lines reveal to the net; reduced motion: full statement; sound: none.
+- **Guide item met** (level 1): the checklist item flips with the premium it unlocks; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students invest in range and housing early, or only after a quality dip?
+- Is the breaker route understood as a real option rather than a loss?
+- Which buyer mix teaches the premium best: one premium buyer or three standards?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

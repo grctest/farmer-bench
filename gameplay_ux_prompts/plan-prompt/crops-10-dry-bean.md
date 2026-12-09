@@ -89,6 +89,40 @@ The student feels the tension of a delicate harvest: beans that must come in wet
 - Tables announce units and sort by net price.
 - Reduced motion keeps the dryer progress as a static bar.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has used a grain dryer and seen a rotation lesson, and can read a moisture band and a grade ticket.
+- **Likely misconception:** dry beans can be dried like corn with hot air. The dryer card pins the 35 °C ceiling to visible heat damage, not just a cap.
+- **First success:** harvest a lot at 16–22%, set dryer air below 35 °C, and watch moisture fall to 15% without a quality loss.
+- **Teaching order:** the gentle harvest band, the 35 °C drying ceiling, low N as intentional, the three-year rotation and shared Sclerotinia host, splits and foreign matter, contract fallback.
+- **Safe practice:** the dryer preview shows cost, time and heat damage before the batch runs, and a rejected lot can be compared with feed diversion before choosing.
+
+## Usability risks
+
+- **Cranking the dryer past 35 °C** - prevention: the dial has a hard safety line and a warning before confirmation; recovery: the quality loss is shown after, with the grade effect.
+- **Planting after sunflower without noticing** - prevention: the rotation-history meter names sunflower as the shared host before planting; recovery: the field card explains any outbreak with the rotation lesson attached.
+- **Treating the 40 lb/ac N target as a bug** - prevention: the planting dialog explains the crop's nitrogen behavior; recovery: the guide's N note is one click away.
+- **Assuming a rejected lot still pays** - prevention: the grade ticket shows splits and dockage in dollars; recovery: feed diversion and contract fallback are shown together.
+
+## Emotional experience and pacing
+
+- **Before:** care and caution - a crop that asks for gentleness.
+- **During:** attentive drying, with the 35 °C dial as a steady hand.
+- **After:** relief when a fragile lot grades well, or an honest lesson when it does not.
+- **Peak and ending:** the dryer card holding below the line is the peak; the graded lot ticket is the ending. Remove the feeling that drying is a set-and-forget chore.
+
+## Juice and feedback moments
+
+- **Dryer air set below 35 °C** (level 1): the dial settles under the safety line and the moisture estimate updates; reduced motion: the same values; sound: none.
+- **Drying batch completes** (level 2): the moisture bar reaches 15% and the quality meter holds; reduced motion: final values highlighted; sound: opt-in fan wind-down.
+- **Sunflower-history warning** (level 1): the Sclerotinia meter rises with a named cause; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a hard cap at 35 °C clearer than a free dial with damage feedback?
+- How much split-bean detail does a student need before the grade ticket makes sense?
+- Does the shared sunflower host actually change a rotation plan, or is it a footnote?
+
 ## Acceptance criteria
 
 - [ ] A student understands the 35 °C drying ceiling and why it matters.

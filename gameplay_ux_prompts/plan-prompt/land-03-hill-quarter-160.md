@@ -87,6 +87,39 @@ A hundred and sixty acres of cheap, stubborn ground: thin topsoil, stones, a slo
 - Units follow the setting (t/ac or t/ha, mm, kg/ha).
 - Reduced motion keeps the erosion overlay static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows soil quality varies and that amendments, lime and cover crops can change it over time.
+- **Likely misconception:** cheap land is a bargain. The parcel card must pair the low price with the rent band and the costly limits - compaction, stone, low pH, erosion.
+- **First success:** read the soil-limits panel, pick the worst limit and see a planned improvement with its cost and lag.
+- **Teaching order:** read the limits, rank the fixes, apply one, watch the lag, compare spend with gain.
+- **Safe practice:** the improvement planner prices every option before the player spends.
+
+## Usability risks
+
+- **Spending on the wrong limit** - prevention: the planner ranks options with cost, expected effect and time to effect; recovery: the season summary compares improvement spend with yield and value change.
+- **Working the slope wet** - prevention: the erosion card warns and the field refuses high-risk work; recovery: it offers the next window and a cover-crop or terrace action.
+- **Expecting rock to vanish** - prevention: stone is shown as a limit with a stone-picking work order; recovery: the planter failure explains and offers the work order or another field.
+
+## Emotional experience and pacing
+
+- **Before:** contrarian curiosity - everyone else walked away.
+- **During:** methodical diagnosis and a long improvement arc.
+- **After:** justified pride if the ground responds, or a clean lesson in payback if it does not.
+- **Peak and ending:** the first soil bar moving after the lag is the peak; the season-end spend-vs-gain comparison is the ending.
+
+## Juice and feedback moments
+
+- **Soil bar moves after lag** (level 3): one bar crosses its band with the consequence sentence updating; reduced motion: instant value and word; sound: none.
+- **Erosion alert** (level 2): the slope card shows the topsoil loss and a repair action; reduced motion: static card; sound: none.
+- **Improvement planner ranked** (level 1): cost and effect columns reorder as limits change; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should the quarter's improvement payback be judged over one season or several?
+- Which limit should the first plan target by default, and should the game ever choose for the player?
+- Is erosion loss best shown in tons, dollars or future yield?
+
 ## Acceptance criteria
 
 - [ ] A student can name the quarter's main soil limits and the cheapest way to address one.

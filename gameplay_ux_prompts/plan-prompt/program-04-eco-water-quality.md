@@ -91,6 +91,40 @@
 - Dialogs trap focus and return it; the payment receipt is announced.
 - Reduced motion removes progress animations but not the status changes.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows fertilizer supplies nitrogen, that a soil test measures nitrate, and that a field is measured in acres.
+- **Likely misconception:** a typed-in claim is evidence. The flow must show sampling, the lab wait and a measured nitrate result - no nitrate input field exists.
+- **First success:** order a soil test, read the nitrate credit, enrol one field, verify, and see `lb-N-reduced` converted to dollars on the receipt.
+- **Teaching order:** the nutrient-management practice, the soil test, the credit unit, the three-year term, stacking, then payment.
+- **Safe practice:** the first test is on a small field and the enrollment wizard shows the per-acre fee before the player confirms.
+
+## Usability risks
+
+- **Sampling right after fertilizer or heavy rain** - prevention: the soil-test panel states the 28-day and rain rules before the order; recovery: a voided-nitrate message with resample guidance.
+- **Using a stale test** - prevention: the freshness chip decays visibly (fresh, aging, stale) with the sample date; recovery: order a new test from the chip.
+- **Confusing pounds of N with dollars** - prevention: both units appear side by side on the receipt; recovery: the receipt reconciles `lb-N-reduced` x rate into net dollars.
+- **Enrolling an acre-year that already earns a carbon or biodiversity credit** - prevention: the stacking panel checks at enrollment; recovery: the other contract is shown so the player can choose.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about the "nitrogen balance" idea.
+- **During:** patience while the lab runs, then clarity when the credit appears.
+- **After:** satisfaction that stewardship paid; honesty when a test is void.
+- **Peak and ending:** the payment receipt in both units and dollars is the peak; the year-by-year contract timeline is the ending. Remove spreadsheet confusion.
+
+## Juice and feedback moments
+
+- **Soil-test result** (level 2): the analyte rows fill in and the nitrate credit chip appears with its age; reduced motion: instant values; sound: none.
+- **Credits verified** (level 3): the credit counts into the receipt and converts to dollars in one line; reduced motion: final values; sound: soft chime, opt-in.
+- **Freshness decay** (level 1): the chip slides from fresh to stale as days pass, with a text status; reduced motion: text only; sound: none.
+
+## Open questions
+
+- Is `lb-N-reduced` teachable on one screen, or does it need a worked example beside dollars?
+- Should the 28-day sampling rule be a hard block or a warning with a reason?
+- How much freshness decay is fair before a student feels punished for timing?
+
 ## Acceptance criteria
 
 - [ ] A student can enroll a field and see the practice, unit, term and fee without reading JSON or a tool name.

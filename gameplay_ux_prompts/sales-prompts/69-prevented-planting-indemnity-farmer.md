@@ -81,6 +81,41 @@ When the weather steals your planting window, your crop insurance still stands b
 - Forms have persistent labels and inline errors.
 - Keyboard path from Insurance card -> policy -> claim -> confirm.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a planting window can close and that a yield history is a record of past harvests.
+- **Likely misconception:** a typed yield can raise the payout. The guarantee comes from APH history and the projected price, so the claim card must show the basis and state that a player number is not used.
+- **First success:** read the coverage summary, file a prevented-planting notice, complete the acreage report and see the single indemnity post.
+- **Teaching order:** read APH and coverage, notice the deadline, file the notice and acreage report, preview the indemnity, then compare it with the premium.
+- **Safe practice:** the first policy has one coverage level and a tutorial claim with a wide deadline.
+
+## Usability risks
+
+- **Missing the notice or acreage-report deadline** - prevention: the planting window strip shows both dates and countdowns; recovery: after a miss, the card explains why it cannot pay and points to next year.
+- **Filing a second notice for the same event** - prevention: the claim card marks the existing claim; recovery: the duplicate refusal links to it and pays nothing.
+- **Expecting a full-coverage payout** - prevention: the indemnity preview shows the basis and any reduction; recovery: the claim card itemizes each reduction.
+- **Not understanding the premium split** - prevention: the stacked bar shows farmer-paid and subsidy in dollars; recovery: the policy card repeats the split at renewal.
+
+## Emotional experience and pacing
+
+- **Before:** frustration at a stolen planting window.
+- **During:** careful paperwork under a deadline.
+- **After:** relief that the season is not a total loss; sober realism about what insurance did not cover.
+- **Peak and ending:** the indemnity preview is the peak; the posted indemnity compared with the premium paid is the ending. Remove the feeling that the payout was arbitrary.
+
+## Juice and feedback moments
+
+- **Planting window blocked** (level 1): the window strip turns amber with the reason (wet, cold, past final date) and the notice deadline; reduced motion: same; sound: none.
+- **APH history chart** (level 1): the ten-year bars highlight the years used in the average; reduced motion: same; sound: none.
+- **Indemnity posted** (level 3): the single payout posts and the claim status closes; reduced motion: final amount; sound: document stamp, opt-in.
+- **Duplicate notice refused** (level 1): the existing claim is shown beside the new attempt; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should short APH histories be backfilled visibly, or is that too much insurance jargon?
+- Is a prevented-planting event common enough to teach before a student gives up on the season?
+- How should the game make "reward for not planting" feel like protection, not a jackpot?
+
 ## Acceptance criteria
 
 - [ ] A student can see their coverage basis and file a prevented-planting claim without JSON or tool names.

@@ -82,6 +82,41 @@ Harvest is a bottleneck, and you are buying your way out of it. The second truck
 - Keyboard path across lanes and per-unit cards.
 - Reduced motion keeps ETA updates textual.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has hauled grain with one truck and knows a bottleneck is the step everything else waits on.
+- **Likely misconception:** a second truck always doubles throughput. If the elevator queue, bin space or dryer is the bottleneck, the extra truck idles, so the upgrade suggestion must name which constraint binds.
+- **First success:** dispatch two loads in the same tick and see both lanes moving without the grain vanishing.
+- **Teaching order:** read the bottleneck banner, compare with/without, buy, dispatch in parallel, then split between buyers.
+- **Safe practice:** the with/without comparator is read-only, and a rejected dispatch leaves grain and the other truck untouched.
+
+## Usability risks
+
+- **Buying the truck when the elevator queue is the limit** - prevention: the shared constraints panel marks each cap with "this caps your second truck"; recovery: the comparator shows the honest delivered-bushels delta before the season.
+- **Mixing up the two units** - prevention: distinct truck IDs and per-unit cards with their own condition, fuel and service clock; recovery: the board shows each load beside its truck.
+- **One breakdown stalling the board** - prevention: the stalled load is flagged while the other lane keeps working; recovery: a repair, contractor or transfer option on the stalled load.
+- **Trusting an optimistic throughput number** - prevention: the throughput figure shows its assumptions and the queue wait is shared and visible; recovery: the season recap reconciles estimate to delivered bushels.
+
+## Emotional experience and pacing
+
+- **Before:** frustration with a bottleneck, then curiosity about whether the upgrade pays.
+- **During:** the pleasure of two lanes moving and the gentler tension of shared waits.
+- **After:** vindication if the comparator proves the purchase; candid reassessment if it does not.
+- **Peak and ending:** two simultaneous dispatches is the peak; the with/without verdict is the ending. Remove the smugness of an upgrade that only looked productive.
+
+## Juice and feedback moments
+
+- **Second unit delivered** (level 2): the second lane slides open on the dispatch board; reduced motion: lane appears instantly; sound: horn, opt-in.
+- **Parallel dispatch** (level 2): both truck tokens leave together and both ETAs count; reduced motion: static ETAs; sound: none.
+- **Shared bottleneck banner** (level 1): a line links both trucks to the same elevator; reduced motion: same; sound: none.
+- **Comparator toggle** (level 1): the with/without columns crossfade to the delta; reduced motion: instant swap; sound: none.
+
+## Open questions
+
+- Which constraint - elevator, bin or dryer - most often caps the second truck, and should the UI default to showing it first?
+- Do two lanes stay readable on a small screen, or does the board need a stacked list view?
+- Is a 7-day lead short enough that the bottleneck is still there when the truck arrives?
+
 ## Acceptance criteria
 
 - [ ] The second truck is a distinct unit with its own condition, fuel and service clock.

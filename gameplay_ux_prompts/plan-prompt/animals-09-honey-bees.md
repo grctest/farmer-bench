@@ -88,6 +88,41 @@ Keep a yard of hives that quietly pays you twice - honey you harvest and pollina
 - The mite chart has a text summary and a data table.
 - Reduced motion disables bee-flight animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows bees pollinate crops and make honey, and that a hive is a living colony.
+- **Likely misconception:** bees are bought like cattle at the livestock shop. The shop must redirect to the apiary, and the empty state must say bees are established, not bought.
+- **First success:** establish one hive, treat mites before the day-190 peak and harvest a graded honey lot.
+- **Teaching order:** establishing and feeding, the varroa clock and withdrawal, queen failures and requeening, hive moves, harvest grading, winter prep.
+- **Safe practice:** the "Establish -> Treat before the peak -> Harvest" guided chain with the mite chart visible before the first treatment.
+
+## Usability risks
+
+- **Missing the mite treatment window** - prevention: the treatment calendar shows the day-42 due date and the peak marker; recovery: a rising mite-load warning names the treatment and the withdrawal it starts.
+- **Selling honey under withdrawal** - prevention: the harvest lot carries a withdrawal chip and the sale is blocked; recovery: "View withdrawal" shows the end date.
+- **Mowing a flower strip inside regrowth** - prevention: a warning before the mow action; recovery: the forage review explains the nectar loss and the colony starvation.
+- **Moving hives in daylight** - prevention: the move dialog shows both stress levels; recovery: the health cost is stated in the colony card after the move.
+
+## Emotional experience and pacing
+
+- **Before:** wonder at a quiet, humming yard.
+- **During:** husbandry watchfulness - mites, queens, stores, bloom - like a slow gardening rhythm.
+- **After:** harvest pride with a graded lot, and winter worry handled by the stores line.
+- **Peak and ending:** the honey harvest card is the peak; the winter-prep checklist before frost is the ending. Remove helplessness - every loss should trace to a missed step.
+
+## Juice and feedback moments
+
+- **Honey harvest** (level 3): jars fill and the kg counts to the graded total with the multiplier; reduced motion: final lot card; sound: soft pour, opt-in.
+- **Mite treatment** (level 1): the mite gauge eases down while the withdrawal chip starts; reduced motion: instant gauge change; sound: none.
+- **Queenless colony** (level 1): the queen chip turns to a warning with the requeen countdown; reduced motion: same; sound: none.
+- **Pollination chip** (level 2): the crop card gains "pollination +X%" linked back to the apiary; reduced motion: instant chip; sound: none.
+
+## Open questions
+
+- Do students grasp varroa as a clock, or does it read as one more bar to fill?
+- Is the pollination contract effect visible enough to teach the service, or only the honey payday?
+- How harsh should a first winter loss be before it stops teaching?
+
 ## Acceptance criteria
 
 - [ ] A student can establish, treat, harvest and contract without reading JSON or a tool name.

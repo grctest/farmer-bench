@@ -90,6 +90,41 @@ The student feels like a farmer who reads the rhythm of the year: grain is scarc
 - Reduced motion disables chart animation and ribbon pulses.
 - Plain-language mode defines basis, shrink and dockage on first use.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows that prices move and that grain can be stored or sold.
+- **Likely misconception:** today's price is the price. The board must show the seasonal band and the delta so a quote reads as a position, not a verdict.
+- **First success:** sell one lot into a strong seasonal window with the band visible and the ticket itemized.
+- **Teaching order:** read the board, anchor a lot, sell spot, store versus sell, partial lots and channels, alerts and marketing plans.
+- **Safe practice:** the first week uses one commodity and one lot; the projector is labeled as an estimate and can be compared with a second scenario.
+
+## Usability risks
+
+- **Selling a lot in the wrong unit** - prevention: every lot shows its unit and the sell dialog repeats it; recovery: the channel list explains which buyers accept it.
+- **Acting on a stale quote** - prevention: an as-of timestamp and a stale badge; recovery: refresh before the order, never settle at a stale price.
+- **Reading the store-versus-sell delta as a promise** - prevention: the projector says "estimate, not a promise" and lists its assumptions; recovery: show the risk pill and the worst case.
+- **Misreading a percentage slider as bushels** - prevention: toggle with the unit visible and the remainder shown; recovery: undo before confirmation.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about the market and mild greed.
+- **During:** tension while holding, satisfaction while planning, a pang at a sale that turns out low.
+- **After:** pride at a planned sale; learning, not shame, after a bad one.
+- **Peak and ending:** the settlement ticket is the peak; the season recap that compares planned versus actual is the ending.
+
+## Juice and feedback moments
+
+- **Price board update** (level 2): the delta chip flips with the close and the ribbon marker moves; reduced motion: static values with an updated timestamp; sound: none.
+- **Settlement ticket** (level 3): line items reveal in order and the net counts; reduced motion: all lines visible; sound: a single coin, opt-in.
+- **Stale bid** (level 1): the card desaturates with an age label; reduced motion: same; sound: none.
+- **Alert fires** (level 2): the deadline row enters with the enabling sell button; reduced motion: static row; sound: one soft ping, opt-in.
+
+## Open questions
+
+- Do students learn more from a full price chart or from a small seasonal ribbon with one sentence?
+- Should a sale at the seasonal low be followed by a "plan next year" prompt, or is that nagging?
+- Is partial-lot selling understood without a worked example?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

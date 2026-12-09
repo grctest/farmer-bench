@@ -88,6 +88,41 @@
 - Cancellation is a real dialog with the consequence text, and the confirm button is not the default focus.
 - Reduced motion disables chart and calendar transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a mature crop, no adequate combine, and knows a work order needs a machine and crew.
+- **Likely misconception:** "booking the crew harvests the field." The booking reserves crew-days; the harvest settles only when the stand is mature and the crew completes the work order.
+- **First success:** read the quote chart, pick a week with remaining crew-days, and see the booking appear in the calendar with locked cost.
+- **Teaching order:** read the quote curve, scan capacity, book a week and field, wait for maturity, then read the settlement.
+- **Safe practice:** the guided first booking walks quote → week scan → field → confirm, and the cancellation penalty is previewed before the player commits.
+
+## Usability risks
+
+- **Booking peak week 30 at the highest quote** - prevention: the peak marker and the "best booked early" hint sit beside the chart; recovery: the booking dialog shows the quote per week so the player can switch before confirming.
+- **Expecting grain before maturity** - prevention: the booking card shows the stand stage and a "Wait for maturity" state; recovery: the settlement waits with a clear reason and the option to rebook if the window will be missed.
+- **Offering below the quote floor** - prevention: the form shows the minimum accepted offer inline; recovery: the offer field explains the floor and keeps every entered value.
+- **Trusting a crew cost as the whole story** - prevention: the settlement card compares cost with grain value delivered; recovery: the ledger posts once and the "was it worth it?" line reconciles both.
+
+## Emotional experience and pacing
+
+- **Before:** urgency - the corn is ready and the machine is missing.
+- **During:** planning focus while reading the quote curve and weighing weeks against maturity.
+- **After:** relief at settlement when grain is delivered and the cost reconciles; a sting when the price was peak.
+- **Peak and ending:** the combine finishing the work order is the peak; the settlement card is the ending. Remove the fear that the hire is a receipt with no work.
+
+## Juice and feedback moments
+
+- **Quote week selected** (level 1): the week row highlights with rate, booked share and crew-days left; reduced motion: same highlight, no slide; sound: none.
+- **Booking confirmed** (level 2): the calendar fills the reserved crew-days and the work order chip appears; reduced motion: instant chips; sound: calendar stamp, opt-in.
+- **Settlement** (level 3): tonnes delivered count up, the grade and moisture settle, and the cost line reconciles; reduced motion: final values with a highlight; sound: grain pour, opt-in.
+- **Standing change** (level 1): the +2 or −3 shows once beside the capacity multiplier; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students read the quote curve as a price or as scarcity, and does the chart need a scarcity label?
+- Should the maturity wait be a hard block for booking, or only for settlement?
+- Is the 25% cancellation penalty enough to make students plan, or too punishing for a first booking?
+
 ## Acceptance criteria
 
 - [ ] A student can book a combine crew without reading JSON or a tool name.

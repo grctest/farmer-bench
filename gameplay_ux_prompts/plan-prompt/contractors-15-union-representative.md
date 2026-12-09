@@ -90,6 +90,40 @@ You're about to set wages or change a working condition, and you want to hear ho
 - Reduced motion removes rep-walk animations; the advice text remains.
 - The brief box shows a character count and an example.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has hired a worker and can see wages and conditions in the crew panel.
+- **Likely misconception:** "the union rep sets the wage." The reply is advice only; the labour plan is where the player applies a change.
+- **First success:** ask the rep once with a short brief, read the recommendation, then make or decline a wage change in the labour plan.
+- **Teaching order:** the pending wage decision, the cheap fast consult, the wage-band comparison, then the player's own decision.
+- **Safe practice:** the wage-band table is a preview; payroll changes only after a confirmed change.
+
+## Usability risks
+
+- **Missing a same-day decision while waiting for the reply** - prevention: the labour card warns when the decision closes before the reply; recovery: the choice is to decide now or delay it, both explicit.
+- **Assuming advice changed the wage** - prevention: the reply carries an advice-only banner; recovery: the labour plan records who changed what.
+- **Misreading a wage band as a recommendation** - prevention: bands are a table with numeric values and text, not a heat map; recovery: the reply's trade-off line ("higher wage costs $X/day") grounds the choice.
+- **Expecting a standing effect that does not exist** - prevention: the panel states when the rep is standing-neutral; recovery: no decorative reputation bar appears.
+
+## Emotional experience and pacing
+
+- **Before:** a people decision - wages and working conditions feel weightier than a purchase.
+- **During:** quick, low-stakes deliberation - one night and $50 to hear the crew's side.
+- **After:** ownership of the decision, whichever way it goes.
+- **Peak and ending:** the reply's trade-off line is the peak; the payroll change or recorded no-change is the ending. Remove the feeling that the rep makes the decision for you.
+
+## Juice and feedback moments
+
+- **Reply ready** (level 2): the consult chip flips to ready with a live-region notice; reduced motion: static chip; sound: soft bell, opt-in.
+- **Wage change applied** (level 2): the payroll estimate updates and the journal records the change; reduced motion: final numbers; sound: pencil scratch, opt-in.
+- **Same-day warning** (level 1): the card shows "replies tomorrow" against the closing date; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand why a one-night professional is cheaper than a vet or lawyer?
+- Is the labour plan's before/after payroll estimate enough to make the wage decision legible?
+- Should the rep ever have a real standing effect, or is neutrality the honest default?
+
 ## Acceptance criteria
 
 - [ ] A student can consult the rep, read the advice and then make or decline a wage change.

@@ -85,6 +85,40 @@ The utility tractor got you started; this is the workhorse that lets you plant a
 - Keyboard route from Shop to compare to confirm, and from machine card to job preview.
 - Tabular numbers, AA contrast, reduced-motion support.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has run the starter tractor for a season and knows work orders, fuel and service.
+- **Likely misconception:** a bigger tractor is just faster. The upgrade compare must show the implement ceiling, tank and burn, not only horsepower.
+- **First success:** order the 150 hp early enough, pair it with a T2 implement, and finish a field plan inside its window.
+- **Teaching order:** the power tier and unlocked implements, the 7-day lead, the operating rhythm (250 L tank, 14 L/h), pairing, mud and frost wear, service and calibration, resale and NAV.
+- **Safe practice:** the job preview shows fuel range, wear multiplier and expected outcome before the work order runs.
+
+## Usability risks
+
+- **Ordering too late for the season** - prevention: the delivery date is prominent at purchase and the season overlap is warned; recovery: the on-order card shows the countdown and cancel terms.
+- **Pairing an over-tier implement** - prevention: the machine card lists the T2 ceiling; recovery: the refusal names "needs a T3 tractor" with a Shop link.
+- **Running a muddy or frosty field** - prevention: mud/frost warnings precede the job with the wear multiplier; recovery: a rejected job rolls back without consuming fuel, hours or cash.
+- **Trusting an auction estimate** - prevention: the auction card itemizes commission, transport, relist fee and lien; recovery: net estimate is shown before listing and the NAV delta after.
+
+## Emotional experience and pacing
+
+- **Before:** ambition - the step up from the utility tractor.
+- **During:** capable, busy work; the bigger machine should feel like more responsibility, not just more speed.
+- **After:** the satisfaction of a season that finally fits.
+- **Peak and ending:** the first completed large field plan is the peak; the auction or year-end NAV review is the ending. Remove the feeling that the upgrade solved everything by itself.
+
+## Juice and feedback moments
+
+- **Tractor delivered** (level 3): the machine rolls into Holdings and the on-order card closes; reduced motion: the card appears with its details; sound: opt-in engine idle.
+- **Field plan completes** (level 2): the field outcome, fuel and hours post together; reduced motion: the same summary; sound: none.
+- **Breakdown** (level 1): the out-of-service banner appears with readiness days and the contractor fallback; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the 7-day lead long enough to teach planning without blocking a first season?
+- Does the compare sheet make the 150 hp step feel earned, or obvious?
+- How much service downtime is instructive before it is just annoying?
+
 ## Acceptance criteria
 
 - [ ] A student can acquire the tractor and see when it arrives without reading JSON.

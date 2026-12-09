@@ -88,6 +88,41 @@ Line up a processor slot, send an animal to be slaughtered and dressed, then wai
 - The queue position has a text summary ("3 loads ahead, about 9 days").
 - Reduced motion removes the truck animation; day advance is instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a market-weight animal and understands a receivable arrives later.
+- **Likely misconception:** sending an animal to the processor pays immediately. Payment is delayed by a known number of days, and the dressed value depends on yield and welfare.
+- **First success:** book a slot, send one animal, and watch the receivable appear in Finance with a due day and then clear to cash.
+- **Teaching order:** processor card and slots, booking with the preview, queue and kill day, the receivable, settlement on the due day, welfare's effect.
+- **Safe practice:** one species and one slot in a guided booking where the receivable clearing is shown in the same flow.
+
+## Usability risks
+
+- **Booking into a full day** - prevention: the calendar shows open, booked and full slots; recovery: the refusal offers the next open slot with a "Book day 220" button.
+- **Sending an animal in withdrawal** - prevention: the acceptance checklist flags withdrawal with the clear date; recovery: "View treatment" and a later slot.
+- **Expecting cash before the due day** - prevention: the queue card says "14-day payment means cash on day 228"; recovery: the receivable card disables collection until the due day.
+- **Trusting a dressed-value estimate as final** - prevention: the preview shows a range with the welfare multiplier; recovery: the settlement ticket shows actual yield and net paid against the promised receivable.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship pride mixed with logistics.
+- **During:** planning focus on slots and the queue.
+- **After:** patience while waiting for the receivable, then relief when it clears.
+- **Peak and ending:** the settlement ticket is the peak; the receivable clearing in Finance is the ending. Remove anxiety: the payment date is known from the start.
+
+## Juice and feedback moments
+
+- **Booking confirmed** (level 2): the slot chip fills on the calendar and the queue position appears; reduced motion: instant chip; sound: none.
+- **Animal departs** (level 1): the animal leaves the herd card with a transport note; reduced motion: list update; sound: none.
+- **Queue advances** (level 1): the queue card updates its position and expected kill day; reduced motion: text update; sound: none.
+- **Receivable clears** (level 3): the receivable converts to cash on the due day with the ticket; reduced motion: static posting; sound: a bank chime, opt-in.
+
+## Open questions
+
+- Is the receivable delay felt as realistic patience or as an unexplained wait?
+- Do students understand the welfare multiplier before the first booking preview?
+- Should the queue pressure be visible earlier, e.g., on the processor card?
+
 ## Acceptance criteria
 
 - [ ] A student can book a slot, send an animal and see the resulting receivable without reading JSON.

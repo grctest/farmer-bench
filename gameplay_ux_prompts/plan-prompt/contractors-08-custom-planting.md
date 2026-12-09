@@ -92,6 +92,41 @@ The planting window is open, you don't own a planter, and every day of delay cos
 - Reduced motion removes sprout animations; the stand numbers carry the result.
 - Forms keep required fields first and collapse advanced depth/population controls.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a field in its planting window, seed or a shop, and knows a planter is a machine.
+- **Likely misconception:** "booking the planting crew plants the field." The booking card says "Next: plant field" and the hand-off card carries the actual action.
+- **First success:** book a week, buy seed, and plant one field, then read the stand report with population and emergence outlook.
+- **Teaching order:** window and soil temperature, booking capacity, seed choice, then the plant action and stand report.
+- **Safe practice:** the booking preview lists the "What happens next" checklist, so a student sees seed, soil temperature and plant field before paying.
+
+## Usability risks
+
+- **Assuming the booking planted the crop** - prevention: the hand-off card with a big "Plant field" button stays visible until planted; recovery: an immediate-use attempt gets "The crew is booked, but planting happens on the field. Use Plant field."
+- **Planting with no seed** - prevention: the seed picker shows a "not enough seed" state before confirm; recovery: the inline Shop link keeps the booking and the field intact.
+- **Planting into cold soil** - prevention: the soil thermometer shows the value against the gate; recovery: the booking stays and the player can wait or choose a warned planting if the engine allows.
+- **Losing costs in the ledger** - prevention: the journal keeps crew expense and seed cost as two lines; recovery: the stand report reconciles seed used with the cost.
+
+## Emotional experience and pacing
+
+- **Before:** time pressure - the window is open and every delayed day costs yield.
+- **During:** focused logistics - capacity, seed and soil temperature in one flow.
+- **After:** satisfaction at a stand report with population near target.
+- **Peak and ending:** the planting confirmation with the stand established is the peak; the stand report is the ending. Remove the feeling that the crew alone made the crop.
+
+## Juice and feedback moments
+
+- **Booking confirmed** (level 2): the plan-queue card shows "Crew booked - Next: plant field" and focus moves to the hand-off card; reduced motion: instant focus, no slide; sound: none.
+- **Planting** (level 3): seed rows draw across the field and the population counter settles; reduced motion: final stand numbers; sound: seed drum rattle, opt-in.
+- **Cold-soil gate** (level 1): the thermometer turns amber with the day the window opens; reduced motion: same; sound: none.
+- **Stand report** (level 2): population versus target bars fill with a plain-language verdict; reduced motion: final bars; sound: none.
+
+## Open questions
+
+- Do students buy seed before or after booking, and should the wizard nudge the order?
+- Is a cold-soil planting with a yield penalty better for learning than a hard block?
+- Should the stand report open automatically or wait for the player to ask?
+
 ## Acceptance criteria
 
 - [ ] A student can book a planting crew and then plant the field without guessing that these are two steps.

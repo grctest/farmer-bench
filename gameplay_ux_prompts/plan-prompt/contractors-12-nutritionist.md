@@ -93,6 +93,41 @@ Your herd is eating you out of house and home and the feed conversion numbers ar
 - Reduced motion removes chevron animations; the FCR trend has a table alternative.
 - Forms keep species/phase first and collapse advanced mineral rows.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a herd, knows feed costs money, and can read a simple ratio like FCR.
+- **Likely misconception:** "the nutritionist's plan is automatically safe." She sells feed, and copper limits are a hard gate regardless of the advice.
+- **First success:** consult on a rising FCR, preview a ration change with the before/after table, and apply or reject it with a recorded reason.
+- **Teaching order:** read the herd nutrition card, consult, check the copper gate, then preview and apply.
+- **Safe practice:** the ration preview is non-binding, so a student can compare rations and copper levels before changing feed.
+
+## Usability risks
+
+- **Accepting a product-pushing suggestion without scrutiny** - prevention: the conflict ribbon appears on the reply and low-confidence product advice defaults to "Second opinion"; recovery: the second-opinion brief pre-fills.
+- **Applying a copper-unsafe ration** - prevention: the preview shows a hard red block with the safe limit; recovery: the block names the excess and suggests lowering the supplement.
+- **Assuming the $120 fee improved production** - prevention: the reply carries an advice-only banner; recovery: the herd card shows the production response only after a ration is applied.
+- **Running out of feed after applying** - prevention: the preview checks feed inventory; recovery: the shortage message links to the Shop and the ration can be reduced.
+
+## Emotional experience and pacing
+
+- **Before:** mild worry - feed bills are high and FCR is drifting.
+- **During:** analytical focus, balancing cost, FCR and mineral safety.
+- **After:** confidence when the preview is explicit, or caution when copper blocks a tempting plan.
+- **Peak and ending:** the copper gate verdict is the peak; the herd card's FCR trend after the change is the ending. Remove the feeling that advice is a purchase.
+
+## Juice and feedback moments
+
+- **Reply ready** (level 2): the reply card arrives with the conflict ribbon and confidence; reduced motion: static card; sound: soft bell, opt-in.
+- **Copper gauge** (level 1): the gauge moves between Safe / Caution / Toxic with the numeric level; reduced motion: same gauge, no needle animation; sound: none.
+- **Ration applied** (level 3): feed inventory drops and the FCR trend line appends a new point; reduced motion: final values; sound: grain scoop, opt-in.
+- **Unsafe copper block** (level 2): the red block holds with the limit and the excess amount; reduced motion: static block; sound: none.
+
+## Open questions
+
+- Do students check the copper gate before applying, or only after a block?
+- Is the FCR sparkline readable to someone who has never seen a ratio trend?
+- Should the nutritionist's conflict badge ever block a plan, or is a strong nudge enough?
+
 ## Acceptance criteria
 
 - [ ] A student can consult, preview a ration change and apply or reject it with a recorded reason.

@@ -93,6 +93,41 @@ There is a road over the water, and under it a culvert you cannot see. When it s
 - Amounts use separators and units; `culvert` is explained in one sentence.
 - Reduced motion keeps the card update readable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows water crosses under roads and that a lane carries machines.
+- **Likely misconception:** the culvert is invisible, so it is unimportant. One card must show both lane access and drainage; the service chips are the visible face of a hidden asset.
+- **First success:** inspect one culvert before its 120-day due day, then protect it before a storm.
+- **Teaching order:** what a culvert does, condition and due day, inspect, lane and field effects, flood protection, repair.
+- **Safe practice:** a first storm with a low-cost protection option makes the choice reversible.
+
+## Usability risks
+
+- **Skipping the inspection** - prevention: the due-day chip and the storm-window warning sit on the card; recovery: `Culvert overdue` explains the risk and offers `Inspect`.
+- **Ignoring the flood warning** - prevention: the storm card lists exposed assets, the protection price and the damage cap before the event; recovery: unprotected damage is applied up to the cap and explained.
+- **Blocked lane with no route** - prevention: the failure banner names the lane and field; recovery: `Repair` or `Use another route` if one exists.
+- **Duplicate storm damage** - prevention: the damage receipt is read-only once applied; recovery: the journal shows the single NAV change.
+
+## Emotional experience and pacing
+
+- **Before:** low awareness of an unseen asset.
+- **During:** discovery and a satisfying protect-before-storm choice.
+- **After:** relief that the lane stayed open.
+- **Peak and ending:** the storm passing with reduced damage is the peak; the repair receipt and NAV recovery are the ending.
+
+## Juice and feedback moments
+
+- **Inspection** (level 2): the condition ring updates and the lane chip refreshes; reduced motion: instant; sound: none.
+- **Storm protection** (level 1): protected asset chips lock in before the event; reduced motion: same; sound: none.
+- **Storm receipt** (level 2): damage and cap appear in one card; reduced motion: static receipt; sound: none.
+- **Lane reopens** (level 3): the blocked banner clears and the queued work starts; reduced motion: final state; sound: none.
+
+## Open questions
+
+- Does an invisible asset ever feel worth caring for without a failure first?
+- Is flood protection priced so a student can rationally say yes?
+- Should the culvert card lead with the lane or with the drainage effect?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

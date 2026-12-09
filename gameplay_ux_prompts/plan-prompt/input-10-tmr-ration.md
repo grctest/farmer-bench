@@ -88,6 +88,40 @@ The herd is already lowing when you climb into the loader. You mix the ration yo
 - The component rows are a keyboard-navigable table.
 - Reduced motion keeps the ring update instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a herd group eats feed and that milk or gain responds to the diet.
+- **Likely misconception:** any feed fills the herd. The completeness ring and the missing-component names must show that a ration is a recipe with required parts.
+- **First success:** add the missing mineral, watch the ring fill and the expected milk line rise before feeding.
+- **Teaching order:** read a ration card, fix an incomplete ration, preview cost and response, feed, read the response card.
+- **Safe practice:** mix and preview rations in the feed barn without feeding until the ration is complete.
+
+## Usability risks
+
+- **Feeding an incomplete ration** - prevention: missing components are named in red text before feeding; recovery: the error offers the component picker and keeps the ration.
+- **Switching rations without noticing the dip** - prevention: the switch-penalty banner shows the seven days and dates before confirmation; recovery: `Postpone` is offered until the window passes.
+- **Comparing expected with actual too casually** - prevention: the response card puts them together with a gap sentence; recovery: the gap names the suspected component so the next mix can change.
+
+## Emotional experience and pacing
+
+- **Before:** the herd is lowing and the milk line dipped.
+- **During:** hands-on mixing - a recipe coming together with a visible ring.
+- **After:** the evening tank either vindicates the mix or teaches what the gap means.
+- **Peak and ending:** the response card is the ending; the wagon running is the working peak.
+
+## Juice and feedback moments
+
+- **Completeness ring fills** (level 1): the missing item clears and the expected line updates; reduced motion: instant ring; sound: none.
+- **Feeding runs** (level 2): the feed lot is consumed and the herd card shows the ration and day count; reduced motion: instant values; sound: none.
+- **Switch penalty banner** (level 1): the dates and the postpone option are visible; reduced motion: same; sound: none.
+- **Response card** (level 2): expected and actual draw together with a plain delta; reduced motion: final chart and sentence; sound: none.
+
+## Open questions
+
+- Should the response card blame a component, or only describe the gap until evidence is stronger?
+- Is the switch penalty best shown in days, in litres, or in dollars?
+- How much of a ration should a student be able to save and repeat before it feels like a spreadsheet?
+
 ## Acceptance criteria
 
 - [ ] A student can explain what makes a ration complete and fix one that is not.

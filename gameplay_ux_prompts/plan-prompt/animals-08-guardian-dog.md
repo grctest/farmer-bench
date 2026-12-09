@@ -83,6 +83,39 @@ Hire a good dog, walk it with the flock every day, and watch predator losses fal
 - Reduced motion disables the dog-walk animation.
 - Tone is warm but never anthropomorphic in a way that misleads about game mechanics.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows predators can kill livestock and that some animals work rather than produce.
+- **Likely misconception:** a dog is another market animal. The dog card and detail must say "Working animal - no saleable products" and the UI must never offer a Sell path.
+- **First success:** walk the dogs once and see the predation-risk gauge on the guarded herd tick down with a journal line.
+- **Teaching order:** predation pressure, buying and housing a dog, the daily walk, health and retirement.
+- **Safe practice:** dogs appear only once a herd has predation pressure, and the first walk is a prompted tutorial chore.
+
+## Usability risks
+
+- **Looking for a way to sell the dog** - prevention: no Sell affordance anywhere and an explicit identity line; recovery: a refused, logged attempt explains dogs are not inventory.
+- **Skipping the walk** - prevention: the dog card shows "Walked today" and a protection status of active/weakened/inactive; recovery: "Walk now" restores coverage with the wage posted once.
+- **Reading avoided loss as guaranteed income** - prevention: the avoided-loss range is labelled an estimate; recovery: the predation panel separates baseline losses from measured losses with dogs.
+
+## Emotional experience and pacing
+
+- **Before:** protector instinct - something vulnerable needs guarding.
+- **During:** gentle routine - feed, walk, check the yard - with a quiet watch on predator pressure.
+- **After:** fondness for a named dog and satisfaction at falling losses.
+- **Peak and ending:** the first week with a visible loss drop is the peak; retiring an old dog is the ending. Keep it warm without promising combat drama.
+
+## Juice and feedback moments
+
+- **Dog walk** (level 1): a paw trail crosses the pasture and the protection chip refreshes; reduced motion: chip update only; sound: none.
+- **Predation loss summary** (level 2): the before/after bars settle for the week; reduced motion: data table; sound: none.
+- **Dog joins the yard** (level 2): a named dog card appears with its yard; reduced motion: static card; sound: opt-in bark.
+
+## Open questions
+
+- Does a named dog deepen attachment, or does naming make retirement too sad for a student game?
+- How visible should predation events be - a journal line, or a short scene?
+- Is the avoided-loss estimate credible to students, or does it read as made-up money?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, walk and assign a dog without reading JSON or a tool name.

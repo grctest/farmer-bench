@@ -81,6 +81,41 @@ Be the farmer whose animals live well: clean barns, good feed, calm handling - a
 - Money premiums are shown with the base price so the multiplier is understandable.
 - Reduced motion disables the animal mood animations; mood is also stated in text.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns animals, can read a herd card, and understands that a sale price can carry adjustments.
+- **Likely misconception:** welfare is a pass/fail "happy animals" badge. It is a score with bands - premium above 65, penalty below 50 - plus a minimum standard for delivery.
+- **First success:** improve one herd with a care action, watch the score cross into the premium band, and sell a load with the welfare premium on the receipt.
+- **Teaching order:** score and bands, care actions, premium and penalty on a sale, the minimum standard at the processor, sustaining care across the season.
+- **Safe practice:** a first-herd lesson with the three bands drawn; the care drawer shows cost and expected gain; a hold option exists before any penalized sale.
+
+## Usability risks
+
+- **Reading 50 as a target instead of a floor** - prevention: threshold markers labeled "penalty below 50" and "premium above 65"; recovery: the sale preview shows the exact penalty before selling.
+- **Delivering an animal below the minimum standard** - prevention: a herd-meter chip and the processor card stamp; recovery: "Improve care" or "Hold until the score recovers".
+- **Assuming a care action's effect is guaranteed** - prevention: expected gain shown as a range with the cooldown; recovery: score history shows what the last action actually did.
+- **Trusting the premium as a flat bonus** - prevention: multiplier and base price shown together on preview and receipt; recovery: the band explanation states the dollars on a typical load.
+
+## Emotional experience and pacing
+
+- **Before:** responsibility and affection for the herd.
+- **During:** a care-taking rhythm with mild worry as the season changes.
+- **After:** pride when the premium lands; constructive, not preachy, when the penalty hits.
+- **Peak and ending:** the score crossing the premium line is the peak; the receipt with the welfare line is the ending. Remove guilt-tripping: name the cause and one action.
+
+## Juice and feedback moments
+
+- **Score crosses a band** (level 2): the meter passes the 65 marker and the band label flips; reduced motion: label and number change; sound: none.
+- **Care action confirm** (level 1): the expected gain ghost-fills on the meter, then settles; reduced motion: instant update; sound: soft barn ambience, opt-in.
+- **Sale receipt welfare line** (level 2): the premium or penalty line reveals with the base price beside it; reduced motion: same; sound: none.
+- **Animal mood** (level 1): mood animation on herd cards; reduced motion: a text mood label; sound: none.
+
+## Open questions
+
+- Is the 65/50 band framing motivating, or does it invite score-gaming at exactly 66?
+- Do students understand the processor's minimum standard before their first rejection?
+- Which care action do they try first, and does the drawer make the best one obvious?
+
 ## Acceptance criteria
 
 - [ ] A player can see the welfare score, the 65 and 50 thresholds and the current band in plain language.

@@ -96,6 +96,41 @@ You use your own assets - grain, equipment, stored crops - as collateral to unlo
 - Keyboard path from asset to pledge to confirm; focus returns to the pledged row.
 - Reduced motion keeps the bar update instant and readable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a loan needs security and that a pledged asset is still owned but encumbered.
+- **Likely misconception:** pledging collateral sells the asset. The pledge unlocks credit and only locks the asset; the pledge wizard must say "you cannot sell it until the lien is released".
+- **First success:** pledge one stored lot, watch the borrowing base rise, then release the lien and sell the lot.
+- **Teaching order:** borrowing base and headroom, pledging, the blocked sale, covenants, release and payoff.
+- **Safe practice:** one low-value lot with a small draw makes the first pledge and release reversible.
+
+## Usability risks
+
+- **Trying to sell a pledged lot** - prevention: the `Pledged` badge appears on every surface and the sale screen shows the block before the attempt; recovery: the blocked-sale card names the lender and offers `Release lien` or `Pledge another asset`.
+- **Pledging without seeing the headroom gained** - prevention: the pledge wizard previews eligible value, the 70% advance and the new base; recovery: cancelling leaves the asset unpledged.
+- **Missing a covenant until review day** - prevention: the covenant strip shows seven tests with `You: X / Limit: Y` and an early Inbox item; recovery: the breach card lists remedies and the consequence of nothing.
+- **Double-posting a release** - prevention: the release is payoff-gated and one confirm; recovery: a second attempt links the existing receipt.
+
+## Emotional experience and pacing
+
+- **Before:** the pull of unlocking cash from things already owned.
+- **During:** careful weighing as assets lock and the headroom bar fills.
+- **After:** satisfaction when the lien clears and the sale button returns.
+- **Peak and ending:** the release receipt is the peak; the completed sale is the ending.
+
+## Juice and feedback moments
+
+- **Pledge recorded** (level 2): the borrowing-base bar rises and the asset gains its badge; reduced motion: instant bar; sound: none.
+- **Blocked sale** (level 1): the card states the lien, the lender and the release path; reduced motion: same; sound: none.
+- **Release** (level 2): the badge clears and the sale button re-enables; reduced motion: instant state; sound: none.
+- **Covenant breach** (level 1): the strip row flips to Breach with the gap and remedy; reduced motion: same; sound: none.
+
+## Open questions
+
+- Are seven covenant tests readable as a strip, or do they need grouping?
+- Does the 70% advance rate need an interactive example to be understood?
+- Which blocked sale teaches the lien best: grain, a machine, or a parcel?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

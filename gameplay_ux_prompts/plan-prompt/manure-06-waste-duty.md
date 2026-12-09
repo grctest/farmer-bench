@@ -85,6 +85,41 @@ You are the one who keeps the farm from rotting. Every week the collection truck
 - "A spill was reported; the pollution rider is not active." -> "Activate rider" or "Pay the liability".
 - Every miss leaves a visible history entry and a next step.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has animals or stored manure and can read a due date on a task board.
+- **Likely misconception:** all eleven duties are the same kind of chore. The board shows each duty with its own interval and penalty, and the dead-stock card is visually loudest because its window is hours, not weeks.
+- **First success:** schedule one weekly collection and see the row reset to Clear with a receipt.
+- **Teaching order:** the duty board, scheduling, the dead-stock window, the notice to comply, then the pollution rider.
+- **Safe practice:** every miss leaves a history entry with a fine and a next step, so nothing is unrecoverable.
+
+## Usability risks
+
+- **Treating the dead-stock window like a weekly chore** - prevention: a bold hours countdown and a single red banner mark it as the urgent one; recovery: "Dispose now" stays available after the deadline with the penalty shown.
+- **Ignoring a notice to comply** - prevention: the notice card shows the 14-day countdown and the "Respond" action; recovery: responding late explains what the escalation is.
+- **Activating the rider without understanding coverage** - prevention: the rider card summarizes coverage and premium before activation; recovery: the spill path shows rider active or liability due.
+- **Trusting a calm board when a duty is due soon** - prevention: amber Due soon chips appear before red Overdue; recovery: penalty history shows each miss and its resolution.
+
+## Emotional experience and pacing
+
+- **Before:** mild weekly pressure - the wheel turns whether you look or not.
+- **During:** triage - routine pickups are calm, the dead-stock timer is sharp focus.
+- **After:** relief when the board is calm and the rider is in place.
+- **Peak and ending:** clearing a closing dead-stock window is the peak; a clean-year streak is the ending. Remove panic from routine work.
+
+## Juice and feedback moments
+
+- **Collection scheduled** (level 1): the row shows the booked date and returns to Clear after pickup; reduced motion: instant row update; sound: none.
+- **Dead-stock resolved** (level 2): the countdown clears and the banner retracts once; reduced motion: static banner removal; sound: none.
+- **Notice responded** (level 1): the countdown stops and the notice closes with a receipt; reduced motion: same; sound: none.
+- **Rider activated** (level 2): the card shows Active with the premium and coverage; reduced motion: static state; sound: soft stamp, opt-in.
+
+## Open questions
+
+- Is a single red banner enough for the dead-stock window, or does it need to follow the player across screens?
+- Do students learn the rider's value before a spill, or only after an uninsured one?
+- Eleven duties: should the board start with three and unlock the rest, or show all from day one?
+
 ## Acceptance criteria
 
 - [ ] A student can see all duties, their due dates and their consequences.

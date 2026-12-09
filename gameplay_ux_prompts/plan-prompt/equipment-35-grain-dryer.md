@@ -98,6 +98,41 @@ You are the one who turns a wet, fragile harvest into grain that will keep. The 
 - Reduced motion on gauges.
 - Screen-reader labels for the batch progress.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows wet grain spoils and that drying removes moisture points per bushel.
+- **Likely misconception:** a bigger temperature dries faster for free. Heat above the damage threshold cracks grain; the planner must show the risk meter beside the temperature slider.
+- **First success:** plan one 1,200 bu batch from 6 points, compare the home cost with the commercial fee, run it, and store it safely.
+- **Teaching order:** wet bushels and points, fuel and cost estimate, temperature and damage, destination and storage, the commercial comparison.
+- **Safe practice:** a small starter batch with a forgiving target moisture lets the first run finish even at a clumsy temperature.
+
+## Usability risks
+
+- **Treating the provisional fuel rate as exact** - prevention: the "provisional" badge sits beside 0.02 gal/bu/point and the calibrated 0.018-0.022 band; recovery: the batch report shows the actual fuel and the out-of-band label.
+- **Setting the temperature above damage onset** - prevention: the slider marks "damage begins" and the cost preview adds a heat-damage warning; recovery: lower and restart, and the lot card keeps the damage so far.
+- **Storing into a full or unsuitable bin** - prevention: the destination picker checks capacity and moisture and gives a "bin entry blocked" reason; recovery: pick another bin or sell, with the batch paused rather than lost.
+- **Reading a wet lot as dry because the batch was stopped** - prevention: a stopped batch shows an honest partial state; recovery: the moisture gauge and the "not claimed dry" note stay on the lot.
+
+## Emotional experience and pacing
+
+- **Before:** urgency from the wet holding clock, plus curiosity about the cost comparison.
+- **During:** watchfulness as moisture falls and fuel burns, with a jolt at an overheat warning.
+- **After:** relief at a safe lot; a clear ledger line whether it beat the elevator or not.
+- **Peak and ending:** the moisture gauge crossing into the safe band is the peak; the cost-versus-commercial line is the ending.
+
+## Juice and feedback moments
+
+- **Batch start** (level 2): the flame and fan indicators light and the moisture gauge begins to fall; reduced motion: gauge steps in discrete values; sound: burner hum, opt-in.
+- **Heat-damage warning** (level 1): the risk meter turns text-amber with a one-line reason; reduced motion: same; sound: none.
+- **Batch complete** (level 3): moisture settles to the final number and the fuel ledger line slides in; reduced motion: final values with a highlight; sound: cooling fan winding down, opt-in.
+- **Commercial comparison** (level 1): two bars - home cost and elevator fee - with the assumptions listed; reduced motion: same; sound: none.
+
+## Open questions
+
+- Which number should a student trust first: the hourly capacity or the fuel per point, and how is the other explained?
+- Is the heat-damage threshold legible enough as a slider marker, or does it need a named "why" card?
+- Does comparing with the commercial fee change the decision, or is wet holding the only pressure a student feels?
+
 ## Acceptance criteria
 
 - [ ] A student can plan, run and store a batch without JSON.

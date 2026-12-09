@@ -90,6 +90,40 @@ You plant hay once and live with the stand for years. The fantasy is quiet forag
 - Reduced motion disables weather-map animation and shows a text forecast summary instead.
 - Screen readers announce cut results and inbox receipts; all controls are native or explicitly roled, with AA contrast.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field card, knows hay is not grain, and has seen a moisture reading on a harvested lot.
+- **Likely misconception:** hay is safe once it is dry enough to bale. The hay barn shows heat risk and the meter names the hazardous band above 22%.
+- **First success:** take one guided cut, watch the windrow cure, bale inside the 15–18% safe band and store it without a heat alert.
+- **Teaching order:** the four-cut calendar, curing and moisture bands, baling and storage heat, P/K and pH, stand age and the rotation bonus.
+- **Safe practice:** the first cut is a single guided sequence, and "cut today vs wait two days" shows both outcomes before the blade drops.
+
+## Usability risks
+
+- **Baling wet hay** - prevention: the moisture meter names the band and a red confirmation says "spontaneous combustion risk"; recovery: it offers to dry first or bale anyway with the risk recorded.
+- **Cutting into a rain window** - prevention: the five-day cure forecast sits on the cut planner; recovery: rain on the windrow shows a grade downgrade and a turn or dry option.
+- **Mistaking stand-age decline for a bad year** - prevention: the "Year 2 of 3" badge and per-season cut potential stay visible; recovery: the stand review explains the rotate-out bonus.
+- **Selling a discounted lot without noticing** - prevention: the sale ticket shows grade and moisture discount; recovery: the lot drawer keeps the ticket inspectable.
+
+## Emotional experience and pacing
+
+- **Before:** quiet anticipation - reading the sky before the first cut.
+- **During:** attentive curing, with the moisture meter as the main instrument.
+- **After:** satisfaction at a clean US No.1 lot, or an honest cost when rain got there first.
+- **Peak and ending:** the bale coming in at the right moisture is the peak; the stand review's keep-or-rotate call is the ending. Remove the feeling that a perennial stand is a spreadsheet.
+
+## Juice and feedback moments
+
+- **Windrow cures** (level 2): the moisture gauge eases from risky to ideal across the day; reduced motion: numeric band only; sound: none.
+- **Bale formed** (level 2): the windrow compresses into a bale with its moisture and grade record; reduced motion: the bale card appears; sound: opt-in baler thump.
+- **Wet-bale confirmation** (level 1): the red confirmation holds the risky number and the dry-first option; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the 14–16% ideal band narrow enough to teach judgement without feeling like a trick?
+- How loud should the barn-fire consequence be before it becomes punishment rather than a lesson?
+- Do players understand stand age as an asset, or only as a countdown to replant?
+
 ## Acceptance criteria
 
 - [ ] A student can cut, bale, store and sell a hay lot without reading JSON or a tool name.

@@ -83,6 +83,41 @@ The skid loader is the farm's handyman: small, nimble, and always attached to th
 - Keyboard path from structure list to job preview to confirm.
 - Attachment names are explicit; reduced motion keeps bars static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows structures (bin, shed, silo) have condition and that poor condition risks the grain stored in them.
+- **Likely misconception:** repairing the loader fixes the building. The loader is the tool; the structure repair spends materials and restores the structure's condition and resale, so the two dialogs must look clearly different.
+- **First success:** switch to forks, repair one amber-condition bin, and watch its condition bar and spoilage multiplier improve.
+- **Teaching order:** structure condition and spoilage risk, attachment for the job, construct job preview, structure repair vs loader repair, then maintenance planning.
+- **Safe practice:** a rejected job rolls back without restoring condition for free, and the swap to the right attachment is one click.
+
+## Usability risks
+
+- **Confusing loader repair with structure repair** - prevention: separate cards, icons and verbs ("Repair loader" vs "Repair structure"), each naming its cost; recovery: each dialog links to the other.
+- **Running a construct job with the wrong attachment** - prevention: the mismatch is blocked with "Switch to forks"; recovery: the one-click switch is inside the refusal.
+- **Ignoring the spoilage multiplier on a failing bin** - prevention: the structure list shows condition, resale and spoilage together in plain words ("each failed structure adds 0.25 spoilage"); recovery: the bin card prioritizes repair.
+- **Expecting storm-damage repair to restore everything** - prevention: the damage breakdown shows the storm cap; recovery: the dialog explains what can and cannot be restored.
+
+## Emotional experience and pacing
+
+- **Before:** quiet concern as a condition bar turns amber.
+- **During:** hands-on satisfaction from matching attachment to job.
+- **After:** relief that grain risk fell and the farm is a little more solid.
+- **Peak and ending:** the condition bar rising on a repaired bin is the peak; the spoilage-risk drop is the ending. Remove the panic of an unexplained grain loss.
+
+## Juice and feedback moments
+
+- **Structure repaired** (level 2): the condition bar rises and the spoilage multiplier ticks down; reduced motion: final values; sound: wrench clank, opt-in.
+- **Attachment switch** (level 1): the attachment chip swaps with a 0.5 h time cost shown; reduced motion: chip updates; sound: none.
+- **Spoilage warning** (level 1): an amber grain icon on the structure card; reduced motion: static icon; sound: none.
+- **Auction preview** (level 1): hammer, commission, transport and net settle in order; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a 0.25 spoilage penalty per failed structure legible as a real cost, or does it need a dollar example on the card?
+- Which attachment gets used first most often, and can the game default to it safely?
+- Does the player understand that structure resale value recovers after repair, or does it need a before/after number?
+
 ## Acceptance criteria
 
 - [ ] A student can repair a structure with the loader without reading JSON.

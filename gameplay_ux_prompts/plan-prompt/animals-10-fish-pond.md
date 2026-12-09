@@ -86,6 +86,41 @@ Turn water and feed into fish: stock a pond, keep it clean and full, wait out th
 - The season band has a text equivalent ("day 184: inside the season, 146 days left").
 - Reduced motion disables the water animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows fish grow in water, need feed and are harvested and sold by weight.
+- **Likely misconception:** a pond is just a container. Water flow, season and a harvest work order all gate the enterprise, so the pond header must show water delivered versus required every day.
+- **First success:** build one pond, stock fingerlings and watch average lb rise across the 120-day grow-out.
+- **Teaching order:** build and stock, daily water and feed, the season window, booking the harvest work order, harvesting and selling.
+- **Safe practice:** the "Build -> Stock and feed -> Harvest and sell" guided chain before a second pond or water-source upgrades appear.
+
+## Usability risks
+
+- **Harvesting without a work order** - prevention: the harvest tab shows the work-order status and the harvest action is disabled without one; recovery: "Book harvest" is one click from the error.
+- **Stocking past 500 fingerlings per acre** - prevention: the stock form shows the per-acre limit against the pond size; recovery: "Adjust stock" keeps the entered count.
+- **Ignoring the season window** - prevention: the season band shades the window and disables out-of-season actions with a reason; recovery: the band shows days left and the next valid date.
+- **Trusting a stale fish price** - prevention: the lot card shows only the catalog-authoritative price; recovery: the settlement is the same number the player saw.
+
+## Emotional experience and pacing
+
+- **Before:** calm project ownership - water waiting for purpose.
+- **During:** patient tending with a low hum of water-worry in dry spells.
+- **After:** a graded harvest that feels earned by months of small care.
+- **Peak and ending:** the harvest haul is the peak; the graded sale is the ending. Remove boredom - the season band and growth check-ins should mark time visibly.
+
+## Juice and feedback moments
+
+- **Stocking** (level 2): fingerlings shimmer into the pond and the count posts; reduced motion: count update; sound: none.
+- **Harvest** (level 3): the net fills and the lb counts to the final weight with the grade stamp; reduced motion: final lot values; sound: splash, opt-in.
+- **Water shortfall** (level 1): the daily gauge drops below required with a drought note; reduced motion: same; sound: none.
+- **Fish sale** (level 2): the lot card applies the grade multiplier and the unit price; reduced motion: final figures; sound: none.
+
+## Open questions
+
+- Is a 120-day grow-out too passive, or do water events keep it interesting?
+- Does the grade-from-health rule read as fair when the player only sees the multiplier at harvest?
+- Should early harvest ever be right, or is it always a mistake to teach patience?
+
 ## Acceptance criteria
 
 - [ ] A student can build, stock, feed, harvest and sell without reading JSON or a tool name.

@@ -92,6 +92,40 @@ Scouting turns up aphids on the second leaf, and you have a decision: spray now,
 - The wizard is keyboard-complete; a blocked condition links directly to the failing field.
 - Reduced motion removes the wind animation and keeps the arrow static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a pest can damage a crop and that spraying has rules beyond "kill the bug".
+- **Likely misconception:** a spray that kills the pest is a good spray. The conditions checklist must make wind, buffer, PHI and re-entry part of the decision, not fine print.
+- **First success:** plan one spray where every condition passes, confirm it, and see pest pressure drop with the PHI countdown on the field.
+- **Teaching order:** read a label, check conditions, plan a clean spray, handle a blocked condition, check residues at harvest.
+- **Safe practice:** the label card and checklist update before anything is queued, so a blocked plan costs nothing.
+
+## Usability risks
+
+- **Spraying past the label rate** - prevention: the rate input hard-caps at the maximum with `Use maximum` offered; recovery: the block explains the cap and keeps the rest of the plan.
+- **Ignoring the wind or buffer row** - prevention: each row is pass, caution or fail with a value and a limit; recovery: the blocked row links to the next valid hour on the field.
+- **Forgetting residues at harvest** - prevention: a residue badge on the lot and a PHI countdown on the field; recovery: the sale dialog shows residues and any certification consequence before the sale.
+
+## Emotional experience and pacing
+
+- **Before:** urgency from a pest crossing threshold.
+- **During:** professional focus - label, wind, buffer, resistance group.
+- **After:** satisfaction at a clean crop, or a fair warning when the residue gate bites.
+- **Peak and ending:** confirming a fully compliant spray is the peak; the harvest sale gate is the ending, where the record matters.
+
+## Juice and feedback moments
+
+- **Conditions checklist all pass** (level 1): rows turn to a pass state with values and limits; reduced motion: same; sound: none.
+- **Spray confirmed** (level 2): the work-order card posts and the pest pressure chip drops; reduced motion: instant chip; sound: none.
+- **Buffer violation** (level 1): the buffer ring on the map highlights with the distance list; reduced motion: the list only; sound: none.
+- **Residue badge at harvest** (level 2): the badge appears on the lot with the PHI history; reduced motion: static badge; sound: none.
+
+## Open questions
+
+- Can a student learn a label from the plain-language card alone, or is the exact number needed beside every sentence?
+- Should a caution condition block the spray or only price it?
+- How visible should the resistance meter be before it changes a recommendation?
+
 ## Acceptance criteria
 
 - [ ] A student can read a product label and explain rate, PHI, REI and buffer in their own words.

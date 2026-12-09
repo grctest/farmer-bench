@@ -88,6 +88,40 @@ You are a good neighbour and a sharp operator at the same time. Hansen Family Fa
 - Reduced motion removes map pulse effects; the slot board remains a readable table.
 - Complaint dialogs explain the complaint kind in plain words before the player responds.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has met a neighbour and knows standing changes terms.
+- **Likely misconception:** the neighbour and the competing farm are the same entity. Hansen Family Farm is a relationship you trade with; the competing farm is a rival for elevator slots and contracts.
+- **First success:** trade a small quantity and see the standing-adjusted price compared with spot.
+- **Teaching order:** the directory and card, a trade, the standing reason list, then lend/borrow and slot contention.
+- **Safe practice:** the first trade is small and a rejected trade leaves inventory unchanged.
+
+## Usability risks
+
+- **Confusing the neighbour and the competitor** - prevention: separate cards with distinct icons and the "Competing farm" label; recovery: each card names its role in a sentence.
+- **Forgetting a borrowed machine** - prevention: the outstanding-obligation banner and the due date; recovery: `Return machine`.
+- **Trading at low standing without knowing why** - prevention: the band, delta and reason list before confirm; recovery: `Respond` or `Donate` to rebuild.
+- **Double-booking an elevator slot** - prevention: the slot board shows contention and your position; recovery: `Rebook`.
+
+## Emotional experience and pacing
+
+- **Before:** goodwill toward a familiar neighbour.
+- **During:** negotiation with a visible price effect.
+- **After:** satisfaction at a fair trade; mild guilt at a late return.
+- **Peak and ending:** the slot board resolving fairly is the ending. Remove the feeling that standing is a hidden number.
+
+## Juice and feedback moments
+
+- **Trade settled** (level 2): the price line and standing delta land in the history timeline; reduced motion: instant entry; sound: none.
+- **Standing change** (level 1): the band badge updates with the reason; reduced motion: same; sound: none.
+- **Machine lent** (level 2): the machine leaves the yard with a return obligation banner; reduced motion: instant transfer; sound: none.
+
+## Open questions
+
+- Do students separate the neighbour from the competitor after one season?
+- Is lending equipment ever worth the risk, or is it only a trap?
+- Should standing affect elevator slot priority visibly, or is that unfair to explain?
+
 ## Acceptance criteria
 
 - [ ] A student can trade with a neighbour and see standing affect the price without reading JSON.

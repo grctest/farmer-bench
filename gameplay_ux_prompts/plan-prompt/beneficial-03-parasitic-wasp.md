@@ -85,6 +85,39 @@
 - Units are consistent (¢/acre and total ¢); numbers use tabular figures.
 - Reduced motion removes pulses and bar tweens.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows corn can host rootworm and that corn is not the only crop on the farm.
+- **Likely misconception:** all beneficials fit all fields. The wasp targets corn rootworm only, so the field eligibility list must explain the corn-only rule rather than silently disabling options.
+- **First success:** scout a corn field with rootworm, release wasps and see the 25-day countdown with the highest efficacy band.
+- **Teaching order:** rootworm scouting, the specialist trade-off versus lacewing, the 2,600¢ per-acre total, short-window timing, then the cap.
+- **Safe practice:** the first release is guided after rootworm is found, with the lacewing comparison visible.
+
+## Usability risks
+
+- **Releasing on the wrong crop or pest** - prevention: only corn fields with rootworm are selectable, others explained; recovery: the mismatch message suggests lacewing if another covered pest is present.
+- **Missing the short window** - prevention: the expiry date is shown and a reminder arrives with days to spare; recovery: "Scout now" or "Release again" from the reminder.
+- **Choosing on price alone** - prevention: the comparison strip shows target chips, duration and efficacy beside cost; recovery: the "best when" hint reframes the choice.
+
+## Emotional experience and pacing
+
+- **Before:** a serious problem - heavy rootworm in corn.
+- **During:** precision - the specialist is expensive, so the choice feels weighty.
+- **After:** vindication if the pressure drops within 25 days, or a lesson about timing.
+- **Peak and ending:** the pressure reading inside the window is the peak; the expiry decision is the ending. Remove regret - the "best when" hint should be visible before the buy.
+
+## Juice and feedback moments
+
+- **Release confirm** (level 2): the active card shows "18 of 25 days left" counting down; reduced motion: date only; sound: none.
+- **Specialist comparison** (level 1): wasp, lacewing and spray rows align on cost, duration and band; reduced motion: same table; sound: none.
+- **Expiry warning** (level 1): a calm reminder with two actions; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is 25 days too short for a student to scout, see the result and decide?
+- Does the wasp's higher efficacy justify the higher price in student perception?
+- Would a "release close to scouting" hint be enough, or should the window start at the scouting date?
+
 ## Acceptance criteria
 
 - [ ] A student can tell that the wasp targets only corn rootworm, lasts 25 days and costs 2,600¢/acre.

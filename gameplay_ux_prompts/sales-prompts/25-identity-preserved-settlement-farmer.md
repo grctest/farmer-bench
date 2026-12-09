@@ -83,6 +83,41 @@ Run a specialty grain contract like a craftsman: clean the bins, prove the isola
 - The checklist reads as a list with a summary sentence at the top.
 - Reduced motion disables the bin-sweep animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has stored grain lots, can read a contract card, and knows premiums exist.
+- **Likely misconception:** a premium contract pays the premium once signed. Each gate must be met with evidence, and one red gate downgrades the lot.
+- **First success:** sign an IP contract, meet the cleanout gate with logged hours, and settle one lot with the conforming premium itemized on the receipt.
+- **Teaching order:** terms and cap, the four gates, evidence, sampling and tolerance, settlement preview, the receipt's gate story.
+- **Safe practice:** a guided lesson after the first stored lot; gate rows with fix buttons; a side-by-side conforming versus failed settlement.
+
+## Usability risks
+
+- **Treating an empty cleanout log (0/0) as met** - prevention: an empty log reads "missing", never green; recovery: "Log more cleanout" with the machine list.
+- **Missing the premium cap** - prevention: the cap is shown at signing and the settlement preview clamps the premium with a note; recovery: the receipt explains the unearned extra.
+- **Delivering with a red gate and expecting the premium** - prevention: the fail-closed promise - no premium is ever shown beside a red gate; recovery: settlement shows the discount and the deciding gate.
+- **Trusting off-type 3.4% against a 2% tolerance as a detail** - prevention: the sample gate shows the measured share beside the tolerance; recovery: "Blend down and resample" or "Sell as commodity".
+
+## Emotional experience and pacing
+
+- **Before:** craftsman's ambition and the appeal of a premium.
+- **During:** a careful checklist rhythm - some tedium, but visible progress.
+- **After:** pride on a conforming ticket; a lesson, not a shrug, on a failed one.
+- **Peak and ending:** the sample result is the peak; the settlement receipt explaining the deciding gate is the ending. Remove mystery: every cent per bushel is attributed.
+
+## Juice and feedback moments
+
+- **Gate turns green** (level 2): the row chip flips and the evidence icon attaches; reduced motion: chip swap; sound: none.
+- **Sample result** (level 2): the off-type share slides against the tolerance marker; reduced motion: static bar with numbers; sound: none.
+- **Cleanout progress** (level 1): the bin-sweep plays while hours accumulate against the requirement; reduced motion: progress bar only; sound: none.
+- **Settlement ticket** (level 3): premium (capped) and discount lines reveal in order down to net; reduced motion: full table; sound: receipt print, opt-in.
+
+## Open questions
+
+- Is four gates the right first lesson, or should the first contract have two?
+- Do students read "premium capped" as a reason to stop conformance work, and is that the intended lesson?
+- Is a failed lot better taught by a guided failure or only by the receipt?
+
 ## Acceptance criteria
 
 - [ ] A player can see every gate, its requirement and their current value before signing.

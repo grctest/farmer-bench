@@ -97,6 +97,41 @@ The windrow is dry, the sky is clear, and you are racing the weather to get the 
 - Units shown (%, bales, ac, h, L, hp, m); moisture is explained ("lower is drier").
 - Storage lots are a table with sortable columns.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows hay is cut, dried and baled, and that bales store feed for the herd.
+- **Likely misconception:** dry-looking hay is safe to bale. The moisture gauge separates the 15-18% safe band from the 18-20% curing zone, and wet bales can heat and burn at Night.
+- **First success:** test moisture, bale inside the safe band, and see the bale lot card with a quality grade.
+- **Teaching order:** moisture testing, the safe band, bale now vs wait, storage capacity, combustion risk, then contractor compare.
+- **Safe practice:** the guided first job uses a safe window, and a rained-on windrow warns rather than silently losing quality.
+
+## Usability risks
+
+- **Baling above the safe band** - prevention: the preview shows "expected quality drop and combustion risk" before confirm; recovery: the lot carries the risk badge and the combustion alert offers open/move/discard.
+- **Missing that storage is full** - prevention: the storage panel shows capacity before the job; recovery: the job queues with "Clear storage" or "Sell bales".
+- **Ignoring a rained-on windrow** - prevention: a quality haircut is shown with "wait or bale at a loss"; recovery: the player chooses and the log records it.
+- **Assuming the contractor fee is pure loss** - prevention: the contractor compare shows the hours and wear avoided beside the fee; recovery: the recommendation explains itself.
+
+## Emotional experience and pacing
+
+- **Before:** weather tension - the windrow is dry but the sky is deciding.
+- **During:** a race-like focus testing, deciding and baling.
+- **After:** satisfaction of bales in the barn; a sharp lesson if a wet lot heats.
+- **Peak and ending:** the bale lot grade settling is the peak; the combustion check at Night is the ending. Remove the smugness of baling wet.
+
+## Juice and feedback moments
+
+- **Moisture test** (level 1): the needle settles in its labeled band with a plain verdict; reduced motion: numeric verdict; sound: none.
+- **Baling pass** (level 2): bales drop behind the baler and the storage count rises; reduced motion: counter update; sound: baler thump, opt-in.
+- **Combustion alert** (level 1): the alert card enters with the lot temperature and actions; reduced motion: same; sound: none.
+- **Bale lot graded** (level 2): the quality grade stamps onto the lot card; reduced motion: instant; sound: stamp, opt-in.
+
+## Open questions
+
+- Do students understand the difference between the harvest range (20-30%) and the bale band (15-18%)?
+- Is the Night combustion consequence dramatic enough to teach without being punishing?
+- When is hiring the contractor actually the better deal, and does the compare say so honestly?
+
 ## Acceptance criteria
 
 - [ ] A student can bale a field and understand the moisture verdict without reading JSON or a tool name.

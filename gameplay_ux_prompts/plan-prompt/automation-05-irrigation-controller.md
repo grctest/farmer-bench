@@ -82,6 +82,40 @@ Press one button and the fields water themselves at the right moment - a timer t
 - Moisture and uniformity charts have text summaries.
 - Reduced motion disables the pivot animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows fields need water, a pivot waters a field and soil can be wet or dry.
+- **Likely misconception:** the controller does one thing. It has two effects - pivot tuning and the irrigation timer - and the UI must never merge them into one vague "irrigation improved" message.
+- **First success:** set the 40% threshold and 6 mm amount, watch a work order appear at 38% moisture, then activate it.
+- **Teaching order:** the two effects, threshold and amount, the work order and its `needs_activation` state, water availability, then power and service.
+- **Safe practice:** it appears once the player owns an irrigated field and a pivot, so the manual watering habit exists first.
+
+## Usability risks
+
+- **Assuming water will be applied automatically** - prevention: the work order shows `needs_activation` and the activate button; recovery: the card explains that activation applies the water.
+- **Tuning without a pivot** - prevention: the pivot sub-card shows a "no pivot" warning; recovery: "Assign pivot" links to machinery.
+- **Setting a threshold that never triggers or always triggers** - prevention: plain hints under the inputs ("water when the field falls below 40%"); recovery: the moisture strip shows the effect before the next window.
+- **Ignoring water rights** - prevention: the run preview shows the water volume and the availability note; recovery: "See water rights" when unavailable.
+
+## Emotional experience and pacing
+
+- **Before:** hope for set-and-forget.
+- **During:** trust building as the timer books runs and uniformity ticks up.
+- **After:** satisfaction when the field moisture holds without hand-watering.
+- **Peak and ending:** the first automatic work order is the peak; the season moisture summary is the ending. Remove complacency - the "needs activation" step must stay visible.
+
+## Juice and feedback moments
+
+- **Work order created** (level 1): the plan-queue chip appears with amount and moisture; reduced motion: instant chip; sound: none.
+- **Uniformity tick** (level 1): the pivot score nudges up one point per night; reduced motion: numeric update; sound: none.
+- **Activation** (level 2): the field moisture strip rises after the run; reduced motion: instant strip; sound: opt-in sprinkler patter.
+
+## Open questions
+
+- Will students activate a work order every time, or does the timer need an auto-activate mode?
+- Is uniformity understandable as a concept, or does it need a visual?
+- Do two sub-cards confuse more than one card with two rows?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind, set a threshold and activate a run without reading JSON or a tool name.

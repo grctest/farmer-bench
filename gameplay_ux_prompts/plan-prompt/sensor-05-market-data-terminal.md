@@ -89,6 +89,40 @@
 - Dialogs trap focus; receipts are announced.
 - Reduced motion stops ticker animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows prices move and that advice is a tip, not a guarantee.
+- **Likely misconception:** the terminal gets better prices. It improves advice fidelity, capped at about 1%, and never becomes a price authority.
+- **First success:** install it, then compare a covered and an uncovered advice read and see only the covered band tighten.
+- **Teaching order:** the advice band, source coverage, the cap, sale timing, then settlement.
+- **Safe practice:** the sale preview shows the capped shift and the "advice, not price" disclaimer before any sale.
+
+## Usability risks
+
+- **Expecting a guaranteed higher sale price** - prevention: the disclaimer and the written "+1% maximum"; recovery: settlement shows the engine quote the advice fed into.
+- **Thinking an uncovered source improved** - prevention: the coverage matrix and a "not covered" badge; recovery: the published band applies unchanged.
+- **Acting on stale advice** - prevention: freshness date plus text status; recovery: request a fresh read.
+- **Buying a second terminal** - prevention: My sensors shows the existing one; recovery: no cash taken.
+
+## Emotional experience and pacing
+
+- **Before:** savvy curiosity.
+- **During:** measured anticipation on a report day.
+- **After:** satisfaction from good timing; honesty when the advice was wrong.
+- **Peak and ending:** the sale preview with the capped shift is the peak; the settlement ticket is the ending. Remove overconfidence.
+
+## Juice and feedback moments
+
+- **Terminal installed** (level 1): the marketing card gains the terminal-backed chip; reduced motion: same; sound: none.
+- **Advice read arrives** (level 2): the band tightens and the delivered date stamps; reduced motion: instant; sound: ticker, opt-in.
+- **Sale settled** (level 3): the ticket shows the capped shift beside the final price; reduced motion: final values; sound: cash, opt-in.
+
+## Open questions
+
+- Does a 1% cap feel meaningful, or like a rounding error?
+- How do we show that advice was wrong without making the terminal feel useless?
+- Should report days be forecast ahead or discovered on the day?
+
 ## Acceptance criteria
 
 - [ ] A student can buy and install a farm-wide terminal without picking a field, and without reading JSON or a tool name.

@@ -94,6 +94,39 @@ The storm takes the grid down at night. You want the lights to flicker, the gene
 - Keyboard path to refuel and shed load; focus returns to the banner.
 - Reduced motion removes flicker effects; the outage state stays clear.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the farm has powered systems (milker, cooler, wells, barn fans) and that the grid can go down.
+- **Likely misconception:** the generator and the auto-transfer switch are one thing. The card must keep the machine (fuel, capacity, repair) separate from the automation that starts it.
+- **First success:** refuel during an outage and watch `nights at current load` rise on the outage banner.
+- **Teaching order:** read the fuel gauge, what is on backup, shed load, refuel, grid return, then the transfer-switch automation.
+- **Safe practice:** a short test run before the first real outage, with the load list and fuel used in the test receipt.
+
+## Usability risks
+
+- **Running out of fuel mid-outage with no plan** - prevention: amber at the two-night line and red at one, with the stopped-systems list ready; recovery: the exhaustion card offers `Refuel` and `Shed load` together.
+- **Blaming the generator for a load it cannot carry** - prevention: the load list shows priority and draw against capacity; recovery: the overload card offers shed load and restart.
+- **Expecting refuel to buy more than it does** - prevention: the refuel sheet shows litres, cost and nights added at the current load; recovery: load can be shed from the same banner and the estimate updates.
+
+## Emotional experience and pacing
+
+- **Before:** storm dread and the satisfaction of being prepared.
+- **During:** a controlled emergency - watch the gauge, choose what stays on, keep the cooler running.
+- **After:** relief when the grid returns and the resume receipt lists what came back.
+- **Peak and ending:** the generator catching at the start of the outage is the peak; the grid-return receipt is the ending, and it should feel like a checklist closing.
+
+## Juice and feedback moments
+
+- **Generator catches during an outage** (level 3): the lights steady and the outage banner flips to `Running` with fuel nights; reduced motion: instant banner state, no flicker; sound: a short engine catch, opt-in.
+- **Refuel** (level 2): the gauge climbs and the nights estimate ticks up once; reduced motion: final gauge; sound: none.
+- **Low reserve** (level 1): amber at two nights, red at one, with a plain sentence; reduced motion: same; sound: one optional chime.
+
+## Open questions
+
+- Which loads should the generator shed first by default, and can the player reorder that list?
+- Does a student learn more from a test run or from a scripted first outage?
+- How much fuel uncertainty (litres vs nights) can be shown before the gauge stops feeling readable?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

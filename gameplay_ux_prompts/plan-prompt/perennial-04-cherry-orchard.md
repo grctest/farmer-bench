@@ -88,6 +88,40 @@ You plant the long shot. Cherries need a thousand chill hours and five full year
 - NAV and resale are a labelled two-column table.
 - Reduced motion stops the blossom animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student understands a perennial can be an asset before it bears, and has seen chill hours on another block.
+- **Likely misconception:** five years is unreachable, so the block is pointless. The five-year timeline with the current year lit shows this run is one step, and NAV plus resale show what was built.
+- **First success:** establish a cherry block, then prune once inside the 355-65 window and see the year tracker advance.
+- **Teaching order:** the profile, establishment and the NAV-versus-resale pair, the prune window, the thin band 105-165, the chill meter, the five-year tracker.
+- **Safe practice:** failed actions keep the form, and the block is inspectable without spending.
+
+## Usability risks
+
+- **Trying to harvest before year five** - prevention: the harvest action explains "Not bearing yet" with the year count; recovery: the not-bearing panel links to the timeline.
+- **Confusing NAV with what removal pays** - prevention: the block card shows them side by side and the salvage line says "Book value $X; removal pays $Y"; recovery: the remove preview repeats both.
+- **Missing the winter window** - prevention: alerts name the window and days remaining; recovery: "Schedule" queues the prune.
+- **Reading 1,000 chill hours as certain** - prevention: the meter is weather-filled with a number and a sentence; recovery: a behind year is explained on the card.
+
+## Emotional experience and pacing
+
+- **Before:** ambition - the long shot, the highest price, the longest wait.
+- **During:** patient care - prune, thin, watch the chill meter and the five-year tracker.
+- **After:** pride in a valuable asset and a clean history.
+- **Peak and ending:** the first prune in the window is the peak; reviewing NAV and resale at season end is the ending. Remove the sense of a wasted year.
+
+## Juice and feedback moments
+
+- **Establish block** (level 2): the cherry tile appears with the five-year timeline lit at year 1; reduced motion: instant; sound: planting thud, opt-in.
+- **Year advance** (level 2): the timeline column advances with the caption; reduced motion: static highlight; sound: none.
+- **Prune in window** (level 1): the chip turns done with the cost line; reduced motion: same; sound: shears, opt-in.
+
+## Open questions
+
+- Does a five-year horizon work as motivation when a run is one year?
+- Is the NAV-versus-resale mismatch understandable enough to teach trust rather than suspicion?
+- Should the thousand-hour chill requirement have its own primer as the game's highest?
+
 ## Acceptance criteria
 
 - [ ] A student can establish and manage a cherry block without reading JSON or a tool name.

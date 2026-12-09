@@ -81,6 +81,41 @@ Read the whole board like a pro: headline price is bait, but net after basis, fr
 - Queue minutes and money are tabular with units.
 - Reduced motion disables the board shuffle animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a bid, a quantity and a delivery cost.
+- **Likely misconception:** the top headline price is the top buyer. Basis, freight and queue can reorder the board, and the rank column is the honest one.
+- **First success:** rank buyers, open the why-this-rank waterfall, choose the top net destination and see the receipt match the quoted net.
+- **Teaching order:** headline only, the net column, basis as market-set, freight, queue, competitor activity, receipt comparison.
+- **Safe practice:** two buyers at first with headline only; the waterfall is read-only, so trying to type a basis only teaches the rule.
+
+## Usability risks
+
+- **Picking by headline** - prevention: the rank number sits beside net, not headline; recovery: the learning recap shows what #1 would have netted.
+- **Trying to set a basis** - prevention: the field is read-only with "Basis can only be set by the market"; recovery: the explanation names who sets it.
+- **Acting on a board that changed** - prevention: changed rows are marked after refresh; recovery: a "This board changed since you ranked it - refresh" warning before choosing.
+- **Expecting quoted net to equal realized net** - prevention: the receipt compares both; recovery: a breakdown of queue, grade and fees explains the difference.
+
+## Emotional experience and pacing
+
+- **Before:** competitive curiosity - "who really pays best?"
+- **During:** analytical pleasure in the waterfall and the rank flip.
+- **After:** vindication when realized matches quoted; a fair lesson when it does not.
+- **Peak and ending:** the rank reveal is the peak; the receipt comparison is the ending. Remove cynicism: the board is honest even when the headline misleads.
+
+## Juice and feedback moments
+
+- **Rank shuffle** (level 2): rows reorder by net with rank numbers settling; reduced motion: static sorted table; sound: none.
+- **Waterfall drawer** (level 1): headline steps down to net one component at a time; reduced motion: table view; sound: none.
+- **Competitor ticker** (level 2): "Hansen Co-op took 4 loads - Riverton queue +20 min" slides in when it changes something; reduced motion: static line; sound: none.
+- **Receipt comparison** (level 2): quoted and realized net align with any difference explained; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students trust a rank column that disagrees with the headline?
+- Is the competitor ticker informative or noise?
+- Should the first comparison be win or loss to teach the lesson?
+
 ## Acceptance criteria
 
 - [ ] Buyers are ranked by net revenue with headline, basis, freight and queue visible.

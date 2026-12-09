@@ -89,6 +89,40 @@ The student feels the malting premium on the line: every pound of nitrogen is a 
 - Charts have table alternatives and respect reduced motion.
 - Units are always shown (%, lb/bu, ¢/bu).
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested a small grain and can read a moisture band, a test weight and a channel price.
+- **Likely misconception:** more nitrogen is always more profit. The protein gauge must show the malting band and the overshoot that drops a lot to feed.
+- **First success:** set an N rate, see projected protein land inside 9–12.5%, and route a lot to malting with the grade reason shown.
+- **Teaching order:** two markets, the four malting gates, N as the protein lever, DON and heading weather, harvest moisture, storage risk, channel routing.
+- **Safe practice:** the nitrogen planner previews protein and malting risk before the rate is committed, and the feed channel is always a fallback.
+
+## Usability risks
+
+- **Pushing N until protein overshoots** - prevention: the gauge turns red and the planner warns "too much N can cost you the premium" before commitment; recovery: the feed fallback and next-year lesson are shown.
+- **Ignoring humid heading weather** - prevention: the DON risk chip rises with the weather and the spray card shows expected benefit; recovery: a DON rejection explains the grade and storage cleanup.
+- **Storing malting barley too long** - prevention: the bin card has a "premium at risk" meter in days and dollars; recovery: it recommends routing to malting before germination drops.
+- **Expecting malting without all four gates** - prevention: the guide's checklist lists protein, moisture, germination and quality; recovery: the market desk names the failing gate.
+
+## Emotional experience and pacing
+
+- **Before:** optimistic - barley looks like easy money next to corn.
+- **During:** a precise, slightly tense juggle of N, heading weather and harvest timing.
+- **After:** pride at a malting premium, or a fair explanation of why it went feed.
+- **Peak and ending:** the protein gauge settling in the green band is the peak; the malting-or-feed routing is the ending. Remove the feeling that the premium is a lottery.
+
+## Juice and feedback moments
+
+- **Protein gauge moves** (level 1): the needle tracks the N rate against feed, malting and overshoot bands; reduced motion: numeric readout only; sound: none.
+- **Malting lot accepted** (level 3): the grade stamp lands and the premium line fills; reduced motion: stamp and premium highlighted; sound: opt-in stamp thunk.
+- **Premium-at-risk meter** (level 2): the storage meter drains in amber as days pass; reduced motion: static days and dollars; sound: none.
+
+## Open questions
+
+- Can a student feel the protein ceiling in one season, or does it need a split-field N trial?
+- Is DON best taught as weather plus spray, or as a storage surprise?
+- Does the four-gate checklist overwhelm, or does it make malting feel earned?
+
 ## Acceptance criteria
 
 - [ ] A student can list the four malting gates after one season.

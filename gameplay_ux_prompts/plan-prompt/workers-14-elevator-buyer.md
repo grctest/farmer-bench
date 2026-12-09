@@ -89,6 +89,40 @@ You pull into the elevator with a load, and you know exactly what it is worth be
 - Money columns align and use the same currency format everywhere.
 - Reduced motion removes the truck animation; the queue list remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a harvested lot can be sold and that quality varies.
+- **Likely misconception:** the elevator pays the market price. Moisture shrink, dockage, grade and handling all come off the gross, and wet grain is rejected or docked.
+- **First success:** sell one dry lot and explain the net from the ticket lines.
+- **Teaching order:** the sale flow, the ticket preview, drying, the slot and queue, then negotiation and standing.
+- **Safe practice:** the first sale is a spot sale of a dry lot with a simple ticket and no queue.
+
+## Usability risks
+
+- **Bringing a wet lot** - prevention: the preview flags "Too wet" with the rejection rule and a drying comparison; recovery: `Dry` or `See other buyers`.
+- **Double-booking or losing a slot** - prevention: the queue board shows the position and the slot calendar marks contention; recovery: `Rebook`.
+- **Replaying a ticket** - prevention: the receipt is stamped paid and stays paid; recovery: the records show the original.
+- **Misreading a dock as an error** - prevention: each line has a "why" tooltip and the negotiation option is shown if rounds remain; recovery: renegotiate or accept.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation with a loaded truck.
+- **During:** the queue wait, tempered by a legible preview.
+- **After:** the satisfaction of a settled ticket with no surprises.
+- **Peak and ending:** the settled ticket is the peak and the ending. Remove the feeling that deductions are arbitrary.
+
+## Juice and feedback moments
+
+- **Ticket settles** (level 2): each line fills and the net lands with a paid stamp; reduced motion: final table; sound: none.
+- **Queue advances** (level 1): the position number decreases and the ETA range shortens; reduced motion: same; sound: none.
+- **Negotiation round** (level 1): the rounds left tick down and the buyer's move appears; reduced motion: same; sound: none.
+
+## Open questions
+
+- Can a student explain shrink and dockage after one ticket, or do they need a worked example?
+- Is the queue a meaningful cost or dead time?
+- Should the drying gain estimate be shown on every wet lot?
+
 ## Acceptance criteria
 
 - [ ] A student can sell a lot and explain the net from the ticket without reading JSON.

@@ -82,6 +82,41 @@ Play the price game like a seasoned marketer: lock some grain for certainty, lea
 - Moisture is shown as a number with the threshold beside it.
 - Reduced motion disables the contract-stamp animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows grain can be sold later and that prices move both ways.
+- **Likely misconception:** a forward contract always pays more. Each variant trades certainty, upside and protection cost differently, which is what the compare drawer shows.
+- **First success:** compare locked versus HTA on a small quantity, sign one, deliver conforming grain and read the settled price against the variant formula.
+- **Teaching order:** locked, HTA, the compare drawer, fees, the moisture gate, shortfall buyback, minimum-price protection.
+- **Safe practice:** only locked and HTA at first with a guided compare; the compare drawer is a hypothetical slider that signs nothing.
+
+## Usability risks
+
+- **Signing without seeing the fee** - prevention: the fee is shown on the offer card and repeated in the signing confirm; recovery: the settlement receipt lists it again.
+- **Delivering wet grain and expecting the contract price** - prevention: the moisture reading versus the gate is shown before delivery; recovery: "Dry first" with cost, or "Deliver at the repriced rate".
+- **Discovering a shortfall after the window closes** - prevention: remaining quantity and a shortfall warning sit on the contract card; recovery: the buyback amount is posted with the option to source grain elsewhere.
+- **Reading the compare outcomes as promises** - prevention: the compare drawer is labeled hypothetical with a slider; recovery: the receipt shows the variant's realized outcome.
+
+## Emotional experience and pacing
+
+- **Before:** strategic ambition - "play the price game."
+- **During:** a satisfying tension between certainty and upside while comparing.
+- **After:** clarity when the settlement matches the formula; a fair lesson when the market punishes the choice.
+- **Peak and ending:** signing is the peak; the settlement receipt with realized outcome is the ending. Remove regret without understanding: every line is attributed.
+
+## Juice and feedback moments
+
+- **Compare slider** (level 1): the market-move slider shifts payouts for all four variants at once; reduced motion: table of values; sound: none.
+- **Contract stamp** (level 2): the variant badge stamps onto the contract card at signing; reduced motion: badge swap; sound: a stamp, opt-in.
+- **Delivery gate** (level 1): the moisture reading lands against the threshold with the options beside it; reduced motion: same; sound: none.
+- **Settlement receipt** (level 3): price basis, fee and shortfall lines reveal down to net; reduced motion: full receipt; sound: none.
+
+## Open questions
+
+- Are four variants teachable at once, or should min-price unlock after two settlement cycles?
+- Does the shortfall buyback read as fair when it is first encountered?
+- Is a floor's cost clearer as a fee or as capped upside in the compare?
+
 ## Acceptance criteria
 
 - [ ] All four variants are visible with a plain-language formula before signing.

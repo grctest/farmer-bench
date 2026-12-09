@@ -91,6 +91,41 @@ You want small grain or a cover crop in the ground and you don't own a drill. Th
 - Reduced motion removes seed-row animation; the stand report carries the result.
 - Long quote strips scroll with keyboard and have a text summary.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows what a seedbed is and has seen the planting crew, or can compare the two from the board.
+- **Likely misconception:** "drilling is just cheaper planting." The service comparison drawer shows a different crop fit, a smaller pool and the same plant action.
+- **First success:** book a drill week for a cover-crop field, drill it with seed, and read the stand report.
+- **Teaching order:** drilling versus planting, the tight spring pool, seed and soil temperature, then the drill action.
+- **Safe practice:** the comparison drawer and the quote strip are read-only, so the choice between the two crews can be studied before booking.
+
+## Usability risks
+
+- **Choosing drilling for a row crop** - prevention: the comparison drawer lists best crops and the field card shows the crop fit; recovery: the wizard explains the mismatch and points to planting.
+- **Missing the small pool in a peak week** - prevention: the capacity pill notes "small pool" and the strip shows crew-days left; recovery: the full 9-week scan shows the next week with room, even if far.
+- **Treating the booking as drilling done** - prevention: the hand-off card remains with the "Drill field" button; recovery: an immediate-use attempt is redirected to the drill action.
+- **Drilling without seed or into cold soil** - prevention: the hand-off shows seed status and the thermometer; recovery: inline "Buy seed" keeps the booking.
+
+## Emotional experience and pacing
+
+- **Before:** a short window and a smaller crew than planting - mild scarcity.
+- **During:** deliberate comparison, since the cheaper service may be the tighter one.
+- **After:** confidence in the stand report, with both cost lines clear.
+- **Peak and ending:** the choice justified by price and capacity is the peak; the stand report is the ending. Remove any feeling that the two services are interchangeable.
+
+## Juice and feedback moments
+
+- **Service comparison** (level 1): the two-column table highlights the chosen service's row; reduced motion: same; sound: none.
+- **Booking confirmed** (level 2): the hand-off card takes focus and shows the drill window; reduced motion: instant focus; sound: none.
+- **Drilling** (level 3): drill rows appear and the population count settles; reduced motion: final stand values; sound: seed metering tick, opt-in.
+- **Pool-low warning** (level 1): the remaining crew-days chip turns amber with a book-now hint; reduced motion: static chip; sound: none.
+
+## Open questions
+
+- Can a student articulate why drilling is cheaper yet may be the wrong choice in the best week?
+- Should the comparison drawer open automatically the first time both services are visible?
+- Is the smaller pool always a fair trade for the lower price, or should the UI say so explicitly?
+
 ## Acceptance criteria
 
 - [ ] A student can tell drilling from planting and justify the cheaper service.

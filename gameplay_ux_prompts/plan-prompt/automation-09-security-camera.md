@@ -86,6 +86,40 @@
 - The night report is a readable table with a text summary; the deterrence breakdown has a plain sentence for screen readers.
 - Reduced motion removes the map pulse and night animation; nothing essential is conveyed only by animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows valuable inventory can be stolen and that protection usually takes several measures.
+- **Likely misconception:** one camera guarantees no theft. Deterrence is shared across cameras, other controls and patrol freshness and is clamped, so the security overview must show labelled contributions rather than one mystery multiplier.
+- **First success:** complete the four-step checklist - camera, power, rule, patrol - and read a night report that says "Ran" with the deterrence applied.
+- **Teaching order:** the theft-loss line, the purchase and its costs, the rule binding, power and the night report, then service and patrol pairing.
+- **Safe practice:** it appears after the first theft or when the farm holds valuable inventory, and the checklist walks the loop once.
+
+## Usability risks
+
+- **Buying without power or rule** - prevention: the checklist shows the four steps and the card always shows condition, power, rule and next action; recovery: each missing step has an explicit button.
+- **Reading deterrence as a guarantee** - prevention: copy states it is shared and clamped; recovery: the 30-day loss chart shows the actual outcome.
+- **Ignoring condition decay** - prevention: a service-due chip at the documented threshold; recovery: one-click service keeps the camera in place.
+- **Selling leaves a dangling duty** - prevention: the sale preview lists the rule that will be unbound; recovery: unbinding is done cleanly in the same action.
+
+## Emotional experience and pacing
+
+- **Before:** a sting - something was taken, or something valuable is unguarded.
+- **During:** purposeful setup - a short checklist with clear costs.
+- **After:** guarded calm, backed by a night report rather than a vague feeling.
+- **Peak and ending:** the first night report with "Ran" is the peak; the 30-day theft-loss comparison is the ending. Remove false safety - never "you feel safer".
+
+## Juice and feedback moments
+
+- **Night report** (level 1): one row per asset, with the camera's status and deterrence applied; reduced motion: same table; sound: none.
+- **Checklist completion** (level 2): the four steps check off and the map badge appears; reduced motion: instant checks; sound: none.
+- **Theft comparison** (level 2): the before/after loss chart settles with a plain sentence; reduced motion: data table; sound: none.
+
+## Open questions
+
+- Can a student tell what patrol freshness contributes without a patrol system explanation?
+- Is a single camera ever worth its 400,000¢ capital against typical theft losses?
+- Should the deterrence clamp be explained in numbers to the player or kept as a range?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind and power a camera without reading JSON or a tool name.

@@ -93,6 +93,41 @@ Harvest is piling up and you don't own a truck. You hire a trucking crew to cove
 - Reduced motion stops the truck animation; the delivery log carries the same information.
 - The "next step" chip is reachable by keyboard and focus returns after dialogs close.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grain in a bin and has seen the elevator delivery path, or can learn it from the delivery planner.
+- **Likely misconception:** "a trucking crew delivers my grain." The banner and the wizard repeat that the crew is a reservation; the delivery planner moves the grain.
+- **First success:** book a crew for a week, then complete one elevator delivery end to end and see the bin drop and freight post.
+- **Teaching order:** the delivery path, the crew as capacity, driver rules, then reconciling the two costs.
+- **Safe practice:** the plan queue preview chains booking, delivery and reconciliation without committing any of them.
+
+## Usability risks
+
+- **Confusing the crew hire with a delivery** - prevention: the review step repeats "This is a crew reservation, not a delivery" and the contract card says "Grain not moved yet"; recovery: a next-step chip deep-links to the delivery planner.
+- **Ignoring driver and axle rules** - prevention: the delivery form shows the CDL or farm-exemption badge and an axle warning inline; recovery: a blocked delivery names the rule and offers splitting the load, the elevator or a qualified driver.
+- **Expecting a receivable from the crew booking** - prevention: My Bookings has no delivery status and the journal line says no grain moved; recovery: the freight reconciliation matches crew cost with actual freight.
+- **Losing a crew booking when delivery fails** - prevention: the booking stays visible beside the delivery error; recovery: the player can retry delivery or cancel the crew with the penalty preview.
+
+## Emotional experience and pacing
+
+- **Before:** pressure from a bin nearing capacity.
+- **During:** planning focus while choosing between owned truck, delivery path and hired crew.
+- **After:** clarity at reconciliation - the double spend is understandable, not mysterious.
+- **Peak and ending:** the loaded truck leaving the bin is the peak; the season freight table is the ending. Remove the illusion that paying a crew equals a delivery.
+
+## Juice and feedback moments
+
+- **Split banner at booking** (level 1): the confirm area repeats the crew-not-delivery sentence; reduced motion: same; sound: none.
+- **Crew booked** (level 2): the contract card shows week, crew-days and the next-step chip; reduced motion: static card; sound: none.
+- **Delivery** (level 2): the bin level falls, the truck or log line moves the load and the receivable appears; reduced motion: text log only; sound: diesel rumble, opt-in.
+- **Freight reconciliation** (level 1): rows settle for hire cost, freight and net; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the crew hire ever worth it if it only records cost, or does capacity need a visible effect first?
+- Do students read the driver-rule badges before submitting, or only after a block?
+- Should the delivery planner open automatically after a crew booking?
+
 ## Acceptance criteria
 
 - [ ] A student can book a trucking crew and then complete a delivery without confusing the two.

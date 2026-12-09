@@ -81,6 +81,39 @@ Pull golden frames, watch the lab grade your honey, and match each drum to the b
 - Prices, kg and percentages use tabular figures with units; the buyer table has a text summary and a data-table view.
 - Reduced motion disables the honey-drip and pour animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested honey and holds a lot with a quantity in kg.
+- **Likely misconception:** the player can name the price, or one buyer can take the whole tank. The sell dialog must have no price field, and the buyer board must show remaining capacity.
+- **First success:** grade one honey lot, sell part of it to a buyer whose band pays a premium, and read the receipt line by line.
+- **Teaching order:** harvest and grade, read buyer bands and capacity, sell to one buyer, split a lot, then build standing.
+- **Safe practice:** the quote is live and read-only until confirm, and a rejected sale leaves the lot intact.
+
+## Usability risks
+
+- **Overfilling a buyer's capacity** - prevention: the capacity meter carries a numeric label and the sale is blocked; recovery: split the lot across buyers from the dialog's split tab.
+- **Trusting a premium chip that is not paid** - prevention: a premium appears on the buyer card only if the quote includes it; recovery: the receipt itemizes the premium or its absence.
+- **Assuming a typed price is accepted** - prevention: the price field is disabled with a reason ("the buyer's quote is the price"); recovery: the player chooses a buyer or quantity instead.
+
+## Emotional experience and pacing
+
+- **Before:** the harvest glow - golden frames and a full extractor.
+- **During:** the matching puzzle - which drum to which buyer.
+- **After:** satisfaction when a split beats one big sale; honesty when grade caps the price.
+- **Peak and ending:** the multi-buyer split receipt is the peak; the buyer standing card after the season is the ending.
+
+## Juice and feedback moments
+
+- **Grade badge** (level 1): the letter and reason appear on the lot; reduced motion: same; sound: none.
+- **Sell receipt** (level 2): premium and fees reveal line by line to the net; reduced motion: full receipt; sound: none.
+- **Split across buyers** (level 3): several receipts stack and add up to the quantity sold; reduced motion: final stack; sound: none.
+
+## Open questions
+
+- Do students split lots naturally, or only after capacity blocks them?
+- Does standing feel earned if prices move only a few percent per band?
+- Is a grade C drum better held for a better grade or sold at the base band?
+
 ## Acceptance criteria
 
 - [ ] A honey lot shows its grade, the reason and the price band it falls into.

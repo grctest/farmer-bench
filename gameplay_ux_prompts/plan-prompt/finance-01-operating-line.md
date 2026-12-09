@@ -95,6 +95,40 @@ You are the farm's treasurer in the busy season: bridging payroll, seed and fuel
 - Reduced motion on charts.
 - Screen-reader labels on the balance chart and covenant table.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student understands cash, debt and interest at a basic level, and that a lender sets terms.
+- **Likely misconception:** the interest rate is something the player enters. The rate is read-only and built from prime plus standing; the UI must never offer a rate field.
+- **First success:** inspect terms, draw a small amount, see the cash arrive, and read the next payment.
+- **Teaching order:** what the line is, rate from prime and standing, draw and repay, covenant and deadline, reputation.
+- **Safe practice:** a small draw in practice mode with a visible repayment button; the credit dashboard explains each term in plain language.
+
+## Usability risks
+
+- **A fractional or accidental large draw from the slider** - prevention: whole-dollar steps, a typed amount field and a confirmation that restates the amount; recovery: repay immediately with the fee shown.
+- **Covenant breach discovered at the check day** - prevention: the covenant tracker shows threshold, current value and days remaining on the Finance card; recovery: the cure path (pay down or raise assets) is one click.
+- **A missed payment notice buried in the inbox** - prevention: deadline rail with amber/red text and amount; recovery: pay now from the notice.
+- **Mistaking available credit for profit** - prevention: show balance, limit and NAV side by side, with interest cost; recovery: the ledger reconciles every draw.
+
+## Emotional experience and pacing
+
+- **Before:** necessity and a little anxiety about cash.
+- **During:** relief as the cash arrives, followed by the weight of the balance.
+- **After:** competence when a payment or renewal is handled; honesty when standing worsens.
+- **Peak and ending:** renewal day is the peak; the season-end balance and interest line are the ending. No celebration for borrowing.
+
+## Juice and feedback moments
+
+- **Draw confirm** (level 2): the cash number rises, the balance bar extends and the next-payment line updates; reduced motion: final values with a highlight; sound: a neutral paper-and-coin tone, opt-in.
+- **Covenant warning** (level 2): the tracker chip turns amber with a one-line cause; reduced motion: static chip; sound: one low knock, opt-in.
+- **Reputation change** (level 2): the tier badge moves and the rate multiplier updates beside the rate; reduced motion: static badge; sound: none.
+
+## Open questions
+
+- How soon should a first-season student be exposed to covenants, versus just the draw and repay loop?
+- Is the emergency micro-loan a safety net or a trap? The answer changes how it is presented.
+- Should the game show the lender as a character or an institution? Relationship framing affects emotion.
+
 ## Acceptance criteria
 
 - [ ] A student can open, draw, repay and read the cost without JSON.

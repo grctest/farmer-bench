@@ -88,6 +88,40 @@
 - Dialogs trap focus; purchases are announced.
 - Reduced motion disables bar animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows yield is measured per field and that varieties can differ.
+- **Likely misconception:** the monitor reveals true yield. The honesty note and the band on every estimate must say otherwise.
+- **First success:** install on one field, read one pass with its band, then compare two varieties and get a verdict.
+- **Teaching order:** pass estimate, the band, variety comparison, strip-trial confidence.
+- **Safe practice:** comparisons are non-committal and the canonical harvest record stays separate from the device estimate.
+
+## Usability risks
+
+- **Reading overlapping bands as a winner** - prevention: the plain verdict "no clear difference - bands overlap"; recovery: an explanation of what would separate them.
+- **Installing on no field** - prevention: the picker explains the one-field binding; recovery: choose a field.
+- **Installing a duplicate monitor** - prevention: the existing one is shown; recovery: no cash taken.
+- **Treating a strip trial as conclusive with no replicates** - prevention: confidence "none - 0 of 3 years complete" with what is needed; recovery: wait for more years.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - "my own numbers".
+- **During:** analytical satisfaction comparing varieties side by side.
+- **After:** better harvest choices; humility about noise.
+- **Peak and ending:** a separated variety comparison is the peak; the pooled strip-trial result is the ending. Remove false confidence.
+
+## Juice and feedback moments
+
+- **Pass yield** (level 2): the estimate counts in with its band drawn around it; reduced motion: final values; sound: combine rumble, opt-in.
+- **Variety verdict** (level 1): the verdict line resolves to "bands overlap" or "B looks higher"; reduced motion: same; sound: none.
+- **Strip trial pooled** (level 3): the interval tightens across years; reduced motion: final values; sound: none.
+
+## Open questions
+
+- Will students read "bands overlap" as "no difference" or as "maybe a difference"?
+- How many passes before an estimate feels usable?
+- Should the monitor ever influence the sale, or only next year's plan?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, install and read a monitor without reading JSON or a tool name.

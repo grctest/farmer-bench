@@ -97,6 +97,40 @@ You are running the curing shed: slow air, careful timing, small lots. At 90 kg 
 - Numeric field plus slider.
 - Reduced motion; screen-reader labels.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a raw lot (crop, kg, quality, age) and understands that processing turns one lot into another.
+- **Likely misconception:** more kilograms in means more money out. The line keeps only 72%, so 500 kg becomes 360 kg; the batch preview must show in/out kg beside the premium value.
+- **First success:** run one premium raw lot through the curing line and sell the cured lot at $30/kg with the gross shown on the ticket.
+- **Teaching order:** what quality means, the 72% yield, the 90-day shelf, the premium price, then spoilage timing.
+- **Safe practice:** the first batch can be small, the batch dialog previews the output before commit, and the line card shows the 90-day clock without penalty until the player sells.
+
+## Usability risks
+
+- **Feeding the line a bulk lot** - prevention: the raw-lot picker sorts by quality and marks premium lots as "suits curing"; recovery: cancel before commit and show the gross the premium lot would have earned.
+- **Missing the 90-day shelf** - prevention: days-to-expiry on every lot card, amber at 20 days and red at 5; recovery: a salvage sale that reports the kg and value lost, never a silent disappearance.
+- **Expecting the $68,000 line to pay back fast** - prevention: the build confirm states the payback caution from 90 kg/day x $30/kg; recovery: the line card keeps cumulative margin beside the capital spent.
+- **Trusting the estimated gross as final** - prevention: label the batch preview "estimate"; recovery: the sale ticket reconciles estimate and actual.
+
+## Emotional experience and pacing
+
+- **Before:** patient, craft-minded curiosity - which lot deserves the slow line?
+- **During:** deliberate and calm; the small batch makes each choice feel considered.
+- **After:** pride when the premium ticket prints; a mild, honest sting when a lot spoils.
+- **Peak and ending:** selling the first premium lot is the peak; the season's margin review - did the slow line earn its space? - is the ending. Remove spreadsheet anxiety from the comparison.
+
+## Juice and feedback moments
+
+- **Batch start** (level 2): the curing shed closes over the lot, the batch card fills, and the quality meter holds steady; reduced motion: instant status change; sound: soft fan hum, opt-in.
+- **Premium sale** (level 3): the $30/kg ticket counts to the exact value with the premium delta against a commodity lot; reduced motion: final numbers with a highlight; sound: cash chime, opt-in.
+- **Shelf-life warning** (level 1): the lot's expiry band turns amber at 20 days; reduced motion: same static text and colour; sound: none.
+
+## Open questions
+
+- Is a $30/kg premium enough for a student to feel the quality-over-volume trade without a spreadsheet?
+- Should the curing line show quality developing during the batch, or only at the end?
+- What makes a student choose curing over freezing for the same raw lot?
+
 ## Acceptance criteria
 
 - [ ] A student can build, batch and sell cured goods without JSON.

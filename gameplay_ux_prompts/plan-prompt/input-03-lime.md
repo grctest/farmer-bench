@@ -84,6 +84,39 @@ The agronomist's report says the field is sour, and you can see it: pale plants 
 - The wizard is keyboard-complete with focus return.
 - Reduced motion removes the gauge sweep and shows the final value.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows pH exists, that a crop has a comfortable band and that fertilizer works better when pH is right.
+- **Likely misconception:** spread lime and the pH rises today. The lag timeline must be visible before the load is committed, with the "starts moving after N days" date.
+- **First success:** line up the lime spreader, apply a recommended load and watch the pH gauge move after the lag.
+- **Teaching order:** read the pH band, check the spreader, apply within the ceiling, wait out the lag, compare the nutrient panel.
+- **Safe practice:** a field with no crop at risk this season, so the lag can be observed without a harvest stake.
+
+## Usability risks
+
+- **Queuing a load with no spreader** - prevention: the spreader chip is checked before the wizard will queue; recovery: `Hire contractor` or `Buy spreader` links keep the load ready.
+- **Overshooting the pH ceiling** - prevention: the rate input caps at the ceiling and explains the wasted tons; recovery: the review shows the capped rate before confirmation.
+- **Expecting a harvest credit too soon** - prevention: the field says `Lime working - pH movement begins Day N`; recovery: the lag timeline shows spread, first movement and settled dates.
+
+## Emotional experience and pacing
+
+- **Before:** a sour field and a nagging sense that inputs are not paying off.
+- **During:** patient planning - tons, spreader, cost, the wait.
+- **After:** delayed gratification when next season's nutrient panel finally improves.
+- **Peak and ending:** the pH gauge crossing into band is the peak; the harvest report crediting the change is the ending.
+
+## Juice and feedback moments
+
+- **Lime load queued** (level 1): the plan-queue card appears with tons and cost, and the pH status reads `Lime working`; reduced motion: instant card; sound: none.
+- **pH gauge enters band** (level 3): the gauge settles into the highlighted band after the lag; reduced motion: final value with the word `in band`; sound: none.
+- **Spreader missing** (level 1): the chip is red with the two links; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the lag best taught by a countdown, a date, or a before/after nutrient panel?
+- Should lime be purchasable in tons only, or also in acres covered, which students may find more intuitive?
+- How do we show a rate capped at the ceiling without making the player feel scolded?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why lime is applied now but helps later.

@@ -93,6 +93,40 @@ A cool, foggy stretch settles over your soybeans while the canopy closes. Weeks 
 - Reduced motion; screen-reader summaries for charts.
 - The harvest inspection result is announced as text, not color alone.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has scouted a soybean field and knows a canopy can trap moisture.
+- **Likely misconception:** a treated field is safe. The efficacy honesty panel says a spray controls about 55 of 100 pressure points, and the post-spray copy reads "treated - residual risk remains".
+- **First success:** scout in a cool wet spell, spray inside the window, then inspect at harvest and read the grade result.
+- **Teaching order:** canopy and wetness, the pressure gauge, the 55% efficacy reality, the window and PHI, then the harvest inspection.
+- **Safe practice:** every rejection is recoverable, and a refused spray leaves the field and cash untouched.
+
+## Usability risks
+
+- **Over-trusting the spray** - prevention: the honesty panel and the residual-risk language appear before and after; recovery: the harvest inspection shows what remained.
+- **Being surprised by disease at harvest** - prevention: the harvest card announces "White mould found at harvest"; recovery: the settled grade deduction is explained beside the scouting history.
+- **Treating the advisory band as a loss estimate** - prevention: the ghost forecast is tagged Advisory and never money; recovery: only the settled harvest attribution shows dollars.
+- **Repeating one mode** - prevention: the resistance meter with mode history; recovery: the rotate-mode option is in the treatment compare.
+
+## Emotional experience and pacing
+
+- **Before:** unease - fog, closed canopy, a disease that hides.
+- **During:** sober calculation - a modest tool against a stubborn disease.
+- **After:** acceptance with an honest number; no false safety.
+- **Peak and ending:** the harvest inspection card is the ending; the decision to spend $28/acre knowing it is 55% effective is the peak.
+
+## Juice and feedback moments
+
+- **Spray work order** (level 2): ledger line and journal post once with the efficacy reminder; reduced motion: instant; sound: mist, opt-in.
+- **Harvest inspection** (level 2): the card reads found or not found with the grade deduction; reduced motion: static text; sound: none.
+- **Canopy risk card** (level 1): humidity and canopy values update with a plain sentence; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a 55% efficacy spray worth offering in a student's first season, or should wait be the default lesson?
+- Does the harvest inspection teach more than the in-season gauge?
+- How should the game explain sclerotia without a pathology lecture?
+
 ## Acceptance criteria
 
 - [ ] A student understands that a $28/acre spray is only 55% effective.

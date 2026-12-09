@@ -89,6 +89,41 @@ Planting day is coming and your seedbed isn't ready. You call in a tillage crew 
 - Reduced motion removes soil-turning animation; the before/after numbers remain.
 - Progress and status do not rely on green/red alone.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a field with heavy residue and knows planting needs a seedbed.
+- **Likely misconception:** "hiring tillage is always an improvement." Working wet or frozen ground compacts it, and a no-till field refuses the hire outright.
+- **First success:** book one trafficable week, see the till report change residue and seedbed score, then plant within the window.
+- **Teaching order:** read field readiness, weigh till versus changing the plan, book a trafficable week, then plant.
+- **Safe practice:** the field readiness panel and the comparison card are read-only, so a student can see trafficability and cost before booking.
+
+## Usability risks
+
+- **Paying for tillage on a no-till field** - prevention: the wizard stops at field selection with "This field is under a no-till plan" and offers "Change plan" or "Pick another field"; recovery: the booking form stays intact with no charge.
+- **Working ground that is too wet** - prevention: the trafficability badge shows Too wet or Frozen before booking; recovery: the refusal shows the next trafficable week and keeps the field selected.
+- **Treating the expense as a guaranteed yield gain** - prevention: the till report shows residue before/after and a compaction caution; recovery: the journal explains the planting benefit honestly.
+- **Expecting a paid booking to have already changed the field** - prevention: the contract sits in the plan queue until the work order completes; recovery: the completion card reports the real change.
+
+## Emotional experience and pacing
+
+- **Before:** deadline pressure - planting day is coming and the seedbed is not ready.
+- **During:** judgment while comparing the crew, an owned tractor and the field plan.
+- **After:** readiness when the residue drops and "Plant next" appears; caution if the field was worked too wet.
+- **Peak and ending:** the till report showing a plantable seedbed is the peak; the first planting after it is the ending. Remove the feeling of blind spending.
+
+## Juice and feedback moments
+
+- **Trafficability badge** (level 1): Good / Marginal / Too wet / Frozen with words and a meter; reduced motion: same; sound: none.
+- **No-till refusal** (level 1): the wizard announces the refusal at field selection with both ways forward; reduced motion: same; sound: none.
+- **Till complete** (level 3): the field texture changes from stubble to bed and the residue gauge falls; reduced motion: before/after numbers; sound: soil crunch, opt-in.
+- **Contract card queued** (level 2): the plan queue card flips to "Plant next" after completion; reduced motion: instant flip; sound: none.
+
+## Open questions
+
+- Do students understand the compaction caution, or does it need a visible yield-risk number?
+- Should the no-till refusal offer one-click plan change inside the wizard?
+- Is the comparison card (crew vs owned vs rent) consulted before booking, or should it be part of the review step?
+
 ## Acceptance criteria
 
 - [ ] A student can go from an unready field to a tilled, plantable field without reading a tool name.

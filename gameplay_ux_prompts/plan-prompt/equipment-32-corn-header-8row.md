@@ -95,6 +95,41 @@ You are bringing in the corn and sorghum with an 8-row header, feeling the machi
 - Reduced motion for pass animation.
 - Focus trapped in the mismatch modal; Escape returns without cutting.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows corn and sorghum are row crops harvested by a combine and that a header is matched to a crop family.
+- **Likely misconception:** early corn is a different crop, so the header will not fit it. The `corn_early` tooltip must say "Early corn is still corn" and the coverage strip must show it green.
+- **First success:** mount the 8-row header, set snap rolls and head height, and bring in one corn field with the loss preview under its warning line.
+- **Teaching order:** mount and switch from the grain header, the four-crop scope, settings and loss, test weight and moisture, storage handoff.
+- **Safe practice:** a starter corn field is small enough that a first pass with a clumsy snap-roll setting still leaves a graded lot to learn from.
+
+## Usability risks
+
+- **Reading `corn_early` as a separate crop that unlocks soybeans** - prevention: the tooltip and the green/red coverage strip treat all corn as corn and soybeans as red; recovery: the mismatch modal names the soybean crop and repeats the loss before "Cut anyway".
+- **Treating the three prices as interchangeable** - prevention: the new, used and lease tabs each show their number with a label and the lease's monthly unit; recovery: the purchase receipt repeats the chosen figure.
+- **Cutting soybeans to clear a field fast** - prevention: the 18% estimate is shown in bushels and dollars and the default button is "Switch header"; recovery: the lot card shows the lost bushels and dollars, and the pass can be stopped.
+- **Confusing test weight with yield** - prevention: the lot card labels 56 lb/bu as a conversion for bushels, not a bonus; recovery: the journal explains the grade and moisture effect.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation of a wide, powerful pass through standing corn.
+- **During:** focus and a little pride at the swath, with tension when stalks lodge or the ground is wet.
+- **After:** satisfaction at a full tank and a clean lot; a sober, fair lesson after a forced mismatch.
+- **Peak and ending:** the first full-width pass is the peak; the lot card with grade and moisture is the ending. Remove the temptation to feel clever about cutting the wrong crop.
+
+## Juice and feedback moments
+
+- **Header mount** (level 2): the 8-row bar drops into the combine slot and the coverage chips flip; reduced motion: instant chip update; sound: heavy clunk, opt-in.
+- **Mismatch modal** (level 1): the loss figure stays on screen beside both buttons; reduced motion: same; sound: none.
+- **Corn pass** (level 3): stalks feed in, bushels climb and the grain tank gauge fills; reduced motion: final gauge with a highlight; sound: dry stalk crackle, opt-in.
+- **Lodged patch** (level 2): a short amber chip warns before the loss rises; reduced motion: static chip; sound: none.
+
+## Open questions
+
+- Does the 8-row width make the first pass feel powerful or merely slow on a small field?
+- Which teaches the `corn_early` alias better: the tooltip, the coverage strip, or one guided example?
+- Is the forced-mismatch path a useful lesson or just a punishment, and how often should the UI offer it?
+
 ## Acceptance criteria
 
 - [ ] A student can mount, set, cut and store corn without JSON.

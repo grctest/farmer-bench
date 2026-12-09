@@ -89,6 +89,40 @@ The student feels the buzz of a flowering sunflower field: rent a hive, watch se
 - Bee-hazard warnings pair icon, text and color.
 - Tables sort by net dollars and announce units.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grown an oilseed or a pollinated crop and knows a lot is sold by grade and moisture.
+- **Likely misconception:** sunflowers sell like grain by the bushel. The lot card and market desk keep "pounds × ¢/lb" visible from yield estimate to settlement.
+- **First success:** rent one hive at flowering, see the expected seed-set boost priced against the hive cost, then sell a lot by the pound.
+- **Teaching order:** pounds not bushels, pollination and hives, the two-year break and shared Sclerotinia risk with dry beans, drying and storage, the oil contract.
+- **Safe practice:** the hive preview shows cost and expected pounds before commitment, and the season review checks whether the boost paid for itself.
+
+## Usability risks
+
+- **Spraying during bloom beside hives** - prevention: the bee-hazard warning appears before confirmation; recovery: a pollination-impact journal line explains the loss.
+- **Storing damp sunflower like grain** - prevention: the bin card leads with the oilseed self-heating warning; recovery: it recommends drying, aeration or immediate sale with discounts.
+- **Assuming the oil premium is banked** - prevention: the contract card lists its quality gates; recovery: a rejection shows the reason and the spot fallback together.
+- **Reading a bushel number that isn't there** - prevention: every quantity is in pounds, with a settings-only approximate bushel equivalent; recovery: the lot card repeats "price is per pound".
+
+## Emotional experience and pacing
+
+- **Before:** the visual pleasure of a flowering field.
+- **During:** busy, hands-on decisions - hives, bloom spray timing, harvest settings.
+- **After:** satisfaction at a heavy lot, or a sharp lesson about a damp bin.
+- **Peak and ending:** the pollination card at full bloom is the peak; the oil-contract settlement is the ending. Remove the feeling that hives are a decorative purchase.
+
+## Juice and feedback moments
+
+- **Hives arrive** (level 2): bees drift across the head sprites and the expected seed-set number rises; reduced motion: a hive icon and the number; sound: opt-in soft buzz.
+- **Harvest pounds count** (level 3): the lot counter rolls up in pounds and the moisture settles; reduced motion: final values highlighted; sound: opt-in rustle.
+- **Bin self-heating** (level 2): the temperature line climbs in amber; reduced motion: static number; sound: none.
+
+## Open questions
+
+- Is "¢/lb" legible to a student who has only sold in bushels, or does it need a worked example?
+- How strong should the pollination boost feel before hives become a no-brainer purchase?
+- Does the shared Sclerotinia risk with dry beans actually change a plan decision, or is it trivia?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why sunflowers are priced by weight and not by bushel.

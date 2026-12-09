@@ -84,6 +84,41 @@ Turn a quiet corner of the farm into a small power station: a solar array or a w
 - Money is tabular; capacity shows kW and acres.
 - Reduced motion removes the turbine spin.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field card and understands a field can grow a crop or hold an asset, and that net worth includes assets and liabilities.
+- **Likely misconception:** the weather drives the cheque. Unless weather-linked pricing exists, the contract pays a flat annual amount, and the weather card must say so alongside the sun or wind icon.
+- **First success:** convert a spare field into a tiny solar array, see the payback meter start, and receive the first annual payment in the inbox.
+- **Teaching order:** compare crop income with energy income, read the contract terms, convert, track payback, then meet the decommission reserve.
+- **Safe practice:** the first array is small, guided and placed on a low-value field, with the payback shown before confirmation.
+
+## Usability risks
+
+- **Converting the best crop ground for a thin contract** - prevention: the conversion dialog shows "Cropping this field earned $X last year" beside the energy payment; recovery: a cancel keeps the field unchanged.
+- **Forgetting the decommission liability** - prevention: the liability is on the conversion dialog and the project detail's reserve card; recovery: the end-of-life card names the amount and the cash position.
+- **Expecting weather to move revenue** - prevention: the weather note is labeled planning-only; recovery: the contract card restates the flat payment whenever it is opened.
+- **Thinking payback is profit** - prevention: the payback meter is labeled as capital recovery, not net income; recovery: the project detail shows cumulative revenue against capital.
+
+## Emotional experience and pacing
+
+- **Before:** sensible optimism about turning a spare corner into steady income.
+- **During:** calm satisfaction as the payback meter fills year by year.
+- **After:** security from the contract, then a sober moment at the decommission reserve.
+- **Peak and ending:** the first annual payment is the peak; the end-of-life decommission decision is the ending. Remove any feeling that the array is free money.
+
+## Juice and feedback moments
+
+- **Build confirm** (level 2): the array assembles on the field tile while the payback meter zeroes in; reduced motion: instant tile with the payback number; sound: soft electrical hum, opt-in.
+- **Annual payment** (level 2): the inbox ticket opens and cash counts up by the contract amount; reduced motion: final amount with the contract period highlighted; sound: none.
+- **Payback milestone** (level 3): the meter crosses 100% once with a "capital recovered" badge; reduced motion: badge appears without the sweep; sound: single chime, opt-in.
+- **Decommission due** (level 2): the reserve card turns amber and shows the amount against cash; reduced motion: static card; sound: none.
+
+## Open questions
+
+- Should the game allow converting prime ground at all, or warn harder when soil is best-in-class?
+- Is a flat contract boring after two payments, or is the payback meter enough to sustain interest?
+- How should the decommission liability be shown in net worth so students grasp it without alarm?
+
 ## Acceptance criteria
 
 - [ ] A student can compare crop income and energy income before converting a field.

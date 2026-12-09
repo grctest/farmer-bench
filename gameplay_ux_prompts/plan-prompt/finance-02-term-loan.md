@@ -95,6 +95,41 @@ You are taking on a long-term commitment to buy land, a machine or a building, a
 - Reduced motion.
 - Screen-reader table captions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a loan is borrowed money repaid with interest and that big assets can be pledged.
+- **Likely misconception:** the rate is negotiable by typing it. Pricing comes from prime plus standing, and every rate field must be read-only with the build shown.
+- **First success:** inspect an offer, accept it, make one payment, and find that payment in the amortisation table and the ledger.
+- **Teaching order:** the offer and its numbers, acceptance and cash, the amortisation table, covenants and collateral, refinance.
+- **Safe practice:** a small starter loan against a low-value asset lets the first payment and the first covenant check pass without stress.
+
+## Usability risks
+
+- **Selling a pledged asset** - prevention: the collateral panel and the asset's sale screen show the lien and "cannot sell until released"; recovery: the block names the loan and offers "Pay it down or substitute collateral".
+- **Missing a covenant until the check day** - prevention: the covenant tracker shows threshold, current value and days to day 306 with an early Inbox notice; recovery: the breach card lists the gap and the cure options.
+- **Reading the monthly payment as the total cost** - prevention: the offer dialog shows total interest and APR beside the payment; recovery: the amortisation table totals interest paid.
+- **Refinancing into a duplicate or fee-heavy path** - prevention: the refinance dialog compares old and new schedules with fees and break-even; recovery: the guard refuses a duplicate loan record and shows the actual posted fees.
+
+## Emotional experience and pacing
+
+- **Before:** ambition mixed with weight ("this is a long commitment").
+- **During:** responsible routine at each payment, with a check when a covenant nears.
+- **After:** pride at a lower balance or a clean refinance; clarity at a breach.
+- **Peak and ending:** the payoff month is the peak; the interest-paid total and standing are the ending.
+
+## Juice and feedback moments
+
+- **Loan accepted** (level 2): cash credits and the loan card appears with its schedule; reduced motion: instant card; sound: stamp, opt-in.
+- **Payment posted** (level 2): the balance and amortisation row update together; reduced motion: instant update; sound: none.
+- **Covenant status change** (level 1): the tracker flips to Watch or Breach with text and icon; reduced motion: same; sound: none.
+- **Payoff** (level 3): the balance reaches zero and the lien badges clear; reduced motion: final state; sound: none.
+
+## Open questions
+
+- Do students learn the amortisation split better from the table or from one annotated payment?
+- Is the day-306 covenant check far enough ahead to feel fair?
+- Should refinance be taught before or after the first payoff?
+
 ## Acceptance criteria
 
 - [ ] A student can take a loan, see the schedule and make a payment without JSON.

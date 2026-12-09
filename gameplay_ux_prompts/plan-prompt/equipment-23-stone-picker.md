@@ -87,6 +87,41 @@ The field is stony and the potato crop is coming. You walk the ground, judge whe
 - Reduced motion removes map animation.
 - Units shown (ac, ac/h, h, L, hp, m, t); money with separators.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a stony field is hard on root crops and that harvest can dock for stones.
+- **Likely misconception:** picking stones always pays. Below the crop's tolerance ceiling, a 3 ac/h pass costs more than it saves, so the survey verdict must lead the decision.
+- **First success:** pick a field clearly above tolerance and see the harvest dockage forecast improve.
+- **Teaching order:** the stone survey and tolerance ceiling, the slow-pass time cost, the dockage link, then field selection.
+- **Safe practice:** a below-ceiling field warns but can still be forced, with an honestly small result; a rejected pass does not double-pick or double-charge.
+
+## Usability risks
+
+- **Picking a below-ceiling field** - prevention: "The crop can tolerate this stone load - this pass would cost more than it saves"; recovery: the player may still force it and the result is honestly small.
+- **Underestimating the time cost** - prevention: the hours estimate and "3 ac/h - 14 h for this field" are prominent, with what else slips; recovery: the queue shows the schedule impact.
+- **Expecting a quality gain the engine does not model** - prevention: the dockage link is the only promise; a bruise/blight-quality effect appears only if persisted stone state is consumed; recovery: the harvest report is the truth.
+- **Trusting a field with no survey as clean** - prevention: "no stone survey" is shown rather than an implied clean field; recovery: survey before planning.
+
+## Emotional experience and pacing
+
+- **Before:** patient assessment - is this ground worth the hours?
+- **During:** slow, physical, attentive work.
+- **After:** satisfaction of a cleaner field and a better grade forecast.
+- **Peak and ending:** the stone meter falling is the peak; the harvest dockage note is the ending. Remove the waste of a long pass that did not pay.
+
+## Juice and feedback moments
+
+- **Stone load falls** (level 2): the field stone meter drops and the dockage forecast ticks down; reduced motion: final values; sound: stone rattle, opt-in.
+- **Survey verdict** (level 1): the tolerance line and verdict text settle; reduced motion: same; sound: none.
+- **Slow-pass notice** (level 1): the hours chip expands with the window end; reduced motion: same; sound: none.
+- **Below-ceiling refusal** (level 1): the skip recommendation appears with the cost comparison; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is 3 ac/h slow enough to make field choice meaningful, or just tedious?
+- Do students connect stone picking to harvest dockage without a hint?
+- Should the game model a bruise-quality effect, or is dockage enough?
+
 ## Acceptance criteria
 
 - [ ] A student can decide whether to pick a field and run the pass without reading JSON or a tool name.

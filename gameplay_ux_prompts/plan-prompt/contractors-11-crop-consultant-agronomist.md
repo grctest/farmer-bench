@@ -94,6 +94,41 @@ Something is eating your crop or yellowing your leaves, and you're not sure whet
 - Live-region announcement when the reply lands.
 - Reduced motion removes drifting pest icons; the symptom list remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has scouted a crop symptom and knows a spray needs a label and a window.
+- **Likely misconception:** "the consultant is neutral." She also sells inputs, so the conflict ribbon is shown before a "treat" suggestion is acted on.
+- **First success:** scout, consult, and then either run a gated spray or record a no-action decision with a reason.
+- **Teaching order:** read symptoms, write a useful brief, weigh advice with its bias, then act through the real tool.
+- **Safe practice:** the reply card's "Second opinion" and "Dismiss" paths let a student practise judgment before any spray is booked.
+
+## Usability risks
+
+- **Acting on a conflicted "treat" suggestion** - prevention: a low-confidence or conflicted reply makes "Second opinion" the primary button; recovery: the action plan links to a gated spray with PHI/REI and cost.
+- **Assuming the fee fixed the crop** - prevention: the reply card states "advice only - your crop has not changed"; recovery: the journal ties any change to the treatment, not the consult.
+- **Spraying inside a PHI window** - prevention: the spray-day panel shows PHI and REI dates; recovery: the block names the dates and the harvest risk.
+- **Letting the two surfaces disagree** - prevention: the information-source entry shows the same $150 price and bias disclosure as the consultant panel; recovery: differences are impossible by construction, and any mismatch is a defect.
+
+## Emotional experience and pacing
+
+- **Before:** uncertainty - something is eating the crop and the right response is unclear.
+- **During:** healthy skepticism while reading advice that may be self-serving.
+- **After:** justification when the treatment works, or satisfaction when declining was right.
+- **Peak and ending:** the conflict ribbon appearing on a treat suggestion is the peak; the recorded decision is the ending. Remove the feeling of being sold to.
+
+## Juice and feedback moments
+
+- **Reply ready** (level 2): the card lands with a live-region notice and the conflict ribbon if flagged; reduced motion: static card; sound: soft bell, opt-in.
+- **Second opinion chosen** (level 1): the new brief pre-fills and the budget chip decrements; reduced motion: same; sound: none.
+- **Spray applied** (level 3): the field treatment shows and the symptom list updates; reduced motion: final symptom list; sound: sprayer hiss, opt-in.
+- **PHI/REI block** (level 1): the block shows the dates and the harvest risk text; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students notice the conflict ribbon before clicking "treat", or only afterwards?
+- Is $150 advice most useful early when symptoms are vague, or late when a decision is close?
+- Should a conflicted reply ever be blocked outright rather than nudged toward a second opinion?
+
 ## Acceptance criteria
 
 - [ ] A student can scout, consult and then either treat or decline, with the reason recorded.

@@ -96,6 +96,41 @@ The alfalfa is at its peak and the sky is deciding your profit. You cut before t
 - Units shown (ac, ac/h, %, h, L, hp, m, t); money with separators.
 - Storage tables have headers and readable rows.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows forage (alfalfa or a cover mix) is cut, dried and stored as feed.
+- **Likely misconception:** this is a general mower. It is forage-specific with four operations - cut, rake, harvest, terminate cover - and only alfalfa and cover mixes are in scope.
+- **First success:** cut one alfalfa field with the guided operation and watch the windrow appear.
+- **Teaching order:** crop scope, the four operations, the quality gauge and premium, rain risk, storage, then cover termination.
+- **Safe practice:** a rejected job does not double-cut or double-charge, and full storage never claims bales were stored when they were not.
+
+## Usability risks
+
+- **Taking the cutter to an out-of-scope crop** - prevention: crop-scope chips grey out other crops with "not for this machine"; recovery: the refusal explains and suggests the right machine.
+- **Ignoring the rain forecast on a curing windrow** - prevention: the rain alert shows the eventual haircut and offers rake/harvest now or accept; recovery: the loss is shown when it happens.
+- **Assuming full storage blocks everything** - prevention: the notice reflects the engine's actual rule rather than promising a block it cannot enforce; recovery: sell/move actions in the notice.
+- **Confusing the early-cut premium with profit**: prevention: the gauge shows quality and the premium marker together; recovery: the lot value in storage reconciles both.
+
+## Emotional experience and pacing
+
+- **Before:** a race against the sky.
+- **During:** watchful, timing-driven work.
+- **After:** satisfaction when the premium is captured; honest loss when rain wins.
+- **Peak and ending:** the quality gauge at cut time is the peak; the stored lot's grade is the ending. Remove the blind spot of an unnoticed cloud.
+
+## Juice and feedback moments
+
+- **Mowing pass** (level 2): a windrow appears behind the cutter on the map; reduced motion: instant; sound: cutter drone, opt-in.
+- **Quality gauge** (level 1): the premium marker and rain band shift with the verdict; reduced motion: text verdict; sound: none.
+- **Rain alert** (level 1): the alert persists on the windrow card with choices and costs; reduced motion: same; sound: none.
+- **Lot stored** (level 2): the storage panel grades the lot; reduced motion: instant; sound: none.
+
+## Open questions
+
+- Is the early-cut premium large enough to make waiting versus cutting a real decision?
+- Can students keep four operations straight, or should the planner show only the valid next operation?
+- Does the cover-termination operation belong on this machine's UI at all?
+
 ## Acceptance criteria
 
 - [ ] A student can mow, rake and store forage without reading JSON or a tool name.

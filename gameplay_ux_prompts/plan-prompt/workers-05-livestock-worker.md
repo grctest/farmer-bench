@@ -87,6 +87,40 @@ You run a barn that feels cared for. You set the daily chores once, see who actu
 - Long chore names wrap rather than truncate, and the roster scrolls both ways with sticky headers.
 - Night work is always labeled in text, not only by a moon icon.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows animals need daily care and can assign a worker to a chore.
+- **Likely misconception:** one hand can cover everything. Night watches stack fatigue, bedding welfare starts dropping after seven days, and a missed chore costs more than the wage saved.
+- **First success:** set a daily feed duty, see it executed on the chore timeline, and watch the herd welfare hold.
+- **Teaching order:** the barn card alerts, the roster grid, night-work tags, bedding refresh, then health tasks.
+- **Safe practice:** the first barn needs only feed and water, and a missed chore is recoverable with `Cover now`.
+
+## Usability risks
+
+- **Leaving bedding past seven days** - prevention: the barn card shows the age and the threshold sentence; recovery: `Refresh bedding` restores welfare.
+- **Stacking night watches** - prevention: the night-work chip and next-day rest hint appear at assignment; recovery: `Rest tomorrow` or `Assign someone else`.
+- **Reading a status pill as done when the chore was missed** - prevention: pills pair colour with text and an icon; recovery: the missed chore alert stays open with a cover button.
+- **Assuming a no-show completed the chore** - prevention: the chore card stays open with "No one showed up"; recovery: `Cover chore`.
+
+## Emotional experience and pacing
+
+- **Before:** responsibility for the barn.
+- **During:** the rhythm of the week grid and small surprises.
+- **After:** pride in a healthy herd; a clear consequence when a chore is missed.
+- **Peak and ending:** a clean week with no welfare alerts is the peak; the nightly timeline is the ending. Remove the feeling that missed chores are silent.
+
+## Juice and feedback moments
+
+- **Chore done** (level 2): the status pill turns done and the bedding or welfare value moves; reduced motion: instant pill; sound: none.
+- **Missed chore alert** (level 1): the alert states the welfare and money consequence; reduced motion: same; sound: none.
+- **Bedding refreshed** (level 2): the bedding meter resets and the welfare badge steadies; reduced motion: instant reset; sound: none.
+
+## Open questions
+
+- Is the seven-day bedding threshold memorable after one warning?
+- Does night work feel like a real cost, or just a label?
+- Should the roster grid start as a list for first-week players?
+
 ## Acceptance criteria
 
 - [ ] A student can set a daily feed duty and see it executed on the duty timeline without reading JSON.

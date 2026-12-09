@@ -93,6 +93,41 @@ You treated a sick cow and she's better - but her milk isn't safe to sell yet. T
 - Reduced motion removes tank-fill animations; the status text remains.
 - The traceability chain is a list for screen readers, not only a graphic.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has treated an animal and can read a countdown or a date.
+- **Likely misconception:** "she looks healthy, so the milk is fine." The withdrawal clock and the milk-discard timer outlast visible recovery, and the tank card says "Do not sell" while they run.
+- **First success:** treat an animal, wait out the clock, test the lot, and sell it clean with complete lineage.
+- **Teaching order:** withdrawal preview before treating, the tank status, testing, then the sale gate and traceability.
+- **Safe practice:** the residue panel shows the clock and gate status at any time, so a student can plan a sale date before treating.
+
+## Usability risks
+
+- **Selling during withdrawal** - prevention: the tank card and the sale gate badge show the earliest legal sale date; recovery: the refusal names the remaining days and links to the calendar.
+- **Ignoring the milk-discard timer** - prevention: the discard bar shows hours left beside the withdrawal days; recovery: the tank status holds the load with the reason.
+- **Selling a lot with a broken traceability chain** - prevention: the chain shows a tick or gap on each link; recovery: "Traceability incomplete: Lot 12 has no treatment record. Add the record or discard the lot."
+- **Double-testing the same lot** - prevention: a duplicate test shows the earlier result; recovery: no second fee posts.
+
+## Emotional experience and pacing
+
+- **Before:** caution - the animal is better but the milk may not be safe.
+- **During:** patience while a clock runs that cannot be hurried.
+- **After:** confidence when a negative test clears the lot; responsibility, not shame, when a positive screen rejects the milk.
+- **Peak and ending:** the test result card is the peak; the clean sale ticket with complete lineage is the ending. Remove any feeling that speed is rewarded over safety.
+
+## Juice and feedback moments
+
+- **Withdrawal countdown** (level 1): days and discard hours tick down with a progress bar; reduced motion: static numbers; sound: none.
+- **Test result** (level 3): the card settles on Negative with "Lot cleared for sale" or Positive with "Milk rejected"; reduced motion: final state; sound: soft chime for negative, none for positive.
+- **Sale gate badge** (level 1): the same badge appears on every outlet with the same wording; reduced motion: same; sound: none.
+- **Positive screen** (level 2): the tank flips to quarantined and the disposal action appears; reduced motion: instant flip; sound: none.
+
+## Open questions
+
+- Do students plan treatments around market days, or only react after a block?
+- Is the traceability chain understandable as a list, or does it need a diagram too?
+- Should a positive screen ever be random, or always caused by a visible choice?
+
 ## Acceptance criteria
 
 - [ ] A student can treat an animal, see the withdrawal clock, wait, test and sell a clean lot.

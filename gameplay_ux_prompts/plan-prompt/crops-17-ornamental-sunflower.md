@@ -84,6 +84,40 @@ You are growing sunshine by the stem: tall, straight sunflowers headed for flori
 - Keyboard path through hive, spray, cut, grade, cool and sell.
 - Units are always spelled out; reduced motion keeps the bloom meter readable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grown a cut flower or pollinated crop and knows a bunch lot can carry a grade.
+- **Likely misconception:** this is the oilseed sunflower crop. The label "Ornamental sunflowers - cut flowers, not seed oil" must appear wherever the crop does.
+- **First success:** place a hive before bloom, see stem quality improve, cut one bunch lot at open bloom and sell it to a florist.
+- **Teaching order:** cut flowers versus seed oil, hives and stem quality, bloom-stage cutting, grading, the cooler, florist orders, shared Sclerotinia rotation pressure.
+- **Safe practice:** the first block is guided - plant, watch, cut one bunch lot, sell - and the hive card shows cost and expected lift before placement.
+
+## Usability risks
+
+- **Spraying at bloom with hives present** - prevention: the bee-hazard warning offers "spray at dusk or skip"; recovery: a pollination-impact line explains any grade loss.
+- **Mixing the crop up with oilseed sunflower** - prevention: the cut-flower label and stem/bunch units everywhere; recovery: the lot card confirms the crop id and channel.
+- **Cutting too early** - prevention: the bloom meter and cut review warn of short stems and tight blooms; recovery: the grade inspector explains the result.
+- **Expecting a premium without pollination** - prevention: the pollination chip reads "No hive" beside the stem-quality outlook; recovery: a late hive is offered if the window allows.
+
+## Emotional experience and pacing
+
+- **Before:** cheerful ambition - growing sunshine by the stem.
+- **During:** a bright, busy bloom-and-cut stretch with hives and weather to watch.
+- **After:** pride in a full, tall bunch, or a clean lesson about timing.
+- **Peak and ending:** the opened hive lifting stem quality is the peak; the florist sale ticket is the ending. Remove the feeling that these are just small oilseeds.
+
+## Juice and feedback moments
+
+- **Hive arrives** (level 2): bee glyphs cross the blooms and the stem-quality stars fill; reduced motion: stars and number; sound: opt-in buzz.
+- **Bunch cut** (level 2): stems line up into a bunch with a grade preview; reduced motion: the bunch card appears; sound: opt-in snip.
+- **Florist sale** (level 3): the price per bunch counts up by grade; reduced motion: final numbers highlighted; sound: opt-in register chime.
+
+## Open questions
+
+- Will a distinct label be enough to stop confusion with the oilseed crop across a whole season?
+- Does the stem-quality star display communicate more than a single letter grade?
+- How early must the hive deadline be stated so a missed hive feels fair?
+
 ## Acceptance criteria
 
 - [ ] The crop is clearly labelled as cut flowers, distinct from oilseed sunflower, everywhere it appears.

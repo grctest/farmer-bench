@@ -80,6 +80,40 @@ Keep the animals breathing easy through cold snaps and heat spells with a contro
 - °C, humidity and kW use tabular figures with units.
 - Reduced motion disables fan animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows barns get hot and cold, animals suffer from both and fans use power.
+- **Likely misconception:** the controller is a magic comfort buff. It only helps on frost nights when the `frost_heater` rule is bound, powered and serviced, so the card must show all three states.
+- **First success:** bind `frost_heater`, survive one frost night and watch the herd health meter hold.
+- **Teaching order:** reading the climate widget, buying and binding, the frost-night effect, then power, condition and service.
+- **Safe practice:** it unlocks after the player has lived through a heat or frost event, with manual ventilation still available.
+
+## Usability risks
+
+- **Believing the controller is protecting the herd when it is idle** - prevention: the rule chip and power state sit beside the health effect; recovery: the nightly log says exactly why it missed.
+- **Ignoring an incoming frost** - prevention: the frost-tonight chip and alert; recovery: manual ventilation plus a service or bind fix.
+- **Overlooking service** - prevention: the 10% service marker; recovery: one-click service.
+- **Misreading the health change** - prevention: the +0.5 support is described as herd health support, not a promise; recovery: the herd chip shows the actual meter.
+
+## Emotional experience and pacing
+
+- **Before:** worry - a cold snap is coming and the barn is exposed.
+- **During:** reassurance as the climate widget and controller card stay green through the night.
+- **After:** relief that the herd came through, or a clear explanation if it did not.
+- **Peak and ending:** the frost-night survival line is the peak; the herd health check in the morning is the ending. Remove anxiety that the machine is doing something invisible.
+
+## Juice and feedback moments
+
+- **Frost-night run** (level 2): the climate widget settles and the herd meter ticks up with a "health supported" line; reduced motion: instant values; sound: none.
+- **Rule binding** (level 1): the `frost_heater` chip locks onto the card; reduced motion: instant; sound: none.
+- **Heat/frost alert** (level 1): the alert card appears with the forecast and a next action; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the climate widget teach humidity and heat index, or is one number enough?
+- Do students understand "health support" as different from treatment?
+- Should a missed frost night ever cost an animal, or only health points?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind and service the controller without reading JSON or a tool name.

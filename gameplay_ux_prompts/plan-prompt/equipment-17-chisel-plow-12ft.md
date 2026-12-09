@@ -88,6 +88,41 @@ The field is a mess - residue, a failed stand, hardpan under the surface - and y
 - Units shown (ac, in/cm, h, L, hp, m); money with separators.
 - The before/after strip has a text summary alternative.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested or lost a stand and knows a field can have residue and compaction.
+- **Likely misconception:** plowing is always good, and deeper is always better. No-till fields refuse the pass, wet ground smears, and a shallow pass gives small relief - the planner must say each of these.
+- **First success:** run the guided recommended-depth pass on a residue-heavy field and watch the residue and compaction meters move.
+- **Teaching order:** when to reset a field, depth and pass count, no-till respect, moisture gates, then service and lay-up.
+- **Safe practice:** a rejected pass does not double-till or double-charge, and the before/after strip shows the forecast before committing.
+
+## Usability risks
+
+- **Plowing a no-till field** - prevention: the refusal card explains "Chisel plowing would break the rotation" with the alternative; recovery: plant directly or change the tillage policy elsewhere.
+- **Plowing wet or frozen ground** - prevention: the refusal names smearing and compaction plus a next-window estimate; recovery: wait for the window shown.
+- **Expecting deep-pass relief from a shallow pass** - prevention: the preview shows the small relief number for the shallow depth; recovery: the depth slider's recommended band reaches the compaction layer.
+- **Reading fuel and cost as estimates with no basis** - prevention: the preview shows litres, hours and dollars together; recovery: the field history records the actual post.
+
+## Emotional experience and pacing
+
+- **Before:** resolve - the field is messy and you are the one who resets it.
+- **During:** weighty, deliberate work, with the depth decision front and center.
+- **After:** satisfaction as the field reads clean and replant becomes legal.
+- **Peak and ending:** the before/after soil strip flipping is the peak; the residue/compaction update is the ending. Remove the guilt of plowing when it was the wrong move.
+
+## Juice and feedback moments
+
+- **Pass runs** (level 2): the soil strip animates from old to forecast state and residue chunks disappear; reduced motion: final strip; sound: engine load, opt-in.
+- **Failed stand cleared** (level 2): the replant-blocked chip disappears; reduced motion: instant; sound: none.
+- **No-till refusal** (level 1): the refusal card shows the rotation reason and alternative; reduced motion: same; sound: none.
+- **Wet-ground warning** (level 1): the moisture badge turns amber with the wait text; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand the difference between a shallow tillage pass and a deep compaction fix?
+- Is 150 hp a fair gate for a 12 ft chisel plow in the game's tractor lineup?
+- Should the game ever reward NOT plowing a field, and how would it show that?
+
 ## Acceptance criteria
 
 - [ ] A student can plow a field and see the soil change without reading JSON or a tool name.

@@ -85,6 +85,39 @@ The student feels like the farmer who bets on the hot, dry field everyone else w
 - Heat and drought chips use icon + text + color.
 - Numbers always carry their unit (bu/ac, lb/ac, °C, $/bu).
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grown corn and can read a stress chip, a yield projection and a $/bu price.
+- **Likely misconception:** sorghum is simply drought-proof. The heat-ceiling dial and the "estimated" labels must show a tolerance advantage, not immunity.
+- **First success:** compare corn and sorghum on the same hot field, plant in the May 15 – Jul 5 window, and see the field stay green through a heat wave at 38 °C.
+- **Teaching order:** what sorghum is, the heat ceiling, the drought hedge with its confidence note, header compatibility, 56 lb/bu storage, the 450¢/bu reference.
+- **Safe practice:** the split-field trial lets the student plant both crops and compare at the season review, and the field-fit card previews the trade before any seed is bought.
+
+## Usability risks
+
+- **Trusting the drought chart as sorghum-specific** - prevention: the chart is annotated "estimated" wherever the curve is generic; recovery: the stress chip repeats the confidence note in plain words.
+- **Ignoring the header scope** - prevention: the harvest panel confirms "Corn header covers sorghum: OK" before booking; recovery: a refused work order names the correct header and charges nothing.
+- **Comparing on a generic field** - prevention: the comparison uses this field's soil and weather; recovery: the season review repeats the result with the actual yield.
+
+## Emotional experience and pacing
+
+- **Before:** a contrarian's interest - the field everyone else writes off.
+- **During:** quiet vindication during heat, with an honest wobble during drought.
+- **After:** a fair verdict, even when corn wins.
+- **Peak and ending:** the green field in a heat wave is the peak; the post-harvest corn-versus-sorghum review is the ending. Remove any sense of a guaranteed win.
+
+## Juice and feedback moments
+
+- **Heat wave passes** (level 2): the heat chip holds green while the corn field beside it wilts; reduced motion: static chip text with the °C value; sound: none.
+- **Header check passes** (level 1): the harvest panel ticks "Corn header covers sorghum: OK"; reduced motion: same; sound: none.
+- **Season review compares crops** (level 2): the two yield bars settle and the reason line appears; reduced motion: numbers with the reason; sound: none.
+
+## Open questions
+
+- Is the "estimated" label enough for a student to distrust a precise-looking drought chart?
+- How do we make a corn loss on the neighbouring half visible without shaming the choice?
+- Does the 450¢/bu reference need a side-by-side with corn's price to make the lower price honest?
+
 ## Acceptance criteria
 
 - [ ] A student can explain the sorghum drought hedge and when it should beat corn.

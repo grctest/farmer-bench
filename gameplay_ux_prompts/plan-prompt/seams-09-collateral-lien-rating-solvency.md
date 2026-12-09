@@ -98,6 +98,41 @@
 - Dialogs trap focus; the rating change is announced to screen readers.
 - Reduced motion stops the gauge needle animation; the numeric marker stays.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a loan can be secured by assets and that an operating account can go negative.
+- **Likely misconception:** a pledged lot can still be sold with a warning. It is blocked at every outlet until the lien is released, so the lock badge must appear the moment a pledge is recorded.
+- **First success:** pledge one lot, see the lock badge at the sale screen, then release the lien after settling and sell it.
+- **Teaching order:** pledge, borrow, blocked sale, rating event, overdraft distress, then recovery.
+- **Safe practice:** the pledge dialog previews the real asset value, advance rate and release conditions, and the distress panel previews each cure before failure.
+
+## Usability risks
+
+- **Being surprised by a blocked sale** - prevention: a lien badge on the lot before pledging and at every outlet; recovery: the release path sits one click from the block banner.
+- **Ignoring a downgrade** - prevention: a persistent rating-event card, not a toast; recovery: the next draw preview uses the new band and rate.
+- **Overdraft compounding unseen** - prevention: a nightly fee line plus "fees so far"; recovery: a cure menu with pay down, emergency credit and selling unpledged assets.
+- **The insolvency preview disagreeing with scoring** - prevention: one shared basis, stated on the panel; recovery: a visible discrepancy card instead of a silent choice.
+
+## Emotional experience and pacing
+
+- **Before:** confidence from having credit.
+- **During:** pressure as the three-way squeeze appears; the player needs agency, not alarm.
+- **After:** relief when cured; acceptance and clarity when terminal.
+- **Peak and ending:** curing the overdraft is the peak; the insolvency preview is the ending. Remove surprise - every pressure should arrive early enough to act on.
+
+## Juice and feedback moments
+
+- **Pledge locked** (level 1): the lock badge snaps onto the lot and the sale button disables with a reason; reduced motion: same; sound: none.
+- **Rating event** (level 2): the band chip changes with a before -> after strip and the rate delta; reduced motion: instant; sound: none.
+- **Distress fee night** (level 1): the fee ticks into the ledger with the running total; reduced motion: text update; sound: none.
+- **Recovered** (level 3): the solvency gauge climbs out of the red and the distress card clears; reduced motion: final values; sound: soft chime, opt-in.
+
+## Open questions
+
+- After one pledge, does a student understand the advance rate, or does it need a worked example?
+- Is the insolvency preview too scary early, or is honesty the point?
+- What makes the rating band feel like a grade they can improve?
+
 ## Acceptance criteria
 
 - [ ] A student can see why a pledged asset cannot be sold and how to release it.

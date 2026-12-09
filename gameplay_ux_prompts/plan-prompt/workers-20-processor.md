@@ -85,6 +85,39 @@ You send your animals and your milk to the processor, and you want to be their f
 - Reduced motion removes shelf animation.
 - Confirmation dialogs separate sell from dispose.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has an animal or milk lot ready and knows a sale can settle after delivery, not at pickup.
+- **Likely misconception:** the shipment pays when it leaves the farm. The preview must show the pickup day and the dated receivable, and the shelf must show the finished-goods expiry.
+- **First success:** send one lot to processing, read the payout and pickup date, then sell the finished goods before the expiry countdown blocks them.
+- **Teaching order:** send a lot, read the receivable, sell finished goods in time, read standing, then negotiate terms.
+- **Safe practice:** the send dialog previews welfare standing, payout and shelf life before commitment, and a blocked shelf item can still be disposed of cleanly.
+
+## Usability risks
+
+- **Ignoring the finished-goods expiry** - prevention: the shelf card shows a date, a countdown and a status word; recovery: sell at the buyer or dispose, with the write-off named.
+- **Expecting cash on the shipment day** - prevention: the receivable tracker marks pending versus collected with dates; recovery: the journal explains a pickup delay and the moved date.
+- **Reading a low welfare payout as a bug** - prevention: the standing band and welfare grade sit beside the payout on the preview; recovery: Improve welfare lists the levers and the expected standing effect.
+
+## Emotional experience and pacing
+
+- **Before:** pride - the animals are ready and the processor knows this farm.
+- **During:** planning the shipment and watching the shelf clock.
+- **After:** satisfaction when finished goods sell in time; a clean, non-punitive loss when they spoil.
+- **Peak and ending:** finished goods arriving on the shelf is the peak; the receivable clearing is the ending. Remove dread from the spoilage clock - it should be a deadline, not a threat.
+
+## Juice and feedback moments
+
+- **Shipment booked** (level 2): the truck leaves with the pickup date stamped on the receivable; reduced motion: date appears instantly; sound: none.
+- **Finished goods arrive** (level 2): shelf cards fill with product, quantity and expiry; reduced motion: final cards; sound: soft clink, opt-in.
+- **Spoilage warning** (level 1): the expiry chip turns amber with "expiring" and the days left; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the shelf's expiry clock fair for a student who has never handled perishable finished goods, or should the first shipment be non-perishable?
+- Does welfare standing change behaviour, or is it only noticed when the payout is lower?
+- Should a spoiled item be disposed automatically at a cost, or always wait for the player?
+
 ## Acceptance criteria
 
 - [ ] A student can send a lot to processing and understand the payout and pickup date without reading JSON.

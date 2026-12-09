@@ -89,6 +89,40 @@ You farm other people's dirt and you want to keep farming it. You know your land
 - Reduced motion disables the negotiation meter animation; the round number stays.
 - Dialogs trap focus and the destructive "sign" action is separated from "cancel".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows land can be leased and rent is a recurring cost.
+- **Likely misconception:** the cheapest rent is the best lease. Flex and crop-share share the downside in a bad year, and a conservation breach can trigger a clawback larger than the saving.
+- **First success:** compare lease forms for the first field and sign a fixed cash rent offer before its deadline.
+- **Teaching order:** the offer drawer, the form comparison, the renewals calendar, then the negotiation room and conservation terms.
+- **Safe practice:** the first lease is fixed cash rent on a small field, with a full offer window before the deadline.
+
+## Usability risks
+
+- **Letting an offer expire** - prevention: the expiry countdown and the "act by" date on the calendar; recovery: reopen if the landlord allows, or find other land.
+- **Signing a share form without seeing the bad-year case** - prevention: the comparison shows worst and best case; recovery: the negotiation room lets the player counter before accepting.
+- **Missing a conservation restriction** - prevention: the restrictions list is shown before signing and reminders start after acknowledgement; recovery: `Review terms` and settle or dispute a clawback.
+- **Misreading the rounds meter** - prevention: "Round 3 of 5" as text; recovery: the landlord's last move and the concession indicator stay visible.
+
+## Emotional experience and pacing
+
+- **Before:** hope for more land.
+- **During:** the pressure of a negotiation with a finite number of rounds.
+- **After:** relief at a signed lease; tension until the rent ledger posts.
+- **Peak and ending:** signing the lease is the peak; the next renewal date is the ending. Remove the feeling that a deadline disappeared silently.
+
+## Juice and feedback moments
+
+- **Lease signed** (level 2): the lease card posts and the rent ledger gains its first due date; reduced motion: instant card; sound: none.
+- **Negotiation round** (level 1): the round meter advances and the landlord's move appears; reduced motion: same; sound: none.
+- **Clawback notice** (level 1): the notice states the amount and the restriction; reduced motion: same; sound: none.
+
+## Open questions
+
+- Are five negotiation rounds enough to feel like a negotiation and few enough to stay legible?
+- Do students understand crop-share risk without an example year?
+- Should the landlord's position band be more or less explicit?
+
 ## Acceptance criteria
 
 - [ ] A student can compare all lease forms and sign one without reading JSON.

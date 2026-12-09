@@ -82,6 +82,41 @@ Run a tight hauling operation: match trucks to delivery windows, pick the elevat
 - Tables provide a summary sentence ("Ranked by net: Riverton pays $0.12/bu more after freight").
 - Reduced motion disables truck movement animations on the map.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a grain lot, a truck and a driver, and knows deliveries have destinations.
+- **Likely misconception:** the highest posted price is the best destination. Freight and queue wait come out of it, so the ranking should be read on net.
+- **First success:** rank destinations, book a slot, haul, and see the queue wait and ticket settle - all matching the booking.
+- **Teaching order:** haul board, net ranking, booking a window, queue wait, missed window and standing, rebooking.
+- **Safe practice:** one elevator and one truck in a guided flow; overbooking is simply refused, so the first mistakes cost nothing but a retry.
+
+## Usability risks
+
+- **Booking on posted price alone** - prevention: the board shows net per bushel beside the headline; recovery: the ranking table explains the freight and wait deductions.
+- **Overbooking past the daily cap** - prevention: the slot meter shows remaining bushels; recovery: the booking is refused with a reason and nothing is reserved.
+- **Missing a window and losing standing** - prevention: "This window closes in 2 hours" and a standing warning; recovery: "Rebook" and a note on how to rebuild standing.
+- **Trusting freight or queue as approximate when they are charged** - prevention: estimates carry a stated range; recovery: the receipt shows the freight actually charged against the estimate.
+
+## Emotional experience and pacing
+
+- **Before:** logistical planning with a puzzle feel.
+- **During:** mild time pressure as windows close and queues move.
+- **After:** satisfaction when the plan holds and the truck returns empty; a fair sting when a window is missed.
+- **Peak and ending:** the queue wait is the peak; the settled ticket and standing update are the ending. Remove chaos: the truck is never lost.
+
+## Juice and feedback moments
+
+- **Slot meter fills** (level 1): the meter animates as a booking reserves bushels; reduced motion: numeric update; sound: none.
+- **Queue position moves** (level 2): the queue card advances with an estimated wait; reduced motion: static text; sound: none.
+- **Missed window** (level 2): the notice shows the window, the standing hit and a rebook button; reduced motion: static notice; sound: none.
+- **Ticket settles** (level 3): the settlement day arrives and the ticket posts; reduced motion: instant ticket; sound: a truck horn, opt-in.
+
+## Open questions
+
+- Do students rank by net if the headline price is still prominent?
+- Is the queue wait better felt in minutes or in delayed settlement days?
+- Should the first missed window happen by accident or by an unlucky queue?
+
 ## Acceptance criteria
 
 - [ ] Remaining daily slots, queue and freight are visible before booking.

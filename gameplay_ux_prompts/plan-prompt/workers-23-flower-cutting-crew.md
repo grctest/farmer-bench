@@ -108,6 +108,39 @@ Every message names the next valid action; no path strands a queued cut or books
 - Reduced motion stops swaying flowers; the bloom meter keeps its text.
 - Worker cards have a screen-reader summary of hours, pay, fatigue and PPE.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted flowers and can read a worker card (skill, hours, wage).
+- **Likely misconception:** more crew always means a faster, cheaper cut. The preview must show per-cut hours, the shift cap and the overtime multiplier so cost per bunch is visible.
+- **First success:** hire one cutter, buy gloves, cut one block with the preview open, and move the bunches to the cooler.
+- **Teaching order:** hire a cutter, check PPE, cut with a preview, read the pass card, pay payroll, then plan around heat and bloom windows.
+- **Safe practice:** the cut preview is free to open and cancel, and owner labour is always offered as an alternative with its own hours.
+
+## Usability risks
+
+- **Cutting without gloves** - prevention: the PPE badge says "Gloves: missing" and the confirm is gated with the reason; recovery: buy PPE or swap in a gloved cutter without losing the field selection.
+- **Blowing the shift cap mid-cut** - prevention: the preview shows hours left today and flags overtime; recovery: split the cut across days or add a cutter.
+- **Filling the cooler and spoiling bunches** - prevention: the preview shows cooler space in bunches before the cut; recovery: sell, cull or expand from the cooler card.
+
+## Emotional experience and pacing
+
+- **Before:** dawn energy - the block is ready and the crew is waiting.
+- **During:** busy and warm; the heat advisory and the hours ticking should feel real but not punishing.
+- **After:** pride in clean bunches and an honest wage line; fatigue is visible, not hidden.
+- **Peak and ending:** the pass card with bunches and grade is the peak; paying payroll once is the ending. Remove the feeling that hired labour is a trap.
+
+## Juice and feedback moments
+
+- **Cut completes** (level 3): bunches fill the pass card and the cooler meter rises; reduced motion: final counts; sound: snip of shears, opt-in.
+- **Heat advisory** (level 1): the sentence appears with the temperature and the two options; reduced motion: same; sound: none.
+- **Payroll paid** (level 2): the wage line clears and the crew cards reset their hours; reduced motion: instant reset; sound: none.
+
+## Open questions
+
+- Does a fatigue bar make students rest the crew, or do they push the cap for the harvest?
+- Is owner labour ever the right choice once a cutter is hired, or is it just a safety net?
+- How much bloom-window pressure is fun before the flower block feels like a treadmill?
+
 ## Acceptance criteria
 
 - [ ] A student can hire or use owner labour, cut a flower block and move bunches to the cooler without JSON or a tool name.

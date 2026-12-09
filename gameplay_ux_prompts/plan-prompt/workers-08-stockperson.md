@@ -89,6 +89,40 @@ You are the herd's health manager. You put a capable stockperson in charge of bo
 - Dates are shown in full ("Tue, Mar 12") with relative hints ("in 3 days").
 - Warning text is plain language and explains unfamiliar terms inline.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows animals need health checks and can read a diagnostic band.
+- **Likely misconception:** health work only treats sick animals. Routine checks find issues before they become losses, and quarantine and biosecurity protect the whole herd.
+- **First success:** run a body condition score with the stockperson and see the reading recorded on the herd card.
+- **Teaching order:** the herd health task list, one diagnostic, quarantine, then movement records.
+- **Safe practice:** the first herd starts with basic chores and BCS, and an overdue check is recoverable with `Run now`.
+
+## Usability risks
+
+- **Moving an animal out of quarantine early** - prevention: the quarantine pen shows days remaining and release criteria; recovery: `Return to pen` or `Vet visit`.
+- **Ignoring a biosecurity gap** - prevention: the checklist marks the gap with a consequence; recovery: `Clean equipment` before the next arrival.
+- **Missing the specialty gate** - prevention: the task row names skill 0.5+ with the buttons Assign, Hire, Train; recovery: train or assign.
+- **Treating a diagnostic as a settled diagnosis** - prevention: readings are numbers plus band words; recovery: the recommended follow-up is separate from the reading.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship for the herd.
+- **During:** methodical checks with a detective's attention.
+- **After:** reassurance from clean readings; urgency at a breach.
+- **Peak and ending:** a cleared quarantine is the peak; the biosecurity checklist is the ending. Remove the feeling that a missed check is invisible.
+
+## Juice and feedback moments
+
+- **Reading recorded** (level 2): the diagnostic sparkline gains the new point and the band word updates; reduced motion: the table row updates; sound: none.
+- **Quarantine cleared** (level 2): the animal leaves the pen and the record shows cleared; reduced motion: instant state; sound: none.
+- **Biosecurity gap found** (level 1): the checklist row turns to gap with the reason and fix; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students act on a rising parasite sparkline before the band word changes?
+- Is quarantine understood as protection rather than punishment?
+- Should movement paperwork be a calendar task or a per-animal action?
+
 ## Acceptance criteria
 
 - [ ] A student can assign a stockperson and run a body condition check without reading JSON.

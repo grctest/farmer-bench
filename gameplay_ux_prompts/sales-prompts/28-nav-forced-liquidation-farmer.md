@@ -81,6 +81,41 @@ Read your farm like a balance sheet: know what you own, what it is really worth 
 - The bucket bar has a text table alternative.
 - Reduced motion disables the value-count-up animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows assets can be bought and sold, and that debt must be repaid.
+- **Likely misconception:** net worth is the sum of what things cost. Book value and forced-sale value differ by a haircut, and the card shows both on purpose.
+- **First success:** open the balance sheet, inspect one bucket, run the liquidation what-if, and see the haircut per bucket with the estimate label.
+- **Teaching order:** net worth card, buckets, book versus liquidation value, the what-if simulator, a sale moving value, the season rank and its "why" list.
+- **Safe practice:** early weeks show only cash + inventory - debt; the simulator is a sandbox with a scenario slider and never sells anything.
+
+## Usability risks
+
+- **Reading the liquidation what-if as a forecast** - prevention: the simulator is labeled "estimate" with its scenario assumptions; recovery: the book value column stays visible beside it.
+- **Expecting a sale to create net worth** - prevention: the sale preview shows book value, expected realized value and the haircut difference; recovery: the bucket update shows where the value went and fees explain the rest.
+- **Panicking at a negative cash position** - prevention: the "cannot cover the debt payment" card offers ranked recovery options; recovery: sell the least-damaging asset, take a loan or renegotiate.
+- **Trusting a different season score than the card** - prevention: the honesty rule - the card number is the scoring number; recovery: the results page shows realized versus book value and the rank basis.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity and a little anxiety about money.
+- **During:** analytical calm while inspecting buckets; tension at a shortfall.
+- **After:** clarity, even in a bad year - the loss is explained, not hidden.
+- **Peak and ending:** the season results rank is the peak; the "why" list with one lesson is the ending. Remove shame: a negative season still gets a fair explanation.
+
+## Juice and feedback moments
+
+- **Net worth delta** (level 2): the total counts once after a sale and the bucket bar shifts; reduced motion: static numbers; sound: none.
+- **Liquidation toggle** (level 1): book values crossfade to liquidation values with haircut labels; reduced motion: instant switch; sound: none.
+- **Season rank reveal** (level 3): the rank band appears with the realized-value basis; reduced motion: static results; sound: a short fanfare, opt-in.
+- **Solvency warning** (level 2): an amber warning panel with options, not a red game-over; reduced motion: static panel; sound: none.
+
+## Open questions
+
+- Do students understand a haircut better as a percentage or as a dollar drop from book value?
+- Is the net worth card motivating throughout the season, or only at the end?
+- Which bucket do students inspect first, and does that reveal whether the mental model is right?
+
 ## Acceptance criteria
 
 - [ ] Net worth is visible at all times in Guided Farm and updates after every sale.

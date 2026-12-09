@@ -80,6 +80,41 @@ Know your buyers by name and by record: the elevator that always pays on time, t
 - The directory has a plain-language summary ("3 buyers, 1 blacklisted").
 - Reduced motion disables badge animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has sold a grain lot and knows a buyer can pay later or not in full.
+- **Likely misconception:** the headline price is what the sale is worth. Reputation adjusts price and terms, so a higher headline from a shaky buyer can net less.
+- **First success:** compare two buyer cards, sell to the better net after the reputation adjustment, and see the payment land on time.
+- **Teaching order:** buyer card and paying record, reputation-adjusted price, terms, default and haircut, blacklist, alternative buyers.
+- **Safe practice:** simple buyer cards for the first sale; reputation detail unlocks after the first contract; the sale preview shows the adjustment line before confirm.
+
+## Usability risks
+
+- **Chasing the headline price** - prevention: the sale preview lists headline, reputation adjustment and net in that order; recovery: a comparison warning "Better headline price, worse terms: net is lower".
+- **Contracting a blacklisted buyer** - prevention: blacklist status sits on the card and the directory filter; recovery: "Find an alternative" with a filtered list.
+- **Recording a default without evidence** - prevention: the record-default form names the evidence it needs; recovery: the receivable stays open until the default is recorded.
+- **Assuming a default is final** - prevention: the marker stays visible with its appeal link; recovery: the appeal flow and other-buyer path are offered on the receivable card.
+
+## Emotional experience and pacing
+
+- **Before:** wariness and curiosity about who these buyers really are.
+- **During:** a comparative, slightly competitive read of prices and terms.
+- **After:** reassurance on a clean payment; a controlled burn on a default, with numbers and next steps.
+- **Peak and ending:** the first default is the peak (dramatic but fair); the buyer-card learning recap is the ending. Remove betrayal-without-explanation: the history explains it.
+
+## Juice and feedback moments
+
+- **Payment lands** (level 2): the receivable card clears and cash posts with the on-time note; reduced motion: static receipt; sound: none.
+- **Default marker** (level 3): the buyer card flips to a blacklist marker with the haircut and delay lines; reduced motion: static marker; sound: a dull bell, opt-in.
+- **Reputation adjustment line** (level 1): the adjustment appears beside the headline in the sale preview; reduced motion: same; sound: none.
+- **Directory summary** (level 1): "3 buyers, 1 blacklisted" updates as filters change; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students weigh terms if the headline is the biggest number on the card?
+- Should the first default happen in the tutorial or be earned later?
+- Is an appeal flow understandable without a default to try it on?
+
 ## Acceptance criteria
 
 - [ ] Every buyer card shows a reputation score or band and a plain-language meaning.

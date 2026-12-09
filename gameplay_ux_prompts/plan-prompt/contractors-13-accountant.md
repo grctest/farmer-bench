@@ -92,6 +92,41 @@ The lender wants a clean package and the tax desk is full of choices you half un
 - The engagement tracker is a real list for screen readers, not a spinner.
 - Forms keep the required documents first and collapse optional notes.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the lender has a review window and that tax has deadlines, even without tax-code knowledge.
+- **Likely misconception:** "the accountant files instantly." The five-day reply must beat the lender window, and the panel shows the reply day on a calendar.
+- **First success:** engage once, wait five days, apply one election, and attach the projection to the lender package.
+- **Teaching order:** the deadline, the fee and lag, the election trade-off, then the projection as a document.
+- **Safe practice:** the election comparison is a preview until applied, so a student can compare §179, bonus and MACRS without committing.
+
+## Usability risks
+
+- **Engaging too late for the lender window** - prevention: a blunt warning if the reply would arrive after day 30; recovery: the options are filing incomplete at the 80% limit or waiting, with both explained.
+- **Double-billing a duplicate request** - prevention: the composer warns when an engagement is pending and dedupes by request key; recovery: "Already requested - reply on Day X" with no second charge.
+- **Choosing an election without understanding the trade-off** - prevention: each card shows immediate deduction, future depreciation and a dollar tax effect in plain titles; recovery: the projection updates after applying and can be revised.
+- **Treating a stale projection as lender-ready** - prevention: the package row shows pending / ready / attached / stale; recovery: a stale projection is flagged in the package with what is missing.
+
+## Emotional experience and pacing
+
+- **Before:** pressure - the lender wants a clean package and the tax desk is full of choices.
+- **During:** patient planning around a five-day wait that cannot be rushed.
+- **After:** confidence when the projection is stamped and attached before the deadline.
+- **Peak and ending:** the election comparison resolving into a choice is the peak; the attached projection in the lender package is the ending. Remove the feeling that the fee buys an instant answer.
+
+## Juice and feedback moments
+
+- **Engagement tracker advances** (level 1): day-by-day progress ("1 of 5") with the reply day fixed; reduced motion: same list; sound: none.
+- **Report arrives** (level 2): the reply card opens with a filing summary and the projection document; reduced motion: static card; sound: soft chime, opt-in.
+- **Election applied** (level 2): the tax desk shows the new choice and the projection redraws; reduced motion: final numbers; sound: stamp click, opt-in.
+- **Package row attached** (level 2): the lender checklist row fills to complete; reduced motion: instant fill; sound: none.
+
+## Open questions
+
+- Can a student explain why a lower immediate deduction might still be right for an asset?
+- Is the five-day lag best taught by a calendar or by a countdown on the engagement card?
+- Should a late engagement be allowed at all, or does the warning need to be a hard stop?
+
 ## Acceptance criteria
 
 - [ ] A student can engage the accountant, wait the five days, apply an election and attach the projection to the lender package.

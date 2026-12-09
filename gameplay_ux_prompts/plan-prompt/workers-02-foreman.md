@@ -89,6 +89,40 @@ You cannot be everywhere, so you hire a right hand. You want to feel the trust d
 - Reduced motion: no queue animation.
 - Tooltips for "span of control", "review threshold", "auto-verify" and "fail closed".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows tasks can be delegated and reviewed, and has hired at least two workers.
+- **Likely misconception:** a foreman can approve anything. The foreman has a five-person span, a task allowlist, and no review authority until a policy is granted.
+- **First success:** promote or hire a foreman, assign a routine task, grant a review threshold, and watch the review backlog clear.
+- **Teaching order:** the foreman card and span, allowed versus blocked tasks, the autonomy policy, then the review queue.
+- **Safe practice:** the first policy is granted on routine chores with the owner able to override, so a wrong threshold costs little.
+
+## Usability risks
+
+- **Assigning spray or harvest to the foreman** - prevention: the blocked list shows spray and harvest with a lock and reason; recovery: `Reassign` to the owner or an operator.
+- **Expecting a review without a policy** - prevention: the policy chip reads `No review authority`; recovery: the refusal links to `Grant review authority`.
+- **Setting auto-verify without understanding the floor** - prevention: the dialog explains each slider stop and the floor in a sentence; recovery: change the policy at any time.
+- **Assuming unreviewed critical work will finish** - prevention: critical tasks show as failing closed; recovery: the review queue lists them first.
+
+## Emotional experience and pacing
+
+- **Before:** relief at the idea of a right hand.
+- **During:** the tension of deciding how much trust to hand over.
+- **After:** satisfaction when the backlog clears; a sharp lesson when a review fails.
+- **Peak and ending:** granting the policy and clearing the first backlog is the peak; the payroll card is the ending. Remove the feeling that delegation is a loss of control.
+
+## Juice and feedback moments
+
+- **Policy granted** (level 1): the chip changes from `No review authority` to the threshold text; reduced motion: same; sound: none.
+- **Review passed** (level 2): the task leaves the queue and the worker status updates; reduced motion: instant queue change; sound: none.
+- **Review failed** (level 1): the task returns to the worker with the reason and a Reassign link; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a 0-100% review threshold meaningful to a student, or should it be a plain risk level?
+- Do students trust auto-verify once they understand the floor?
+- Should the blocked tasks be visible on the assignment sheet before the player tries?
+
 ## Acceptance criteria
 
 - [ ] A student can hire or promote a foreman without reading JSON or a tool name.

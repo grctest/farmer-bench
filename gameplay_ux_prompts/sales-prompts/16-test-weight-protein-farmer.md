@@ -90,6 +90,39 @@ The student feels like a quality-minded grower: nitrogen timing is a lever, the 
 - Malting contracts are summarized in a plain list before the legal-style text.
 - Reduced motion disables the marker slide.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a harvested grain sample and has seen a price per bushel.
+- **Likely misconception:** more protein is always better, or high- and low-protein lots can be blended freely. The band ladder must show the target band, and blending must show value gained or lost.
+- **First success:** sample a lot, read its band, and sell it to a buyer paying for that band with the ticket line applied.
+- **Teaching order:** sample at harvest, read test weight and protein bands, segregate lots, plan a nitrogen split, then a malting contract.
+- **Safe practice:** the band ladder and sample result are read-only, and the nitrogen planner shows cost and expected gain before a split is committed.
+
+## Usability risks
+
+- **Blending a premium lot into a feed lot** - prevention: the segregation panel warns and shows the value lost before the merge; recovery: the history explains the blended band.
+- **Treating a protein estimate as a settlement** - prevention: the nitrogen planner labels expected protein as an estimate and the ticket uses the lab sample; recovery: the sample is the one authoritative result.
+- **Signing a contract without reading tolerances** - prevention: the contract card lists requirements and penalties before signing; recovery: the shortfall preview offers buy grain, negotiate or accept.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about the sample report card.
+- **During:** craft - nitrogen timing as a lever, segregation as care.
+- **After:** pride when a lot hits the malting band; a fair feed price when it does not.
+- **Peak and ending:** the malting contract offer is the peak; the settlement ticket with the band line is the ending.
+
+## Juice and feedback moments
+
+- **Sample result** (level 2): test weight and protein fill the band ladder with the player's marker; reduced motion: static marker; sound: none.
+- **Band crossed** (level 2): the marker moves into the next band and the price line updates; reduced motion: number update; sound: one soft chime, opt-in.
+- **Contract signed** (level 3): the premium and tolerances stamp onto the contract; reduced motion: static contract; sound: none.
+
+## Open questions
+
+- Do students target a band or chase the maximum? The ladder's wording decides a lot.
+- Is segregation understood before the first blended loss?
+- Does a malting premium teach quality better than a feed discount?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

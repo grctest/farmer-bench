@@ -90,6 +90,39 @@ You pick up a scruffy 35-acre strip of C ground and see what everyone else misse
 - Keyboard path: map -> parcel -> tabs -> dialog; focus returns to the parcel card on close.
 - Reduced motion disables the map pulse on the deadline card.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows land can be leased, bought and farmed, and that some land earns without a crop.
+- **Likely misconception:** a conservation program is a one-click subsidy. The conservation tab must present a contract with a practice, term, duties, a filing deadline and a payment.
+- **First success:** enroll the strip, file the acreage report before the deadline, and see the annual payment land in the inbox and ledger.
+- **Teaching order:** inspect eligibility, compare enroll / farm / sell, enroll, file the report, receive a payment, maintain cover.
+- **Safe practice:** the decision card compares five-year cash, effort, risk and soil outcome before any contract is signed.
+
+## Usability risks
+
+- **Missing the acreage report deadline** - prevention: the deadline card counts down and `Prepare report` prefills from the parcel; recovery: a late report can be reopened with the FSA office.
+- **Double-enrolling the same acres** - prevention: enrollment checks overlapping contracts; recovery: the refusal links to the existing contract.
+- **Removing cover in a sensitive window** - prevention: the duties checklist names nesting windows and no-till periods; recovery: the warning offers to restore cover and shows the payment at risk.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - land that pays without a combine.
+- **During:** responsible paperwork with real stakes and a clear calendar.
+- **After:** quiet pride when the payment posts and the cover is alive.
+- **Peak and ending:** the first annual payment is the peak; the year-end NAV and ledger line is the ending.
+
+## Juice and feedback moments
+
+- **Contract signed** (level 2): the contract card appears with the payment calendar; reduced motion: instant card; sound: none.
+- **Annual payment posts** (level 3): the inbox card and ledger line appear together with the amount per acre; reduced motion: instant values; sound: none.
+- **Deadline approaching** (level 1): the countdown card turns urgent in text; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should the first contract be short enough to finish before the strip can be farmed again?
+- Is the decision card more useful with a recommended summary or with none at all?
+- How much of the FSA-style paperwork is teaching and how much is friction?
+
 ## Acceptance criteria
 
 - [ ] A student can lease or buy the strip, enroll, file and receive a payment without reading JSON or a tool name.

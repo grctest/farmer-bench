@@ -93,6 +93,41 @@
 - Errors attach to the field or action that caused them.
 - Reduced motion removes the decay animation; the text and numbers remain.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows nitrogen fertilizer costs money and that a field can be sampled.
+- **Likely misconception:** the test permanently raises the nitrate credit. It decays under active growth, so the chip must carry the half-life note and the day it stops mattering.
+- **First success:** sample a field, read the result, and watch the recommended N drop by the credit on the recommendation card.
+- **Teaching order:** sample, read the analytes, see the credit, read the recommendation, order fertilizer, see the harvest payoff.
+- **Safe practice:** the panel previews the composite cost and ETA before ordering, and the credit is stamped applied exactly once.
+
+## Usability risks
+
+- **Sampling after fertilizer, manure or heavy rain** - prevention: the conditions note before the order; recovery: a voided-nitrate message with resample guidance.
+- **Trusting a stale credit** - prevention: the freshness bar with a "stops mattering" day; recovery: the recommendation stops subtracting it and says so.
+- **Settling the credit twice** - prevention: the chip flips to "applied" and a second attempt is refused; recovery: a link to the field nutrient history.
+- **Typing in a nitrate number** - prevention: no input exists; the result card is read-only from the persisted lab result.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - will the test pay for itself?
+- **During:** patient waiting for the lab, then a satisfying reveal.
+- **After:** confidence in the fertilizer order; pride at the harvest summary.
+- **Peak and ending:** the recommendation dropping because of the credit is the peak; the harvest quality summary is the ending. Remove distrust of hidden math by showing "Crop need 160 - credit 40 = 120".
+
+## Juice and feedback moments
+
+- **Lab result arrives** (level 2): the analyte rows fill with values and error bands and the credit chip appears; reduced motion: instant values; sound: none.
+- **Credit applied** (level 2): the chip stamps "applied" and the field N bar rises; reduced motion: instant; sound: stamp, opt-in.
+- **Recommendation updates** (level 1): the subtraction line resolves to the recommended rate; reduced motion: final line; sound: none.
+- **Harvest payoff** (level 3): the sufficiency gauge and grade settle with the net-N sentence; reduced motion: final values; sound: rustle, opt-in.
+
+## Open questions
+
+- Does a student actually feel the credit decay, or is it just a number moving?
+- Is the 80% error band too wide to trust, or exactly the honesty we want?
+- Should the harvest summary mention the test at all, or only the net credited N?
+
 ## Acceptance criteria
 
 - [ ] A student can sample a field, read the result and create a fertilizer order without reading JSON or a tool name.

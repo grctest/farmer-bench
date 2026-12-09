@@ -91,6 +91,41 @@ The seedbed is ready, the window is short, and your 8-row planter is hitched and
 - Units always shown (ac, seeds/ac, in, hp, m, ac/h); population numbers use thousands separators.
 - The stand map has a table alternative with per-zone values.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a field in the planting phase and knows seed goes in at a depth and population.
+- **Likely misconception:** if the planter runs, it plants well. An overdue calibration produces uneven emergence, and a wet or frozen field should not be planted at all, so the readiness checklist must be visible before the wizard.
+- **First success:** plant a small field inside the window with the guided fixed crop and population, then read the stand check after emergence.
+- **Teaching order:** the window, tractor and seed readiness, population and depth, calibration, factory options, then stand diagnosis.
+- **Safe practice:** a rejected pass does not double-plant or double-charge, and the stand check explains what a bad pass cost.
+
+## Usability risks
+
+- **Planting with an underpowered tractor** - prevention: the readiness row compares hp ("This tractor has 60 hp; the planter needs 75"); recovery: the tractor picker is in the refusal.
+- **Skipping calibration** - prevention: the warning names the population error and the one-hour fix; recovery: the stand check links the cause to Calibrate.
+- **Reading a heavier option set as a free upgrade** - prevention: each factory option shows price, weight and a compaction note; recovery: the preview compares expected stand with and without.
+- **Trusting the stand forecast as the final stand** - prevention: it is labeled a forecast until the stand check; recovery: the stand check shows emerged versus target with a cause note.
+
+## Emotional experience and pacing
+
+- **Before:** urgency - the planting window is short.
+- **During:** focused setup, with a rhythm as acres roll.
+- **After:** hope at emergence, then an honest stand check.
+- **Peak and ending:** the even-emergence stand check is the peak; the field map is the ending. Remove the frustration of an unexplained thin stand.
+
+## Juice and feedback moments
+
+- **Planting pass runs** (level 2): the field map fills row by row and the seed bin drains; reduced motion: map fills instantly; sound: planter clatter, opt-in.
+- **Readiness checklist greens up** (level 1): each row flips from amber link to green check; reduced motion: instant flip; sound: none.
+- **Calibration overdue banner** (level 1): an amber banner with the estimated stand loss; reduced motion: static; sound: none.
+- **Stand check card** (level 2): emerged versus target bars compare, with the cause note; reduced motion: final bars; sound: none.
+
+## Open questions
+
+- Does the 5 ac/h capacity make the window feel like a real constraint on a starter farm?
+- Which cause - depth, calibration, crusting, compaction - do students misdiagnose most, and can the stand check fix that?
+- Is a no-till coulter worth its weight for a first-season student, or is it a trap?
+
 ## Acceptance criteria
 
 - [ ] A student can plant a field without reading JSON or a tool name.

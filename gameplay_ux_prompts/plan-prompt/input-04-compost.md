@@ -83,6 +83,39 @@ You spread compost on a tired field and the soil keeps giving back all year: it 
 - Reduced motion keeps duration bars static per tick.
 - Colour-blind-safe chips for `active`, `expiring` and `expired`.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows soil can be amended and that organic matter helps water holding and slow-release nutrients.
+- **Likely misconception:** compost is a one-day fertilizer hit. The card must show the three effect rows, the 365-day duration and the benefit accruing over the season.
+- **First success:** apply compost to one field and find the active chip with its duration bar on the field card the same day.
+- **Teaching order:** compare amendments, apply compost, find the active effect, read the expiry notice, renew or lapse.
+- **Safe practice:** comparing several amendments in the drawer before spending anything.
+
+## Usability risks
+
+- **Ignoring the stacking cap** - prevention: the stacking meter shows slots used and the uptake factor against 1.20 before applying; recovery: the refusal shows the active list and the next expiry date.
+- **Forgetting an amendment expires** - prevention: an Inbox note 14 days before expiry with `Renew` and `Let it lapse`; recovery: the active list keeps the expiry date visible.
+- **Expecting an instant yield jump** - prevention: the effect rows describe slow nitrogen and water holding, not a one-day boost; recovery: the season report compares the field with its own history.
+
+## Emotional experience and pacing
+
+- **Before:** a tired field and a wish to build rather than dose.
+- **During:** considered comparison of price, duration and effect.
+- **After:** quiet satisfaction as the duration bar and effect readings persist through the season.
+- **Peak and ending:** the harvest comparison with the field's own history is the ending; renewal day is a small peak.
+
+## Juice and feedback moments
+
+- **Compost applied** (level 2): the active chip appears and the duration bar begins at `Day 20 of 365`; reduced motion: instant chip; sound: none.
+- **Stacking meter update** (level 1): the slots and uptake factor numbers change with the cap marked; reduced motion: same; sound: none.
+- **Expiry notice** (level 1): an Inbox note with the two actions; reduced motion: same; sound: none.
+
+## Open questions
+
+- Are three effect rows understandable without a legend, or should each have a one-line gloss?
+- Should the 365-day clock pause in winter, or run straight through the year?
+- Would a seasonal soil-improvement summary teach the slow benefit better than the harvest report alone?
+
 ## Acceptance criteria
 
 - [ ] A student can explain what compost does, how long it lasts and what it costs.

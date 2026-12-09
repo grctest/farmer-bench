@@ -95,6 +95,41 @@
 - Dialogs trap focus and return it; the call card is announced when it appears.
 - Reduced motion stops gauge animations; the values remain.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a hedge can lose money when the market moves against the position.
+- **Likely misconception:** a margin call is optional or can be ignored. The call card must show the deadline and the consequence preview together.
+- **First success:** respond to one call by topping up and watch the gauge return above the maintenance floor.
+- **Teaching order:** open a position, read the nightly mark, understand the call, cure or accept the consequence, then settle.
+- **Safe practice:** before opening, the position preview shows the mark that would trigger a call.
+
+## Usability risks
+
+- **Missing the three-day cure window** - prevention: the call card countdown plus the consequence preview; recovery: top up, close part of the position, or accept the payable and its credit hit.
+- **Topping up twice** - prevention: one transfer per call, with the posted ledger line shown; recovery: the duplicate message points at the existing deposit.
+- **Believing equity is cash** - prevention: the mark-to-market explanation with its timestamp; recovery: the NAV breakdown separates the margin asset from cash.
+- **Double settlement at close and expiry** - prevention: the position is removed after the first settlement; recovery: the second attempt is refused with the history shown.
+
+## Emotional experience and pacing
+
+- **Before:** confidence in a hedge.
+- **During:** overnight tension at the mark, then agency from three clear options.
+- **After:** relief when cured; an honest consequence when missed.
+- **Peak and ending:** the gauge returning above the floor is the peak; settlement and NAV reconciliation are the ending. Remove panic from an unexplained call.
+
+## Juice and feedback moments
+
+- **Margin call** (level 2): the call card appears with the amount and a marker on the gauge; reduced motion: instant card; sound: alert, opt-in.
+- **Top-up posts** (level 1): the gauge rises and the call clears; reduced motion: instant; sound: none.
+- **Settlement** (level 3): realized P/L and margin release appear on the receipt; reduced motion: final values; sound: cash, opt-in.
+- **Missed call** (level 1): the payable line posts in amber; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a nightly mark too fast for a student to learn from before the first call?
+- Should the tutorial offer closing part of the position before topping up?
+- After one call, do students understand the difference between the margin asset and cash?
+
 ## Acceptance criteria
 
 - [ ] A student can see a margin call, understand the amount and deadline, and top up or close without reading JSON or a tool name.

@@ -84,6 +84,40 @@ Buy a machine that does the morning feed run, then keep it fed, powered and serv
 - The nightly log is a readable list, not a canvas.
 - Reduced motion removes the machine-running animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a herd eats daily, chores cost labour hours and machines need upkeep.
+- **Likely misconception:** buying the machine is the whole job. It still needs a bound rule, a target herd, 3 kW of power and service, so the automation card must show each of those as a separate state.
+- **First success:** buy a feeder, bind it to the North herd and read the first nightly log line with the kg delivered.
+- **Teaching order:** the labour trade (1.5 h saved, 0.5 h kept), rule binding, target herd, power, then condition and service.
+- **Safe practice:** the tutorial beat "let a machine do the morning feed" runs on a starter herd with the manual feed action still available.
+
+## Usability risks
+
+- **Buying before the herd is big enough** - prevention: the purchase dialog shows current head against the 40-head minimum; recovery: the refusal links to holdings.
+- **Leaving the rule unbound** - prevention: the card shows "no target" and the nightly log says nothing ran; recovery: "Bind a rule" is the primary button.
+- **Reading a no-op as success** - prevention: a no-op night reads "ran, delivered 0 kg - no feed in inventory"; recovery: the log line links to the feed inventory.
+- **Missing the service threshold** - prevention: the condition bar marks 10% as service due with an alert; recovery: one-click service restores condition for the annual fee.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity mixed with price hesitation - is a machine worth it?
+- **During:** quiet confidence as the nightly log comes in, pricked by power and condition alerts.
+- **After:** relief at saved hours and honest annoyance when a no-op explains itself.
+- **Peak and ending:** the first successful nightly feed line is the peak; the monthly labour summary is the ending. Remove mystery - the machine's behavior must never be a black box.
+
+## Juice and feedback moments
+
+- **First nightly run** (level 2): the log line types out with kg delivered and the labour counter ticks; reduced motion: instant line; sound: none.
+- **Rule binding** (level 1): the target herd chip snaps into the card; reduced motion: instant chip; sound: none.
+- **Service** (level 1): the condition bar refills to 100%; reduced motion: instant bar; sound: none.
+
+## Open questions
+
+- Do students check the nightly log more than once, or does it need a weekly digest?
+- Is 0.5 h/day of residual chore believable as a reason to keep crew assigned?
+- Should a no-op night escalate to an alert after two in a row?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind, target and service a feeder without reading JSON or a tool name.

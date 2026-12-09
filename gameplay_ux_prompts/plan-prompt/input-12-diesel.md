@@ -85,6 +85,39 @@ The fuel truck backs up to your tank and you do the maths in your head: a full l
 - Shock changes are announced as text, not only a ticker colour.
 - Reduced motion stops ticker scrolling and shows the banner statically.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows machines burn fuel and that a tank can be refilled.
+- **Likely misconception:** filling the tank is always best. The ladder must show the cheaper per-litre tier beside the cash tied up and the tank capacity, so the trade-off is visible.
+- **First success:** plan a delivery inside the tank limit, see the tier price and fee, and confirm once.
+- **Teaching order:** read the gauge and reserve, read the ladder, deliver within capacity, watch a machine burn, react to a shock.
+- **Safe practice:** the delivery form previews litres, tier, fee and total before any cash moves.
+
+## Usability risks
+
+- **Overfilling the tank** - prevention: the review shows tank after and a `Max 360 L` button; recovery: the refusal offers the maximum and keeps the entry.
+- **Buying into an expiring shock price** - prevention: the shock banner carries the expiry day and the quote; recovery: the refreshed quote shows the old and new price.
+- **Running a machine dry mid-operation** - prevention: a low-fuel alert on the machine card and the reserve line on the gauge; recovery: `Refuel from tank` sits beside the paused operation.
+
+## Emotional experience and pacing
+
+- **Before:** routine maintenance with a budget eye.
+- **During:** planning around tiers, fees and a shock - a small market game.
+- **After:** confidence, or a wince when the shock ends and the price moves.
+- **Peak and ending:** the shock banner is the peak of urgency; the running tank balance in history is the quiet ending.
+
+## Juice and feedback moments
+
+- **Delivery confirmed** (level 2): the gauge rises once and the ladder row settles; reduced motion: instant gauge; sound: none.
+- **Shock banner** (level 1): a static text banner with the percent, expiry and countdown; reduced motion: same; sound: none.
+- **Machine low fuel** (level 1): the machine card shows the percentage and a refill link; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should the ladder recommend a volume, or only show the tiers?
+- Is a shock best taught by a banner, a price history sparkline, or both?
+- How many litres of reserve make an operation feel safe without encouraging hoarding?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why a larger delivery is cheaper per litre and when not to buy one.

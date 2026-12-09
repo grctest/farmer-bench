@@ -89,6 +89,40 @@ You are a member-owner of the local co-op, not just a customer. You deliver grai
 - Reduced motion disables bar animation; the value stays.
 - Leaving the co-op is a two-step confirmation with the penalties spelled out.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows grain can be sold and that a co-op is owned by its members.
+- **Likely misconception:** a co-op is just another buyer. Membership brings equity, capital calls with due dates, patronage and a delivery premium that is conditional on grade.
+- **First success:** join, deliver one conforming lot, and see the premium settle above spot on the statement.
+- **Teaching order:** joining and equity, delivery and premium, the capital call, then the patronage statement and the repair path.
+- **Safe practice:** the first capital call is small and the banner shows the penalty before it can be missed.
+
+## Usability risks
+
+- **Missing a capital call** - prevention: the banner shows amount, due date and the consequence; recovery: `Pay late if allowed` or `Rebuild standing`.
+- **Delivering non-conforming grain for the premium** - prevention: the contract grade is on the tracker; recovery: `Regrade` or `Deliver elsewhere`.
+- **Confusing the co-op with the competing farm** - prevention: the competitor card is separate with its own label; recovery: each delivery names its counterparty.
+- **Reading patronage as cash** - prevention: the statement splits cash share and retained equity; recovery: the membership panel shows both.
+
+## Emotional experience and pacing
+
+- **Before:** belonging at the membership panel.
+- **During:** the commitment of deliveries and calls.
+- **After:** pride at a patronage statement; accountability after a default.
+- **Peak and ending:** the patronage statement is the ending. Remove the feeling that equity is abstract money.
+
+## Juice and feedback moments
+
+- **Delivery settled** (level 2): the tracker advances and the premium line posts above spot; reduced motion: instant numbers; sound: none.
+- **Capital call paid** (level 2): the banner clears and equity stays whole; reduced motion: same; sound: none.
+- **Patronage statement** (level 1): the statement rows fill with cash and retained shares; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students value equity when it is not spendable today?
+- Is the premium over spot enough to make the co-op feel worth the commitment?
+- Should leaving the co-op be available at all, or does it invite a trap?
+
 ## Acceptance criteria
 
 - [ ] A student can join the co-op, deliver grain and see a premium without reading JSON.

@@ -89,6 +89,41 @@ It is the week before harvest and the lane is the only way the combine reaches t
 - Amounts and days use units and separators.
 - Reduced motion keeps the access change instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows machines must reach fields and that a work order needs access.
+- **Likely misconception:** a lane matters only when driving. A failed lane blocks the work order itself; the field banner must connect "cannot work" to the lane.
+- **First success:** inspect a lane before its 150-day due day and see the served fields list.
+- **Teaching order:** condition and served fields, inspect, blocked work, repair and reopen, timing against harvest.
+- **Safe practice:** a lane serving one small field lets the first failure pause rather than ruin a harvest.
+
+## Usability risks
+
+- **Discovering a failed lane only when the work order fails** - prevention: the lane card shows condition and due day and the Deadline wall carries the inspection; recovery: the blocked banner names the lane and offers `Repair lane`, `Queue work` and `Choose another field`.
+- **Repairing during harvest** - prevention: the calendar view compares the due day with planting and harvest windows; recovery: the repair sheet shows days of access restored.
+- **Losing a queued work order** - prevention: the banner states the work order is paused, not failed; recovery: repair visibly resumes the queue.
+- **Reading NAV as stable** - prevention: the receipt shows the NAV change on failure and repair; recovery: the journal keeps one line per change.
+
+## Emotional experience and pacing
+
+- **Before:** urgency before harvest.
+- **During:** focused repair planning with a crew and a clock.
+- **After:** the small triumph of a reopened lane.
+- **Peak and ending:** the queued work order starting again is the peak; the cost-versus-lost-days receipt is the ending.
+
+## Juice and feedback moments
+
+- **Blocked banner** (level 2): the field and lane names appear together with buttons; reduced motion: static banner; sound: none.
+- **Inspection** (level 2): the condition bar moves and last inspected updates; reduced motion: instant; sound: none.
+- **Repair complete** (level 3): the lane reopens and the queued work order animates to running; reduced motion: instant state; sound: none.
+- **Storm damage** (level 2): the receipt shows the cap and NAV line; reduced motion: static receipt; sound: none.
+
+## Open questions
+
+- Is a failed lane better taught by a paused work order or by a lost harvest day?
+- Does the calendar view actually change when students schedule repairs?
+- Should the lane card show fields served as a map or a list first?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

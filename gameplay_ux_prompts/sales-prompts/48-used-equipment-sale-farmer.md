@@ -84,6 +84,41 @@ Buy a tired tractor, fix it up, and sell it for more than you have in it - or le
 - Money is tabular; hours and acres carry units.
 - Reduced motion removes the shed-door animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a machine, can read its condition and knows machines do field work.
+- **Likely misconception:** a machine is worth its book value. Resale is condition-scaled, and a machine in use cannot simply be sold.
+- **First success:** inspect an idle machine, read the sell sheet with book value versus resale, and complete a direct sale with the gain or loss journaled.
+- **Teaching order:** machine card, condition and hours, book versus resale, the sell sheet, work-order binding, repair economics.
+- **Safe practice:** one machine and a simple direct sale with gain/loss shown; the sell sheet previews everything before confirm.
+
+## Usability risks
+
+- **Selling a machine that is in use** - prevention: the "in use" badge and the binding warning list the work order and days left; recovery: Finish the job, Reassign or Sell anyway with the penalty.
+- **Expecting book value as cash** - prevention: the sell sheet shows book value, resale, fees and net together; recovery: the gain/loss receipt explains the difference.
+- **Repairing without checking the payoff** - prevention: the repair preview shows cost versus resale gain; recovery: the reverse case is warned too ("Selling at this condition realizes a loss").
+- **Leaving harvest without a working combine** - prevention: the dependency warning before sale; recovery: "Sell anyway" and "Keep" are both offered.
+
+## Emotional experience and pacing
+
+- **Before:** pride in the shed and curiosity about what a machine is worth.
+- **During:** analytical haggling with yourself - repair, keep or sell.
+- **After:** satisfaction if the sale beat book value; a clean lesson if it realized a loss.
+- **Peak and ending:** the sell sheet quote is the peak; the gain/loss receipt and net-worth update are the ending. Remove regret: the numbers were all visible before confirm.
+
+## Juice and feedback moments
+
+- **Condition bar** (level 1): the bar, word and percentage move together after a repair; reduced motion: instant update; sound: none.
+- **Sell sheet quote** (level 1): the engine quote appears with book value and gain/loss beside it; reduced motion: same; sound: none.
+- **Sale confirm** (level 3): cash posts, the machine leaves the shed and the net-worth bucket shifts; reduced motion: static receipt; sound: an engine fading, opt-in.
+- **Binding warning** (level 1): the work order card highlights with the days left; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students weigh repair cost against resale gain before repairing?
+- Is the work-order binding better learned by a blocked sale or a penalty sale?
+- Does the gain/loss line make depreciation intuitive?
+
 ## Acceptance criteria
 
 - [ ] A student can inspect a machine, see its resale value and sell it without JSON.

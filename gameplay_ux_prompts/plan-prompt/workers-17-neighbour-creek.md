@@ -84,6 +84,39 @@ There is a creek along your south line, and it is both a neighbour and a respons
 - Reduced motion removes water animation.
 - Complaint dialogs explain the complaint kind before the response options.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a Neighbours card and a field map, and knows a manure or spray application has a field, a rate and a buffer.
+- **Likely misconception:** the creek is scenery, not a counterparty. The creek card must say "water body - setback applies" and draw the setback band on the map before the first application.
+- **First success:** apply manure to a field away from the creek, then widen the buffer on a near-creek field and watch the gate row flip from blocked to pass with the distance shown.
+- **Teaching order:** find Cedar Creek on the map, meet the setback in one blocked application, adjust the buffer or field, respond to a complaint, then water rights.
+- **Safe practice:** the application dialog previews the gate without consuming inputs, so a blocked attempt costs nothing and can be retried.
+
+## Usability risks
+
+- **Applying inside the setback without noticing** - prevention: the gate row sits in the dialog with the distance and the required setback; recovery: Adjust or Change field keeps the product and rate values.
+- **Reading a standing drop as a random penalty** - prevention: the creek card lists the cause (runoff, odour, drift) beside the delta; recovery: Respond, Add buffer or Review storage from the complaint card.
+- **Trusting the map band alone for distance** - prevention: the distance is written in the player's unit setting beside the band; recovery: the gate row recomputes as the buffer changes.
+
+## Emotional experience and pacing
+
+- **Before:** mild worry - "is this field too close to the water?".
+- **During:** careful adjustment; a blocked row should feel like a guardrail, not a scolding.
+- **After:** responsibility satisfied when an application passes with buffer to spare, or resolve when a complaint is answered.
+- **Peak and ending:** the first passed gate on a near-creek field is the peak; the complaint reply that restores standing is the ending. Remove shame - a block is a rule, not a failure.
+
+## Juice and feedback moments
+
+- **Setback gate row** (level 1): the row shows a pass or blocked icon, the distance and the required setback; reduced motion: same; sound: none.
+- **Buffer slider on the map** (level 1): the band widens or narrows while the numeric distance updates; reduced motion: number updates only; sound: none.
+- **Complaint resolved** (level 2): the standing band ticks up once with the reason line; reduced motion: static band with the delta text; sound: none.
+
+## Open questions
+
+- Do students read "water body" as a relationship, or do they need a visible agency or contact behind the creek card?
+- Is a hard block at the gate clearer than a warning with an override, given that no bypass is allowed?
+- How often should post-rain runoff risk move the gate, and does that teach or just annoy?
+
 ## Acceptance criteria
 
 - [ ] A student applying manure near the creek sees the setback requirement before committing.

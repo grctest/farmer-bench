@@ -80,6 +80,41 @@ Feel the ground before you dig: stony fields bruise your roots and hide rocks th
 - The strike event has a text summary plus a replay-free description; reduced motion skips the shake animation.
 - Numbers use tabular figures and explicit units.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field card (crop, stage, acres) and a machinery condition badge, and knows harvest uses the harvester.
+- **Likely misconception:** stones only hurt machines. Bruising cuts sale value even without a rock strike, so the lot card must show the bruise dockage line, not just a repair bill.
+- **First success:** scout a stony field, fit a rock trap or slow the pass, harvest, and see the bruise score on the lot card with its dockage in cents per unit.
+- **Teaching order:** stone-risk badge and map tint, scouting, harvest-speed trade-off, rock trap, rock strike and repair, dockage at sale.
+- **Safe practice:** a low-risk starter field, a harvest preview that recalculates dockage when speed or protection changes, and a practice sale of a bruised lot with the dockage explained.
+
+## Usability risks
+
+- **Reading "high stone risk" as a ban on harvesting** - prevention: the badge says risk, not prohibition, and lists the mitigations; recovery: the harvest preview recalculates strike chance and dockage as speed or trap changes.
+- **Booking work orders while the harvester is down** - prevention: the downtime banner lists every dependent order; recovery: repair or rent a replacement from the same banner.
+- **Trusting the bruise score as arbitrary** - prevention: the lot card shows dockage as cents per unit and as a share of gross; recovery: expand the dockage line for the cause and the clean-field comparison recap.
+- **Fitting a rock trap without seeing the payoff** - prevention: the upgrade preview shows cost against expected bruise reduction; recovery: the trap can be deferred until after a scout.
+
+## Emotional experience and pacing
+
+- **Before:** caution and curiosity - "is this field worth harvesting?"
+- **During:** focus at the harvest confirm, where strike risk and dockage sit side by side.
+- **After:** relief on a clean pass; fair frustration after a strike, with the repair bill explained rather than sprung.
+- **Peak and ending:** the rock-strike event card is the peak; the sale with the dockage line is the ending. Remove helplessness: there is always a mitigation or a repair path.
+
+## Juice and feedback moments
+
+- **Scout reveal** (level 2): risk zones tint onto the field map and the badge fills; reduced motion: instant tint with a legend; sound: none.
+- **Harvest preview toggle** (level 1): speed and rock-trap changes update the dockage range and strike chance live; reduced motion: same; sound: none.
+- **Rock strike** (level 3): the machine jolts, the condition bar drops and the repair card slides in with its cost; reduced motion: static repair card with the cost; sound: a thud, opt-in.
+- **Dockage on sale** (level 2): the bruise line counts down from gross to net; reduced motion: final numbers; sound: none.
+
+## Open questions
+
+- Is a low/medium/high badge enough to decide, or does the student need a stone-load number?
+- Does a rock strike feel fair on a scouted field, or does scouting need a clearer payoff first?
+- Which mitigation do students reach for first, and does the UI put it where they look?
+
 ## Acceptance criteria
 
 - [ ] Stone risk is visible before harvest and explained in one plain sentence.

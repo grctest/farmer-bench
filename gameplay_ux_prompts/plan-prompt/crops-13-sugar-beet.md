@@ -91,6 +91,40 @@ The student feels the cooperative rhythm of a beet farm: a long season, a crop-s
 - Machine gates explain themselves.
 - Charts have table alternatives and respect reduced motion.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has completed a contract crop and a storage lesson, and can read a delivery ticket.
+- **Likely misconception:** a high value factor means a high check. The delivery ticket must show the value factor beside the coop price cap.
+- **First success:** plant under the coop contract, defoliate on time, lift with the beet lifter, clamp with frost cover, and deliver a clean ticket with sugar and tare explained.
+- **Teaching order:** one buyer and fixed terms, the long 1,550 GDD season, defoliation timing, lifting and tare, clamp life and frost, the value factor and settlement, the next-season plow.
+- **Safe practice:** the defoliation scheduler previews the sugar trade-off and the clamp dashboard projects sugar and tare before delivery.
+
+## Usability risks
+
+- **Defoliating on the wrong date** - prevention: the scheduler shows the sugar-build trade-off and frost overlay before commitment; recovery: the clamp projection shows what the choice cost.
+- **Frost in the clamp** - prevention: frost protection is a visible, costed choice; recovery: the dashboard shows damage and offers a salvage delivery with the discounted ticket.
+- **Assuming a high value factor lifts cash** - prevention: the ticket's "why this value factor" expander shows the cap; recovery: the settlement line shows the capped price honestly.
+- **Booking the wrong lifter** - prevention: the lift panel checks for beet_defoliator_lifter; recovery: the order is refused with the correct machine and a hire option.
+
+## Emotional experience and pacing
+
+- **Before:** the seriousness of a coop season - one buyer, one long commitment.
+- **During:** patient summer work, then a compressed, frost-aware harvest and clamp watch.
+- **After:** a clean delivery ticket, or a clear account of sugar lost in the clamp.
+- **Peak and ending:** the first lift into the clamp is the peak; the delivery ticket with sugar, tare and value factor is the ending. Remove the sense that the coop is an adversary.
+
+## Juice and feedback moments
+
+- **Defoliation committed** (level 1): the sugar-build curve settles on the chosen date; reduced motion: the date and estimate; sound: none.
+- **Delivery ticket** (level 3): sugar %, tare % and value factor count up to the settled check; reduced motion: final numbers highlighted; sound: opt-in paper tear.
+- **Clamp frost watch** (level 2): the cover status flips to protected and the temperature line steadies; reduced motion: static status; sound: none.
+
+## Open questions
+
+- Is one buyer understandable as a cooperative rather than as a monopoly?
+- Does the value-factor cap feel fair when a student sees it for the first time?
+- How many clamp days are enough to teach quality decline without making delivery a panic?
+
 ## Acceptance criteria
 
 - [ ] A student understands before planting that sugar beets are sold only through the cooperative.

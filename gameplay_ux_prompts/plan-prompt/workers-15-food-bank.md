@@ -85,6 +85,40 @@ Not everything you grow is sellable, but some of it is still good food. You sort
 - Reduced motion removes the receipt animation; the record stays.
 - Confirmation is one clear button; there is no accidental sale-like CTA.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can tell a sold lot from an unsellable one and knows what a residue hold is.
+- **Likely misconception:** donation is a sale with a discount. A donation gives no cash and no receivable; it gives standing only, and unsafe or untraceable lots are refused.
+- **First success:** donate one sound, traceable, unsellable lot and read the receipt stamped "not a sale".
+- **Teaching order:** the eligible lot, the safety checklist, the non-cash preview, the receipt, then capacity.
+- **Safe practice:** the first donation is a small lot and a refusal leaves the lot untouched.
+
+## Usability risks
+
+- **Expecting cash from a donation** - prevention: the preview says "No cash. +N standing. Lot removed." at the top; recovery: the receipt repeats it.
+- **Donating an unsafe lot** - prevention: the safety chips block on residue hold or missing traceability; recovery: `Regrade` or `Dispose`.
+- **Ignoring intake capacity** - prevention: the card shows the intake meter and the Closed state; recovery: `Remind me tomorrow` or another outlet.
+- **Confusing a cash gift with produce** - prevention: separate actions and lines; recovery: the donation history lists them apart.
+
+## Emotional experience and pacing
+
+- **Before:** the small disappointment of an unsellable lot.
+- **During:** a careful safety check.
+- **After:** warmth from a genuine gift and a standing gain.
+- **Peak and ending:** the receipt with "not a sale" is the ending. Remove the feeling that good food was wasted.
+
+## Juice and feedback moments
+
+- **Donation confirmed** (level 2): the lot leaves inventory and the standing number rises with the receipt; reduced motion: instant receipt; sound: none.
+- **Safety gate blocked** (level 1): the chip states the reason and the recovery action; reduced motion: same; sound: none.
+- **Standing history entry** (level 1): the timeline gains the donation line; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is standing alone a satisfying reward for a donation?
+- Do students distinguish donating produce from donating cash?
+- Should the food bank ever show the community benefit beyond the standing number?
+
 ## Acceptance criteria
 
 - [ ] A student can donate an unsellable sound lot without reading JSON.

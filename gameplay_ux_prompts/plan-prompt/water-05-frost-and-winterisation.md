@@ -87,6 +87,41 @@ Two races against the cold: save the tender crop tonight, and put the water syst
 - Reduced motion: no frost animation; the morning report appears as a list.
 - Plain-language explanation of "tender crop", "stand failure" and "winterise" in tooltips.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student understands that a cold night can kill a tender crop and that irrigation lines hold water that freezes.
+- **Likely misconception:** paying for frost protection saves the whole stand. Protection only cuts the risk, only covers the fields within tonight's arms capacity, and the morning report must show protected versus hit.
+- **First success:** protect one scripted field on the tutorial frost night and read the morning report showing the stand saved and the cash spent.
+- **Teaching order:** tonight's forecast and risk band, protecting within capacity, harvesting early as the alternative, then winterisation by day 280, then the burst repair window.
+- **Safe practice:** the scripted first frost night uses one field and a fixed low cost, so an early mistake costs little.
+
+## Usability risks
+
+- **Spending on protection without seeing the capacity meter** - prevention: the protection dialog shows "you can protect N of M fields tonight" with cost each; recovery: the selection can be changed before confirm and nothing is charged until confirmed.
+- **Treating the frost risk band as a guarantee** - prevention: bands are labelled with expected loss, not certainty; recovery: the morning report compares protected and hit fields against what was promised.
+- **Missing the winterisation deadline** - prevention: countdown warnings at 14, 7 and 2 days on the Water card; recovery: winterise late with the raised burst risk shown, not hidden.
+- **Ignoring a burst banner** - prevention: the banner names the line, the blocked field and the days left; recovery: repair from the banner and see flow restored.
+
+## Emotional experience and pacing
+
+- **Before:** alert tension when a cold front appears in the forecast.
+- **During:** a constrained, deliberate choice - spending cash to protect the most valuable fields with limited arms.
+- **After:** relief or honest disappointment on the morning report, and closure when winterisation is done.
+- **Peak and ending:** the protection confirm is the peak; the morning report and the winterisation receipt are the endings. Remove any feeling that a burst repair is a random punishment.
+
+## Juice and feedback moments
+
+- **Protection confirm** (level 2): the arms sweep out over the selected fields and the capacity meter drains; reduced motion: instant field chips with the protected state; sound: low pump hum, opt-in.
+- **Morning frost report** (level 2): each field ticks protected, untouched or hit with the stand number settling; reduced motion: final list with values; sound: none.
+- **Winterisation receipt** (level 1): the deadline badge flips from due to done and the progress bar completes; reduced motion: same; sound: none.
+- **Burst repair** (level 2): the burst banner collapses and the blocked field chip clears; reduced motion: instant state change; sound: none.
+
+## Open questions
+
+- Does the nightly capacity limit read as a fair constraint or as an arbitrary cap in the first frost night?
+- Is a burst pipe understood as a consequence of missed winterisation, or does it read as random?
+- Which is more legible for a student: the risk band or the expected loss in bushels?
+
 ## Acceptance criteria
 
 - [ ] A student can protect a field from frost during the tutorial without reading JSON or a tool name.

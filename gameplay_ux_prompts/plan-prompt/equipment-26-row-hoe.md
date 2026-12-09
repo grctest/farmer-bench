@@ -90,6 +90,41 @@ The rows are up, the weeds are small, and the canopy is still open. You guide a 
 - Units shown (ac, h, L, hp, m, in/cm); row spacing is explained.
 - Tables have headers and readable rows.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted a row crop and understands rows have spacing.
+- **Likely misconception:** the hoe is safe as long as it is between rows. Operator skill, crop stage and canopy closure all change the injury risk, so the planner must show them together.
+- **First success:** run the guided pass with a skilled operator and see weeds fall with no injury booked.
+- **Teaching order:** row spacing and canopy, skill match, depth, the closed-canopy refusal, then service.
+- **Safe practice:** a rejected pass does not double-hoe or double-charge, and a forced low-skill pass records and explains any injury.
+
+## Usability risks
+
+- **Hoeing after canopy closure** - prevention: "The canopy is closed - the hoe cannot reach the row without damage" with days-to-closure shown; recovery: the next step is offered in the refusal.
+- **Assigning a low-skill operator** - prevention: "Operator skill is low for this spacing - injury risk elevated" with a crew shortcut; recovery: injury is recorded and explained if forced.
+- **Misaligned rows or wrong crop** - prevention: refused or clearly consequential; recovery: the field picker filters to row crops.
+- **Treating injury as invisible** - prevention: the injury risk is in the preview; recovery: the crop card and log show the booked injury.
+
+## Emotional experience and pacing
+
+- **Before:** precision mindset - cheap and unforgiving.
+- **During:** careful close work, watching the canopy clock.
+- **After:** satisfaction if clean; a lesson if the crop is nicked.
+- **Peak and ending:** the pass finishing before canopy closure is the peak; the injury/weed log is the ending. Remove the overconfidence of a careless pass.
+
+## Juice and feedback moments
+
+- **Hoe pass** (level 2): inter-row weeds clear while the crop row stays intact on the map; reduced motion: instant; sound: scrape, opt-in.
+- **Canopy strip** (level 1): days-to-closure count down; reduced motion: same; sound: none.
+- **Injury warning** (level 1): an amber icon beside the skill chip; reduced motion: same; sound: none.
+- **Injury booked** (level 1): the crop card shows the damage with a reason; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is operator skill a fair mechanic, or does it punish students for a crew they cannot see?
+- How tight should the injury window be between "safe" and "damaging"?
+- Does the row hoe need a comparison with the mechanical weeder in the shop, or is that noise?
+
 ## Acceptance criteria
 
 - [ ] A student can hoe a row crop and see the weed and injury outcome without reading JSON or a tool name.

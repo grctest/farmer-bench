@@ -89,6 +89,39 @@ The student feels the quiet pressure of a full bin: grain is money, but every we
 - Keyboard: bin list → bin detail → action → confirm.
 - Reduced motion disables chart animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grain in a bin and knows storage has a cost.
+- **Likely misconception:** stored grain keeps its harvest grade and value. The bin card must show grade, moisture, temperature and days held with a trend.
+- **First success:** open a bin, read the nightly change with its cause, and run the sell-or-hold projector once.
+- **Teaching order:** bin card, nightly journal line, the trend projection, drying and aeration, then a quality alert.
+- **Safe practice:** the projector is an estimate, and bin actions preview cost and resulting grade before commitment.
+
+## Usability risks
+
+- **Selling on the harvest grade** - prevention: the sale preview uses the regraded value; recovery: the ticket shows the grade applied and the difference from the original.
+- **Ignoring a heating bin** - prevention: a hot or wet bin raises a red-flag card with a clock; recovery: aerate, dry or sell now side by side with costs.
+- **Trusting the hold projection as a promise** - prevention: the projector labels price drift and quality loss as estimates with assumptions; recovery: the nightly journal shows what actually happened.
+
+## Emotional experience and pacing
+
+- **Before:** the quiet pressure of a full bin - grain is money.
+- **During:** watching a trend, deciding whether patience is still paying.
+- **After:** resolve to sell, dry or keep, with a reason.
+- **Peak and ending:** the grade-step moment on the chart is the peak; the sale ticket at regraded value is the ending. Remove regret-baiting - a loss is attributed, not scolded.
+
+## Juice and feedback moments
+
+- **Nightly quality line** (level 1): the journal posts moisture, grade and value change with a cause; reduced motion: same; sound: none.
+- **Grade step** (level 2): the chart marks the step and the bin card chip changes; reduced motion: text update; sound: none.
+- **Drying batch** (level 2): the bin card shows recovery progress and cost; reduced motion: static text; sound: dryer hum, opt-in.
+
+## Open questions
+
+- Do students sell before quality drops, or only after a price rally fails?
+- Is the sell-or-hold projector persuasive enough, or does price drift dominate it?
+- Should aeration automation be trusted by default with a confirmation, or always stay manual?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

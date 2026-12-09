@@ -94,6 +94,41 @@ You are a member of the local co-op. Membership pays patronage and builds equity
 - Money uses separators and units; `equity` and `write-down` have one-sentence tooltips.
 - Reduced motion removes the card transition but keeps the state change.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a co-op is a shared business and that membership can bring both patronage and obligations.
+- **Likely misconception:** a capital call is optional or a loan. It is an equity obligation with a due day, and default writes down equity and docks standing; the call card must say so before day 44.
+- **First success:** read one call, pay it, and see equity and cash update with a receipt.
+- **Teaching order:** membership and equity, the call and its notice, pay versus defer, the default consequence, the year boundary.
+- **Safe practice:** a small first call with enough cash and deferrals left to compare all three options.
+
+## Usability risks
+
+- **Ignoring the call until the due day** - prevention: the call is pinned from day 30 with a countdown and the remaining deferrals; recovery: the default receipt shows a repay path.
+- **Deferring without noticing the new date** - prevention: the deferral sheet shows the new due day and the count left; recovery: the card updates and warns near the year boundary.
+- **Paying twice** - prevention: a paid call id is closed; recovery: the read-only receipt is linked.
+- **Reading default as a shortcut** - prevention: the options sheet styles Default as a consequence with equity after and standing after; recovery: the receipt lists the debt and the repayment options.
+
+## Emotional experience and pacing
+
+- **Before:** member pride, then a jolt at the call.
+- **During:** weighing pay, defer and default with real numbers.
+- **After:** relief at paying; resolve after a default.
+- **Peak and ending:** the three-way comparison is the peak; the receipt is the ending.
+
+## Juice and feedback moments
+
+- **Call arrives** (level 2): the formal notice pins with the amount and due day; reduced motion: static notice; sound: none.
+- **Comparison sheet** (level 1): three columns show cash, due day, equity and standing after; reduced motion: same; sound: none.
+- **Payment** (level 2): the call closes and the receipt stamps; reduced motion: instant; sound: none.
+- **Default** (level 1): the write-down and standing change appear in one receipt; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the 10%-of-equity explanation make the call feel fair?
+- Are three deferrals the right cap, or does the count itself teach the lesson?
+- How close to day 365 should a call be before the year-boundary warning appears?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

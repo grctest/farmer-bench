@@ -97,6 +97,41 @@ You are bringing in the sugar beet crop with a specialist set that tops the leav
 - Reduced motion for pass animation.
 - Tables of settlement lines have headers and captions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted sugar beets, knows a co-op buys them, and can read a marketing contract.
+- **Likely misconception:** lift and deliver are one step. Roots go to a clamp and must be held 10-30 days with frost protection before delivery, and sugar falls if held too long.
+- **First success:** sign a co-op contract, lift one field into the clamp, protect it for a night, deliver, and read the settlement sheet.
+- **Teaching order:** the contract, the 42-day lead, the lift, the clamp window and frost protection, delivery and settlement.
+- **Safe practice:** refusals are non-destructive - unchanged roots, no cash moved - and the clamp panel previews sugar/tare change per night.
+
+## Usability risks
+
+- **Lifting with no co-op contract** - prevention: a red "No contract - roots may be refused" state on the contract card; recovery: the contract card is one click from the refusal.
+- **Holding the clamp past 30 days** - prevention: "Clamp day 31 - sugar loss accelerating" with a projected change; recovery: Deliver now.
+- **Ignoring frost on an unprotected clamp** - prevention: a nightly "frost risk tonight - protect?" line with the effect of each choice; recovery: one-click frost protection.
+- **Treating the price figures as one number** - prevention: Buy, Resale and Lease are distinct labeled figures with the 42-day delivery pill; recovery: the shop compare shows the lead against the lifting window.
+
+## Emotional experience and pacing
+
+- **Before:** a race against frost with paperwork to get right.
+- **During:** careful lifting and a watchful clamp-holding phase.
+- **After:** satisfaction at settlement; candid loss when tare or frost docks the pay.
+- **Peak and ending:** the settlement sheet revealing sugar and tare is the peak; the paid amount is the ending. Remove the shock of a refused delivery.
+
+## Juice and feedback moments
+
+- **Lift pass** (level 2): roots count to the clamp weight and the clamp fill rises; reduced motion: discrete updates; sound: lifter chain, opt-in.
+- **Clamp night protected** (level 1): the frost icon flips from at-risk to protected; reduced motion: same; sound: none.
+- **Settlement sheet** (level 2): tonnes, sugar %, tare %, deductions and net settle line by line; reduced motion: rows appear at once; sound: none.
+- **No-contract warning** (level 1): the red contract state persists until signed; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand that beets must be held before delivery, or will they try to deliver directly?
+- Is the 10-30 day clamp window a real decision, or a fixed wait with one right answer?
+- Should the co-op contract be a hard gate, and does the UI say exactly what the engine does?
+
 ## Acceptance criteria
 
 - [ ] A student can go from contract to delivered roots without touching JSON.

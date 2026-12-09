@@ -87,6 +87,39 @@ A gate is a small thing with two jobs: it lets the right things in and keeps the
 - Money and condition use units and separators.
 - Reduced motion keeps the state readable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows fields, pastures and the yard are entered through the gate and that access can be blocked.
+- **Likely misconception:** "the gate looks closed" means secure. The gate card must separate the physical latch state from the access list entries (`open`, `locked`, `blocked`) and the security chip.
+- **First success:** repair a failed gate and watch `Field 2` return from `blocked` to `open` on the access list.
+- **Teaching order:** what the gate serves, condition and due day, access states, repair, theft contribution.
+- **Safe practice:** an early gate failure that blocks a low-stakes field before animals or a harvest depend on it.
+
+## Usability risks
+
+- **Leaving a gate open at night without noticing** - prevention: a night warning and a gate row that shows the open state; recovery: the warning links to the gate card and a one-confirm lock action.
+- **Confusing `locked` with `blocked`** - prevention: each access entry carries a word plus the reason; recovery: the entry expands to show what is blocked and the `Fix gate` action.
+- **Doubting a theft line** - prevention: the theft warning names `Gate contributed +X%`; recovery: the receipt lists every deterrence factor so the gate's share can be checked.
+
+## Emotional experience and pacing
+
+- **Before:** mild unease from a theft warning or a field that cannot be reached.
+- **During:** purposeful checking - condition, access list, repair cost - with the security chip visible.
+- **After:** order restored; the yard feels closed again.
+- **Peak and ending:** the gate closing on the repaired access list is the peak; the next quiet night with no theft is the ending.
+
+## Juice and feedback moments
+
+- **Gate repair completes** (level 2): the access list entries flip to `open` one by one and the security chip improves; reduced motion: instant list update; sound: a latch click, opt-in.
+- **Night gate warning** (level 1): an Inbox item and a card state, not a siren; reduced motion: same; sound: none.
+- **Theft receipt with gate contribution** (level 2): the gate's share highlights within the breakdown; reduced motion: static highlight; sound: none.
+
+## Open questions
+
+- Can one gate serve both the yard and a pasture, and how should the card show the shared risk?
+- Is `locked` ever the right state for daily work, or does it only confuse students?
+- What access state should the map show when two gates serve the same field?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

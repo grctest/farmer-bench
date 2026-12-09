@@ -77,6 +77,39 @@ You are the long-view planner. The fantasy is seeing the farm as a chain across 
 - Numbers are tabular with units (lb N/ac, %, bu/ac).
 - Reduced motion keeps the timeline static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grown corn and soybean at least once and can read a field history row.
+- **Likely misconception:** rotation is a menu preference. The history timeline and the amber "Corn after corn: 5/10/15% yield penalty" chip must show it as agronomy with a carried effect.
+- **First success:** plan soybean after corn, see the establishment bonus in the confirm dialog, and find the legume nitrogen credit in the harvest reconciliation.
+- **Teaching order:** reading history, the continuous-corn penalty, the soybean release, the nitrogen hand-off, the two-cycle comparator, repairing a history gap.
+- **Safe practice:** the next-crop preview shows the effect before seed is booked, and the comparator replays the same rotation twice without risk.
+
+## Usability risks
+
+- **Repeating corn without seeing the penalty** - prevention: the chip shows the 5/10/15% step and the cap before planting; recovery: soybean is a one-click alternative in the same dialog.
+- **Treating a missing history year as zero** - prevention: a "history gap" flag appears with a conservative explanation; recovery: the repair-history flow explains what will be assumed and never blocks play.
+- **Expecting nitrogen after a failed harvest** - prevention: the harvest summary states what will be banked before the work order; recovery: it says no nitrogen was banked and no history row is written.
+
+## Emotional experience and pacing
+
+- **Before:** the long-view satisfaction of seeing the farm as a chain across years.
+- **During:** puzzle-solving focus as penalty, bonus and nitrogen hand-off line up.
+- **After:** the click of a rotation reset, or a fair explanation when the plan underperforms.
+- **Peak and ending:** the "rotation reset" celebration is the peak; the two-cycle comparator is the ending. Remove the feeling that last year's choices are invisible.
+
+## Juice and feedback moments
+
+- **Rotation reset** (level 3): the field card celebrates and the penalty chip flips to the bonus; reduced motion: chip text and colour swap; sound: opt-in soft chime.
+- **Harvest reconciliation** (level 1): corn removal, soybean fixation and the soil-pool change itemize line by line; reduced motion: the same table; sound: none.
+- **Two-cycle comparator** (level 2): the second cycle settles beside the first; reduced motion: static chart with values; sound: none.
+
+## Open questions
+
+- Does a four-year timeline fit on the field card without crowding it?
+- Is the 5/10/15% penalty legible as a curve, or does it need a projected-yield example?
+- Should the comparator ever recommend a rotation, or only display outcomes?
+
 ## Acceptance criteria
 
 - [ ] A player can see the last four crops on a field without opening a report.

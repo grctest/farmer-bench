@@ -89,6 +89,40 @@ Strawberries are the one perennial you can actually cash in this year: plant in 
 - Pounds, grade and money are tabular with units.
 - Reduced motion stops the berry animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a block card and knows a perennial is normally a multi-year asset.
+- **Likely misconception:** "provisional" means the numbers are made up. The Estimate chip explains it is a benchmark, not a verified market, and the harvest card carries the same flag.
+- **First success:** establish the planting, prune in the 340-60 window, thin to 90-150%, harvest, and sell one graded lot in the same run.
+- **Teaching order:** the profile with the fast-bearing ribbon, establishment, prune and thin, harvest and grade, sale with the margin.
+- **Safe practice:** a refused action keeps the block and the lot untouched, so the full chain can be retried.
+
+## Usability risks
+
+- **Reading the provisional yield as guaranteed** - prevention: the Estimate chip travels with every yield and price, never a bare number; recovery: the tooltip explains the benchmark source.
+- **Skipping prune or thin because harvest seems close** - prevention: chips show what is still due before harvest; recovery: a missed window is explained with the next step.
+- **Thinning outside the band** - prevention: the dial shows 90-150% with band words; recovery: the block card shows the load effect.
+- **Selling a lien-pledged lot** - prevention: the lot card shows the lien; recovery: "Release the lien" path is offered.
+
+## Emotional experience and pacing
+
+- **Before:** excitement - the only orchard that pays this year.
+- **During:** busy and hands-on - care tasks then a picking peak.
+- **After:** satisfaction at a full cycle with a real sale, tempered by honest provisional numbers.
+- **Peak and ending:** the harvest that mints a graded lot is the peak; the sale and margin reconciliation is the ending.
+
+## Juice and feedback moments
+
+- **Harvest** (level 3): the pounds count up to the exact value and the lot card mints with its ID and provisional badge; reduced motion: final values with a highlight; sound: berry patter, opt-in.
+- **Sale** (level 2): the proceeds post once and the season margin line settles; reduced motion: static figures; sound: cash register, opt-in.
+- **Estimate chip** (level 1): expands to the benchmark explanation on focus; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand "provisional" after one tooltip, or does it need a second touchpoint at the sale?
+- Is the prune-and-thin rhythm on a one-year crop useful teaching or just ceremony?
+- Should strawberries be the tutorial crop for all perennials, given the long waits of the others?
+
 ## Acceptance criteria
 
 - [ ] A student can run a full strawberry cycle - establish, care, harvest, sell - without reading JSON or a tool name.

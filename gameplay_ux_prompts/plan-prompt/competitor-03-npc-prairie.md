@@ -81,6 +81,41 @@
 - Prices use units and tabular figures.
 - Reduced motion removes heatmap transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has tried to book a contractor crew or elevator slot and met a capacity limit.
+- **Likely misconception:** "Prairie has locked me out for the season." The pressure is bounded by design, and every refusal must show an enabling alternative.
+- **First success:** book a slot in a week where Prairie's share is visible but capacity remains, or switch to owned equipment after a refusal.
+- **Teaching order:** read the capacity view, see the attribution, meet a refusal with alternatives, then learn to book earlier.
+- **Safe practice:** the capacity heatmap and the alternatives list are read-only, so a student can study peak weeks before making an offer.
+
+## Usability risks
+
+- **Reading "busy" without knowing who holds the slots** - prevention: the heatmap cell shows the owner breakdown on focus or hover; recovery: the refusal panel names Prairie and other neighbours and offers next week, another outlet or owned equipment.
+- **Offering more money to get crew-days** - prevention: the dialog states a higher offer buys access, not capacity; recovery: the offer field shows the quote and never adds remaining crew-days.
+- **Over-reading the reputation multiplier** - prevention: the UI explains it expands effective capacity but does not create crew-days; recovery: the booking view shows the base pool beside the multiplier.
+- **Expecting Prairie rows when the arena is absent** - prevention: "No neighbours in this run" with capacity still explained; recovery: no fake attribution appears.
+
+## Emotional experience and pacing
+
+- **Before:** mild anxiety at a tight week during peak season.
+- **During:** competitive resolve - comparing the next week, another outlet and owned equipment.
+- **After:** satisfaction when a smart counter (earlier booking, own machine) wins the slot.
+- **Peak and ending:** the refusal that turns into a plan is the peak; the confirmed booking or owned-equipment work order is the ending. Remove the dead-end feeling.
+
+## Juice and feedback moments
+
+- **Heatmap week cell** (level 1): the cell shows booked share and remaining crew-days as text on focus; reduced motion: no transition; sound: none.
+- **Refusal with options** (level 1): the panel names Prairie's share and reveals three alternatives; reduced motion: same; sound: none.
+- **Booking confirmed** (level 2): the player's block appears in the calendar and the locked cost settles; reduced motion: static block; sound: calendar stamp, opt-in.
+- **Lesson card after refusal** (level 1): a short "book earlier next time" explainer that can be reopened; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the peak-week refusal the best first lesson, or should the game teach pre-booking before any refusal?
+- Does naming a single rival (Prairie) create motivation or resentment in students?
+- How large can the reputation multiplier grow before the capacity story stops being believable?
+
 ## Acceptance criteria
 
 - [ ] A student can see Prairie's scale and its share of contention.

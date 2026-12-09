@@ -79,6 +79,41 @@ When a buyer breaks their word, you feel it - a smaller cheque, a longer wait, a
 - The appeal outcome is announced with text, not a color flash.
 - Reduced motion disables the stamp animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a contract or receivable and knows a buyer can pay late.
+- **Likely misconception:** an appeal makes the farmer whole. The haircut may be permanent, and the appeal may only clear the marker - the dialog must state exactly what it restores.
+- **First success:** inspect a default timeline, file an appeal with one required document, and see the marker clear with a receipt saying what changed.
+- **Teaching order:** receivable card, default timeline, haircut and delay, blacklist marker, evidence checklist, appeal outcome.
+- **Safe practice:** early receivables pay on time; the first default arrives with the details screen and the appeal dialog previewing the effect before submission.
+
+## Usability risks
+
+- **Filing an appeal without evidence** - prevention: the checklist lists required documents before submission and warns evidence is mandatory; recovery: the refusal highlights what is missing with a "find document" link.
+- **Expecting the haircut to be restored** - prevention: the pre-appeal panel says what clearing would and would not restore; recovery: the receipt states what was and was not restored.
+- **Forgetting a buyer is blacklisted** - prevention: the marker is visible on the buyer card and in the directory filter; recovery: other buyer options are listed beside it.
+- **Losing the history after resolution** - prevention: the timeline keeps every attempt; recovery: the default stays inspectable after the appeal.
+
+## Emotional experience and pacing
+
+- **Before:** suspicion when a payment does not arrive.
+- **During:** investigative focus while assembling evidence.
+- **After:** vindication on a cleared marker; honest resignation on a refusal, with the reason visible.
+- **Peak and ending:** the appeal verdict is the peak; the receipt is the ending. Remove helplessness: there is always a next action and a record.
+
+## Juice and feedback moments
+
+- **Default banner** (level 2): the receivable card marks the haircut and delay with amounts, not alarm red; reduced motion: static banner; sound: none.
+- **Appeal stamp** (level 3): the verdict stamps cleared or refused onto the marker; reduced motion: text verdict; sound: a stamp, opt-in.
+- **Evidence checklist** (level 1): each item checks with words; reduced motion: same; sound: none.
+- **Marker update** (level 2): the buyer card marker changes text from "appeal open" to "cleared"; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a default fairer to learn from than to avoid in the tutorial?
+- Do students understand a permanent haircut before they appeal, or only after?
+- Is the appeal gate better taught as a checklist or as a rejected first attempt?
+
 ## Acceptance criteria
 
 - [ ] A default shows the promised amount, recovered amount, haircut and delay.

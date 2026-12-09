@@ -78,6 +78,41 @@
 - Tables are keyboard sortable with visible focus.
 - Reduced motion disables chart transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student keeps hives or opens the apiary market and knows honey has a price and pollination contracts exist.
+- **Likely misconception:** "a tiny neighbour cannot matter." Willow's apiary and forage enterprises register in narrow channels, so the point is to read the channel, not the acreage.
+- **First success:** see the regional supply note, find Willow's row, and compare the honey price or contract availability with that pressure.
+- **Teaching order:** notice the channel note, identify the neighbour, read supply attribution, then choose sell, hold, contract or expand hives.
+- **Safe practice:** the honey sale preview and the contract terms are shown before commitment, so the student can weigh pressure without selling.
+
+## Usability risks
+
+- **Inflating or ignoring Willow** - prevention: her band and enterprises are stated exactly, and the row says "Small apiary and forage operation"; recovery: the supply detail explains that a small operation can move a narrow channel.
+- **Accepting a pollination contract without terms** - prevention: the terms and competing demand appear before acceptance; recovery: a refusal names the reason and the next window.
+- **Selling on a stale honey price** - prevention: the sale preview shows the current price; recovery: a price-changed warning requires confirmation.
+- **Assuming neighbour attribution when the arena is absent** - prevention: the channel shows without attribution under "No neighbours in this run"; recovery: the seeded-actor caption explains why no name appears.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about who else is in the honey and pollination market.
+- **During:** attentiveness as the supply note explains why contract availability tightened.
+- **After:** a fair-competition feeling - the small neighbour is neither a joke nor a boss.
+- **Peak and ending:** the moment a contract becomes unavailable and the supply note explains it is the peak; the accepted contract or a well-timed honey sale is the ending. Remove any feeling of unfairness.
+
+## Juice and feedback moments
+
+- **Supply detail chart** (level 1): the chart marks the latest supply change with a plain-language caption; reduced motion: no chart transition; sound: none.
+- **Contract accepted** (level 2): the contract card fills in and hive assignment shows; reduced motion: final card state; sound: paper stamp, opt-in.
+- **Honey sale** (level 2): the price counts to the settled value with units; reduced motion: final values; sound: jar clink, opt-in.
+- **Empty-state channel** (level 0): the channel shows price and trend without neighbour attribution; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students connect "regional supply" to a specific neighbour, or does the supply note need her name inline?
+- Should pollination contract availability be attributed to Willow at all, given how small her operation is?
+- Is the honey channel the right first place to teach "proportion over size", or is another channel clearer?
+
 ## Acceptance criteria
 
 - [ ] A student can see that a small neighbour still affects the apiary and pollination channels.

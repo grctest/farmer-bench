@@ -89,6 +89,41 @@ The river is your big lever: strong enough to carry a whole field and cheaper to
 - Reduced motion: the gauge does not animate.
 - Plain language for reliability: "Usually delivers about three years in four" rather than only "75%".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student learned the well basics in the first irrigation tutorial.
+- **Likely misconception:** bigger flow means always available. The gauge card and the "usually delivers about three years in four" text must show the drought risk.
+- **First success:** open the source comparison and pick the river as the cheaper source for one pass on a normal day.
+- **Teaching order:** the gauge, source comparison, acreage gate, drought cutoff, then the shared cold-season duties.
+- **Safe practice:** the comparison dialog is read-only until confirm, and the first river pass is small.
+
+## Usability risks
+
+- **Choosing the river during a drought cutoff** - prevention: a "below cutoff" state on the gauge before commit; recovery: use the well or wait for the gauge to rise.
+- **A field bigger than the right** - prevention: acreage shown beside field size in the wizard; recovery: increase acres or pick another field.
+- **Reading reliability as a guarantee** - prevention: plain language ("about three years in four") beside 75%; recovery: the gauge explains today's flow.
+- **Forgetting winterisation and burst repair on the river line too** - prevention: the same shared countdown and burst banner; recovery: repair from the banner.
+
+## Emotional experience and pacing
+
+- **Before:** optimism about a big, cheap source.
+- **During:** reading the gauge; a little caution about the drought.
+- **After:** clever satisfaction from switching on the right day; honesty when the river is low.
+- **Peak and ending:** moving a field to the river just before a drought bites is the peak; the winterised river line is the ending. Remove regret from an unavailable source.
+
+## Juice and feedback moments
+
+- **Source comparison opens** (level 1): two columns fill with tariff and reliability, and the cheaper one is named in words; reduced motion: same; sound: none.
+- **River pass settles** (level 2): the gauge drops a notch and the energy receipt posts; reduced motion: instant values; sound: water, opt-in.
+- **Drought band worsens** (level 1): the gauge band changes with a plain sentence; reduced motion: same; sound: none.
+- **Winterisation** (level 2): the season's river lines drain; reduced motion: instant; sound: none.
+
+## Open questions
+
+- After one pass, does the river feel meaningfully different from the well?
+- Is the drought forecast early enough to change a decision?
+- How do we teach the acreage gate before the first refusal?
+
 ## Acceptance criteria
 
 - [ ] A student can buy a river right and irrigate a field without reading JSON or a tool name.

@@ -81,6 +81,41 @@ Sell face to face: stock the farm stand, pack CSA boxes, keep the food-hub buyer
 - Order times are shown in words ("due in 2 h") as well as clock values.
 - Reduced motion disables the market-stall animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a saleable lot and knows the Market lists buyers.
+- **Likely misconception:** a direct channel is just a higher spot price. Capacity is limited, labour is charged, and standing decides tomorrow's premium.
+- **First success:** sell one farm-stand order within capacity, pack it, deliver on time and see the standing bump on the receipt.
+- **Teaching order:** channel card, capacity, packing labour, on-time delivery, standing and tomorrow's premium, certification gates.
+- **Safe practice:** the farm stand opens first with small capacity and one simple order; an over-capacity sale is refused with the remaining amount shown.
+
+## Usability risks
+
+- **Selling above the daily capacity** - prevention: the capacity meter shows remaining orders; recovery: the refusal shows the remaining amount and suggests another channel or tomorrow.
+- **Ignoring packing labour in the premium** - prevention: labour estimate is in the pre-commit preview; recovery: the receipt itemizes premium minus labour.
+- **Missing an order and losing standing** - prevention: order due times are shown in words ("due in 2 h"); recovery: the order is marked unfulfilled with a recovery tip.
+- **Entering a channel without certification** - prevention: the locked card lists the requirement; recovery: a link to the certification flow.
+
+## Emotional experience and pacing
+
+- **Before:** neighborly pride - this is selling to people who know you.
+- **During:** a busy packing rhythm with mild time pressure.
+- **After:** satisfaction when customers return and the premium rises; a fair sting after a missed order.
+- **Peak and ending:** delivering a big order on time is the peak; the standing drawer is the ending. Remove abstraction: customers have names.
+
+## Juice and feedback moments
+
+- **Order packed** (level 2): items check off and the box closes as labour minutes book; reduced motion: checklist only; sound: a box tap, opt-in.
+- **On-time delivery** (level 3): standing rises and tomorrow's premium ticks up on the receipt; reduced motion: number change; sound: none.
+- **Capacity meter** (level 1): the meter drains with each sale; reduced motion: numeric update; sound: none.
+- **Locked channel** (level 1): the card shows the gate with a requirements link; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do named customers make standing feel personal enough to change behavior?
+- Is a missed order better taught by accident or by a scripted late delivery?
+- Does packing labour need to be felt as effort, or is the receipt line enough?
+
 ## Acceptance criteria
 
 - [ ] Each direct channel shows its premium, standing, remaining capacity and gate status.

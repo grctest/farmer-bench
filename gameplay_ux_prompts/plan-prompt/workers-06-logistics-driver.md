@@ -88,6 +88,40 @@ You are the dispatcher of a real grain run. Your driver, truck and load all have
 - Reduced motion removes the truck animation from the load tracker; the timeline remains.
 - The queue board can be read as a table as well as a visual lane.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows grain must move from bin to buyer and can read a load.
+- **Likely misconception:** any truck and driver can haul anywhere. Distance needs a CDL or the exemption radius, frost months lower the axle limit, and the elevator has hours and a queue.
+- **First success:** plan a haul on the gate checklist, see every row pass or warn, and receive the settlement ticket.
+- **Teaching order:** the haul action, the gate checklist, the queue estimate, the load tracker, then the contractor fallback.
+- **Safe practice:** the first haul is short, inside the exemption radius, with the owner driving and a small load.
+
+## Usability risks
+
+- **Sending an unlicensed driver past the radius** - prevention: the licence row blocks with the distance and the options; recovery: `Certify`, `Choose driver` or `Change buyer`.
+- **Overloading the truck** - prevention: the load step shows weight, axle and GVW updating live; recovery: `Adjust load` keeps the destination.
+- **Ignoring frost axle limits** - prevention: the frost warning names the months; recovery: reduce the axle load on the same run.
+- **Confusing a contractor haul with a hired driver** - prevention: contractor jobs are labelled "Custom haul" with their own cost; recovery: the planner shows both side by side, never merged.
+
+## Emotional experience and pacing
+
+- **Before:** the satisfaction of a full bin ready to move.
+- **During:** attention on the checklist and the queue.
+- **After:** relief when the ticket settles exactly as previewed.
+- **Peak and ending:** the settlement ticket is the peak and the ending together. Remove the feeling that a legal limit is a surprise.
+
+## Juice and feedback moments
+
+- **Gate checklist resolves** (level 1): rows settle pass, warning or blocked with a fix link; reduced motion: all at once; sound: none.
+- **Load settled** (level 2): the load tracker advances through queued to unloading and the ticket appears; reduced motion: the timeline jumps to the final state; sound: none.
+- **Queue position moves** (level 1): the position number and ETA range update; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the exemption radius make sense without a map ruler?
+- Is the queue wait a good cost to feel, or just a delay?
+- Should a contractor haul appear on the same load tracker or its own board?
+
 ## Acceptance criteria
 
 - [ ] A student can plan and send a legal haul without knowing what a CDL exemption is beforehand, because the planner explains it.

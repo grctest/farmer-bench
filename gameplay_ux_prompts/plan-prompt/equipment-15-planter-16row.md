@@ -93,6 +93,42 @@ You are running the big acreage now. The 16-row planter eats ground twice as fas
 - Long block tables are real tables with sticky headers and readable row heights.
 - Units always shown (ac, ac/h, hp, m, days); money uses thousands separators.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted with the 8-row or understands window, population, depth and calibration.
+- **Likely misconception:** twice the width means twice the safety. At 9 ac/h a breakdown strands more acres, and the 21-day lead can land the planter after the window opens, so coverage and risk must be read before the block.
+- **First success:** run a two-field block on pace, with the coverage forecast reading "ahead" and every stand inspectable per zone.
+- **Teaching order:** the T2 requirement and lead, the coverage forecast, block ordering, breakdown exposure, then cost per acre.
+- **Safe practice:** the block plan preview can be reordered before running, and a rejected pass does not double-plant or double-charge.
+
+## Usability risks
+
+- **Starting the block with the planter near service** - prevention: the breakdown-exposure warning shows condition, service hours and stranded acres; recovery: service first, or set the block policy to "continue with contractor".
+- **Misreading coverage as guaranteed** - prevention: the forecast shows its assumptions (9 ac/h adjusted by condition and weather); recovery: the post-season log shows actual acres/day.
+- **Hitting the T2 gate at the shop** - prevention: the shop card explains the requirement instead of disabling silently; recovery: it names what unlocks T2.
+- **Losing seed mid-block** - prevention: the block preview shows seed on hand per field; recovery: the current field stops, the queue offers "buy seed", and the remaining fields wait.
+- **Treating 72 ac/day as the same economics as the 8-row** - prevention: the compare shows cost per acre and window days saved; recovery: the records compare both machines.
+
+## Emotional experience and pacing
+
+- **Before:** ambition and pressure - a lot of ground, a closing window.
+- **During:** momentum at scale, with an undercurrent of risk.
+- **After:** exhale if the block finishes; a clear stranded-acres story if it does not.
+- **Peak and ending:** the coverage verdict flipping to "ahead" is the peak; the per-zone stand check is the ending. Remove the panic of a breakdown with no plan.
+
+## Juice and feedback moments
+
+- **Block starts** (level 2): the multi-field board collapses into a running queue and the window countdown ticks; reduced motion: static queue; sound: confirm, opt-in.
+- **Coverage verdict flips** (level 2): "behind" to "ahead" with the acres/day figure; reduced motion: instant text; sound: none.
+- **Breakdown warning** (level 1): the risk card shows stranded acres in amber; reduced motion: same; sound: none.
+- **Stand check per zone** (level 2): the swath map compares headland to middle; reduced motion: table of zone values; sound: none.
+
+## Open questions
+
+- Is the 16-row worth its cost in a normal student season, or only in a bad-weather year?
+- Do students plan block order by window days left or by field proximity, and which should the board default to?
+- Should a mid-window breakdown default to repair, contractor or abandoning the remaining block?
+
 ## Acceptance criteria
 
 - [ ] A student can plan and run a multi-field block without reading JSON or a tool name.

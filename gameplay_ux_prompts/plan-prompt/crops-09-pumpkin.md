@@ -89,6 +89,40 @@ The student feels the race at the end of the season: a field of pumpkins that mu
 - Temperature is shown in the player's chosen unit with the safety threshold named.
 - Hand-harvest animations respect reduced motion.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has managed a pollination-dependent crop and a contract, and knows a crew costs hours.
+- **Likely misconception:** pumpkins store like grain. The holding panel must show 7–14 days at 10–13 °C and chilling injury below 10 °C, with no bin logic.
+- **First success:** sign one buyer, plant, get fruit set with hives, hand-pick with a small crew and deliver inside the holding window.
+- **Teaching order:** the contract gate, warm ground and planting, pollination, hand-harvest labour, cool holding and chilling injury, delivery or direct market.
+- **Safe practice:** the contract and labour previews show costs before commitment, and holding versus immediate delivery can be compared without a penalty.
+
+## Usability risks
+
+- **Planting with no buyer** - prevention: the contract gate blocks planting with a route to the market desk; recovery: the guide offers the direct outlet path.
+- **Holding too long or too cold** - prevention: the shelf-life bar and a chilling warning below 10 °C; recovery: the panel recommends delivery and shows the grade loss.
+- **Underestimating hand harvest** - prevention: the dialog previews crew size, hours and cost per acre; recovery: actual hours are shown after, with the crew-queue option.
+- **Trusting a contract delivery** - prevention: grade, bruising and holding age are shown before the truck leaves; recovery: a rejection shows the reason and the direct-market fallback.
+
+## Emotional experience and pacing
+
+- **Before:** the special-occasion energy of a late-spring specialty crop.
+- **During:** a busy flowering-and-harvest stretch with frost and shelf-life clocks running.
+- **After:** either a delivered contract or the scramble of a direct-market sale, both legible.
+- **Peak and ending:** the first loaded hand-harvest is the peak; the contract delivery screen is the ending. Remove the feeling that holding is free.
+
+## Juice and feedback moments
+
+- **Fruit set** (level 3): small pumpkins appear under the bloom and the fruit-set estimate ticks up; reduced motion: a fruit icon and the number; sound: none.
+- **Hand harvest** (level 2): the crew moves down the row and the pound total counts; reduced motion: the total with a row highlight; sound: opt-in soft thump.
+- **Holding clock** (level 1): the days-remaining bar shrinks and turns amber; reduced motion: a static text countdown; sound: none.
+
+## Open questions
+
+- How much holding time should a student get to feel the window without being trapped by it?
+- Is a contract required for too long, or should a direct outlet be available from the first pumpkin?
+- Do players read the bruising grade, or only the final price?
+
 ## Acceptance criteria
 
 - [ ] A student understands before planting that pumpkins need a buyer and hand labour.

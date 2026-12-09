@@ -92,6 +92,39 @@ The student feels like a dairy farmer reading the milk check: butterfat and prot
 - The statement is a real table with headers and a keyboard path.
 - Reduced motion disables gauge animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student milks a herd and knows milk goes to a bulk tank.
+- **Likely misconception:** volume alone sets the price, or the milk is fine if it looks fine. The check preview must itemize components and SCC, and the tank card must show temperature and hours out of range.
+- **First success:** read a milk check preview line by line, then fix a cooling excursion before pickup and watch the spoilage estimate drop.
+- **Teaching order:** tank and pickup, the check build-up, SCC tier, cold-chain alert, then milk versus block.
+- **Safe practice:** the check preview is read-only, and a dump decision shows the loss before confirmation.
+
+## Usability risks
+
+- **Letting the tank warm past the safe band** - prevention: the tank card shows temperature, hours out of range and the grade effect; recovery: repair or cool, or choose dump versus discounted sale with the loss itemized.
+- **Reading SCC as a random tax** - prevention: the SCC trend ties tiers to herd events; recovery: treat or cull from the herd card with the expected price effect.
+- **Assuming a spoiled load still pays** - prevention: the cold-chain alert posts the spoilage share immediately; recovery: the statement cannot pay full price for a spoiled load - the deduction line appears.
+
+## Emotional experience and pacing
+
+- **Before:** the morning routine - tank, cows, pickup.
+- **During:** attentiveness; the cold chain is a real-world worry made legible.
+- **After:** relief at a clean check, or a clear loss with a cause.
+- **Peak and ending:** the milk check preview is the peak; the statement after pickup is the ending.
+
+## Juice and feedback moments
+
+- **Tank gauge** (level 1): temperature with the safe band and the numeric value; reduced motion: number only; sound: none.
+- **Cold-chain alert** (level 2): the timeline shows the excursion and the spoilage share with two actions; reduced motion: static alert; sound: one soft alarm, opt-in.
+- **Milk check settled** (level 2): the statement lines reveal in order to the net; reduced motion: full statement; sound: none.
+
+## Open questions
+
+- Do students connect SCC to mastitis without a named cow event?
+- Is making block ever the right call in the first dairy year?
+- How much tank detail is useful before it becomes a dashboard?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

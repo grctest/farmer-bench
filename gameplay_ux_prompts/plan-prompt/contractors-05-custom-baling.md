@@ -92,6 +92,41 @@ The hay is down and the sky is deciding what to do next. You bring in a baling c
 - Reduced motion removes drifting clouds and shimmer; the forecast stays readable as text.
 - The bale report can be opened from both the journal and Holdings, so no one has to hunt.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has cut hay (a swath on the field) and knows stored bales feed the herd.
+- **Likely misconception:** "paying the crew guarantees good hay." The crew bales what is there; moisture and weather decide the grade, and the wizard says so before booking.
+- **First success:** bale one field in a good curing window and find the stored bales in Holdings with a quality grade.
+- **Teaching order:** curing and moisture, weather risk, the crew quote, then reading the bale-quality report.
+- **Safe practice:** the "Bale now" vs "Wait" comparison on the swath panel lets a student weigh a wet swath before committing.
+
+## Usability risks
+
+- **Booking on a wet swath** - prevention: the wizard warns with the moisture value ("Moisture is high (e.g. 28%). Bales may spoil."); recovery: the choice is explicit - wait, book anyway, or cancel - and the report later explains the grade.
+- **Assuming rain-damaged hay is ruined with no options** - prevention: the field card turns to "Rain-damaged swath" with re-curing or bale-anyway choices; recovery: the honest value estimate accompanies each option.
+- **Raising the offer to conjure crew-days** - prevention: the quote strip explains that popular weeks are expensive, not more available; recovery: the capacity calendar shows remaining crew-days.
+- **Trusting a cancelled hire to leave bales** - prevention: the cancel dialog states the penalty and that no bales exist yet; recovery: the contract card and Holdings agree after cancellation.
+
+## Emotional experience and pacing
+
+- **Before:** weather-watch tension - the hay is down and the sky is deciding.
+- **During:** a real gamble, made legible by the moisture dial and the rain-risk ribbon.
+- **After:** satisfaction with good bales, or an honest explanation when the grade drops.
+- **Peak and ending:** the bale-quality report is the peak; the feed lot in Holdings is the ending. Remove any false comfort that a paid crew equals perfect feed.
+
+## Juice and feedback moments
+
+- **Curing bar advances** (level 1): the moisture dial and curing bar update with a "dry days remaining" label; reduced motion: static bar; sound: none.
+- **Booking confirmed** (level 2): the contract card shows the week and the "curing risk: yours" reminder; reduced motion: static card; sound: calendar stamp, opt-in.
+- **Bale report** (level 3): bale count counts up and the grade stamp settles with the herd value; reduced motion: final values with a highlight; sound: twine snap, opt-in.
+- **Rain during curing** (level 2): the field card flips to rain-damaged in amber, not alarm red; reduced motion: instant flip; sound: none.
+
+## Open questions
+
+- Does the moisture band make sense to a student before they see a spoiled bale, or only after?
+- Should the wizard block a clearly wet swath or always allow the mistake with a warning?
+- Is the feed-value estimate in the bale report trustworthy enough to show, or should it be a range?
+
 ## Acceptance criteria
 
 - [ ] A student can bale a cut field and find the stored bales without reading a tool name.

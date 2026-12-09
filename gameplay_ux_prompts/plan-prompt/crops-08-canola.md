@@ -90,6 +90,40 @@ The student feels the precision of a small-seed crop: a handful of seed per acre
 - Pollination and self-heating warnings use icon + text + color.
 - Charts have table alternatives and honor reduced motion.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has managed one pollinated crop or oilseed and can read a stand count and a seed-rate conversion.
+- **Likely misconception:** any crop in a legume rotation earns the legume credit. The rotation-credit panel must say "No legume N credit and no legume rotation bonus for canola" with a before/after diagram.
+- **First success:** plant at 5.5 lb/ac, see a thin 0.65 stand marked normal, and harvest a small-seed lot that dries down cleanly.
+- **Teaching order:** tiny seed and calibration, expected stand and crusting, pollination at flowering, no legume credit, harvest settings, storage self-heating, the oil contract.
+- **Safe practice:** the seed calculator and rotation explainer rehearse the numbers before planting, and the hives preview shows cost and boost together.
+
+## Usability risks
+
+- **Reading a normal thin stand as a failure** - prevention: the Field card says "low stand is normal for canola" with the expected fraction; recovery: the scout report separates crusting loss from normal emergence.
+- **Expecting a legume credit after soybean or alfalfa** - prevention: the rotation panel shows the exclusion and what the next crop would get instead; recovery: the planting dialog never shows a phantom credit line.
+- **Harvesting with grain settings** - prevention: the harvest panel names small-seed loss and shatter and gives settings guidance; recovery: the lot explains the loss in bushels and dollars.
+- **Storing damp canola** - prevention: the bin card leads with the small-seed self-heating warning; recovery: it offers drying, aeration or immediate sale.
+
+## Emotional experience and pacing
+
+- **Before:** careful, detail-oriented curiosity - a handful of seed per acre.
+- **During:** watchful tension over emergence and bloom, then careful harvest.
+- **After:** pride in a delicate crop brought in, or an honest lesson about crusting.
+- **Peak and ending:** the flowering pollination card is the peak; the specialty-oil settlement is the ending. Remove the feeling that a thin stand means a mistake.
+
+## Juice and feedback moments
+
+- **Emergence** (level 2): a sparse row of seedlings appears with a "normal for canola" tag; reduced motion: the tag and stand count only; sound: none.
+- **Hives pollinate** (level 2): bee glyphs move across the bloom and the fruit-set estimate rises; reduced motion: a static hive icon with the estimate; sound: opt-in buzz.
+- **Oil contract settles** (level 3): the premium line fills and the grade stamp lands; reduced motion: the stamp and premium highlighted; sound: opt-in stamp thunk.
+
+## Open questions
+
+- Will a student who has only grown grains be alarmed by a 0.65 stand no matter how it is labeled?
+- Is "no legume credit" best taught by contrast with soybean in the same rotation view?
+- Does canola's tiny-seed story need a calibration mini-step, or is the calculator enough?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why canola gets no legume credit.

@@ -93,6 +93,40 @@ You are trusted with crop protection, which means you are trusted with a hundred
 - Reduced motion disables the wind arrow animation; the direction label remains.
 - Dialogs trap focus and return it; the confirm button is reachable before any destructive step.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows pests damage crops and that spraying has rules.
+- **Likely misconception:** a certified hand and a calm day are enough. The label sets the rate and the intervals, wind and hives decide the buffer, and an uncalibrated sprayer applies the wrong rate.
+- **First success:** certify a hand and send one compliant spray with the label gate, buffer and PPE all green.
+- **Teaching order:** the label card, the conditions card, certification, the neighbour check, then cleanout and calibration.
+- **Safe practice:** the first spray is a small field in a light wind with no sensitive neighbour, and the tutorial label card is simplified.
+
+## Usability risks
+
+- **Spraying with one certificate** - prevention: the badges show earned or locked and the order will not bind; recovery: `Book exam` or choose another hand.
+- **Ignoring wind toward a neighbour** - prevention: the conditions card shows the arrow and the downwind neighbour with distance; recovery: `Notify` or wait for the window.
+- **Spraying out of calibration** - prevention: the sprayer readiness card warns that the rate will be wrong; recovery: calibrate before confirm.
+- **Losing a drift complaint in a log** - prevention: the complaint appears on the neighbour card with the standing loss; recovery: Respond or Donate as repair.
+
+## Emotional experience and pacing
+
+- **Before:** responsibility with the sprayer loaded.
+- **During:** focused gate-checking, with a real choice about the window.
+- **After:** satisfaction at a clean pass; accountability when drift happens.
+- **Peak and ending:** applying the spray with no complaint is the peak; the neighbour standing history is the ending. Remove the feeling that exams are a coin toss.
+
+## Juice and feedback moments
+
+- **Certification earned** (level 2): the badge fills on the worker card with the exam result; reduced motion: instant badge; sound: none.
+- **Spray applied** (level 2): the field pressure drops and the re-entry chip starts; reduced motion: instant values; sound: sprayer hum, opt-in.
+- **Window opens** (level 1): the spray day card shows the open window and the countdown; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand the difference between the applicator and handler certificates?
+- Is the wind arrow enough to plan, or do they need a wind forecast for tomorrow?
+- Should a drift complaint be repairable with a donation, or does that feel like buying forgiveness?
+
 ## Acceptance criteria
 
 - [ ] A student can certify a hand and send a compliant spray without reading JSON.

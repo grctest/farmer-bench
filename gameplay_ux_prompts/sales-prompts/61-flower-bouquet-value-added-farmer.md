@@ -82,6 +82,41 @@ Turn a field of stems into a gift shop: design bouquets and wreaths at the finis
 - Recipe tiles have text descriptions, not image-only labels.
 - Reduced motion disables the wrapping animation; numbers use tabular figures with units.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows stems have grades and that a finished good is made from inputs at a processing station.
+- **Likely misconception:** a bouquet is worth more automatically. Shelf life runs from the moment it is made, so the finished lot must carry a countdown and an inherited grade from the first second.
+- **First success:** make one bouquet from A-grade stems, read the shelf-life countdown, and sell it before it wilts.
+- **Teaching order:** pick a recipe, preview inputs and shelf life, run a batch, package and sell, then meet an expired lot.
+- **Safe practice:** the first bouquet tutorial uses a small batch and a buyer who is available that day.
+
+## Usability risks
+
+- **Letting finished goods expire on the shelf** - prevention: the countdown appears on the lot, the workshop card and a 2-day warning; recovery: "Sell now" or "Dispose" with the charge shown.
+- **Selling a cull-stem bouquet as premium** - prevention: the inherited grade badge is on the finished lot and the warning names the heavy discount; recovery: the sale preview shows the actual price before confirmation.
+- **Starting a batch without enough A-grade stems** - prevention: the recipe tile shows the grade requirement and the stem picker caps at available; recovery: "Pick another recipe" suggests an alternative.
+- **Typing a price for finished goods** - prevention: the sale dialog states the price comes from the market; recovery: the receipt shows the settled engine price.
+
+## Emotional experience and pacing
+
+- **Before:** creative anticipation - what can I make from this field?
+- **During:** focused craft as inputs, labour and shelf life are weighed.
+- **After:** pride in a premium piece; a small loss when something wilts.
+- **Peak and ending:** the finished lot appearing with its grade badge is the peak; the sale receipt before expiry is the ending. Remove the feeling that wilting is sudden or unfair.
+
+## Juice and feedback moments
+
+- **Batch complete** (level 2): the bouquet card assembles while the shelf-life countdown starts; reduced motion: instant card and countdown; sound: ribbon pull, opt-in.
+- **Shelf-life warning** (level 1): the countdown turns amber at two days with a dispose hint; reduced motion: static amber text; sound: none.
+- **Sale receipt** (level 2): net proceeds count up and the lot empties; reduced motion: final net; sound: none.
+- **Expired lot** (level 2): the lot greys with "expired" and the disposal charge appears; reduced motion: static state; sound: none.
+
+## Open questions
+
+- Is a ten-day shelf life the right pressure, or should it vary more by recipe?
+- Should packaging change price enough to matter, or is it cosmetic?
+- Do students learn the grade-inheritance rule better from a warning or from a discounted receipt?
+
 ## Acceptance criteria
 
 - [ ] A student can start a batch, inspect a finished lot and sell it without reading JSON or a tool name.

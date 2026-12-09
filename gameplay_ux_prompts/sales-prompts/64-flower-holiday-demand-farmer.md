@@ -81,6 +81,41 @@ Read the season like a florist: see the holiday demand spikes coming, time your 
 - Vase-life countdowns are announced in words.
 - Reduced motion disables the chart draw animation and confetti at peak sales.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows flowers have a vase life and that a market price changes by day.
+- **Likely misconception:** the forecast is the price. It is a band around an uncertain close, so the chart must separate the band from actual closes and the receipt must compare realized with forecast.
+- **First success:** plan a cut for one holiday, sell bunches into the peak within daily capacity, and see the realized price versus the band.
+- **Teaching order:** read the holiday calendar, plan a cut, watch the price path, sell into capacity, then handle leftovers.
+- **Safe practice:** the first holiday has one buyer, a generous capacity and a tutorial sale.
+
+## Usability risks
+
+- **Cutting too late or too early for the peak** - prevention: the holiday calendar shows the recommended cutting lead time and the planner warns "your flowers need 5 more days"; recovery: the planner re-times the cut work order.
+- **Hitting the daily capacity ceiling** - prevention: the capacity strip shows sold versus limit per buyer; recovery: "Hold in cooler" or another buyer keeps the bunches from wilting.
+- **Holding wilting holiday stock too long** - prevention: the held-stock panel compares value today versus after the holiday; recovery: "Clear" discounts or disposes with the loss itemized.
+- **Trusting a forecast as a promise** - prevention: the band is labeled with pattern and uncertainty text; recovery: "View forecast accuracy" after a miss.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation - the holiday is coming and the calendar is glowing.
+- **During:** timing tension - cut, bunch, sell before capacity and wilting close in.
+- **After:** a festive high on a peak sale; a fair, itemized loss on spoiled stock.
+- **Peak and ending:** the peak sale at the holiday close is the peak; the leftover decision is the ending. Remove any feeling that a low close was cheating.
+
+## Juice and feedback moments
+
+- **Holiday marker** (level 1): the badge appears on the price chart and calendar with its lead time; reduced motion: same; sound: none.
+- **Peak sale** (level 3): the price line hits the close and the receipt counts up, with confetti only at a genuine peak; reduced motion: final receipt without confetti; sound: festive bell, opt-in.
+- **Capacity full** (level 1): the capacity strip fills and the next bunches queue with a vase-day warning; reduced motion: static strip; sound: none.
+- **Spoiled write-down** (level 2): the loss line posts in amber with the amount and days held; reduced motion: static line; sound: none.
+
+## Open questions
+
+- How many holidays per year make timing a skill without making the calendar noisy?
+- Should the forecast band visibly widen as the holiday approaches?
+- Is confetti at a peak sale worth it, or does it read as marketing?
+
 ## Acceptance criteria
 
 - [ ] A student can see a holiday window, plan a cut and sell into it without reading JSON or a tool name.

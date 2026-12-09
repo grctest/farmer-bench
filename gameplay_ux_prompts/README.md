@@ -9,7 +9,7 @@ Every file mirrors its source:
 
 The target experience is a Game-of-the-Year-quality farming management game for students, built on the scored FarmBench session. Guided Farm is the primary surface; Manual is the expert workspace; the AI cockpit is for watching models.
 
-Use [TEMPLATE.md](TEMPLATE.md) for the section structure.
+Use [TEMPLATE.md](TEMPLATE.md) for the section structure and [UX_LENS.md](UX_LENS.md) for the UX theory behind it. Every prompt ends with five lens sections before its acceptance criteria: player mental model and learnability, usability risks, emotional experience and pacing, juice and feedback moments, and open questions. The lens is grounded in [`theories/game-ux-theory.md`](../theories/game-ux-theory.md) and [`theories/juice-theory.md`](../theories/juice-theory.md).
 
 ## Ground rules
 

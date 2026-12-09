@@ -90,6 +90,41 @@ You are the guardian of the cold chain. The tank hums, the temperature graph sta
 - Numbers show L, °C, h and money; the time-to-dump estimate is spelled out ("about 2 ticks").
 - Screen-reader labels for the gauge and each chart band.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows milk must stay cold, that a tank has a capacity, and that a truck picks milk up.
+- **Likely misconception:** cold milk stays cold by itself, or anything below 9 °C is fine. The bands are 3 °C target, 4 °C safe maximum and 9 °C automatic dump, and the grade drops before the dump.
+- **First success:** schedule a guided pickup, watch the grade and payment post, and see the tank empty.
+- **Teaching order:** the gauge and thresholds, pickup scheduling, the cooler-failure alert, dump as a last resort, then thermostat and calibration.
+- **Safe practice:** a dump always previews volume and money lost and needs confirmation, and a rejected repair or failed auction changes nothing.
+
+## Usability risks
+
+- **Ignoring a warming tank until the 9 °C auto-dump** - prevention: a persistent banner, not a one-shot toast, plus a projected dump time; recovery: the alert card offers Repair, Dump or Find pickup.
+- **Dumping a load that a pickup could have saved** - prevention: the dump confirmation shows the money lost and the pickup calendar shortcut; recovery: the pickup scheduler is one click away from the alert.
+- **Trusting the grade estimate as final** - prevention: the pickup preview shows an expected grade band, labeled as a forecast; recovery: the settlement ticket shows actual grade and payment.
+- **Letting the tank fill while milking continues** - prevention: a full tank blocks further milking; recovery: "Schedule pickup or dump" as the next step.
+
+## Emotional experience and pacing
+
+- **Before:** routine calm, with a glance at temperature and headroom.
+- **During:** urgency when the cooler stops - a countdown and a real choice.
+- **After:** relief on a saved load; an honest loss and a lesson if it dumped.
+- **Peak and ending:** the cooler-failure alert is the peak; the pickup settlement or dump receipt is the ending. Remove the surprise of a silent dump.
+
+## Juice and feedback moments
+
+- **Pickup settles** (level 2): the tank gauge drains and the payment line posts; reduced motion: instant drain; sound: truck pump, opt-in.
+- **Cooler failure alert** (level 1): the modal card enters with the projected dump time and three actions; reduced motion: same, no entrance animation; sound: none.
+- **Temperature graph event** (level 1): a warm segment is added to the trace; reduced motion: same; sound: none.
+- **Dump confirmed** (level 1): the gauge empties and a loss line stamps the record; reduced motion: static; sound: none.
+
+## Open questions
+
+- Is the 4 °C grade penalty steep enough that students learn it before the 9 °C dump, not after?
+- Can a pickup realistically arrive faster than the dump countdown, or does the alert need to say when it cannot?
+- Is the warming rate per tick understandable without a thermometer explanation?
+
 ## Acceptance criteria
 
 - [ ] A student can keep milk saleable for a season without reading JSON or a tool name.

@@ -92,6 +92,41 @@ A contract lands on your desk with clauses you skim and a deadline you almost mi
 - Reduced motion removes paper-shuffle animations; the clause list carries the detail.
 - Long contracts collapse by section with a summary before the full text.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a contract card with terms and a signing deadline, and knows a lien can block a sale.
+- **Likely misconception:** "a lawyer's review is a guarantee." The verdict card says advice is not a guarantee, and the do-not-sign state changes what the player can do next.
+- **First success:** send one contract for review, read the clause flags, and act on the verdict - renegotiate, accept or walk away.
+- **Teaching order:** read the risk chip, compare the deadline with the six-day lag, engage, then act on the verdict.
+- **Safe practice:** the contract inbox and clause list are readable at any time; only the sign action is gated.
+
+## Usability risks
+
+- **Engaging with too little time before signing** - prevention: the panel compares reply day to the signing date and warns; recovery: the options are sign with the risk or ask for an extension, both one click away.
+- **Ignoring a do-not-sign verdict** - prevention: the sign button changes state after the verdict; recovery: the verdict explains the risk and opens renegotiation.
+- **Selling a pledged asset without releasing the lien** - prevention: the sale-gate banner shows the lien amount and holder; recovery: the release flow is linked from the banner and the banner persists until released.
+- **Assuming the lawyer changes reputation** - prevention: the panel states there is no standing effect unless a real caller exists; recovery: no fake reputation bar is shown.
+
+## Emotional experience and pacing
+
+- **Before:** mild dread - fine print, a deadline and an expensive professional.
+- **During:** patience during six days that feel long against the signing date.
+- **After:** clarity when the verdict is plain-language and actionable.
+- **Peak and ending:** the verdict card's headline is the peak; the renegotiated or signed contract is the ending. Remove the feeling that legal help is only for experts.
+
+## Juice and feedback moments
+
+- **Pending consult strip** (level 1): the six-day progress strip shows "Day 3 of 6" as text; reduced motion: same; sound: none.
+- **Verdict arrives** (level 2): the headline is announced and the clause flags list expands by severity; reduced motion: static list; sound: gavel tap, opt-in.
+- **Renegotiation round** (level 2): the terms table shows current versus proposed with leverage hints; reduced motion: same; sound: paper rustle, opt-in.
+- **Lien sale gate** (level 1): the banner holds the sale with the lien amount and release action; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students read the clause flags, or only the headline verdict?
+- Is the six-day lag teachable without a visible deadline countdown on the contract card?
+- Should the do-not-sign verdict block signing entirely, or merely require an extra confirmation?
+
 ## Acceptance criteria
 
 - [ ] A student can send a contract for review and understand the verdict without legal training.

@@ -97,6 +97,40 @@ You are filling jars. The canning line is the steady, forgiving business: cheap 
 - Numeric field plus slider.
 - Reduced motion; screen-reader labels.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a harvested raw lot and can read a capacity number.
+- **Likely misconception:** a long shelf life means no clock. The line card keeps the expiry countdown visible with gentle aging thresholds even at 365 days.
+- **First success:** build the $32,000 line, run one batch of a surplus lot, and sell the canned goods.
+- **Teaching order:** the modest capital and high yield, batching, the long shelf, selling, then using canning to smooth seasonal cash.
+- **Safe practice:** a duplicate batch is refused without a double mint, and a refused sale keeps the lot.
+
+## Usability risks
+
+- **Feeding the line a premium lot** - prevention: the lot picker shows grade and value so a surplus or low-grade lot is recognizable; recovery: the preview shows the estimated gross before running.
+- **Ignoring the expiry because it is far away** - prevention: amber at 45 days, red at 10; recovery: spoilage is reported with kg and value if it happens.
+- **Over-capacity batches** - prevention: the slider is capped at 240 kg/day; recovery: reduce or split.
+- **Expecting a better price than $12/kg** - prevention: the read-only price is on the Shop card and sale panel; recovery: hold-versus-sell shows the trade-off.
+
+## Emotional experience and pacing
+
+- **Before:** pragmatism - a glut to turn into something storable.
+- **During:** easy rhythm - batch, store, no panic.
+- **After:** satisfaction at almost no waste and stock that waits for demand.
+- **Peak and ending:** the first sealed jar lot is the peak; a winter sale from stock is the ending.
+
+## Juice and feedback moments
+
+- **Build line** (level 2): the line card appears and capital posts once; reduced motion: instant; sound: construction thud, opt-in.
+- **Batch complete** (level 2): the canned lot mints with its id and 90% output; reduced motion: static; sound: none.
+- **Sale** (level 2): proceeds post once and the ledger settles; reduced motion: final figures; sound: register, opt-in.
+
+## Open questions
+
+- Does a 365-day shelf teach anything if the run is 365 days?
+- Is $12/kg low enough that students prefer freezing, and is that the intended lesson?
+- Should canning be the default first processing line in the tutorial?
+
 ## Acceptance criteria
 
 - [ ] A student can build, batch and sell canned goods without JSON.

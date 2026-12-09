@@ -96,6 +96,41 @@ An animal is off its feed and you're not sure why. You can pay for a vet's opini
 - Reduced motion removes animal animations; the health delta text remains.
 - The brief box has a visible character count and examples for students who freeze.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has an animal or herd and can read a health band (Healthy / Watch / Sick / Critical).
+- **Likely misconception:** "paying the vet heals the herd." A consult is advice; only a procedure changes health, and the reply card says the herd has not changed.
+- **First success:** consult on a sick animal, read the reply, and run one recommended procedure that visibly moves the health score.
+- **Teaching order:** triage the health card, choose advice versus procedure, act on the suggestion, then prevention.
+- **Safe practice:** the clinic's two tabs make the products distinct, and procedure sheets preview price, requirements and effect before confirmation.
+
+## Usability risks
+
+- **Expecting a consult to cure** - prevention: the pending card says advice will not change herd health, and the reply card repeats it; recovery: the reply's "Act on this" deep-links to the procedure.
+- **Booking a procedure on a healthy herd** - prevention: a healthy-herd hint appears before spending; recovery: the refusal offers a consult instead.
+- **Triggering euthanasia by accident** - prevention: it is excluded from quick actions and needs a typed or held confirmation naming animals and total; recovery: the confirmation can be abandoned with no cost.
+- **Losing a pending reply** - prevention: the consult card stays with a countdown past its due day; recovery: a "still waiting" state links to the reply stream.
+
+## Emotional experience and pacing
+
+- **Before:** worry - an animal is off its feed and the cause is unclear.
+- **During:** careful weighing of cheap advice against an immediate procedure.
+- **After:** relief when health recovers; gravity and respect at euthanasia.
+- **Peak and ending:** the reply arriving with a clear suggestion is the peak; the health log line after treatment is the ending. Remove the feeling that fees buy health directly.
+
+## Juice and feedback moments
+
+- **Consult reply ready** (level 2): the reply card arrives on the reliability stream with a "CONSULT REPLY READY" notice; reduced motion: static card; sound: soft bell, opt-in.
+- **Procedure result** (level 3): the health score moves and the disease or quarantine chip clears or changes; reduced motion: final delta text; sound: gentle tone, opt-in.
+- **Healthy-herd refusal** (level 1): the refusal explains the consult alternative; reduced motion: same; sound: none.
+- **Euthanasia confirmation** (level 2): a heavy, deliberate dialog naming the animals and total; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students treat the $250 consult as expensive advice or as a cheap vet visit?
+- Should the reply card always suggest a specific procedure, or is open-ended advice more honest?
+- Is the two-tab clinic enough to separate advice from procedures, or does each tab need its own vocabulary?
+
 ## Acceptance criteria
 
 - [ ] A student can get a vet reply and then run a real procedure without confusing the two.

@@ -86,6 +86,39 @@ The soil test says your ground is running out of phosphorus and potash. You can 
 - The wizard is keyboard-complete; focus returns to the field card on close.
 - Reduced motion keeps the bank bars instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a soil test and knows a crop removes nutrients at harvest.
+- **Likely misconception:** any P/K application is a gain. Near water or before heavy rain it can run off, so the runoff panel must price the expected loss next to the bank change.
+- **First success:** apply the maintenance rate and see last season's removal prefilled and the bank held at target.
+- **Teaching order:** read the bank card, choose maintenance vs build-up, read the runoff risk, apply, read the harvest removal receipt.
+- **Safe practice:** a flat, dry field away from the creek for the first application.
+
+## Usability risks
+
+- **Spreading right before heavy rain** - prevention: the runoff band is unmissable and shows expected loss when risk is high; recovery: the wizard offers a dry window or another field without discarding the rate.
+- **Treating build-up as always better** - prevention: the bank card shows the cost per kg and the crop's one-season need; recovery: the history trend shows the banked surplus and lets the player drop to maintenance.
+- **Losing the removal number for next year** - prevention: the harvest receipt offers `Use last removal`; recovery: it is also stored in History by field and season.
+
+## Emotional experience and pacing
+
+- **Before:** a diagnosis - the ground is running down.
+- **During:** an investment decision with a visible environmental stake.
+- **After:** quiet confidence if the bank rose without runoff; a lesson if the creek took some.
+- **Peak and ending:** the harvest removal receipt is the ending - it closes the loop from spread to crop to next year's plan.
+
+## Juice and feedback moments
+
+- **Bank bars rise after spreading** (level 2): the P and K bars step up with the sufficiency word; reduced motion: instant values; sound: none.
+- **Runoff risk high** (level 1): the field-to-water diagram shows the buffer gap and the expected loss; reduced motion: same diagram, text summary; sound: none.
+- **Removal receipt at harvest** (level 2): the removed kilograms count out beside the bank; reduced motion: final values; sound: none.
+
+## Open questions
+
+- Should runoff risk be shown in kilograms, dollars or both?
+- Is a five-year build-up plan too long for a student to feel, and should the bank card show a one-season goal instead?
+- How close to the creek should "near water" be for the warning to bite without feeling arbitrary?
+
 ## Acceptance criteria
 
 - [ ] A student can explain the difference between build-up and maintenance after one application.

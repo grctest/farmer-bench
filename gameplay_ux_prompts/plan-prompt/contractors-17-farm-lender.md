@@ -98,6 +98,41 @@ The season is expensive and your cash is thin. You sit across the desk from the 
 - Dialogs trap focus and return it; the filing receipt is announced.
 - Reduced motion removes sliding timeline markers; the date text remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student understands cash, debt and a simple ratio, and knows the lender has a review window.
+- **Likely misconception:** "an incomplete package just delays the loan." It still files, but at the 80% limit and +1 point spread, and the desk shows both options side by side.
+- **First success:** assemble all six documents and file a complete package inside days 1-30, then see the terms update.
+- **Teaching order:** the credit metrics, the package checklist, the review timeline, covenants, then collateral and liens.
+- **Safe practice:** the package status and the covenant dashboard are read-only until filing, so a student can study the thresholds first.
+
+## Usability risks
+
+- **Filing incomplete without realising the cost** - prevention: the preview shows full terms versus 80% limit and +1 spread; recovery: the filing receipt lists exactly what was incomplete.
+- **Selling pledged collateral** - prevention: the collateral ledger shows the sale-blocked badge and lien holder; recovery: the sale is blocked with the lien amount and a release path, never silently netted.
+- **Missing the day 306 covenant check** - prevention: gauges turn amber before failing and reminders fire at 10 and 3 days; recovery: the results sheet lists the waiver fee, step-up and the cure path.
+- **Treating red/amber/green as the only signal** - prevention: every metric chip pairs a number, a threshold and a word; recovery: the covenant row explains each result in plain language.
+
+## Emotional experience and pacing
+
+- **Before:** financial anxiety - the season is expensive and cash is thin.
+- **During:** responsible stewardship, assembling documents and watching deadlines.
+- **After:** relief at a healthy line, or accountability at a breach with a cure plan.
+- **Peak and ending:** filing the complete package is the peak; the day 306 covenant sheet is the ending. Remove the feeling that the lender is an opponent instead of a relationship.
+
+## Juice and feedback moments
+
+- **Package progress ring** (level 1): the ring counts documents ("4 of 6") as each is attached; reduced motion: same count; sound: none.
+- **Terms update after filing** (level 2): the line limit and spread settle on the header with a journal line; reduced motion: final values; sound: stamp click, opt-in.
+- **Covenant check** (level 3): each gauge resolves to pass or fail with its explanation; reduced motion: final states; sound: none.
+- **Lien block on sale** (level 1): the sale stops with the lien amount and release button; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand spread and limit as money, or do the terms need a dollar example?
+- Is the day 306 check far enough away to feel like a real planning horizon?
+- Should a breach be recoverable within the year, or is next-year planning the honest lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can file a lender package inside the window and see their terms change.

@@ -89,6 +89,40 @@ Run a breeding herd where every calf is earned twice - once at breeding, once at
 - Timers do not flash or play audio by default; optional sound cues respect settings.
 - Reduced motion disables the calving animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a herd is a group of animals with ages and a breeding cycle, and that a calf is worth money at weaning.
+- **Likely misconception:** breeding is one click and a calf follows. Conception depends on age, BCS and heat, so the breeding tab must show the gate and the conception band, not just a "Bred" stamp.
+- **First success:** breed one eligible cow, follow the calving countdown to a live calf and give colostrum inside the 2-day window.
+- **Teaching order:** pasture and winter hay, breeding gates, calving watch and assist, colostrum, weaning and cull decisions.
+- **Safe practice:** the guided chain "Buy cows -> Breed -> Calve -> Wean and sell" runs on a starter herd before genetics and multi-herd choices appear.
+
+## Usability risks
+
+- **Missing the colostrum window** - prevention: an urgent timer on every newborn calf card and a herd alert; recovery: the calf card shows the health cost and the next best action.
+- **Breeding an ineligible cow** - prevention: the cow row states the age/BCS reason and disables the action; recovery: the row links to feeding up or waiting.
+- **Reading a conception band as guaranteed** - prevention: the band is labelled an estimate beside the sire EPDs; recovery: the breeding calendar lists open cows for rebreed.
+- **Assisting a calving too late** - prevention: the dystocia prompt is loud with a single focusable button; recovery: the event card names the cause and what would have helped.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship - a herd that needs grass, hay and patience.
+- **During:** tension at calving watch, calm routine at pasture moves and feeding.
+- **After:** pride when a healthy calf stands, and grief made honest when a calf is lost with a named cause.
+- **Peak and ending:** a successful calving with colostrum given is the peak; the weaning sale is the ending. Remove any feeling of randomness - every loss shows its cause.
+
+## Juice and feedback moments
+
+- **Calving event** (level 3): the calf card appears with its weight and the colostrum timer starts; reduced motion: static card with the timer; sound: none by default.
+- **Calf weaned and sold** (level 2): the calf card leaves the herd and the price posts by weight and grade; reduced motion: instant list update; sound: opt-in chime.
+- **Dystocia assist** (level 1): the button resolves with an outcome line naming cow and calf; reduced motion: same; sound: none.
+
+## Open questions
+
+- How many cows can a first-year student track before the herd rows stop being readable?
+- Should a lost calf get a short memorial beat, or is a plain journal line kinder?
+- Does the genetics trend chart teach anything before the third generation, and is it worth showing earlier?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, feed, breed, calve, wean and sell without reading JSON or a tool name.

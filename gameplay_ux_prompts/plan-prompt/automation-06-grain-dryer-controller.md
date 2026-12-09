@@ -81,6 +81,40 @@ Bring in a wet harvest and dry it overnight to a safe moisture while you sleep -
 - Bushels, %, gallons and money use tabular figures with units.
 - Reduced motion disables the dryer animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows wet grain spoils, dry grain stores and drying costs fuel.
+- **Likely misconception:** more heat and more bushels always dries faster and better. Both are capped - per-call bushels and maximum air temperature - and the planner must state both limits before the batch is set.
+- **First success:** dry one wet lot from 22% to 15% and read the fuel and delivery cost on the journal line.
+- **Teaching order:** wet-grain risk, the 15% target, the bushel cap, the temperature limit, then cost and storage.
+- **Safe practice:** it appears with the first wet harvest, and the manual dryer batch action stays available beside the controller.
+
+## Usability risks
+
+- **Overloading a batch** - prevention: the bushels slider is capped with the limit shown; recovery: "Review batch" explains the split.
+- **Drying too hot** - prevention: the heat note marks the max air temperature as a safety limit; recovery: a blocked over-limit entry explains heat damage.
+- **Inventing costs** - prevention: the preview shows only published fuel and delivery figures; recovery: when no rate exists the UI says "cost estimated from fuel price" rather than a made-up fee.
+- **Leaving wet grain to spoil** - prevention: the wet-grain alert names the lot and moisture; recovery: the planner opens with that lot preselected.
+
+## Emotional experience and pacing
+
+- **Before:** urgency - the harvest is wet and the clock is running.
+- **During:** focused planning - bushels, moisture, cost.
+- **After:** relief as the moisture gauge reaches safe storage.
+- **Peak and ending:** the moisture gauge landing on 15% is the peak; the safe-storage confirmation is the ending. Remove panic - the spoilage warning should come before the loss.
+
+## Juice and feedback moments
+
+- **Moisture drop** (level 2): the gauge eases from the wet band to the 15% line while fuel cost posts; reduced motion: instant values; sound: low dryer hum, opt-in.
+- **Batch preview** (level 1): bushels, before/after moisture and gallons appear together; reduced motion: same; sound: none.
+- **Wet-grain alert** (level 1): an amber storage-card warning, not alarm red; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand moisture percentage as water content or as a quality score?
+- Is the temperature limit a real player choice or just a guardrail?
+- Should the dryer ever run overnight unattended, or does that remove the planning?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind and dry a lot without reading JSON or a tool name.

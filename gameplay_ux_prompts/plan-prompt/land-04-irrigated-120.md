@@ -89,6 +89,39 @@ This is the ground that can make corn in a drought: 120 acres of A+ soil under a
 - The coverage map has a table equivalent with acres and depth.
 - Reduced motion keeps the pivot map static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows crops need water and that irrigation equipment exists.
+- **Likely misconception:** the pivot makes water unlimited. The water-right card must show the right's status before irrigation, and the irrigation card must show water used against the stage need.
+- **First success:** secure the water right, irrigate one stage at the suggested depth, and see the stress indicator fall.
+- **Teaching order:** read the water right, irrigate by stage, inspect the pivot, winterise before the freeze, repair a burst pipe.
+- **Safe practice:** the irrigation card previews water use, rain forecast and wind before the pivot runs.
+
+## Usability risks
+
+- **Irrigating with a pending right** - prevention: the water-right status gates the action and explains the next step; recovery: the card offers to secure or renew the right.
+- **Missing the winterisation deadline** - prevention: the freeze countdown is text plus a date with a red state after Day 280; recovery: an emergency winterise is offered at a cost and burst-pipe repair stays available.
+- **Trusting the pivot condition bar as enough** - prevention: pressure and last service sit beside condition; recovery: a burst pipe alert names the acres and the repair cost with a stress warning if ignored.
+
+## Emotional experience and pacing
+
+- **Before:** awe at A+ ground under a pivot.
+- **During:** control - stage, depth, weather, pressure.
+- **After:** the satisfaction of a drought-proofed field, or the scramble of a freeze.
+- **Peak and ending:** the freeze countdown before winterisation is the peak; the harvest comparison with dry-land is the ending.
+
+## Juice and feedback moments
+
+- **Irrigation runs** (level 2): soil moisture rises and the stress indicator falls with the water-used line; reduced motion: instant values; sound: none.
+- **Winterisation confirmed** (level 2): the pivot panel shows protected and the countdown clears; reduced motion: same; sound: none.
+- **Burst pipe** (level 2): the damage overlay shows the affected acres with a repair action; reduced motion: static overlay; sound: optional alert with a visual equivalent.
+
+## Open questions
+
+- Should the water right ever be denied, or always obtainable at a price?
+- How does a student learn the stage-specific depths without feeling quizzed?
+- Is the freeze date fixed, forecast, or both, and how much uncertainty should the player see?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why A+ irrigated ground costs more than dry-land parcels.

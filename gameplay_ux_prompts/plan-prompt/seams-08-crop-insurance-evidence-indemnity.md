@@ -98,6 +98,41 @@
 - Documents are keyboard operable and announce their status.
 - Reduced motion stops countdown pulses; the numbers remain.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a policy has a premium and that a crop loss can be claimed.
+- **Likely misconception:** a claim pays immediately or can be typed in. The policy card is the authority and the indemnity settles at day 365, so both must be stated on the claim page.
+- **First success:** report a loss inside 72 hours and watch one document fill the readiness checklist.
+- **Teaching order:** policy, notice window, documents, readiness, settlement, then appeal.
+- **Safe practice:** read the policy and the notice window before any loss, and treat the claim preview as "estimated, settled at year end".
+
+## Usability risks
+
+- **Filing late** - prevention: the 72-hour countdown on the loss banner; recovery: a late-notice message and the appeal option if a denial is recorded.
+- **Missing one document** - prevention: the readiness checklist names each required document; recovery: the denial reason card names the enabling action.
+- **Double-claiming prevented planting and crop loss** - prevention: the shared per-event key warning; recovery: the dedupe refusal links to the existing claim.
+- **Cancelling after a claim** - prevention: the cancel control explains the refusal rule; recovery: the policy card shows why cancellation is refused.
+
+## Emotional experience and pacing
+
+- **Before:** reassurance - "I'm insured" - then the shock of the loss.
+- **During:** urgency for 72 hours, then patient paperwork.
+- **After:** relief at readiness, a long wait, and an honest denial if it comes.
+- **Peak and ending:** the indemnity posting on day 365 is the peak; the renewal decision is the ending. Remove the feeling of being trapped by a denial.
+
+## Juice and feedback moments
+
+- **Loss banner** (level 2): the banner appears with the countdown; reduced motion: instant card; sound: alert, opt-in.
+- **Readiness meter fills** (level 2): each filed document ticks; reduced motion: checklist text updates; sound: check click, opt-in.
+- **Indemnity posts** (level 3): the receipt shows the calculation summary and the ledger line; reduced motion: final values; sound: cash, opt-in.
+- **Denial** (level 1): a calm card with the reason and the appeal window; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a day-365 settlement too far away to feel like a payoff within one season?
+- Should prevented planting be a tab on the claim or its own claim flow?
+- What makes an appeal feel fair instead of like a second gamble?
+
 ## Acceptance criteria
 
 - [ ] A student can report a loss, file documents and see readiness without reading JSON or a tool name.

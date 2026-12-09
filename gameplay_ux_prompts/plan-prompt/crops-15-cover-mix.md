@@ -79,6 +79,40 @@ You are farming the soil, not the elevator. Every cover you grow is a gift to ne
 - Effect icons have text labels; the receipt reads cleanly to a screen reader line by line.
 - Reduced motion removes growth animation but keeps the numeric changes.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can plan a rotation and read a field card; no market knowledge is needed because a cover has no sale lot.
+- **Likely misconception:** every crop ends in a sale. The "No elevator sale - this crop feeds the next one" banner and the absent Sell button must make termination the harvest.
+- **First success:** interseed rye in the autumn window, terminate in spring, and read the Soil Service receipt that credits nitrogen, quality and weed suppression to the next crop.
+- **Teaching order:** what a cover is for, the seeding window, biomass and nitrogen potential, termination timing, grazing, reading the receipt on the next crop.
+- **Safe practice:** the first cover is a guided rye-only blend with one terminate step, and the termination planner shows early-versus-late tradeoffs before confirming.
+
+## Usability risks
+
+- **Looking for a Sell button** - prevention: the cover lot has no price and no sale action; recovery: the UI explains "Cover crops don't go to the elevator - their value is credited to the soil and the next crop."
+- **Terminating too late** - prevention: the planner warns about rye seed-set risk and a delayed next planting; recovery: the receipt shows the reduced benefit and a weed-pressure chip.
+- **Grazing without a herd** - prevention: the action is disabled with "Requires a herd" and a link; recovery: the herd panel opens from the same card.
+- **Expecting a bigger credit than the biomass earned** - prevention: the receipt itemizes each effect and the range was shown at seeding; recovery: winterkill is explained in one sentence with the reduced credit.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship curiosity - farming the soil, not the elevator.
+- **During:** quiet watching, a biomass bar rising over winter, a termination decision with a real tradeoff.
+- **After:** the small pride of a receipt that pays the next crop.
+- **Peak and ending:** the Soil Service receipt is the peak; the next crop's inherited effect chips are the ending. Remove the feeling that the cover year was idle.
+
+## Juice and feedback moments
+
+- **Termination posts** (level 3): the receipt lands in the inbox and its line items tick onto the next crop's chips; reduced motion: the receipt appears fully posted; sound: opt-in soft stamp.
+- **Biomass grows** (level 1): the bar advances with its numeric value; reduced motion: same numbers; sound: none.
+- **Blocked sale attempt** (level 1): the explanation card appears in place of a price; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does a receipt with four effect lines teach the value better than a single "cover bonus" number?
+- Is the early-versus-late termination tradeoff concrete enough to be a real choice?
+- Should grazing be offered in the first cover season, or wait for the first receipt?
+
 ## Acceptance criteria
 
 - [ ] A student can explain what a cover crop earns without ever seeing a sale.

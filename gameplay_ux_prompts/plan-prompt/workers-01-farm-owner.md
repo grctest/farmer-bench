@@ -87,6 +87,40 @@ You are the farmer, and your own hours are the most flexible - and the most limi
 - Reduced motion: the ring updates without animation.
 - Tooltips explain "span of control", "overtime band" and "unpriced labour".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows work takes hours and that the crew panel assigns tasks.
+- **Likely misconception:** the owner is free, so the owner should do everything. The owner's hours are free in cash but capped at 12, and fatigue and the supervision span limit what one person can carry.
+- **First success:** take one task as the owner, watch the day ring fill, then delegate the next task and see a hired worker's hours move instead.
+- **Teaching order:** the day ring and hours, taking a task, the 12-hour cap and fatigue, the first hire, then delegation and span.
+- **Safe practice:** the tutorial day has a few small chores and no wage cost, so the student can experiment with taking and delegating.
+
+## Usability risks
+
+- **Overbooking the owner past 12 hours** - prevention: the ring shows hours left and the overtime band warning appears at the cap; recovery: `Delegate` or `Stop for today`.
+- **Expecting a wage expense for owner labour** - prevention: the payroll row reads `0¢ - owner's own labour is unpaid`; recovery: the ledger explanation shows why no cash moved.
+- **Delegating past the span** - prevention: the span `10 / 10` indicator sits on the owner card; recovery: `Queue with a foreman` or `Release a report`.
+- **Assuming a queued task will run while a worker is injured** - prevention: the worker availability list marks injured workers; recovery: `Reassign`.
+
+## Emotional experience and pacing
+
+- **Before:** ownership and energy at the start of a day.
+- **During:** the day ticking away, with a real choice between hands-on work and supervision.
+- **After:** satisfaction when the evening review clears; honesty when overtime cost fatigue.
+- **Peak and ending:** the evening review is the ending. Remove the feeling that the owner is a free worker.
+
+## Juice and feedback moments
+
+- **Task completed** (level 1): the day ring advances and the journal line posts; reduced motion: instant ring; sound: none.
+- **12-hour cap reached** (level 1): the ring turns to the overtime band with a plain fatigue note; reduced motion: same; sound: none.
+- **First hire** (level 2): the worker card joins the crew list and the span count updates; reduced motion: instant card; sound: none.
+
+## Open questions
+
+- Does the 12-hour cap feel like a fair day or an arbitrary wall?
+- Should fatigue be a band only, or also a projected hours penalty?
+- Is the unpaid-owner payroll row clear without an accounting lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can run an owner-only day without reading JSON or a tool name.

@@ -90,6 +90,39 @@ The student feels like a farmer working the coffee shop and the radio: an analys
 - Signal values always show the unit and the source date.
 - Reduced motion disables card flips and ticker movement.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a crop to sell and understands that a rumour is not a fact.
+- **Likely misconception:** advice is usable the moment it is requested. The pending card must say "provisional, do not act yet", and a rumour must always carry its reliability band.
+- **First success:** request one piece of advice, wait for delivery, attach it to a sale, and see the bounded adjustment on the preview and ticket.
+- **Teaching order:** read a rumour, request paid advice, wait for delivery, use a signal in a sale, then read the history.
+- **Safe practice:** signals can be ignored and stay in history, and the sell dialog shows the net with and without the signal before confirmation.
+
+## Usability risks
+
+- **Acting on a stale signal** - prevention: the freshness countdown and a plain "expired" state; recovery: request fresh advice or fall back to the sale without it.
+- **Attaching a wrong-crop signal** - prevention: the signal picker filters to fresh, matching signals; recovery: the mismatch message lists the matching ones.
+- **Over-trusting a source's accuracy meter** - prevention: accuracy, bias and lag are shown together, not as one score; recovery: the history compares what the signal said with what the market did.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity mixed with scepticism - who is usually right?
+- **During:** the wait should feel deliberate, not dead; the provisional label keeps the player honest.
+- **After:** discernment - the player learns which source to trust, not just whether the sale was good.
+- **Peak and ending:** the delivered signal arriving is the peak; the signal history comparing advice with outcomes is the ending.
+
+## Juice and feedback moments
+
+- **Rumour card** (level 1): the reliability pill and origin appear with the claim; reduced motion: same; sound: none.
+- **Signal delivered** (level 2): the card flips to delivered with the value and freshness countdown; reduced motion: instant state change; sound: one radio crackle, opt-in.
+- **Sale with signal attached** (level 2): the ticket memo echoes the signal and the bounded adjustment; reduced motion: static memo; sound: none.
+
+## Open questions
+
+- Do students use rumours at all if paid advice exists, or does the reliability band make them feel safe?
+- Is a ±1% cap small enough to keep advice honest, or too small to matter?
+- Should a chronically wrong source be droppable from the source list, or is a low accuracy meter enough?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

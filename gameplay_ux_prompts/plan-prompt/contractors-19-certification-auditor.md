@@ -94,6 +94,41 @@ You want the premium label: organic, grass-fed, pollinator-friendly. But the lab
 - Reduced motion removes badge sparkle; the certified stamp remains as text.
 - Records binder rows are checkbox-style with attached/missing text.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a premium price can exist for certified goods and can keep simple records in a binder.
+- **Likely misconception:** "I can book the inspector when I'm ready." Audits are seeded and unannounced, and the office says so plainly instead of showing a disabled mystery button.
+- **First success:** enroll in a short-transition program such as Local CSA, complete the binder rows, and sell one certified lot at the premium.
+- **Teaching order:** compare the six programs, enroll, keep records, meet an audit, then sell certified or reinstate.
+- **Safe practice:** the records binder shows readiness and gaps before an audit can, so a student can prepare without risk.
+
+## Usability risks
+
+- **Claiming the premium without a valid certificate** - prevention: the market badge shows base price and certified premium separately, and the sale path checks the certificate; recovery: a false claim triggers suspension with the reason and a fix-and-explain reinstatement flow.
+- **Failing an audit from a missing record** - prevention: the binder flags gaps and shows a readiness score; recovery: the audit result names the exact record that failed and where to attach it.
+- **Assuming transition is instant** - prevention: the transition timeline shows years completed and remaining ("Year 2 of 3"); recovery: the program card shows the next milestone.
+- **Hunting for an inspector to hire** - prevention: the office copy explains audits are scheduled at random by the certifier; recovery: no dead-end button exists to mislead.
+
+## Emotional experience and pacing
+
+- **Before:** ambition - the premium label looks worth the paperwork.
+- **During:** discipline, keeping records and waiting out a multi-year transition.
+- **After:** reward at a certified sale, or accountability after a failed audit with a recovery path.
+- **Peak and ending:** the unannounced audit result is the peak; the certified sale badge is the ending. Remove the feeling that certification is paperwork for its own sake.
+
+## Juice and feedback moments
+
+- **Transition marker advances** (level 1): the year marker fills with "Year 2 of 3" text; reduced motion: same text; sound: none.
+- **Records binder row attached** (level 1): the readiness score ticks up; reduced motion: same count; sound: none.
+- **Audit result** (level 3): the card resolves to passed or failed with the exact gap; reduced motion: final state; sound: soft chime for pass, none for fail.
+- **Certified sale** (level 2): the premium line appears beside the base price on the ticket; reduced motion: static line; sound: register chime, opt-in.
+
+## Open questions
+
+- Do students understand why Organic takes three years while Local CSA takes none?
+- Is the audit probability understandable as a chance, or does it need a plain-language range?
+- Should the binder be pre-filled from farm records, or is attaching each record a useful lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can compare programs and explain why one takes longer but pays more.

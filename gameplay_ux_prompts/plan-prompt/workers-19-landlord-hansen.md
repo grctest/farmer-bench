@@ -84,6 +84,39 @@ Hansen is not an abstract landlord key: he is the named person behind forty acre
 - Reduced motion disables the negotiation meter animation.
 - Focus is trapped in the signing dialog and destructive actions are separated.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has leased or rented a field and understands rent as a recurring cash obligation.
+- **Likely misconception:** the landlord is automated and a missed renewal is harmless. The lease card must show the act-by date and what a missed window costs.
+- **First success:** open the Hansen lease card, compare two lease forms, and renew with rent and the next deadline visible.
+- **Teaching order:** who Hansen is behind the field, the lease terms, renewing on time, negotiating a counter, then conservation terms and clawbacks.
+- **Safe practice:** lease-form comparison is read-only until signing, and a counter previews its standing and terms effect before any round is consumed.
+
+## Usability risks
+
+- **Missing the renewal notice** - prevention: the Renewals calendar shows the act-by date with a countdown and an alert; recovery: Request new offer explains that the window closed and what a late offer may cost.
+- **Signing without seeing the conservation restriction** - prevention: Restrictions sits on the lease card beside the terms with the clawback in dollars; recovery: a signed lease keeps the clause visible and offers a payment plan.
+- **Treating a negotiation as a guaranteed win** - prevention: each round shows standing and rounds remaining; recovery: a failed negotiation keeps the old terms and explains why.
+
+## Emotional experience and pacing
+
+- **Before:** respect and a little pressure - a real person holds this land.
+- **During:** the negotiation should feel like a business conversation, with standing and rounds visible.
+- **After:** security when a renewal lands; a clear plan when rent is short.
+- **Peak and ending:** signing a renewed lease at a fair rent is the peak; the calendar clearing for another year is the ending. Remove the feeling that Hansen is a faceless toll booth.
+
+## Juice and feedback moments
+
+- **Lease signed** (level 2): the signature line draws and the calendar entry appears; reduced motion: instant entry; sound: pen scratch, opt-in.
+- **Negotiation round** (level 1): the terms table updates with the counter and rounds left; reduced motion: same; sound: none.
+- **Renewal countdown** (level 1): the deadline row moves from calm to urgent in words as well as color; reduced motion: same; sound: one reminder ping, opt-in.
+
+## Open questions
+
+- Does naming the lessor make students treat the lease more seriously, or just add flavour to the same form?
+- How harsh should a missed renewal be - a lost field, a higher rent, or only a late fee?
+- Are conservation terms understood before the first clawback, or does only the clawback teach it?
+
 ## Acceptance criteria
 
 - [ ] A student can identify Hansen as the lessor behind a field and see the lease terms.

@@ -82,6 +82,40 @@ Last year's spray is still in the soil, and you can almost feel it when you walk
 - Units: days, %, ¢.
 - Reduced motion: the countdown updates without animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a spray can persist in soil and that crops differ in tolerance.
+- **Likely misconception:** once the spray is done, planting is free. Carryover residue keeps a plant-back window open, and it decays faster on soils with more organic matter.
+- **First success:** read the residue chip, open the Soil card, and plant a tolerant crop (or wait) with the plant-back row green.
+- **Teaching order:** the residue chip after a spray, the Soil card and crop table, the planting gate, then rotation and organic matter.
+- **Safe practice:** the first tainted field is small and the crop table suggests a tolerant crop, so the student can still plant something.
+
+## Usability risks
+
+- **Planting into the restriction window** - prevention: the planting dialog shows a red `Plant-back not met - 28 days required, 9 days left` row before confirm; recovery: the dialog offers `Plant a tolerant crop` or `Wait until day 157`.
+- **Reading the wait as a bare number** - prevention: every wait is shown with an end date; recovery: the Soil card counts the days down and clears the chip.
+- **Forgetting which spray caused the residue** - prevention: the residue card names the last spray; recovery: the spray history links each entry to the residue it created.
+- **Trusting low organic matter as safe** - prevention: the card warns that low organic matter slows decay; recovery: the crop table recalculates the days.
+
+## Emotional experience and pacing
+
+- **Before:** mild anxiety at the residue chip in spring.
+- **During:** careful comparison of crops and dates.
+- **After:** relief when the planting row turns green; patience when waiting is the right call.
+- **Peak and ending:** a legal planting with a receipt is the peak; the chip clearing is the ending. Remove the feeling that the game is punishing a past, forgotten mistake.
+
+## Juice and feedback moments
+
+- **Planting passes the gate** (level 2): the plant-back row turns green and the seed icon lands on the field; reduced motion: instant row change; sound: none.
+- **Countdown day ticks** (level 1): the days-left number decreases and the band may step down; reduced motion: same; sound: none.
+- **Chip clears** (level 1): the residue chip fades from the field card; reduced motion: instant removal; sound: none.
+
+## Open questions
+
+- Does the crop table answer "what can I plant today" fast enough, or should it sort safe-today crops first?
+- Is waiting ever engaging, or does it need a parallel task to fill the days?
+- Do students connect organic matter to decay speed without a lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can see residue and the earliest safe planting date without reading JSON or a tool name.

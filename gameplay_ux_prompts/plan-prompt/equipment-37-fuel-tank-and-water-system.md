@@ -96,6 +96,41 @@ You are the one who keeps the farm running: diesel in the yard tank so the machi
 - Reduced motion on gauge animation.
 - Screen-reader labels for tank and freeze gauges.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows machines burn diesel and animals need water, and that both come from farm infrastructure.
+- **Likely misconception:** a bigger order is always cheaper. Delivery fees can outweigh the tier discount below a threshold; the order dialog must show base, delivery and discount as separate lines.
+- **First success:** order a 1,000 L delivery, watch it arrive next morning, refuel a machine and heat a trough on a cold night.
+- **Teaching order:** tank level and reserve, the tier ladder and delivery fee, next-morning timing, freeze fraction and trough heat, repair and protection.
+- **Safe practice:** a starter tank with a small winter gives a first freeze with enough fuel and cash to fix it.
+
+## Usability risks
+
+- **Ordering just under a tier** - prevention: the slider shows the tier ladder and a "fill to 1,000 L for 5%" hint with the live quote; recovery: adjust the litres before confirming; nothing posts until confirm.
+- **Assuming diesel arrives immediately** - prevention: the quote states "next morning" and the card shows the pending delivery slot; recovery: the tank card holds the pending state and refuses a second delivery.
+- **Letting the tank hit the 5 L reserve** - prevention: the reserve band is red and a warning appears as the level approaches it; recovery: "Only the 5 L reserve remains - field work will stop" and a one-click order.
+- **Reading a frozen water point as broken** - prevention: the water card separates freeze % from failed status; recovery: heat or rotate first, repair only if the system actually failed.
+
+## Emotional experience and pacing
+
+- **Before:** quiet maintenance, with a flicker of worry when the price quote is high.
+- **During:** a small, satisfying logistics loop - order, watch it arrive, refuel.
+- **After:** security when tank and troughs are ready; tension when a cold night beats a plan.
+- **Peak and ending:** the cold-night trough save is the peak; the morning ledger with the price actually paid is the ending.
+
+## Juice and feedback moments
+
+- **Delivery arrives** (level 2): the tank gauge rises on the next morning tick and the ledger line appears; reduced motion: instant level; sound: tanker pump, opt-in.
+- **Tier reached** (level 1): the discount line in the quote turns from grey to active with the percentage; reduced motion: same; sound: none.
+- **Trough heat** (level 2): the freeze fraction falls as the heat runs; reduced motion: numeric step-down; sound: none.
+- **Reserve warning** (level 1): the red band pulses once and the text stays; reduced motion: static band; sound: none.
+
+## Open questions
+
+- Does the 5 L reserve read as a safety floor or as an annoying wall?
+- Is the next-morning delay long enough to teach planning, or just frustrating?
+- Which is more motivating for winter prep: a refusal, a production drop, or the cost of emergency heating?
+
 ## Acceptance criteria
 
 - [ ] A student can order diesel, refuel and protect water without JSON.

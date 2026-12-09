@@ -90,6 +90,40 @@ You stop doing every job yourself. You hire a reliable field hand, send them to 
 - Plan-queue rows have large targets, and tables reflow into cards on narrow screens.
 - "Onboarding" is explained inline as "new hands take longer for their first 14 days".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can open a field card, read a task and hire from the Shop.
+- **Likely misconception:** a new hand works at full speed. New hands carry an onboarding multiplier for 14 days, and vague instructions add about half again as much time.
+- **First success:** hire a hand, assign scouting with clear instructions, and read the journal line with hours and findings.
+- **Teaching order:** hiring and the onboarding badge, assignment with the hours preview, instructions, the soil-test wait, then training.
+- **Safe practice:** the first scouting objective is cheap and reversible, and the first soil test is on a field the student can afford to wait on.
+
+## Usability risks
+
+- **Writing vague instructions** - prevention: the instruction field shows a clarity hint and the preview includes the multiplier; recovery: edit the note before confirm.
+- **Expecting a soil test instantly** - prevention: the pending chip shows "Results in 1-3 days, expected day 12"; recovery: the Soil lab tab tracks status.
+- **Assigning a tired hand** - prevention: the fatigue value and the "recover 12 points overnight" note; recovery: `Assign someone else`.
+- **Losing queued work on a no-show** - prevention: the blocked task stays on the board; recovery: `Reassign` from the card.
+
+## Emotional experience and pacing
+
+- **Before:** optimism about the first hire.
+- **During:** learning the rhythm of assign, wait, read.
+- **After:** satisfaction at a full field log; patience during lab waits.
+- **Peak and ending:** the first soil result arriving in the inbox is the peak; the evening handoff is the ending. Remove the feeling that the lab wait is a dead end.
+
+## Juice and feedback moments
+
+- **Soil test lands** (level 2): the inbox entry appears with the reading and the field chip clears; reduced motion: instant entry; sound: none.
+- **Journal line posts** (level 1): the work line with hours and findings appears; reduced motion: same; sound: none.
+- **Onboarding completes** (level 2): the ramp badge disappears from the hand card; reduced motion: instant badge removal; sound: none.
+
+## Open questions
+
+- Do students plan around a three-day lab wait, or do they forget the sample exists?
+- Is the onboarding multiplier legible as growth rather than a penalty?
+- Should instruction clarity be scored, or only hinted before the penalty?
+
 ## Acceptance criteria
 
 - [ ] A student can hire a field hand and assign scouting without reading JSON or a tool name.

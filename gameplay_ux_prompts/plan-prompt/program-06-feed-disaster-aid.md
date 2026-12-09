@@ -94,6 +94,41 @@
 - Errors are tied to the document or field that caused them.
 - Reduced motion stops the countdown pulse; the number remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a weather event can hit the farm and that a claim needs documents.
+- **Likely misconception:** the player can claim whatever amount they type. The claim form must show a state-calculated amount with "calculated by the program, not entered by you".
+- **First success:** open a notice, attach one document, and see the estimated payment calculated from the live event.
+- **Teaching order:** the notice window, the documents, filing, the 45-day wait, then settlement.
+- **Safe practice:** the claim tracker shows every stage before filing, and the review step restates the claim before the final confirm.
+
+## Usability risks
+
+- **Missing the 30-day notice window** - prevention: countdown chip on the notice card plus an Inbox letter; recovery: a closed-window message that says what support, if any, remains.
+- **Filing twice for the same event** - prevention: the event picker excludes events already claimed; recovery: `ALREADY_FILED` with a link to the existing claim.
+- **Expecting cash on filing day** - prevention: the tracker shows the 45-day lag and the journal entry is a receivable, not cash; recovery: the exact due day on the tracker.
+- **Pool exhaustion as a surprise** - prevention: the pool bar is visible before filing; recovery: a capped or unpaid explanation with the pool figures.
+
+## Emotional experience and pacing
+
+- **Before:** stress and urgency - the storm already happened.
+- **During:** focused, procedural work; each document tick is progress.
+- **After:** relief at the receivable; patience for the lag.
+- **Peak and ending:** the payment posting is the peak; the claim history is the ending. Remove helplessness by keeping a next step visible at every stage.
+
+## Juice and feedback moments
+
+- **Notice arrives** (level 2): the Inbox card slides in with the countdown; reduced motion: instant card; sound: alert chime, opt-in.
+- **Claim filed** (level 2): the tracker advances to "filed" with a claim reference; reduced motion: instant; sound: stamp, opt-in.
+- **Payment posted** (level 3): the other-income line and receipt land with the pool after; reduced motion: final values; sound: cash, opt-in.
+- **Window warning** (level 1): the countdown turns amber inside 7 days; reduced motion: text only; sound: none.
+
+## Open questions
+
+- Is a 45-day lag too abstract in a game that runs a season, or is the wait exactly the lesson?
+- Should pool competition from other claimants be visible, or stay anonymous?
+- Which documents can we justify in-game without turning the claim into a form-filling chore?
+
 ## Acceptance criteria
 
 - [ ] A student can find a live event, see the deadline and file a claim without reading JSON or a tool name.

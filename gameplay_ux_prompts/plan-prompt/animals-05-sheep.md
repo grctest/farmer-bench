@@ -88,6 +88,41 @@ Manage a flock that gives twice a year - lambs and a wool clip - while dodging t
 - Charts have text alternatives.
 - Reduced motion turns off the shearing animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows sheep give both meat and wool, and that a flock is bought, fed and bred.
+- **Likely misconception:** all livestock minerals are interchangeable. Cattle mineral carries copper that can kill sheep, so the feed tab must treat the mineral choice as a safety decision, not a dropdown.
+- **First success:** shear one flock, see the kg and grade on the shearing card and sell the wool clip.
+- **Teaching order:** pasture and mineral safety, drenching and health, annual shearing, breeding and lambing, then graded sales.
+- **Safe practice:** the "Buy a flock -> Shear once -> Sell wool -> Lamb a ewe" guided chain with the copper warning rehearsed before any real mineral choice.
+
+## Usability risks
+
+- **Feeding cattle mineral** - prevention: the copper warning with the possible death toll and vet cost appears before confirm; recovery: the copper-toxicity card shows mortality, the vet bill and the 28-day sale withdrawal.
+- **Attempting a second shear** - prevention: the wool tab shows the last shear year and blocks the action; recovery: "View wool lots" leads to the existing clip.
+- **Guessing flystrike risk** - prevention: heat and fleece status feed a strike-risk banner; recovery: "Shear or provide relief" is one click.
+- **Trusting the wool estimate** - prevention: the clip estimate is labelled an estimate until graded; recovery: the lot card shows the settled grade and price.
+
+## Emotional experience and pacing
+
+- **Before:** the charm of a flock and a year of small jobs.
+- **During:** vigilance - heat, fleece, parasites, lambs - with one sharp fear around the mineral choice.
+- **After:** the shearing payday is a clean reward; a lambing loss or copper event is a hard, explained lesson.
+- **Peak and ending:** shearing day is the peak; the wool lot sale is the ending. Copper death must feel preventable, never arbitrary.
+
+## Juice and feedback moments
+
+- **Shearing** (level 3): the fleece comes off in one pass and the kg rolls into a grade card; reduced motion: instant kg and grade; sound: soft clipper hum, opt-in.
+- **Mineral warning** (level 1): the copper dialog holds focus with the death-toll text before confirm; reduced motion: same; sound: none.
+- **Lambing** (level 2): a lamb card joins the flock with weight and BCS; reduced motion: static card; sound: none.
+- **Wool clip sale** (level 2): the lot card stamps grade A and the price per lb posts; reduced motion: final values; sound: none.
+
+## Open questions
+
+- Is one annual shearing enough of a highlight to carry a year, or does the flock need a second seasonal beat?
+- How graphic should the copper-toxicity consequence be for the intended student age?
+- Do players learn the copper rule from the warning, or only after losing sheep once?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, feed, shear, breed and sell without reading JSON or a tool name.

@@ -107,6 +107,41 @@ Your cut flowers come in from the field in armloads. You are the florist-packhou
 - Reduced-motion option for wilting animation.
 - All decay and cost changes announced as text.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a lot can carry a grade, that a price can depend on it, and that cut flowers are perishable.
+- **Likely misconception:** a grade is a label you can set. Grades come from stem quality, so the grading table must show the reason ("long stems, no blemish -> A") and never offer a grade field.
+- **First success:** grade one bunch, cool it, and sell it at the florist A price with the grade reason visible.
+- **Teaching order:** intake freshness, grade reasons, cooling, packing, bouquet making, then the price board and buyer rules.
+- **Safe practice:** the first harvest is small and the cooler slows decay, so a beginner loses at most one grade while learning.
+
+## Usability risks
+
+- **Leaving bunches warm** - prevention: the wilting warning and cooler panel state the decay cost; recovery: cool now and report how many grades were lost.
+- **Expecting cull to sell at premium** - prevention: the price board shows buyer acceptance by grade; recovery: a lower outlet or compost, with the reason explained.
+- **Reading "Coming soon" as a bug** - prevention: disable the step with "Coming soon - research in progress" and point at the available steps; recovery: the line card lists what can be done today.
+- **Treating the bouquet margin preview as final** - prevention: label it estimate and itemize labour, energy and wrapper cost; recovery: the receipt reconciles each cost line.
+
+## Emotional experience and pacing
+
+- **Before:** tactile delight - a grading table full of colour.
+- **During:** focused sorting; each grade stamp is a small judgment.
+- **After:** pride in the A-grade share; honest disappointment in the cull pile.
+- **Peak and ending:** the first bouquet sale is the peak; the weekly grade-mix and waste review is the ending. Remove the tedium of handling every stem one by one.
+
+## Juice and feedback moments
+
+- **Grade stamp** (level 2): the stamp lands on the bunch with its reason line and the A/B/C/cull summary bar ticks; reduced motion: instant stamp and text; sound: soft stamp, opt-in.
+- **Cooler engage** (level 1): the temperature ticks down and the decay rate visibly slows; reduced motion: static values; sound: none.
+- **Bouquet completed** (level 3): stems gather into the wrap and the margin preview settles on its final value; reduced motion: the finished bouquet card appears; sound: ribbon pull, opt-in.
+- **Wilting warning** (level 1): a bunch's hold-life strip shrinks with a text reason; reduced motion: text only; sound: none.
+
+## Open questions
+
+- Should grading be automatic with an inspection option, or manual for every bunch?
+- Which bouquet recipe teaches margin without demanding a spreadsheet?
+- How do we make cull feel fair rather than punishing?
+
 ## Acceptance criteria
 
 - [ ] A student can take fresh bunches through grading, cooling, packing and sale without JSON.

@@ -82,6 +82,41 @@ Turn the quiet corners of the farm into dependable annual income: lease hunting 
 - Payment tables have headers, row sums and a text summary.
 - Reduced motion disables the field-tint transition.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field can grow crops and that not cropping it is a real opportunity cost.
+- **Likely misconception:** an enrolled field can still be cropped. Committed acres leave the crop planner, so the field detail must show the commitment before the player enrolls.
+- **First success:** enroll one low-value field in a hunting lease, see the first payment posted and complete the day-90 duty.
+- **Teaching order:** compare the two bands against crop income, enroll, read the schedule, complete a duty, then meet the clawback preview.
+- **Safe practice:** the first lease is offered on a field the player is not using, so the trade-off is visible without a loss.
+
+## Usability risks
+
+- **Enrolling the best corn ground** - prevention: the offer sheet warns "This field is your best corn ground" with the forgone crop income; recovery: the field stays unchanged until the player confirms.
+- **Missing the day-90 or day-120 duty** - prevention: the duty calendar and inbox reminder precede the date; recovery: the missed-duty warning offers "Complete now".
+- **Terminating without seeing the clawback** - prevention: the terminate action opens a preview with the exact amount; recovery: the confirmation can be cancelled.
+- **Expecting a payment twice** - prevention: the ledger shows each payment once under named accounts; recovery: the enterprise detail reconciles the schedule.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about turning idle acres into income.
+- **During:** diligent duty management and a careful read of the crop trade-off.
+- **After:** steady security from annual payments; a sting if a duty or clawback hits.
+- **Peak and ending:** the first annual payment is the peak; the end-of-term renew-or-terminate choice is the ending. Remove the feeling that the field was quietly taken away.
+
+## Juice and feedback moments
+
+- **Enrollment confirm** (level 2): the field tints on the map and the crop planner greys it out; reduced motion: instant tint and grey; sound: none.
+- **Duty calendar** (level 1): day-90 and day-120 markers count down with the required action; reduced motion: same; sound: none.
+- **Payment posted** (level 2): the ledger row appears and the running total rises; reduced motion: final total; sound: none.
+- **Termination preview** (level 1): the clawback amount is shown in the confirm dialog; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should easements ever be reversible, or is permanence the point?
+- Do duties feel like a fair trade for the payment, or like a chore that punishes the choice?
+- Is the per-acre band clear enough without a crop-comparison calculator?
+
 ## Acceptance criteria
 
 - [ ] A student can compare, enroll and complete a duty without reading JSON or a tool name.

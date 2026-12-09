@@ -84,6 +84,41 @@ Your manure pile stops being a smell and starts being a cheque. Build a digester
 - Revenue and nutrient values are tabular with units.
 - Reduced motion removes the gas-flame animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the herd size, that manure is produced, and that a digester is a capital asset with an annual return.
+- **Likely misconception:** the digester runs itself once built. It needs manure daily and power to run, so the card must show the feedstock gauge and the power check, not just the revenue.
+- **First success:** meet the herd and power requirements, build a small digester and collect the first annual biogas payment.
+- **Teaching order:** read the locked requirements, grow the herd, preview capital and revenue, build, feed, then apply the digestate.
+- **Safe practice:** the card is visible but locked as an aspiration, so the student can study the requirements without spending anything.
+
+## Usability risks
+
+- **Building a digester the herd cannot feed** - prevention: the requirements checklist shows "90 of 150 cows" and the build button stays gated; recovery: "View herd" or "Build a smaller digester".
+- **Letting digestate storage fill and lose nutrients** - prevention: the digester card warns at 80% storage; recovery: "Open digestate planner" applies it to a field.
+- **Ignoring the power dependency** - prevention: the checklist shows power availability with a reason; recovery: "Start generator" or wait for the grid.
+- **Treating biogas revenue as profit** - prevention: the project card shows cumulative revenue against capital; recovery: payback is restated on the revenue ticket.
+
+## Emotional experience and pacing
+
+- **Before:** aspiration while the requirements are still out of reach.
+- **During:** the satisfaction of watching the feedstock gauge respond to the herd and of routing digestate.
+- **After:** pride in a closed loop - waste in, gas and fertilizer out.
+- **Peak and ending:** the first annual revenue ticket is the peak; the digestate planner closing the nutrient loop is the ending. Remove any feeling that the revenue is a mystery credit.
+
+## Juice and feedback moments
+
+- **Requirements check** (level 1): each gate flips to a green check as the herd grows, with current and target numbers; reduced motion: instant check; sound: none.
+- **Build complete** (level 3): the digester dome rises on the site and the feedstock gauge fills; reduced motion: final dome and gauge values; sound: low thrum, opt-in.
+- **Annual revenue** (level 2): the ticket posts and cash counts up by the year's biogas amount; reduced motion: final amount with cumulative total; sound: none.
+- **Digestate application** (level 2): the field's nutrient bars rise as the spreader passes; reduced motion: bars jump to final values; sound: none.
+
+## Open questions
+
+- Should the digester's revenue scale with herd size, or be fixed once built?
+- Is digestate's "versus raw manure" comparison enough to teach its value?
+- What herd gate makes the digester feel earned without making it unreachable in a first season?
+
 ## Acceptance criteria
 
 - [ ] A student can see why the digester is locked and what unlocks it.

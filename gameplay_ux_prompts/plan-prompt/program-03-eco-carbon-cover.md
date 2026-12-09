@@ -93,6 +93,40 @@
 - Forms group fields under headings with hints, and errors are tied to the field that caused them.
 - Reduced motion disables the credit counter animation; the final numbers stay.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted or planned a cover crop and understands that a program may ask for evidence before it pays.
+- **Likely misconception:** enrolling is enough to get paid. The evidence checklist must show that the cover practice plus a current soil test, imagery or practice record is required.
+- **First success:** enrol one field with a short-term contract, file one piece of evidence, verify, and read a receipt with gross credit, registry fee and net cash.
+- **Teaching order:** the cover practice, the evidence kinds, verification, the payment receipt, then permanence and clawback.
+- **Safe practice:** when the catalog offers a one-year contract, a single season can finish and pay before the player commits to a multi-year term.
+
+## Usability risks
+
+- **Enrolling without the cover practice on record** - prevention: the eligibility check names the missing practice; recovery: a link to the field to plant or log it.
+- **Missing or stale evidence** - prevention: the checklist shows each evidence kind with its expiry date; recovery: the verify button explains exactly what will fail and what to file instead.
+- **Stacking the same acre-year across ecosystem programs** - prevention: the stacking panel blocks a conflicting enrollment; recovery: show the other contract and let the player choose which to keep.
+- **Clawback arriving as a surprise** - prevention: the permanence timeline and exit preview show the projected liability; recovery: a named ledger line with the reason stays visible.
+
+## Emotional experience and pacing
+
+- **Before:** hopeful stewardship - good practice turning into income.
+- **During:** disciplined evidence gathering, with mild uncertainty about the payout.
+- **After:** pride in a verified receipt; honesty about measurement uncertainty.
+- **Peak and ending:** the verified payment receipt is the peak; the permanence timeline at exit is the ending. Remove any greenwashing glow - the uncertainty note keeps it honest.
+
+## Juice and feedback moments
+
+- **Credits verified** (level 3): credits tick into the receipt and the uncertainty adjustment settles before the net; reduced motion: final values; sound: soft chime, opt-in.
+- **Contract signed** (level 2): the contract card stamps and year one fills on the timeline; reduced motion: instant fill; sound: none.
+- **Clawback preview** (level 1): the projected liability line appears in amber before the exit confirmation; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a one-year contract enough to teach permanence, or does it hide the multi-year trade-off?
+- How should measurement uncertainty be explained so a student trusts the number without feeling cheated?
+- After one season, can a student tell carbon, water-quality and biodiversity credits apart?
+
 ## Acceptance criteria
 
 - [ ] A student can find the program, enroll a field and understand rate, term and fees without reading JSON or a tool name.

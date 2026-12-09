@@ -89,6 +89,39 @@ The student feels like a farmer who understands that the whole economy is connec
 - The Why card can be read in plain-language mode with jargon defined.
 - Reduced motion disables any chart tween.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen a commodity price move and bought an input.
+- **Likely misconception:** the input price is independent of the grain price, or a higher grain price is always better. The Why card must show that corn up raises both revenue and fertilizer cost.
+- **First success:** open a linked quote, read the beta in a sentence, and see one enterprise's margin change on both sides.
+- **Teaching order:** linked-price chip, quote breakdown, Why card, margin compass, then a link alert.
+- **Safe practice:** the quote and margin card are read-only, and "hide coupling" only hides the explanation, never changes the price.
+
+## Usability risks
+
+- **Reading beta as a guarantee** - prevention: beta is phrased with an example ("moves 0.18% for each 1% corn move") and a caution for large moves; recovery: the link history shows what actually happened.
+- **Assuming diesel is linked to energy** - prevention: the unlinked state says so plainly; recovery: it uses the base price and offers no fake explanation.
+- **Losing the base price under the adjustment** - prevention: the unadjusted base stays one tap away in the breakdown; recovery: the receipt keeps every line used.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - why did fertilizer move today?
+- **During:** an "aha" as the connection is explained, not a fog of numbers.
+- **After:** insight - the margin is what is left in the middle.
+- **Peak and ending:** the Why card that explains a cost change is the peak; the margin compass after a move is the ending.
+
+## Juice and feedback moments
+
+- **Linked-price chip** (level 1): the chip names the reference commodity and beta; reduced motion: same; sound: none.
+- **Why card** (level 1): one plain sentence with the numbers and a source badge; reduced motion: same; sound: none.
+- **Margin compass shifts** (level 2): the enterprise marker moves toward fragile; reduced motion: static list with labels; sound: none.
+
+## Open questions
+
+- Is a beta understandable without a chart, or does the sentence plus example suffice?
+- Do students trust the coupling more or less when unlinked diesel is shown honestly?
+- Should hiding coupling persist across sessions for clarity, or reset each visit?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

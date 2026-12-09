@@ -90,6 +90,40 @@
 - Dialogs trap focus; receipts are announced.
 - Reduced motion disables countdown animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows advice reads can cost money and take time to arrive.
+- **Likely misconception:** a feed reveals market truth. It changes fee, lag and band only, which the teaching beat must state.
+- **First success:** buy one feed and see a covered read cost $0 and arrive a day sooner on the receipt.
+- **Teaching order:** compare coverage, buy, read one covered and one uncovered read, then expiry.
+- **Safe practice:** the coverage matrix and the expiry date are shown before purchase, and the term bar tracks the remaining days.
+
+## Usability risks
+
+- **Buying a feed that is already active** - prevention: the active strip shows the term; recovery: the duplicate message with the active record and no second charge.
+- **Expecting coverage on every source** - prevention: the coverage matrix with explicit check marks; recovery: the uncovered message with the standard fee and lag.
+- **Letting a feed expire unnoticed** - prevention: a renewal nudge plus the term bar; recovery: the expiry banner names the renewal action.
+- **Reusing an expired term** - prevention: each term is tied to a year and an expiry day; recovery: renewal creates a new term with a before/after comparison.
+
+## Emotional experience and pacing
+
+- **Before:** cost-conscious curiosity.
+- **During:** comparison, then a small purchase decision.
+- **After:** satisfaction when the receipt shows the fee waived; patience at expiry.
+- **Peak and ending:** the first waived-fee receipt is the peak; the expiry and renew decision is the ending. Remove the subscription-trap feeling.
+
+## Juice and feedback moments
+
+- **Feed purchased** (level 2): the term bar starts and coverage badges light up; reduced motion: instant; sound: soft register click, opt-in.
+- **Read receipt** (level 1): the fee line shows the waiver and the shorter lag; reduced motion: same; sound: none.
+- **Feed expired** (level 1): the banner appears with the renewal action; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do four overlapping feeds make the coverage matrix fun or confusing?
+- Is a 365-day term meaningful, or should the term be a season?
+- What makes renewal feel like a choice rather than a chore?
+
 ## Acceptance criteria
 
 - [ ] A student can compare the four feeds, buy one and see its effect on a read, without reading JSON or a tool name.

@@ -84,6 +84,40 @@
 - Charts of pressure over time have a data table alternative.
 - Reduced motion removes badge pulses and bar animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows aphids damage crops and that spraying is one response to a pest.
+- **Likely misconception:** a beneficial release wipes out the pest. Suppression is floored, so the active-release panel must show a minimum residual pressure instead of promising elimination.
+- **First success:** scout a soybean field with aphids, compare lady beetles with a spray, release on one acre-set and see the active badge.
+- **Teaching order:** scouting, reading pressure, comparing treatments, the 1,800¢ per-acre total, then the 30-day window and cap.
+- **Safe practice:** the first release is fully guided after the first scouting report, and a planned release in the plan queue can be cancelled without charge.
+
+## Usability risks
+
+- **Confirming without seeing the total** - prevention: the dialog states acres times per-acre price explicitly; recovery: the plan queue allows cancellation before submit.
+- **Hitting the six-release cap** - prevention: the cap meter reads "2 of 6 releases used" before confirm; recovery: the refusal links to the release list and nearest expiry.
+- **Duplicate same-day release** - prevention: existing releases appear in the picker; recovery: the duplicate message names the active release and charges nothing.
+- **Trusting the efficacy band as exact** - prevention: the band is tagged "provisional estimate" with a provenance line; recovery: post-release scouting shows the observed change.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - can I solve this without a spray?
+- **During:** deliberate choice-making - scouting, comparing, budgeting.
+- **After:** quiet pride if pressure falls, honest reflection if it does not.
+- **Peak and ending:** the pressure-drop scouting report is the peak; the harvest-quality delta linked back to the release is the ending. Remove gambling - the provisional band must set expectations.
+
+## Juice and feedback moments
+
+- **Release confirm** (level 2): the release badge pulses onto the field with days remaining; reduced motion: instant badge; sound: soft wing flick, opt-in.
+- **Pressure falls** (level 2): the pest bar drops a severity label; reduced motion: instant bar; sound: none.
+- **Expiry reminder** (level 1): a calm chip, "expires in N days", not alarm; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand a floored suppression without a chart?
+- Is the lady beetle's 30-day window long enough for a student to see the effect in one season?
+- Should cash-only purchasing be stated up front or only when a lot picker would have shown?
+
 ## Acceptance criteria
 
 - [ ] A student can go from a scouting report to a confirmed release without reading JSON or a tool name.

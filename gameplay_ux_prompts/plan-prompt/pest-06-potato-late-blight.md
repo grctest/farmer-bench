@@ -95,6 +95,41 @@ Warm, wet weather settles over the potato field and you know what comes next. La
 - Reduced motion; screen-reader summary of the wetness chart.
 - Provisional labels are spoken as "provisional - research in progress".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has managed potatoes for a season and seen a pressure gauge.
+- **Likely misconception:** several potato problems stack into several charges. The field card shows one active-problem card and a quieter informational line for PVY and blackleg.
+- **First success:** scout in warm wet weather, read the single active problem, and spray inside the protectant window.
+- **Teaching order:** the active-problem card, the pressure gauge and fast-rising trend, the protectant window and PHI, then resistance and first-match precedence.
+- **Safe practice:** a duplicate spray is refused without a double charge, and a refusal leaves the field unchanged.
+
+## Usability risks
+
+- **Believing a provisional disease is also being charged** - prevention: the secondary line is labelled informational and the active card has one heading; recovery: the first-match explanation says late blight takes precedence this week.
+- **Mistiming the protectant** - prevention: the window strip shows green, amber, red with days to PHI; recovery: a missed window is reported with a re-apply option inside PHI.
+- **Ignoring the 50% stake** - prevention: the maximum loss appears as a risk in the treatment compare, not a promise; recovery: the harvest attribution shows the settled loss.
+- **Repeating the same mode** - prevention: the resistance meter and mode history; recovery: a resistance-safe mode is flagged.
+
+## Emotional experience and pacing
+
+- **Before:** dread - warm wet weather and a disease that can take half the crop.
+- **During:** urgency - protect the canopy before the window closes.
+- **After:** relief if protected; an honest, heavy outcome if not.
+- **Peak and ending:** the window-met spray is the peak; the harvest attribution is the ending.
+
+## Juice and feedback moments
+
+- **Protectant spray** (level 2): ledger line, journal and a window met or missed badge; reduced motion: instant badge; sound: sprayer, opt-in.
+- **Pressure trend arrow** (level 1): the fast-rising arrow plus a sentence; reduced motion: static text; sound: none.
+- **Active-problem card** (level 1): one clear heading with the informational line below, no extra charge; reduced motion: same; sound: none.
+- **Harvest loss** (level 3): the attribution card counts the bushel loss beside the settled grade; reduced motion: final numbers with a highlight; sound: none.
+
+## Open questions
+
+- Does first-match precedence feel fair when a provisional disease could have been the real cause?
+- Is the 50% maximum loss credible enough to motivate a $42/acre spray?
+- Should the player be able to switch the active problem manually if the model is wrong?
+
 ## Acceptance criteria
 
 - [ ] A student sees one clear active potato problem and is never confused by double-counting.

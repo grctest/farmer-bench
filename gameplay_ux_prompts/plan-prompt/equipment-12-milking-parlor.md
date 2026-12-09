@@ -92,6 +92,41 @@ The lights are on before dawn, the cows file in, and you run the parlor like a q
 - Numbers show litres, %, days and money with clear units; SCC is explained in a tooltip ("lower is better").
 - Session timer is not the only progress cue; each stall has a text status.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows cows produce milk daily, that a sick cow can be treated, and that treated milk must not go in the tank.
+- **Likely misconception:** more milking is always more milk. Three times a day raises output but also mastitis risk and labor time, and the cadence preview must show both sides.
+- **First success:** run the guided session (cows preselected, 2x cadence, one Start) and read the summary that reconciles litres, SCC and tank temperature.
+- **Teaching order:** start a session, read the summary, understand the hold list, choose 2x vs 3x, treat a flagged cow, coordinate the tank.
+- **Safe practice:** the first session is fully guided, and a retried session never milks the same cow twice into the tank.
+
+## Usability risks
+
+- **Milking a cow on withdrawal hold** - prevention: held cows are visibly excluded with a reason and a countdown; recovery: the treat/clear path in the cow drawer.
+- **Starting with a full tank** - prevention: the session is blocked before it starts with "Arrange a pickup or dump milk"; recovery: pickup and dump actions sit in the refusal.
+- **Reading a high SCC cow as a stall** - prevention: the flag is a lane flag, not a stop, with a treat link; recovery: the mastitis inbox card.
+- **Trusting the session litres before they settle** - prevention: the live meter is labeled in-progress and the summary is the authoritative total; recovery: the summary's "what changed" list matches the records log.
+
+## Emotional experience and pacing
+
+- **Before:** calm routine at dawn, with a check of who is due and who is held.
+- **During:** a steady rhythm watching stalls fill, with a small jolt at a mastitis flag.
+- **After:** quiet completion and the satisfaction of a clean summary.
+- **Peak and ending:** the session summary is the peak; the tank gauge and next session are the ending. Remove the rush and the fear of contaminating the tank.
+
+## Juice and feedback moments
+
+- **Session starts** (level 2): stall tiles light up one by one and meters begin; reduced motion: tiles appear filled; sound: pump start, opt-in.
+- **Mastitis flag** (level 1): the cow's tile gets a marker and the inbox card slides in; reduced motion: static marker; sound: none.
+- **Tank gauge fills** (level 2): the gauge rises toward the pickup line; reduced motion: numeric update; sound: none.
+- **Summary posted** (level 2): litres, SCC and held cows count to final values; reduced motion: final values; sound: soft chime, opt-in.
+
+## Open questions
+
+- Is 2x vs 3x a real decision with the current labor and mastitis numbers, or does one dominate?
+- Can a student connect a mastitis flag to the likely cause (stall hygiene, cadence) from the cow drawer?
+- When should the game push a tank pickup - at a fill percentage or when the session queue predicts overflow?
+
 ## Acceptance criteria
 
 - [ ] A student can run a milking session without reading JSON or a tool name.

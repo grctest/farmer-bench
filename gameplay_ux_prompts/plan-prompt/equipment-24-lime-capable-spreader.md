@@ -94,6 +94,41 @@ Your soil is turning sour and the crop is telling you. You read the pH map, orde
 - Units shown (t, ac, h, L, hp, m); pH is explained as a scale with a target band.
 - Tables have headers and readable row heights.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows soil can be acidic or sweet and that crops have a preferred pH.
+- **Likely misconception:** lime fixes a field instantly, or any field benefits. Lime is slow, needs a genuinely acidic field, and stale lime reacts poorly, so the pH gauge must show the target band before tons are spent.
+- **First success:** lime one deficient field with the guided rate and see the pH forecast move and the field record the date.
+- **Teaching order:** the pH gauge and target band, the tons recommendation, the lime kit requirement, lime freshness, then lead time.
+- **Safe practice:** a rejected job does not double-apply or double-charge, and warnings for stale lime or a sufficient field appear before confirm.
+
+## Usability risks
+
+- **Spreading on a field already in the target band** - prevention: "This field is already in the target band - spreading now is unlikely to pay"; recovery: the planner suggests a different field.
+- **Missing the lime kit** - prevention: the job is refused with the explanation and a one-click "Add lime kit"; recovery: the kit action is inside the refusal.
+- **Using stale lime** - prevention: "This lime is old - expected pH change is reduced" with a buy-fresh shortcut; recovery: the inventory panel shows the freshness date.
+- **Ordering too late** - prevention: the 7-day lead is on the shop and holdings; recovery: the contractor alternative if one exists.
+
+## Emotional experience and pacing
+
+- **Before:** diagnosis - the crop is telling you the soil is sour.
+- **During:** measured, intentional spreading.
+- **After:** patient hope - the pH response comes next season.
+- **Peak and ending:** the pH delta preview settling is the peak; the next-season response card is the ending. Remove the waste of liming a sweet field.
+
+## Juice and feedback moments
+
+- **Lime applies** (level 2): the tons counter falls and the pH marker nudges toward the band; reduced motion: final marker; sound: spreader fan, opt-in.
+- **pH gauge verdict** (level 1): the field marker and verdict text update; reduced motion: same; sound: none.
+- **Kit required card** (level 1): the one-click kit action is highlighted; reduced motion: same; sound: none.
+- **Stale lime warning** (level 1): the freshness chip turns amber; reduced motion: same; sound: none.
+
+## Open questions
+
+- How quickly does pH respond, and will a student see the benefit in the same playthrough?
+- Is the lime kit requirement memorable, or does it feel like arbitrary friction?
+- Should the spreader be used for other products as well, and does that confuse lime?
+
 ## Acceptance criteria
 
 - [ ] A student can lime a deficient field without reading JSON or a tool name.

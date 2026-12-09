@@ -89,6 +89,39 @@ The student feels like a livestock marketer standing in the barn office: a buyer
 - The bid table is keyboard navigable with row actions reachable by Enter.
 - Reduced motion disables ticker scrolling; the ticker becomes a static list.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns livestock and can read an animal card with weight and days on feed.
+- **Likely misconception:** the headline bid is what the check pays. The buyer comparison must show net after hauling, fees and shrink, and the advice must be labelled a recommendation.
+- **First success:** anchor a bid to a lot, see the net after deductions, and sell one animal group at target weight with a ticket.
+- **Teaching order:** read a bid, anchor it to a lot, compare two buyers on net, sell, then use weight advice and set an alert.
+- **Safe practice:** bids and advice are read-only until the sale, and the sell dialog previews every deduction before confirmation.
+
+## Usability risks
+
+- **Selling on a stale bid** - prevention: each bid shows its age and a stale bid cannot settle; recovery: refresh the bid or pick another buyer.
+- **Comparing headline prices across units** - prevention: every bid shows species, unit and weight basis, and the comparison normalizes them; recovery: the lot quote card repeats the exact unit.
+- **Mixing two lots in one sale** - prevention: the sell dialog locks to one lot and refuses a mixed weight class; recovery: grouping offers to split the animals into lots.
+
+## Emotional experience and pacing
+
+- **Before:** a barn-office feeling - the phone is ringing and the animals are still gaining.
+- **During:** concentration while comparing net, not headline, numbers.
+- **After:** confidence in the ticket, with no second-guessing when the advice was ignored.
+- **Peak and ending:** the settlement ticket with every line is the peak; the herd card updating head count and average weight is the ending.
+
+## Juice and feedback moments
+
+- **Bid ticker line** (level 1): the new bid enters with buyer, unit and time; reduced motion: static list; sound: none.
+- **Weight band marker** (level 1): the herd marker moves into target with the class named; reduced motion: number updates; sound: none.
+- **Sale settled** (level 2): the ticket lines reveal and the herd count drops; reduced motion: final ticket; sound: one auction gavel, opt-in.
+
+## Open questions
+
+- Is advice more useful as a one-line reason or as a full explainer with thresholds?
+- Do students understand shrink before their first livestock sale, or is it a first-ticket lesson?
+- Should a stale bid be hidden entirely or shown greyed to teach market timing?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

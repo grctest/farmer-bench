@@ -86,6 +86,40 @@ Under the snow and in the stubble, the voles are busy all year, and you only see
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows root crops and stored feed can be damaged, and that a storage edge can have its own pest pressure.
+- **Likely misconception:** voles are a summer field problem. The band runs all year with an early peak, and damage can hit stored roots as well as the field.
+- **First success:** scout the margins and the storage edge, read the pressure, and install one control that lowers the damage estimate before winter.
+- **Teaching order:** the year-round wheel, the habitat note, scouting field and storage, the threshold, then winter control.
+- **Safe practice:** the first voles appear around the first root harvest, and scouting both locations is free.
+
+## Usability risks
+
+- **Scouting only the field and missing storage** - prevention: the habitat note says runs cluster near root storage, and the card offers both locations; recovery: the storage detail shows its own damage estimate.
+- **Purchasing below break-even** - prevention: the threshold card and the disabled install state with an override; recovery: remove the control.
+- **Using a stale observation in a year-round season** - prevention: the 30-day chip marks it stale; recovery: `Scout again`.
+- **Hitting the four-control cap** - prevention: the cap count is on the card; recovery: `Remove one`.
+
+## Emotional experience and pacing
+
+- **Before:** low-grade unease in the cold season.
+- **During:** careful inspection of margins and the storage edge.
+- **After:** quiet satisfaction at a clean root cellar.
+- **Peak and ending:** finding the runs before the damage is the peak; the storage check is the ending. Keep it a slow pressure, not a jump scare.
+
+## Juice and feedback moments
+
+- **Control installed** (level 2): the trap line appears at the margin and the pressure number eases; reduced motion: instant chip; sound: none.
+- **Storage damage estimate changes** (level 1): the storage card shows the ¢ and share update; reduced motion: same; sound: none.
+- **Early peak marker** (level 1): the season wheel highlights the peak with a text line; reduced motion: static wheel; sound: none.
+
+## Open questions
+
+- Do students understand that a year-round band still has an early peak worth preparing for?
+- Is storage damage visible enough to make winter control feel urgent?
+- Should the habitat note link to a mowing or margin action?
+
 ## Acceptance criteria
 
 - [ ] A student can scout and act on voles without reading JSON or a tool name.

@@ -83,6 +83,40 @@ Make the big dairy investment: a robot that milks the herd while you sleep. The 
 - Money uses tabular figures and a consistent currency format.
 - Reduced motion disables the robot animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows milking takes labour hours a day and dairy machines need power and service.
+- **Likely misconception:** the robot produces milk. It only marks the herd milked for the day; the milk still comes from the milking path, so the payback panel must list what it does and does not do.
+- **First success:** bind `set_milking`, see "Milked today by robot" on the herd chip and find the milk check unchanged in quality.
+- **Teaching order:** the labour math (4 h saved, 1.5 h kept), rule binding, the night stamp, power and service, then manual fallback.
+- **Safe practice:** the milker appears only after the player has milked manually for a few days, so the fallback is already familiar.
+
+## Usability risks
+
+- **Expecting the robot to mint milk** - prevention: the honesty line states the milk comes from the milking path; recovery: the nightly log and milk check are shown together.
+- **Being stranded by an unbound rule or outage** - prevention: the herd chip reads "Not milked - action needed" and the error names the fix; recovery: "Milk manually" always works.
+- **Skipping service on an 18,000,000¢ asset** - prevention: the 10% marker with a service alert; recovery: one-click 900,000¢ service.
+- **Trusting the payback estimate as certain** - prevention: the payback is labelled an estimate tied to current labour cost; recovery: the investment panel shows the assumptions.
+
+## Emotional experience and pacing
+
+- **Before:** awe at the price tag and hope for a calmer morning.
+- **During:** reassurance each night the log stamps a milking, tension when power fails.
+- **After:** quiet pride in a big investment that holds - or a lesson about upkeep.
+- **Peak and ending:** the first robot-milked morning is the peak; the quarterly payback review is the ending. Remove smugness - the robot must complement, never replace, the dairy path.
+
+## Juice and feedback moments
+
+- **Robot milking stamp** (level 2): the herd chip flips to "Milked today by robot" and the log line posts; reduced motion: instant chip; sound: none.
+- **Purchase** (level 1): the capital line posts to the ledger with a payback meter; reduced motion: static meter; sound: none.
+- **Power failure** (level 1): the card shows "did not run: no power" with the manual button; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is an 18,000,000¢ purchase meaningful in a short run, or does it only make sense in a long-save mode?
+- Do students understand "marks the milking day" before or only after the first milk check?
+- Should the robot ever be allowed to fail silently once, as a lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind and service the milker without reading JSON or a tool name.

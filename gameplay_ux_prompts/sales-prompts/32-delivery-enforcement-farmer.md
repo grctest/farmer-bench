@@ -80,6 +80,41 @@ Never be surprised by the fine print again: when a market run requires delivery,
 - The compare panel is readable as a list as well as columns.
 - Reduced motion disables the truck path animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has sold once and knows a sale can post cash immediately.
+- **Likely misconception:** every sale pays at the offer. Some runs require delivery: book, haul, settle, and cash posts only at the ticket.
+- **First success:** read the policy chip, complete a delivery-required sale through the three-row checklist, and collect cash at the ticket.
+- **Teaching order:** policy chip, instant versus delivery compare, the checklist, rejection copy and the "Book now" fix.
+- **Safe practice:** the first sale is instant; the first delivery-required buyer arrives with a guided checklist.
+
+## Usability risks
+
+- **Expecting cash at the offer on a delivery run** - prevention: "This buyer requires delivery - nothing is paid at the offer" in the dialog; recovery: the rejection names "Book a haul first" with a button.
+- **Booking but not hauling** - prevention: the checklist shows Hauled as not done with its enabling action; recovery: "Haul now" from the checklist row.
+- **Assuming an instant sale was a bug because no truck moved** - prevention: the receipt says "Instant settlement - no delivery was required"; recovery: the compare panel shows both paths side by side.
+- **Missing an expired window** - prevention: the window date on the booking row; recovery: "Rebook" with the standing consequence stated.
+
+## Emotional experience and pacing
+
+- **Before:** mild uncertainty about fine print.
+- **During:** a clear three-step rhythm with visible progress.
+- **After:** trust - the policy was stated and honored.
+- **Peak and ending:** the final Settle row ticking is the peak; the receipt showing the path taken is the ending. Remove surprise: the policy is never discovered after the fact.
+
+## Juice and feedback moments
+
+- **Policy chip** (level 1): the lock-truck chip toggles with its tooltip; reduced motion: same; sound: none.
+- **Checklist row ticks** (level 2): Booked, then Hauled, then Settled each enable and tick; reduced motion: instant ticks; sound: a soft check, opt-in.
+- **Receipt path line** (level 1): the receipt lists "Delivered: booking #12, ticket #34"; reduced motion: same; sound: none.
+- **Rejection** (level 1): the error card appears with the enabling button, not a bare toast; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand the difference between instant and delivered prices without a worked comparison?
+- Should the first delivery-required buyer be optional or mandatory in the tutorial?
+- Is the three-row checklist enough, or does the haul step need its own screen?
+
 ## Acceptance criteria
 
 - [ ] The delivery policy is visible before the player starts a sale.

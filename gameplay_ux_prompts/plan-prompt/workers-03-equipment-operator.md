@@ -90,6 +90,40 @@ Your machines are only as good as the person in the seat. You want to hire opera
 - Reduced motion: meters update instantly.
 - Tooltips explain "specialty", "WPS", "CDL", "cold start" and "overtime band".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows machines need a driver and that some work needs a licence.
+- **Likely misconception:** any worker can run any machine. Spray needs both certificates, hauling needs a CDL or exemption miles, specialty machines need the specialty, and an exhausted operator is stopped at fatigue 90.
+- **First success:** hire an operator, set a shift, and assign a tractor task with every checklist row green.
+- **Teaching order:** hiring and the wage band, the checklist, certification, fatigue and overtime, then specialty machines.
+- **Safe practice:** the first tractor task needs no certificate, so the checklist teaches its rows before spray or hauling.
+
+## Usability risks
+
+- **Assigning spray with one certificate** - prevention: the checklist row states both certificates are needed with a fix button; recovery: `Send to certification`.
+- **Ignoring overtime** - prevention: the preview shows overtime hours at 1.5x before confirm; recovery: `Split the shift` or accept it knowingly.
+- **Running a machine uncalibrated** - prevention: the calibration row blocks and offers `Schedule calibration`; recovery: book it and the row clears.
+- **Entering a wage outside the band** - prevention: the hire form shows the allowed range inline; recovery: the value is kept with the error and a suggested valid wage.
+
+## Emotional experience and pacing
+
+- **Before:** the pleasure of building a crew.
+- **During:** the discipline of the checklist and the shift.
+- **After:** pride in a fully certified spray pass; a clear lesson from an exhausted operator.
+- **Peak and ending:** the first fully green checklist is the peak; the payroll row is the ending. Remove the feeling that certification is paperwork.
+
+## Juice and feedback moments
+
+- **Checklist turns green** (level 1): rows tick one by one with their reason text; reduced motion: all at once; sound: none.
+- **Certification earned** (level 2): the badge appears on the operator card; reduced motion: instant badge; sound: none.
+- **Exhaustion reached** (level 1): the fatigue meter hits the 90 line and the assign button disables with a rest option; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the difference between the two spray certificates clear, or do students treat them as one badge?
+- Should the overtime rate be shown as money or as a band on the fatigue card?
+- How much specialty depth is needed before a student feels the operator's role is distinct?
+
 ## Acceptance criteria
 
 - [ ] A student can hire an operator and assign a tractor task without reading JSON or a tool name.

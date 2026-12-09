@@ -80,6 +80,41 @@
 - Colour distinguishes owners but each segment is also labelled.
 - Reduced motion removes bar transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has booked something - a contractor week or an elevator slot - and knows capacity is finite.
+- **Likely misconception:** "Hansen is the game cheating me" or "Hansen's NAV is my ranking." The panel states that neighbours are seeded actors who never see the player's farm, and the relative NAV strip carries an unofficial caption.
+- **First success:** open the capacity view for a contested week, see Hansen's share in the stacked bar, and find an alternative week with room.
+- **Teaching order:** who the neighbours are, what they take (capacity), how to read attribution, then how to plan around peak weeks.
+- **Safe practice:** the capacity detail is read-only, so a student can explore booked shares and alternatives before committing a booking.
+
+## Usability risks
+
+- **Mixing relative NAV with the official score** - prevention: the strip is labelled "Unofficial neighbour view" and never appears on the result card; recovery: the leaderboard and the strip live on separate screens with no shared rank number.
+- **Booking on stale availability** - prevention: the booking dialog shows who holds capacity and remaining units; recovery: a capacity-changed warning asks the player to refresh before confirming.
+- **Reading a band as exact numbers** - prevention: the band is a labelled range ("mid-size") with a tooltip; recovery: the explanation popover says the published band is not private state.
+- **Assuming an empty neighbours panel means a bug** - prevention: the empty state reads "No neighbours in this run"; recovery: it links to the shared market view.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about who else farms nearby.
+- **During:** mild competitive tension when a week is tight, resolved by finding an alternative.
+- **After:** competence - "I read the neighbourhood and booked smarter."
+- **Peak and ending:** the moment the capacity bar explains a refusal is the peak; the confirmed booking at a chosen alternative week is the ending. Remove any feeling that the NPC is unbeatable or that the NAV strip is a scoreboard.
+
+## Juice and feedback moments
+
+- **Capacity bar segments** (level 1): each owner segment is labelled, and focusing one shows owner, units and share; reduced motion: no bar transition, same labels; sound: none.
+- **Tight-week tip** (level 1): the Guided Farm tip names Hansen and the week; reduced motion: same; sound: none.
+- **Booking confirmed** (level 2): the player's share appears in the calendar with a brief highlight; reduced motion: static marker; sound: stamp click, opt-in.
+- **Refusal with alternatives** (level 1): the refusal panel lists the next weeks with capacity; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand "seeded actor" from the popover text, or does it need an example?
+- Is relative NAV motivating or confusing at first sight, and should it be hidden until the first sale?
+- How early should peak-week contention appear so it teaches planning rather than frustration?
+
 ## Acceptance criteria
 
 - [ ] A student can see who the neighbours are and what they compete for.

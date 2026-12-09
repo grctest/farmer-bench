@@ -92,6 +92,39 @@ The biggest spread on the market is in front of you: 240 acres of B+ ground at $
 - Reduced motion stops the auction ticker animation.
 - Focus returns to the listing card after any dialog closes.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen a lease and a smaller purchase and knows NAV exists.
+- **Likely misconception:** the price is the cost. The deal sheet must lead with closing costs, down payment, monthly payment and cash left, not only $7,900/ac.
+- **First success:** run the deal preview at a down payment the player can afford and see cash after, monthly payment and NAV after together.
+- **Teaching order:** run the deal, compare rent vs own, get a lender limit, set a max bid, bid, close, review at year end.
+- **Safe practice:** the deal sheet and rent-vs-own table are free to explore, and `Walk away` is as prominent as `Bid`.
+
+## Usability risks
+
+- **Bidding past a survivable maximum** - prevention: a max bid is set once and the auction warns when a bid exceeds it; recovery: the rival feed and "You'd win at $X" let the player stop or lower.
+- **Buying with no cash cushion** - prevention: the confirmation warns when the purchase leaves less than one phase of payroll; recovery: the deal sheet slider can lower the down payment or the player can pass.
+- **Believing the rent-vs-own table** - prevention: its verdict is written from the player's own numbers and the assumptions are labelled; recovery: changing the term updates the table before closing.
+
+## Emotional experience and pacing
+
+- **Before:** ambition and fear in equal measure - the biggest purchase in the game.
+- **During:** negotiation, mortgage limits and rival bids - a real contest.
+- **After:** either ownership with a first payment date, or the disciplined pride of walking away.
+- **Peak and ending:** the closing confirmation with the all-in cash figure is the peak; the year-end equity and NAV card is the ending.
+
+## Juice and feedback moments
+
+- **Bid entered** (level 1): the auction sheet updates the maximum and the win price; reduced motion: same; sound: none.
+- **Closing completes** (level 3): the ownership badge appears and cash, mortgage and NAV post once; reduced motion: instant values; sound: none.
+- **Rival bid arrives** (level 1): the polite feed announces it without stealing focus; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is $1,896,000 motivating or discouraging as a first sight of the listing?
+- Should the max-bid tool auto-bid, or only warn?
+- Which rent-vs-own assumptions deserve to be player-editable?
+
 ## Acceptance criteria
 
 - [ ] A student can compare, finance and buy Dad's place without reading JSON or a tool name.

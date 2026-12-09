@@ -85,6 +85,39 @@ You run a farm the inspector is happy to visit. You keep your filings straight, 
 - Reduced motion disables the progress-ring animation.
 - Long regulator text is summarized first, with the full text expandable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the farm has obligations beyond production - filings and inspections - and that prices can depend on standing.
+- **Likely misconception:** compliance is a fine you pay after the fact. The calendar must show deadlines before they pass, and the standing panel must show the rider premium moving with standing.
+- **First success:** file one report on time, watch the calendar clear and the standing delta post, then open the inspection checklist and see readiness.
+- **Teaching order:** standing and the trusted threshold, filing on time, preparing for inspection, responding to a violation, then the pollution rider.
+- **Safe practice:** the inspection checklist and violation card are readable before any penalty, and preparing shows gaps without charging.
+
+## Usability risks
+
+- **Missing a deadline in a busy season** - prevention: the Deadline tab carries filings and inspections with countdowns; recovery: File now accepts a late filing and shows the penalty that was posted.
+- **Not connecting standing to money** - prevention: the standing panel shows the price and rider effect beside the band; recovery: the history lists what a recovery would restore.
+- **Responding to a violation without the facts** - prevention: the violation card names cause, severity, fine and fix before the response; recovery: Dispute keeps the item open and never double-counts it.
+
+## Emotional experience and pacing
+
+- **Before:** a little anxiety - inspections are stressful.
+- **During:** order and control, helped by a clear checklist.
+- **After:** relief and trust when standing holds; resolve when a violation is fixed.
+- **Peak and ending:** the inspection readiness score going green is the peak; the rider premium dropping after recovery is the ending. Remove fear-mongering - no siren red, no vague "compliance failed" toast.
+
+## Juice and feedback moments
+
+- **Filing accepted** (level 2): the calendar row clears with a check and the standing delta ticks; reduced motion: instant row update; sound: none.
+- **Violation posted** (level 1): the card stays pinned with severity word, fine and fix; reduced motion: same; sound: one low chime, opt-in.
+- **Inspection readiness** (level 1): the checklist percentage updates as items are checked; reduced motion: text only; sound: none.
+
+## Open questions
+
+- Does a standing-driven rider premium change behaviour, or do players only feel it at renewal?
+- Are students ready to read a violation severity scale, or does it need a worked example first?
+- Should inspections be scheduled by the player or arrive as surprise events?
+
 ## Acceptance criteria
 
 - [ ] A student can see standing, file a report and understand the cost without reading JSON.

@@ -87,6 +87,41 @@ You run the big liquid store - the lagoon that takes the whole herd's flow and h
 - Units are kg, tonnes and gallons-equivalent on hover.
 - Reduced motion stops the liquid animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has run a manure pit or read the haul tutorial, and understands a storage fills from the herd every day.
+- **Likely misconception:** a big lagoon is a big safety margin. The card states once that a lagoon overflow is the largest manure fine in the game, beside the level gauge.
+- **First success:** read the spill forecast, pump one field, and watch the level and the field nutrient card move together.
+- **Teaching order:** the level gauge and forecast, pumping and spreading, the construction-review threshold, then the MMP.
+- **Safe practice:** every refusal leaves the lagoon unchanged and names the next valid action.
+
+## Usability risks
+
+- **Waiting for the gauge to look full instead of reading the forecast** - prevention: the seven-day strip says "at this inflow you spill in 9 days" with the pump action beside it; recovery: the spill report explains what happened.
+- **Missing the construction-review threshold** - prevention: the notice card appears at 1,000 animal units with a deadline and a "Prepare report" action; recovery: filing late shows the specific rejection.
+- **Spreading into the winter ban or a setback** - prevention: gates are listed in the dialog and disable confirm; recovery: "Store until spring" or another field.
+- **Treating the forecast as exact** - prevention: the strip is labelled a projection; recovery: the level gauge is the settled number.
+
+## Emotional experience and pacing
+
+- **Before:** confidence from the lagoon's size, tinged with the knowledge it can spill.
+- **During:** steady management - watch, pump, spread, keep the file tidy.
+- **After:** security when the level is low and the compliance card is calm; honesty when a spill costs real money.
+- **Peak and ending:** stopping a forecast spill with one pump is the peak; filing the annual report is the ending.
+
+## Juice and feedback moments
+
+- **Pump confirm** (level 2): the level gauge falls and the field nutrient card rises in the same beat; reduced motion: both numbers update together; sound: pump motor, opt-in.
+- **Spill forecast turns red** (level 1): the strip changes to a warning sentence with the pump button, never a flashing alarm; reduced motion: same; sound: none.
+- **Construction-review notice** (level 1): the card slides into the inbox with the deadline and the filing action; reduced motion: static card; sound: none.
+- **Spill** (level 2): the gauge settles at the spill line and the fine posts; reduced motion: static fine line; sound: none.
+
+## Open questions
+
+- At what level should the pump suggestion first appear, and does an early suggestion train the player to ignore it?
+- Is the construction-review threshold understood without an animal-unit primer on the card?
+- Does the lagoon's size make a student complacent in the tutorial, and should the tutorial start with a near-spill?
+
 ## Acceptance criteria
 
 - [ ] A student can register a lagoon, pump, spread and file without reading JSON or a tool name.

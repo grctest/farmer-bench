@@ -91,6 +91,41 @@ You just finished a big field job and you're pretty sure it's good - but "pretty
 - Reduced motion removes clipboard-check animations; the result text remains.
 - The eight check kinds are described in plain language, not by internal name only.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has completed a field operation and can read a work-order card.
+- **Likely misconception:** "verified means the work was good." Verification can find an issue with rework hours; only a clean record earns the $50 credit.
+- **First success:** run one check, fix one issue, then re-verify and earn the clean-audit credit.
+- **Teaching order:** what each of the eight check kinds looks at, the gate chips, running a check, then rework and re-verify.
+- **Safe practice:** the checklist shows gates before running, so a student can see that a wet field or damp bin will fail before spending effort.
+
+## Usability risks
+
+- **Running a check on a field that will fail the gate** - prevention: gate chips show condition, skill and moisture against their minimums; recovery: "Field condition is 38 (minimum 50). Wait for it to dry or choose another field."
+- **Expecting an issue to clear on its own** - prevention: the rework tracker keeps the issue open with hours remaining; recovery: it closes only when a later record for the same work shows rework complete.
+- **Claiming ecosystem credits without evidence** - prevention: the panel lists required operations-log evidence and greys the claim until attached; recovery: "Attach the operations log for this work first."
+- **Stacking credits by repeating checks** - prevention: a repeat check says "already verified for today; no additional credit"; recovery: no second credit posts.
+
+## Emotional experience and pacing
+
+- **Before:** pride with a hint of doubt after finishing a big job.
+- **During:** methodical inspection - the clipboard walk where one missed row matters.
+- **After:** earned satisfaction when the $50 posts; responsibility when an issue appears with a rework plan.
+- **Peak and ending:** the PASS or ISSUE FOUND verdict is the peak; the posted clean-audit credit is the ending. Remove the feeling that verification is a rubber stamp.
+
+## Juice and feedback moments
+
+- **Check result** (level 2): the verdict stamp lands as PASS or ISSUE FOUND with the per-check table; reduced motion: final stamp; sound: clipboard tap, opt-in.
+- **Issue found** (level 2): the affected area highlights on the field or bin view with rework hours; reduced motion: static highlight; sound: none.
+- **Rework complete** (level 2): the issue row clears after a clean re-check; reduced motion: instant clear; sound: none.
+- **Clean-audit credit** (level 3): the greyed "$50" fills and posts with a ledger line; reduced motion: final value; sound: cash register, opt-in.
+
+## Open questions
+
+- Are eight check kinds too many before the first success, and should the first session offer only two?
+- Do students understand the difference between condition, skill and moisture gates?
+- Should ecosystem-credit evidence be attachable from the operations log in one click?
+
 ## Acceptance criteria
 
 - [ ] A student can verify a finished job and understand each of the eight check kinds.

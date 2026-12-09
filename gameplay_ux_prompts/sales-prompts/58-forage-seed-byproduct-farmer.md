@@ -85,6 +85,41 @@ Run the hay-and-seed side of the farm: cut, bale and store forage, pay for a qua
 - The price chart has a text summary and a data-table alternative.
 - Reduced motion disables the settlement-ticket animation; dialog copy stays at an 8th-grade reading level with jargon explained in tooltips.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows hay is cut and baled from a field and that a market quote is per ton.
+- **Likely misconception:** seed can be sold like a crop. Seed is an input bought from the shop, so every seed lot must carry "Input only" and any sale attempt must explain and offer "Plant seed".
+- **First success:** bale the first hay, pay for an RFV test and watch the buyer quote rise from the base to the tested price.
+- **Teaching order:** bale, test, sell, then read the byproduct buyer rows and the storage-decay warning.
+- **Safe practice:** the tutorial objectives walk "Bale your first hay" -> "Test a lot" -> "Sell your first hay load" with no storage loss in the first weeks.
+
+## Usability risks
+
+- **Selling untested hay without realizing it** - prevention: the "untested" badge sits on the lot and the base quote is labeled; recovery: the test preview shows the band and price effect before the fee is paid.
+- **Looking for a seed buyer** - prevention: seed rows are styled as inputs, never as sale lots; recovery: "Seed is an input. There is no buyer for it - plant it instead" with a "Plant seed" button.
+- **Holding hay until it loses quality** - prevention: the Forage card shows days held and a decay warning at 40 days; recovery: the warning links to the sale dialog with the current quote.
+- **Trusting a byproduct row with no buyer** - prevention: each row badges "Buyer available" or "No buyer today"; recovery: "Check other buyers" or hold with a storage warning.
+
+## Emotional experience and pacing
+
+- **Before:** routine curiosity as the hay comes in.
+- **During:** focused decision-making - bale, test, sell or store - with the quote moving as quality is revealed.
+- **After:** vindication when a tested lot earns more; mild regret when storage decay eats the price.
+- **Peak and ending:** the RFV score appearing with its band and higher quote is the peak; the settlement ticket and the emptied lot are the ending. Remove confusion about what is sellable.
+
+## Juice and feedback moments
+
+- **RFV test result** (level 3): the score counts up and the band label ("Prime") stamps beside the new quote; reduced motion: final score and band; sound: lab stamp, opt-in.
+- **Quote refresh** (level 1): the per-ton number ticks from base to tested on the buyer dialog; reduced motion: final number; sound: none.
+- **Settlement ticket** (level 2): tons and net count out as the lot debits; reduced motion: final net; sound: none.
+- **Storage decay warning** (level 1): the days-held chip turns amber with "losing quality"; reduced motion: static warning; sound: none.
+
+## Open questions
+
+- Is RFV the right quality language for students, or does a plain "Prime/Good/Fair" band suffice?
+- How quickly should storage decay bite, so the lesson lands without feeling punitive?
+- Do byproduct buyers rotate often enough to be worth checking daily?
+
 ## Acceptance criteria
 
 - [ ] A student can bale, test and sell hay without reading JSON or a tool name.

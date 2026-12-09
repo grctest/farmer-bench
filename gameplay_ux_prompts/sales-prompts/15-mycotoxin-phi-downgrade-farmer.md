@@ -91,6 +91,39 @@ The student feels the weight of a compliance decision: the sprayer was out last 
 - Rejection letters are readable prose with headings and a next-action list.
 - Reduced motion disables the meter pulse.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has sprayed a field and knows a product has a label.
+- **Likely misconception:** the PHI is a suggestion, or wet grain is fine if it is cool. The PHI clock must be on the harvest dialog, and the wet-bin card must show mold risk with a time component.
+- **First success:** see the PHI countdown, harvest after it clears, then run a residue test and read a pass with the limit shown.
+- **Teaching order:** PHI in the spray lesson, harvest timing, wet-holding risk, the traceability checklist, then the test and the rejection or appeal path.
+- **Safe practice:** the compliance panel is read-only, and delaying harvest and aerating are reversible choices with a risk note.
+
+## Usability risks
+
+- **Harvesting inside the PHI window** - prevention: the harvest dialog states the remaining interval and the consequence; recovery: Wait keeps the field standing with the risk note.
+- **Selling without traceability complete** - prevention: the checklist names each missing document and where to file it; recovery: the buyer gate lists what is missing before the sale.
+- **Treating a failed test as the end** - prevention: the rejection letter lists retest, clean, appeal, alternate buyer and insurance; recovery: each route starts from the letter.
+
+## Emotional experience and pacing
+
+- **Before:** caution - the sprayer was out last week.
+- **During:** responsibility, with the clock and the checklist doing the worrying.
+- **After:** either a clean pass or a fair path back from a failure.
+- **Peak and ending:** the residue test result is the peak; the buyer's response on the settlement is the ending. Remove shame - a failure is attributed to a cause, not to the player.
+
+## Juice and feedback moments
+
+- **PHI countdown** (level 1): the chip counts days and shows a date; reduced motion: text only; sound: none.
+- **Mold-risk meter** (level 1): the word, number and meter move as days held rise; reduced motion: text and number; sound: none.
+- **Residue test result** (level 3): pass or fail lands with the measured value and the limit; reduced motion: final result; sound: none - a failure should never sound celebratory.
+
+## Open questions
+
+- Do students plan spraying around harvest, or is the PHI only noticed at the combine?
+- Is a wet-bin risk card enough to prompt aeration, or does it need a cost comparison?
+- Should an appeal ever succeed? A deterministic outcome may teach more than a random one.
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

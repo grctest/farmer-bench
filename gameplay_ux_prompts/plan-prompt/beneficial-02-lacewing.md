@@ -84,6 +84,39 @@
 - The countdown is expressed as a date and as days remaining, not only an animated ring.
 - Reduced motion disables the badge pulse and any pressure-bar tween.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can scout a field and read a pest list with severity.
+- **Likely misconception:** one beneficial per pest. Lacewing covers soybean aphid and corn rootworm in one 35-day release, so the coverage matrix must show two checks when both are present.
+- **First success:** scout a field with both pests, release lacewing once and see both target chips on the active card.
+- **Teaching order:** scouting both pests, the coverage matrix, the 2,200¢ per-acre total, then the 35-day window and cap.
+- **Safe practice:** the two-target framing appears only after the player has seen both pests, keeping the first release simple.
+
+## Usability risks
+
+- **Releasing on a field where the targets are stale** - prevention: lacewing is disabled with "scouting is stale" and a "Scout again" button; recovery: a fresh scouting report re-enables it.
+- **Missing the cap or a duplicate** - prevention: the cap meter and existing releases show before confirm; recovery: the error lists the releases and the nearest expiry with no charge.
+- **Assuming both targets are always covered** - prevention: the dialog notes coverage applies to targets the field still has; recovery: the active card shows both chips and the suppression band.
+
+## Emotional experience and pacing
+
+- **Before:** the puzzle of two problems in one field.
+- **During:** the satisfaction of one choice covering both.
+- **After:** patience - 35 days is long enough to doubt, so reminders matter.
+- **Peak and ending:** the first scouting after release, with both pressures down, is the peak; the expiry decision (re-release or rotate) is the ending.
+
+## Juice and feedback moments
+
+- **Coverage matrix reveal** (level 1): two check marks appear on the lacewing row; reduced motion: instant checks; sound: none.
+- **Release confirm** (level 2): the active card slides in with a 35-day countdown; reduced motion: instant card; sound: none.
+- **Post-release scouting** (level 2): both pest bars update beside the release that was active; reduced motion: instant bars; sound: none.
+
+## Open questions
+
+- Does the two-target message land better as a matrix or as a sentence?
+- Do students scout again before expiry, or forget the release entirely?
+- Is a 0.3 provisional efficacy discouraging enough that students never choose lacewing?
+
 ## Acceptance criteria
 
 - [ ] A student can identify which two pests lacewing covers and whether both are present in their field.

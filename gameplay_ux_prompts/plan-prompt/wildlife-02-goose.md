@@ -86,6 +86,40 @@ Spring brings the flocks, and they land on your young crop like a feathered hail
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel and instant updates.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can scout and read a pressure band, and knows a flock is seasonal.
+- **Likely misconception:** geese are a fall problem. The flock window hits seedling fields in spring, and a deterrent bought after the flock has moved on is wasted.
+- **First success:** read the season wheel, scout near the pond, and install one deterrent above break-even before the flock peaks.
+- **Teaching order:** the season wheel and flock badge, scouting, the threshold card, control duration and habituation, then the damage cap.
+- **Safe practice:** the first geese appear on one seedling field with a small flock, and the guided scouting shows the count before any spend.
+
+## Usability risks
+
+- **Buying a deterrent out of season** - prevention: the season summary and the `flock` badge state whether geese are active; recovery: the control list shows the remaining days so a useless purchase is visible.
+- **Using a stale count** - prevention: the 30-day expiry disables install; recovery: `Scout again`.
+- **Hitting the four-control cap** - prevention: the cap is shown before the install button; recovery: `Remove one`.
+- **Trusting the wheel alone when the peak disagrees with the window** - prevention: the season summary sentence explains the mismatch; recovery: both markers stay on the wheel.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation as the flock season opens.
+- **During:** urgency while the flock is on the seedling field.
+- **After:** relief when the field comes back after they move on.
+- **Peak and ending:** the flock badge appearing is the peak; the post-season damage review is the ending. Remove panic from the short window.
+
+## Juice and feedback moments
+
+- **Flock badge appears** (level 2): the goose chip gains the flock marker and the season band lights; reduced motion: static badge; sound: distant honks, opt-in.
+- **Deterrent installed** (level 2): the control appears beside the field and the pressure needle settles; reduced motion: instant chip; sound: none.
+- **Damage estimate updates** (level 1): the damage card number changes with a plain share of crop value; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the spring window short enough to feel urgent and long enough to act in?
+- Does the mismatch between peak and active window confuse students, or does the summary sentence resolve it?
+- Do noisy deterrents deserve a distinct sound identity, or is that noise for a farming game?
+
 ## Acceptance criteria
 
 - [ ] A student can scout and decide on a control without reading JSON or a tool name.

@@ -91,6 +91,40 @@ Your flower field is not one field - it is a patchwork of zones that bloom at di
 - Reduced motion stops the bloom pulse.
 - Bunch and stem counts use tabular figures.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field card (zone, acres, stage) and knows flowers are cut repeatedly and sold in bunches and stems, not bushels.
+- **Likely misconception:** one field means one cut. The cut board shows four numbered pips per zone so a student sees each zone is cut up to four times.
+- **First success:** plant two zones, cut the first zone at bloom, and watch lot FLW-Z1-C1 appear in the lot list with its grade badge.
+- **Teaching order:** zones, bloom and the weather gate, cutting, grading and lot minting, parity, the cooler, then selling by grade.
+- **Safe practice:** a starter flower field keeps the first cut low-stakes, and a refused cut leaves the zone and the lot list unchanged.
+
+## Usability risks
+
+- **Cutting a zone that is not at bloom** - prevention: the cut action is disabled with "GDD 640 of 900" beside it; recovery: the row offers "View growth" and nothing changes.
+- **Reading one zone's grade as the field's grade** - prevention: every lot card names its zone and cut; recovery: the heterogeneity strip shows each zone's last grade side by side.
+- **Forgetting the parity rule** - prevention: the parity banner names the lagging zone; recovery: "Record a skip" asks for a reason and unblocks the later cuts.
+- **Trusting a lot value before grading** - prevention: the cut result is labelled "estimate" until grading mints the lot; recovery: the lot list shows the settled grade and value.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about which zones are ready, with a little worry about frost or rain.
+- **During:** a steady garden rhythm - walk the rows, cut one zone, tie and tag the bunch.
+- **After:** pride in a lot list where every bunch traces to a zone and cut; a lagging zone is a task, not a failure.
+- **Peak and ending:** the first grade-a lot is the peak; the season summary with next year's rotation note is the ending.
+
+## Juice and feedback moments
+
+- **Cut confirm** (level 2): the stem count ticks up and the zone pip advances from 1 to 2; reduced motion: the pip updates with a static result line; sound: shears snip, opt-in.
+- **Lot mint** (level 2): the lot card slides into the list with its grade badge and ID; reduced motion: instant insert with a highlight; sound: none.
+- **Parity pause** (level 1): the banner names the lagging zone in plain words, not an alarm; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students read a cut counter faster as pips or as "cut 2 of 4" text?
+- Which comes first in a student's plan - the cooler or the sale - and should the cooler card be shown earlier?
+- Is a free-text skip reason worth it, or is a short preset list enough?
+
 ## Acceptance criteria
 
 - [ ] A student can plant, cut, grade and sell flower zones without reading JSON or a tool name.

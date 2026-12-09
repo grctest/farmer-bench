@@ -89,6 +89,39 @@ The student feels like a trader who can read the shape of the market across time
 - Keyboard: table row → detail → order → confirm.
 - Reduced motion disables chart morphing.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has opened a futures position and understands an expiry month.
+- **Likely misconception:** the deferred contract is just the near price later. The curve board must show each expiry's own price and label contango or backwardation in words.
+- **First success:** read two expiries side by side, run the carry calculator, and roll a tiny position with both legs on the receipt.
+- **Teaching order:** read the curve, compare expiries, choose an expiry, roll before expiry, then read convergence.
+- **Safe practice:** the compare and carry tools are read-only, and the roll previews both legs and the net before commitment.
+
+## Usability risks
+
+- **Trading the wrong expiry** - prevention: the expiry is in the title, the summary, the preview and the confirmation; recovery: the receipt names both contracts.
+- **Reading a term structure that does not exist** - prevention: if all expiries quote at spot, the board says so; recovery: no chart is drawn, only the spot state with an explainer.
+- **Rolling too late** - prevention: expiry warnings at 30, 14 and 7 days; recovery: the roll dialog offers to close instead when two days remain.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about the shape of the market.
+- **During:** comparison - near versus deferred with carry net of storage.
+- **After:** clarity about whether waiting pays after costs.
+- **Peak and ending:** the carry calculator's verdict is the peak; the roll receipt with two legs is the ending.
+
+## Juice and feedback moments
+
+- **Curve board loads** (level 1): expiry rows build with prices and the contango or backwardation label; reduced motion: all rows at once; sound: none.
+- **Carry calculator** (level 1): the net carry line appears with its assumptions; reduced motion: same; sound: none.
+- **Roll executed** (level 2): two legs post on the receipt with the net cost or credit; reduced motion: static receipt; sound: none.
+
+## Open questions
+
+- Do students grasp contango faster from the words, the chart, or the carry example?
+- If every contract prices at spot, does the empty-curve explainer still teach anything?
+- Should rolling be automated by default once the carry is positive?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

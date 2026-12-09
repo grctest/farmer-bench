@@ -87,6 +87,40 @@ Signing for water should feel like a real permit: you see exactly what you are b
 - The price breakdown has a plain-language summary sentence for screen readers.
 - Reduced motion: no step transition animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows irrigation needs a right and that a right covers acres.
+- **Likely misconception:** a water right is a one-number purchase. The price breakdown must show limit, flow, acres and years as separate lines.
+- **First success:** size a right, read the bold total, pass the checklist and receive the right dossier.
+- **Teaching order:** field and source, sizing, price lines, feasibility checklist, then expiry and renewal.
+- **Safe practice:** the wizard can be cancelled with no change, and the starter right is bought with a guided default.
+
+## Usability risks
+
+- **Buying a right too small for the field** - prevention: a live warning "15 acres will be uncovered"; recovery: increase acres before confirm.
+- **Not noticing the expiry** - prevention: the expiry line with days and the reminder date; recovery: renew from the dossier.
+- **Ignoring a failed feasibility row** - prevention: each row expands to its fix; recovery: the failed row stays visible after a refusal.
+- **Reading the price as one opaque fee** - prevention: line items in words; recovery: the total is restated with a plain-language summary.
+
+## Emotional experience and pacing
+
+- **Before:** serious, permit-like.
+- **During:** sizing deliberation while the checklist builds confidence.
+- **After:** ownership pride at the dossier; fairness when refused.
+- **Peak and ending:** the right appearing on the field card is the peak; the renewal reminder is the ending. Remove confusion about what was bought.
+
+## Juice and feedback moments
+
+- **Right purchased** (level 2): the dossier slides out and the field chip changes from "No right" to "Well right"; reduced motion: instant; sound: paper stamp, opt-in.
+- **Checklist row passes** (level 1): the icon flips to pass with its sentence; reduced motion: same; sound: none.
+- **Application refused** (level 1): the failed row stays highlighted with the fix; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students reason about acres x limit x years, or just accept the guided default?
+- Is the expiry clearer as a day count or as a year number?
+- Should renewals be prompted automatically, or always be a manual decision?
+
 ## Acceptance criteria
 
 - [ ] A student can buy a right from a field card without reading JSON or a tool name.

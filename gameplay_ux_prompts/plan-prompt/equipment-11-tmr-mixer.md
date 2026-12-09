@@ -92,6 +92,41 @@ You are the one person on the farm who knows what the cows actually want for bre
 - Quantities always show units (kg, t, L, h) and per-cow cost is labeled as such.
 - Long ration names wrap rather than truncate; the mix log is a real table with headers.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a dairy herd eats a daily ration, that feed sits in inventory, and that milk responds to what the cows eat.
+- **Likely misconception:** a partial ration is a cheap ration. Missing mineral-mix lowers milk and raises health flags, so the balance meter must name the missing component and its effect before Mix.
+- **First success:** build the fixed four-ingredient guided ration, mix it, and see the next-day milk card compare actual to forecast.
+- **Teaching order:** the Feed card, the four components, the balance verdict, mix order, cost per cow, then yard conditions and saved rations.
+- **Safe practice:** a short component queues the job with a restock next step and never burns diesel on a silent partial ration; a rejected repair leaves cash and the wagon unchanged.
+
+## Usability risks
+
+- **Mixing with a missing component** - prevention: the balance verdict reads "Missing mineral-mix - milk and health will drop" with the Mix button consequence; recovery: restock shortcut, and the herd keeps its current feed state until the player acts.
+- **Forcing a mix on a muddy or frozen pad** - prevention: a condition warning with the expected penalty and a wait option; recovery: the penalty is recorded in the log and shown afterwards if mixed anyway.
+- **Trusting per-cow cost as the batch total** - prevention: per-cow cost is labeled and the batch weight and total sit beside it; recovery: the records log reconciles cost per mix.
+- **Laying the wagon up and forgetting to reactivate** - prevention: the wagon shows unavailable until reactivated; recovery: the Feed card flags the herd unfed and links to activation.
+
+## Emotional experience and pacing
+
+- **Before:** custodial pride - the herd depends on this morning's ration.
+- **During:** recipe-like focus as proportions balance.
+- **After:** satisfaction when milk follows the forecast; honest concern when health flags appear.
+- **Peak and ending:** the balance verdict turning "Complete - balanced" is the peak; the next-day milk response is the ending. Remove the anxiety of an unexplained milk dip.
+
+## Juice and feedback moments
+
+- **Balance verdict settles** (level 1): the stacked proportion bar closes to 100% and the verdict text changes; reduced motion: instant verdict; sound: none.
+- **Mix runs** (level 2): the wagon drum turns and the bunk fills; reduced motion: static fill with final numbers; sound: mixer hum, opt-in.
+- **Milk response card** (level 2): actual versus forecast draws together on the sparkline; reduced motion: final numbers with a delta chip; sound: none.
+- **Short component** (level 1): the missing row is outlined with the restock action; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is per-cow cost or total batch cost the number a student understands better for choosing a ration?
+- How many days does a milk-response signal need before it is attributable to the ration rather than noise?
+- Should mix order be taught as fixed first, or is it better shown as a free choice with a warning from day one?
+
 ## Acceptance criteria
 
 - [ ] A student can build and feed a complete ration without reading JSON or a tool name.

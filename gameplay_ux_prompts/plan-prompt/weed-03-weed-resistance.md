@@ -86,6 +86,40 @@ The same spray, again and again, stops working - and you get to watch it happen.
 - Units on cost and hours; tabular figures.
 - Reduced motion: bars update instantly.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a herbicide has a mode of action and that the same spray repeated can stop working.
+- **Likely misconception:** the cheap fast spray is always the best control. Resistance rises from repeated modes, under-dosing and bad tank mixes, and a locked mode cannot be registered on that field.
+- **First success:** spray once, see the resistance row move, then choose mechanical control for the next pass and watch the trend arrow stay flat.
+- **Teaching order:** the ladder, the mode list, the three warnings with fixes, the lock banner, then the season history.
+- **Safe practice:** the first spray is guided and the resistance card explains each warning before it can lock a mode.
+
+## Usability risks
+
+- **Repeating one mode until it locks** - prevention: the spray dialog warns on the third consecutive same-mode use with a rotation suggestion; recovery: `Choose another mode` or `Use mechanical control`.
+- **Under-dosing to save money** - prevention: the warning chip explains faster resistance and offers `Set the label dose`; recovery: the dose field resets to the label value.
+- **Ignoring a tank-mix conflict** - prevention: the conflict chip names the pair; recovery: `Remove one product` keeps the rest of the plan.
+- **Reading the projection as a certainty** - prevention: the panel is labelled `Advisory projection`; recovery: the history table shows what actually happened.
+
+## Emotional experience and pacing
+
+- **Before:** confidence, maybe overconfidence, with the sprayer ready.
+- **During:** the tension of a warning chip appearing before confirm.
+- **After:** pride when resistance stays flat; a clear lesson when a mode locks.
+- **Peak and ending:** spotting the same-mode streak before spraying is the peak; the season review is the ending. Remove any feeling that resistance is a random penalty.
+
+## Juice and feedback moments
+
+- **Spray applied** (level 2): the resistance row for the mode rises and the trend arrow flips; reduced motion: the bar jumps to its value; sound: spray hiss, opt-in.
+- **Warning chip appears** (level 1): the chip slides in with a one-line reason and a Fix link; reduced motion: same; sound: none.
+- **Mode locks** (level 2): the lock banner states the limit and offers the alternatives; reduced motion: static banner; sound: none.
+
+## Open questions
+
+- Is "mode of action" a term a first-year student knows after the first tutorial?
+- Does the lock feel like a fair consequence or a dead end when mechanical tools are not upgraded?
+- Should the resistance meter be per field or shared across the farm's weed population?
+
 ## Acceptance criteria
 
 - [ ] A student can control weeds and see resistance change without reading JSON or a tool name.

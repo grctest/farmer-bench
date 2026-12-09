@@ -83,6 +83,40 @@
 - Audit events and deadlines are announced in the event rail and can be reviewed later.
 - Reduced motion disables timeline animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a certification is a standard with records and an audit, and that a season is 365 days.
+- **Likely misconception:** paying the fee certifies the farm. The three-year transition means a fresh run cannot finish organic, so the application summary must say so in plain words.
+- **First success:** apply for the transition, log the first required record with evidence and see the timeline read "Year 1 of 3".
+- **Teaching order:** the timeline and premium, the application and fee, records with evidence, the audit, then buyer eligibility at sale.
+- **Safe practice:** the hub is readable from the first visit and the Guided Farm only nudges once the farm has a crop history.
+
+## Usability risks
+
+- **Expecting the premium this season** - prevention: every premium display is tied to status and the application says "This will not be certified in the current 365-day season"; recovery: the timeline shows years remaining.
+- **Missing a record** - prevention: a reminder before the deadline and a completeness meter; recovery: the blocked sale shows the exact record kind and field with a pre-filled form.
+- **Duplicate application or payment** - prevention: an existing status disables Apply; recovery: the refusal links to the existing record with no second charge.
+- **Audit surprise** - prevention: the 25% chance and countdown are visible; recovery: a suspension banner explains what remains valid and how to recover.
+
+## Emotional experience and pacing
+
+- **Before:** ambition with a hint of impatience.
+- **During:** steady stewardship - records, evidence, audit prep - over years, not days.
+- **After:** pride in a long build, or a fair explanation if the audit failed.
+- **Peak and ending:** the year-one completion mark is the peak inside a run; the buyer eligibility list at sale is the ending. Remove false hope - never show a premium that is not available.
+
+## Juice and feedback moments
+
+- **Application confirmed** (level 1): the dated status entry appears and the timeline highlights year one; reduced motion: instant entry; sound: none.
+- **Record logged** (level 1): the completeness meter fills one step with the evidence listed; reduced motion: instant meter; sound: none.
+- **Year milestone** (level 3): the timeline block completes and the earned premium preview appears for eligible buyers; reduced motion: static milestone card; sound: opt-in chime.
+
+## Open questions
+
+- Is a three-year timeline motivating or demoralizing in a 365-day run?
+- Do students keep records when nothing this season pays out?
+- Should the premium be shown as a projected future figure or hidden entirely until certified?
+
 ## Acceptance criteria
 
 - [ ] A student can tell that organic takes three years and cannot be completed in the current season.

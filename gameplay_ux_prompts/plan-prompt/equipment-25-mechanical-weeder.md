@@ -92,6 +92,41 @@ You are starving the weed seedbank instead of spraying it. The field is just at 
 - Units shown (ac, h, L, hp, m); the seedbank trend has a text summary.
 - Tables have headers and readable row heights.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a row crop with weeds and knows weeds compete with the crop.
+- **Likely misconception:** the weeder can run any field at any time. It needs a row crop, a real weed pressure and seedling-stage weeds - a clean field wastes the pass and oversized weeds cannot be uprooted.
+- **First success:** run the guided seedling-stage pass and see weed pressure fall and the seedbank trend tick down.
+- **Teaching order:** the weed stage window, crop safety, the clean-field and oversized-weed refusals, mechanical vs chemical strategy, then the seedbank.
+- **Safe practice:** a rejected pass does not double-weed or double-charge, and a marginal stage shows a crop-injury warning before confirming.
+
+## Usability risks
+
+- **Weeding a clean field** - prevention: "Weed pressure is below the threshold - save the pass"; recovery: the pass is skipped and nothing is spent.
+- **Weeding weeds too large** - prevention: "Too large to uproot - mow or spray first"; recovery: the next-step action is in the refusal.
+- **Running a non-row crop** - prevention: "This weeder works between rows; this crop is solid-seeded"; recovery: the alternative implement is named.
+- **Injuring the crop at a marginal stage** - prevention: an injury warning before confirm; recovery: the log records the stage and any injury.
+
+## Emotional experience and pacing
+
+- **Before:** quiet strategic intent - you are playing a long game against the seedbank.
+- **During:** attentive timing work.
+- **After:** satisfaction from weeds down and a seedbank trend moving the right way.
+- **Peak and ending:** the seedbank trend ticking down is the peak; the next-pass schedule is the ending. Remove the frustration of a wasted pass.
+
+## Juice and feedback moments
+
+- **Weeding pass** (level 2): weed clumps vanish from the field map and the pressure bar falls; reduced motion: instant clear; sound: tines rustle, opt-in.
+- **Seedbank trend** (level 1): the multi-season line adds a new point; reduced motion: same; sound: none.
+- **Refusal card** (level 1): a plain sentence plus the next action; reduced motion: same; sound: none.
+- **Window warning** (level 1): the weed stage strip marks the crop-safe band; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students actually think about the seedbank, or does it need a visible consequence each season?
+- How should the game compare mechanical weeding with spraying without preaching?
+- Is the wide weeder ever the right choice over a row hoe for a small farm?
+
 ## Acceptance criteria
 
 - [ ] A student can run a weeding pass and see the weed reduction without reading JSON or a tool name.

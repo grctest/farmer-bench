@@ -93,6 +93,41 @@ Your farm's old well is dependable but small: you want to feel its steady flow, 
 - Reduced motion: no animated water level; values update instantly.
 - Plain-language copy; technical units (LPM, ML, kWh) are explained in tooltips.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field needs water and that a water right lets it irrigate.
+- **Likely misconception:** the well is unlimited and drought-proof. The capacity card shows daily and annual limits, and the drought banner explains the cut in plain words.
+- **First success:** irrigate the starter field and see millimetres, litres, kWh and cents settle into the journal line.
+- **Teaching order:** irrigate with a right, read the limits, compare with the river, winterise, repair a burst.
+- **Safe practice:** the starter field tutorial uses a starter well right and a fixed low amount, so the first pass cannot strand the farm.
+
+## Usability risks
+
+- **Running past the annual limit** - prevention: the annual bar plus a "nearly used" warning; recovery: switch to the river right or wait for the new year.
+- **Requesting more millimetres than the well can deliver today** - prevention: the dialog shows deliverable mm; recovery: "Apply 8 mm instead".
+- **Forgetting winterisation** - prevention: a countdown for weeks plus a plan-queue chore; recovery: a burst with its repair window.
+- **Misreading which field a right serves** - prevention: the right card shows `WELL-2`, field, acres, expiry and remaining ML together; recovery: renew or resize in place.
+
+## Emotional experience and pacing
+
+- **Before:** steady confidence in an old, dependable well.
+- **During:** careful arithmetic - mm, kWh, cents.
+- **After:** satisfaction from a protected crop; honesty at a hard limit.
+- **Peak and ending:** the first drought week where moving a field to the river saves the crop is the peak; the winterisation confirmation is the ending. Remove bill shock.
+
+## Juice and feedback moments
+
+- **Irrigation settles** (level 2): the water gauge rises, the journal line ticks its numbers, and cash falls; reduced motion: instant values; sound: water, opt-in.
+- **Drought banner** (level 1): the amber banner shows the well's percentage of normal; reduced motion: same; sound: none.
+- **Winterisation done** (level 2): the well pill flips to Winterised with a check; reduced motion: instant; sound: none.
+- **Burst repaired** (level 2): the burst banner clears and irrigation returns; reduced motion: instant; sound: wrench, opt-in.
+
+## Open questions
+
+- Is 12¢/kWh versus the river's 11¢ enough for students to feel the source trade?
+- Does the day-280 winterisation deadline land inside a normal play session?
+- Are setbacks clearer as a hard block or as the explained efficiency penalty?
+
 ## Acceptance criteria
 
 - [ ] A student can irrigate a field from the well without reading JSON or a tool name.

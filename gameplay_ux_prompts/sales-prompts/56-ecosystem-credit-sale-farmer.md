@@ -89,6 +89,41 @@ Farm well and get paid twice: once for the crop, once for the carbon, water and 
 - The expiry calendar has a list alternative.
 - Reduced motion removes the leaf animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows field practices can be logged, that a soil test is a lab result, and has seen a pending versus paid amount.
+- **Likely misconception:** credits are paid when earned. They are paid once - on verify and sale or on auto-settlement - so the ledger must show which path owns each credit.
+- **First success:** enroll a field, collect the soil test and imagery, verify, and sell a small batch of carbon credits.
+- **Teaching order:** enroll, gather evidence, verify, sell, then read clawback and expiry on the ledger.
+- **Safe practice:** the new-player program has one simple evidence set and a manual sale, so nothing expires or claws back before it can be understood.
+
+## Usability risks
+
+- **Getting paid twice or not at all** - prevention: the ledger shows one payment path per credit and a "paid twice?" guard; recovery: the overlap message names both paths and the credit in conflict.
+- **Verifying on stale evidence** - prevention: the checklist shows source, date and freshness, and stale items are marked; recovery: a "collect" action points to the field operation to file.
+- **Being surprised by clawback** - prevention: clawback terms appear before enrollment and the alert shows amount, reason and due date; recovery: "Pay clawback" with the balance shown.
+- **Expired credits silently disappearing** - prevention: the expiry calendar warns at 20 days; recovery: the ledger row stays visible with the amount lost.
+
+## Emotional experience and pacing
+
+- **Before:** idealism - farming well should pay twice.
+- **During:** paperwork patience as evidence is checked, with a small triumph at verification.
+- **After:** satisfaction at the sale, and a sharp, fair jolt if clawback lands.
+- **Peak and ending:** verification issuing credits is the peak; the ledger row settling to paid - or clawed back - is the ending. Remove the feeling that a credit can be quietly double-paid.
+
+## Juice and feedback moments
+
+- **Verification issued** (level 3): the credit counter ticks up while the program badge stamps "verified"; reduced motion: final count with badge; sound: soft page stamp, opt-in.
+- **Evidence checklist** (level 1): each item flips from stale to fresh with its date; reduced motion: instant flip; sound: none.
+- **Sale receipt** (level 2): the ledger row turns from pending to sold and cash posts; reduced motion: row state change only; sound: none.
+- **Clawback alert** (level 2): the alert card appears in amber with the amount owed and due date; reduced motion: static card; sound: none.
+
+## Open questions
+
+- Do students understand "acre-years" and "lb CO2e" without a glossary moment?
+- Should auto-settlement be opt-in per credit or per program?
+- Is a clawback too punishing for a first program, or exactly the lesson permanence needs?
+
 ## Acceptance criteria
 
 - [ ] A student can enroll a field, gather evidence, verify and sell credits without JSON.

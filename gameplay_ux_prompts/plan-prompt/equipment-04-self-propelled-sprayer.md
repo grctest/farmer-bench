@@ -83,6 +83,41 @@ You are the crop doctor with a 400 L tank and a 180-day expiry on your accuracy.
 - Keyboard path through planner, drift check and confirm.
 - Tabular numbers, AA contrast, reduced motion for wind animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a pest alert, knows a field has a pest-pressure number, and understands that a sprayer needs a certified applicator and a calibrated boom.
+- **Likely misconception:** spraying as soon as pests appear is always the right call. Wind bands, bee hazard, PHI/REI and a 180-day calibration can make a pass illegal or wasteful, so the planner must show every gate before the Spray button.
+- **First success:** plan one spray on a field with pest pressure, pass the drift check, and see the efficacy result and cost on the same card.
+- **Teaching order:** pest alert, applicator certification, calibration, wind/drift/label gates, contractor comparison, then machine wear and service.
+- **Safe practice:** a preview can be cancelled without consuming chemical or cash, and a contractor quote is a no-equipment fallback while the student learns.
+
+## Usability risks
+
+- **Overriding an unsafe wind warning** - prevention: Spray is disabled with a named reason and any override needs an explicit acknowledgement; recovery: cancelling returns to the planner with chemical, cash and hours untouched.
+- **Treating the "Overdue" calibration chip as a cosmetic badge** - prevention: the chip states the drift and over-application waste it causes; recovery: one-click Calibrate resets the 180-day clock and shows the new expiry date.
+- **Trusting a contractor quote as the final number** - prevention: the quote is labeled an estimate with its basis (acres, product); recovery: the settled invoice appears beside the quote in the journal.
+- **Spraying with no certified applicator** - prevention: the certification chip blocks binding the order; recovery: a training link, with the order queued rather than lost.
+
+## Emotional experience and pacing
+
+- **Before:** urgency and responsibility - the aphids are rising and the wind is picking up.
+- **During:** careful focus on the drift check, with mild tension at the bee-hazard and PHI gates.
+- **After:** relief on a clean pass; honest accountability, not shame, when a drift notice or waste posts.
+- **Peak and ending:** the drift check resolving green is the peak; the efficacy and waste ticket is the ending. Remove the smugness of bulldozing a warning.
+
+## Juice and feedback moments
+
+- **Drift check settles** (level 1): the wind needle eases into its labeled band and the buffer ring closes; reduced motion: band text updates instantly; sound: none.
+- **Pass completes** (level 2): boom sections sweep the field map and efficacy counts up; reduced motion: final values with a field highlight; sound: soft pump-off, opt-in.
+- **Drift notice stamped** (level 1): an amber stamp lands on the field record with the reason; reduced motion: static stamp; sound: none.
+- **Overdue calibration chip** (level 1): the chip pulses once in amber; reduced motion: static chip; sound: none.
+
+## Open questions
+
+- Does the 400 L tank actually force a refuel decision on a typical field, or is it busywork?
+- Which gate - wind, PHI, bee hazard - blocks a first spray most often, and is it best explained on the field card or in the planner?
+- Should a drift notice clear after a later clean pass, or stay as a permanent record?
+
 ## Acceptance criteria
 
 - [ ] A student can spray a field legally without reading JSON.

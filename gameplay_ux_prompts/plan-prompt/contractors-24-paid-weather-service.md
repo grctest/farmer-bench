@@ -86,6 +86,39 @@ The student feels the morning ritual of a farmer checking the sky before committ
 - The work-window table sorts by task and day with labeled columns.
 - Reduced motion keeps the weather animation static and readable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student reads the weather strip, knows a work window gates planting, spraying, irrigation and harvest, and has seen a forecast miss.
+- **Likely misconception:** a forecast is the weather. Each day on the forecast card is marked as a probability and observed weather stays visually separate.
+- **First success:** compare the three sources, subscribe for $20, and plan one spray into a green work window the same day.
+- **Teaching order:** the weather strip, source comparison, work windows, frost and storm alerts, heat and cold indices, the accuracy journal.
+- **Safe practice:** the free bulletin and neighbour coffee stay available, and a planned task can be rescheduled without a penalty.
+
+## Usability risks
+
+- **Spraying on a stale forecast** - prevention: the freshness chip reads "stale, subscribe again" and the planner refuses the window; recovery: renew in one click and re-plan.
+- **Reading a green window as no risk** - prevention: the window states its reason and remaining risk; recovery: the alert card links to the affected fields.
+- **Paying twice** - prevention: the subscribe button shows the active period; recovery: a duplicate attempt opens the existing subscription with no charge.
+
+## Emotional experience and pacing
+
+- **Before:** morning-ritual curiosity, a glance at the sky strip.
+- **During:** a calm, quick decision - is this window good enough to commit the crew?
+- **After:** confidence when the window holds; honest acceptance when the forecast misses.
+- **Peak and ending:** a frost alert resolving into a saved field is the peak; the weekly accuracy journal is the ending. Remove alarm fatigue from repeated alerts.
+
+## Juice and feedback moments
+
+- **Work window turns green** (level 2): the row fills in green with the task chip; reduced motion: colour plus a text label; sound: none.
+- **Frost alert** (level 3): the alert card pulses once and field tiles take a frost tint; reduced motion: static badge and field list; sound: opt-in bell.
+- **Forecast accuracy review** (level 1): the journal lines up predicted and observed temperatures; reduced motion: the same table values; sound: none.
+
+## Open questions
+
+- Is $20 per season low enough to subscribe without hesitating, yet high enough to feel real?
+- Do students read the heat/cold index, or only the work-window colour?
+- Should a missed frost alert appear before or after the field damage is visible?
+
 ## Acceptance criteria
 
 - [ ] A student can compare the three weather sources on cost, lag and accuracy.

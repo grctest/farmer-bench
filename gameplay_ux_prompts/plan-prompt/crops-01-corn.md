@@ -96,6 +96,41 @@ The student feels like a first-year row-crop farmer who can read a cornfield: pi
 - Numbers use grouped thousands and a consistent cents format; every price shows the unit.
 - Plain-language mode replaces agronomic jargon with a short definition on first use.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field tile (crop, stage, acres) and knows a crop season has planting, growing and harvest windows.
+- **Likely misconception:** rain equals enough water. The model tracks soil moisture, so a wet week can still leave the profile short at flowering; the field card must show rainfall and moisture separately.
+- **First success:** plant one field with the window ribbon and the 10 °C soil-temperature gate visible, then watch the stage advance after a phase.
+- **Teaching order:** field selection, planting window and soil temperature, nitrogen basics, harvest moisture, storage and sale.
+- **Safe practice:** a starter field or practice mode makes the first planting low-stakes, and the corn guide stays one click from the field card.
+
+## Usability risks
+
+- **Reading the moisture band as a target** - prevention: label it as a range with text ("13-15% safe storage, 15-20% market"); recovery: the harvest panel explains the trade-off before the combine is booked.
+- **Committing a field without seeing the rotation penalty** - prevention: the rotation-fit hint sits beside the picker; recovery: the preview shows the penalty in bushels and dollars and can be cancelled.
+- **Losing the planting form after a rejection** - prevention: validate inline; recovery: keep every value and link the error to the field.
+- **Trusting a yield band as settled** - prevention: every projection is marked "estimate" and the graded ticket is visually separate; recovery: the journal places estimate beside actual.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity and ownership ("which field fits corn?").
+- **During:** focus, with a little tension at the planting window and at tassel weather.
+- **After:** relief and pride at harvest; honesty, not shame, when the yield falls short.
+- **Peak and ending:** the combine bringing in a graded lot is the peak; the market ticket is the ending. Both should feel earned and legible.
+
+## Juice and feedback moments
+
+- **Planting confirm** (level 2): the seed glyph travels to the field, the stage chip crossfades, cash rolls; reduced motion: instant tile flash with the result strip; sound: dry papery click, opt-in.
+- **Stress chip expands** (level 1): a short "why" card with stage, cause and mitigation; reduced motion: same; sound: none.
+- **Harvest** (level 3): the yield counts to the exact value, the bin fills and the moisture gauge settles; reduced motion: final values with a highlight; sound: rustle, opt-in.
+- **Badly stored lot** (level 2): the spoilage clock advances in warm amber, not alarm red; reduced motion: static clock; sound: none.
+
+## Open questions
+
+- What is the smallest starter field that makes the first planting meaningful without overwhelming a new student?
+- Should the corn guide open automatically on first visit, or wait until the player asks?
+- Which yield-loss cause is most common in a student's first season, and is it the one the UI explains best?
+
 ## Acceptance criteria
 
 - [ ] A student can go from empty field to sold corn without reading JSON or a tool name.

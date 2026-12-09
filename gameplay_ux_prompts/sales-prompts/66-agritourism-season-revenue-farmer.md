@@ -82,6 +82,41 @@ Open the farm gates: host a pumpkin patch, hayrides, a farm dinner or a school v
 - Estimates are labelled "estimate" and given in a consistent currency format.
 - Reduced motion disables the event-day animation; the checklist remains fully usable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the farm has seasons, a barn and fields, and that an insurance policy is a document you buy.
+- **Likely misconception:** anyone can visit any time for free. An event needs a season window, capacity, staffing and - above 20 guests - an active non-crop policy, so the host dialog must surface all four.
+- **First success:** host one small hayride within season and capacity, complete the day-of checklist and read the settlement.
+- **Teaching order:** choose an offering, check the season and capacity, staff it, pass the policy gate, host, then read gross versus labour.
+- **Safe practice:** the first offering is small and under the policy threshold, with a coach marking the checklist.
+
+## Usability risks
+
+- **Hosting out of season** - prevention: the offering calendar greys out closed windows and the host button carries the reason; recovery: "See other offerings" for the open ones.
+- **Setting a big headcount without a policy** - prevention: the policy banner turns amber at 20 guests in the stepper; recovery: "Get covered" links to the non-crop policy.
+- **Overbooking crew against farm chores** - prevention: the staffing step shows owner-hour conflicts with harvest work; recovery: "Reduce headcount" or "Hire crew".
+- **Reading gross as profit** - prevention: the host dialog and journal keep gross and labour separate; recovery: event history shows the margin per row.
+
+## Emotional experience and pacing
+
+- **Before:** festive optimism as the season window opens.
+- **During:** busy event-day energy - checklist, parking, staff, weather.
+- **After:** community goodwill and a clean margin; a wince if the labour bill outran the gate.
+- **Peak and ending:** the gates opening with a full guest count is the peak; the event history row with standing change is the ending. Remove the feeling that guests appeared from nowhere.
+
+## Juice and feedback moments
+
+- **Event hosted** (level 3): the gate opens, guest icons fill the field and the gross posts; reduced motion: instantly filled guest count and gross; sound: crowd murmur, opt-in.
+- **Checklist complete** (level 1): each task ticks with its owner beside it; reduced motion: same; sound: none.
+- **Policy banner** (level 1): the banner flips green when coverage is active; reduced motion: instant flip; sound: none.
+- **Settlement** (level 2): gross and labour post as separate lines and net counts up; reduced motion: final lines; sound: register chime, opt-in.
+
+## Open questions
+
+- Is a pumpkin patch or a hayride the better first offering for a student?
+- Should weather cancel an event, and how fair is that if it does?
+- Do standing bonuses feel earned, or does the multiplier make gross feel arbitrary?
+
 ## Acceptance criteria
 
 - [ ] A student can host an event without reading JSON or a tool name.

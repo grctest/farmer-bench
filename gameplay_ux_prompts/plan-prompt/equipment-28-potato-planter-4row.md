@@ -107,6 +107,41 @@ A failed attempt leaves cash, seed and the field unchanged. The journal keeps th
 - Reduced motion: the pass progress bar updates without animation.
 - Screen-reader labels for the condition gauge, calibration meter and seed hopper.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a potato field or contract, knows a planter needs a tractor and seed, and can read the Holdings list.
+- **Likely misconception:** ordering when the window opens is early enough. The 28-day lead means the order must start a month before the potato window, and the delivery tracker must say so.
+- **First success:** order in time, attach to a 150 hp tractor, calibrate, plant one field, and read the journal numbers against the field.
+- **Teaching order:** order timing, attach and configure, calibration, seed and N needs, the planting dialog, the journal, then service and lay-up.
+- **Safe practice:** a refused planting changes nothing, and the "force pass" mud/frost choice is explicit with its wear multiplier.
+
+## Usability risks
+
+- **Reading the three price figures as one number** - prevention: Buy, Resale value and Lease are labeled distinctly and never interchangeable; recovery: the compare-with-hire quote puts own, lease and hire side by side.
+- **Planting with an overdue calibration** - prevention: an amber banner with the estimated stand loss and a one-click Calibrate; recovery: the journal shows the population error after the pass.
+- **Planting after the window** - prevention: the delivery tracker warns in amber if arrival falls after the window; recovery: hire the planting done or plan the next window.
+- **Assuming a stand percentage with a hidden germination fudge** - prevention: the projected stand equals planted population minus real losses and the source is explained; recovery: the journal breaks out the losses.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation and planning pressure - order early enough.
+- **During:** precise setup and an absorbed pass.
+- **After:** satisfaction reading a clean journal entry; honest explanation if the stand is short.
+- **Peak and ending:** the planter arriving and the first pass are the peak; the journal review is the ending. Remove the confusion of numbers that do not reconcile.
+
+## Juice and feedback moments
+
+- **Delivery arrives** (level 2): the tracker card flips from countdown to "ready to plant"; reduced motion: instant; sound: chime, opt-in.
+- **Planting pass** (level 2): the pass progress bar and seed hopper drain; reduced motion: discrete updates; sound: planter rhythm, opt-in.
+- **Calibration meter** (level 1): OK / due / overdue states with population error preview; reduced motion: same; sound: none.
+- **Journal entry** (level 2): the delta chips settle (`Population 96%`, `-220 lb seed`, `-$310`); reduced motion: final chips; sound: none.
+
+## Open questions
+
+- Does the 28-day lead teach planning, or does it just frustrate students who did not know?
+- Is the calibration meter understandable as a cause of population error without a lesson?
+- When should the game recommend hiring versus owning for a small potato acreage?
+
 ## Acceptance criteria
 
 - [ ] A student can order, receive, attach, calibrate and plant a potato field without reading JSON or a tool name.

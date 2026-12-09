@@ -88,6 +88,39 @@ Take a batch of chicks from the brooder to market weight in about nine weeks, nu
 - The growth chart has a text summary ("day 45: 2.4 kg, on track for day 63").
 - Reduced motion turns off the weight-ticker animation; no flashing on mortality events.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a livestock batch has a head count, an age and a weight, and that animals are sold rather than continuously cashed out.
+- **Likely misconception:** the batch is worth more every day it grows. Value is realized only at sale, so the header must show weight and feed cost without a rising "worth today" figure.
+- **First success:** place one 300-bird batch, keep the brooder warm for a week and watch average weight climb along the growth curve.
+- **Teaching order:** placing and brooder care, phase feeding (starter, grower, finisher), health and withdrawal, then the market-weight sale.
+- **Safe practice:** the empty-state card states the per-chick cost and the nine-week timeline before the first placement, and a small starter batch is the low-stakes tutorial.
+
+## Usability risks
+
+- **Switching ration phase late** - prevention: the phase stepper shows the active phase and its age boundary; recovery: the 7-day transition penalty is previewed and the switch can be deferred.
+- **Selling under withdrawal** - prevention: the Sell tab is disabled with the days remaining shown; recovery: the withdrawal card links to the treatment log.
+- **Reading the sale quote as a promise** - prevention: the quote is labelled an estimate until the graded settlement posts; recovery: the journal places estimate beside actual.
+
+## Emotional experience and pacing
+
+- **Before:** ownership and a little anxiety about 300 tiny chicks.
+- **During:** a steady caretaking rhythm - warmth, water, bedding, weekly weight check-ins.
+- **After:** satisfaction at a graded sale, or a sober lesson when heat or disease cut the batch.
+- **Peak and ending:** the final weighing and sale settlement is both peak and ending; the empty brooder with a "start the next batch" button is the closing beat.
+
+## Juice and feedback moments
+
+- **Phase change** (level 2): the stepper advances and the ration icon swaps with the daily kg updated; reduced motion: instant chip swap with the new totals; sound: none.
+- **Weight check-in** (level 1): the growth dot nudges along the curve inside the target band; reduced motion: numeric update only; sound: none.
+- **Batch sale** (level 3): the payout counts up to the exact cents, the grade stamp lands and the cash line posts; reduced motion: final values with a highlight; sound: soft stamp, opt-in.
+
+## Open questions
+
+- Is a nine-week batch too long for a first livestock lesson, or does the weekly rhythm hold attention?
+- Should heat and mortality alerts interrupt the player or wait in the inbox?
+- Which mistake ends more first batches - wrong-phase feed or a missed withdrawal - and does the UI rank them the same way?
+
 ## Acceptance criteria
 
 - [ ] A student can place, feed, care for and sell a batch without reading JSON or a tool name.

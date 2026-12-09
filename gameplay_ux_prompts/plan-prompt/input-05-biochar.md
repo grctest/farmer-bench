@@ -84,6 +84,39 @@ You pay a lot for a load of black, crumbly char and work it into one field. It l
 - Reduced motion keeps bars static per tick.
 - The lease note is plain text with a link, not a warning colour alone.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen at least one amendment and knows amendments occupy slots on a field.
+- **Likely misconception:** biochar is just expensive compost. The comparison must show it lasts 730 days across two seasons while compost lasts 365, and that the benefit attaches to the field.
+- **First success:** apply biochar and find the two-season timeline with `Biochar active - 730 days` persisting after a crop change.
+- **Teaching order:** compare compost and biochar, read the two-season strip, apply, check the chip after the year boundary.
+- **Safe practice:** the comparison drawer, where $98 per acre can be weighed against compost's profile without buying.
+
+## Usability risks
+
+- **Buying more than the cap allows** - prevention: the stacking meter shows slots and the uptake factor before purchase; recovery: the refusal shows the active list and next expiry.
+- **Regretting the spend in season one** - prevention: the warning says the value is in the second season and the timeline shows both; recovery: the history keeps the two-season harvest trend so the payoff is visible later.
+- **Improving leased land unknowingly** - prevention: a neutral lease note on the field with `Learn more`; recovery: the decision is made before applying, not after.
+
+## Emotional experience and pacing
+
+- **Before:** the tension of a large, slow purchase.
+- **During:** deliberate commitment - acres, cost, slots, duration.
+- **After:** patience rewarded across the dry spell and into the second season.
+- **Peak and ending:** the second-season chip still showing remaining days is the ending; the dry-spell water holding is the quiet peak.
+
+## Juice and feedback moments
+
+- **Biochar applied** (level 2): the two-season timeline fills its first segment and the chip appears; reduced motion: instant timeline; sound: none.
+- **Year boundary survived** (level 3): the chip stays with the remaining days and the second-season segment lights; reduced motion: static segment highlight; sound: none.
+- **Cap reached warning** (level 1): the preview shows the uptake factor flat at the cap; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should the game model any compensation for soil improvements on leased land, or only state them?
+- Is a two-season strip clear enough, or does the player need a dollar-per-season comparison?
+- What harvest evidence would convince a student that biochar helped in a dry year?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why biochar costs more than compost and why it might still be worth it.

@@ -96,6 +96,40 @@
 - Forms group fields and attach errors to them.
 - Reduced motion disables ribbon transitions; step text remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a practice has a cost and that a program can share it.
+- **Likely misconception:** do the work first, get reimbursed. The three-step ribbon and the planner warning must say preapproval comes first.
+- **First success:** estimate a small practice, read the split "Program $X / You $Y", and receive a preapproval with a reference.
+- **Teaching order:** estimate, preapprove, do the work, prove completion, get paid, then reconcile the receipt.
+- **Safe practice:** the practice planner is non-committal and the first practice is small, so sizing mistakes cost nothing.
+
+## Usability risks
+
+- **Starting work before approval** - prevention: the work order only enables after approval; recovery: the refusal explains that work already done cannot be paid and what eligible remainder exists.
+- **Claiming EQIP on CRP ground** - prevention: an eligibility chip in the planner; recovery: choose different ground or a different practice, with the CRP parcels shown.
+- **Trusting the promised share as the paid share** - prevention: the receipt reconciles promised versus settled; recovery: a discrepancy card gives the reason and a report affordance.
+- **Losing the application state** - prevention: the status tracker persists across visits; recovery: the history list reopens any application.
+
+## Emotional experience and pacing
+
+- **Before:** optimism - "the government pays half".
+- **During:** procedure with mild impatience while preapproval is pending.
+- **After:** satisfaction if the receipt matches; trust if a difference is explained.
+- **Peak and ending:** the receipt matching the promise is the peak; the field's practice history is the ending. Remove any bait-and-switch suspicion.
+
+## Juice and feedback moments
+
+- **Preapproval granted** (level 2): the ribbon advances to "Approved - you may start" and the work order appears; reduced motion: instant; sound: stamp, opt-in.
+- **Cost-share paid** (level 3): the receipt reconciles promised and paid lines; reduced motion: final values; sound: cash, opt-in.
+- **Payment discrepancy** (level 1): a calm card, not an alarm, with promised, paid and the reason; reduced motion: same; sound: none.
+
+## Open questions
+
+- After the first practice, does the preapproval gate feel like fairness or like friction?
+- Should the split be led by dollars or by percentage?
+- How much payment lag teaches patience without boring the player?
+
 ## Acceptance criteria
 
 - [ ] A student can pick a practice, see the share split and request preapproval without reading JSON or a tool name.

@@ -82,6 +82,40 @@ Be the farm that keeps running when the storm takes the grid: a standby generato
 - The outage drill has a step list usable with a screen reader.
 - Reduced motion disables the transfer animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows storms can cut the grid and powered machines stop without electricity.
+- **Likely misconception:** the transfer switch generates power. It only moves the load to the standby generator, so the card must say "this switch moves power; it does not produce a product" and the real benefit must be attributed to the machines that keep running.
+- **First success:** run the storm drill - report the outage, watch the backup badges, refuel - and recover without losing the milker.
+- **Teaching order:** grid dependence, the switch versus the generator, the two-night reserve, the outage drill, then service.
+- **Safe practice:** the storm drill is a practice outage with a step list before a real storm arrives.
+
+## Usability risks
+
+- **Confusing the switch with the generator** - prevention: a distinction note and separate cards; recovery: the Power card lists generator capacity and the switch condition side by side.
+- **Running out of fuel at night** - prevention: the reserve line at two nights with an alert; recovery: refuel from the Power card is one click.
+- **Unbound rule during an outage** - prevention: the rule chip is visible before the storm; recovery: "Bind rule" while the outage banner is up.
+- **Overloading the generator** - prevention: the backup list shows the load against capacity; recovery: the stopped-machines list offers manual fallbacks.
+
+## Emotional experience and pacing
+
+- **Before:** vulnerability - the farm depends on the grid.
+- **During:** controlled urgency during the storm - report, transfer, refuel.
+- **After:** resilience - the lights and the milker stayed on.
+- **Peak and ending:** the moment the backup badge lights on the milker is the peak; the grid-returns recovery is the ending. Remove helplessness - every outage should have a playbook.
+
+## Juice and feedback moments
+
+- **Transfer event** (level 3): the power lamp shifts to backup and the machine badges light one by one; reduced motion: instant badge list; sound: low generator thrum, opt-in.
+- **Refuel** (level 1): the fuel gauge rises above the two-night line; reduced motion: instant gauge; sound: none.
+- **Reserve warning** (level 1): the gauge turns amber under two nights; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the drill fun once and boring after, or does it deserve a repeat?
+- Do students grasp the two-night reserve as a planning line?
+- Should a failed outage ever cost an animal, or only lost production?
+
 ## Acceptance criteria
 
 - [ ] A student can buy the switch, bind the rule and respond to an outage without reading JSON or a tool name.

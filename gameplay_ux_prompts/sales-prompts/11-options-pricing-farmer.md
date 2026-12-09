@@ -88,6 +88,39 @@ The student feels like a farmer buying insurance: a put is a floor under the gra
 - Premium and strike always show the unit and the quantity basis.
 - The chain is a real table with row/column headers and full keyboard support.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a grain lot and has seen a futures or forward price.
+- **Likely misconception:** a put guarantees a profit, or the premium is refunded. The payoff strip must show the premium as the cost of the floor and the max loss for a long option.
+- **First success:** buy one put on a lot, read the intrinsic and time-value split, and see the breakeven line on the ticket.
+- **Teaching order:** what a put floor is, premium and breakeven, time decay while open, then selling a covered call and short margin.
+- **Safe practice:** the guided first put uses one strike and one expiry, and the chain is read-only until the ticket is confirmed.
+
+## Usability risks
+
+- **Buying a strike without reading the breakeven** - prevention: breakeven and max loss sit on the ticket beside the premium; recovery: the position card keeps the breakeven line while open.
+- **Confusing long and short risk** - prevention: "you paid" and "you received" appear on first use, and a short call says unlimited-risk in words; recovery: the call dialog mirrors futures with amount and deadline.
+- **Ignoring time decay** - prevention: a nightly "time value lost" line; recovery: the position card shows the value estimate and the expiry countdown.
+
+## Emotional experience and pacing
+
+- **Before:** the comfort of insurance - a floor under the grain.
+- **During:** understanding premium as a price for protection, not a fee to resent.
+- **After:** either protection that paid or an honest "the premium bought peace of mind".
+- **Peak and ending:** the payoff strip making the trade-off clear is the peak; the settlement receipt is the ending.
+
+## Juice and feedback moments
+
+- **Strike selected** (level 1): the intrinsic/time-value bar splits with numbers; reduced motion: numbers only; sound: none.
+- **Option opened** (level 2): the position card appears with the mark and the premium line; reduced motion: static card; sound: none.
+- **Expiry day** (level 1): the card says settle, close or expire worthless with the value estimate; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a put understood as insurance, or do students treat it as a bet?
+- Does the time-value bar teach decay better than a nightly dollar line?
+- Should selling a covered call unlock only after an expiry, or earlier?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

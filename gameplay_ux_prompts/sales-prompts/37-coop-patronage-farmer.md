@@ -80,6 +80,41 @@ Be part of something bigger than your farm: deliver to your co-op, share in its 
 - The failure event is stated in plain sentences.
 - Reduced motion disables the equity bar animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested grain and can read a cash journal.
+- **Likely misconception:** equity is money in the bank. It is not cash: it counts at a haircut in net worth and can be written down.
+- **First success:** deliver to the co-op, collect patronage, and see half post as cash (taxable now) and half as equity in the passbook.
+- **Teaching order:** membership, delivery and patronage, the cash/equity split, the haircut, capital calls, co-op failure and write-down.
+- **Safe practice:** join after the first harvest with a "deliver and get paid half in cash" lesson; paying a call is previewed with after-net-worth before confirming.
+
+## Usability risks
+
+- **Spending equity as if it were cash** - prevention: "equity - not cash" is labeled everywhere, with a distinct icon; recovery: the passbook shows the haircut value beside the balance.
+- **Missing a capital call** - prevention: the call notice shows the due date and the consequence of missing it; recovery: the failure path offers sell grain, take a loan or accept forfeiture with the consequence stated.
+- **Being surprised by a write-down** - prevention: the co-op health badge shows financial stress before the failure; recovery: the failure card shows the written-down amount and the NAV impact.
+- **Reading the cash half as tax-free** - prevention: "taxable now" note on the distribution card; recovery: the passbook and journal repeat the split.
+
+## Emotional experience and pacing
+
+- **Before:** belonging and optimism about shared profits.
+- **During:** reassurance as patronage accrues; a planning decision at a capital call.
+- **After:** satisfaction on a distribution; a sober but fair moment on a write-down.
+- **Peak and ending:** the distribution card is the peak; the passbook after a failure is the ending. Remove betrayal: the health badge warned.
+
+## Juice and feedback moments
+
+- **Patronage distribution** (level 3): the cash half drops to cash and the equity half slides into the passbook; reduced motion: two static postings; sound: a coin and a soft clink, opt-in.
+- **Equity passbook entry** (level 1): a new row appends with the balance updated; reduced motion: same; sound: none.
+- **Capital call notice** (level 2): the notice arrives with due date and amount; reduced motion: static notice; sound: none.
+- **Co-op failure** (level 2): the equity bar shrinks in muted tones, not alarm red, with the NAV impact; reduced motion: static numbers; sound: none.
+
+## Open questions
+
+- Do students grasp the haircut before they see it in net worth?
+- Is a capital call better as a surprise obligation or a previewed one?
+- Does the failure event teach more than a smooth year, and should it be scripted?
+
 ## Acceptance criteria
 
 - [ ] The patronage split shows the cash half and equity half separately with their notes.

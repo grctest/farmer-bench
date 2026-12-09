@@ -91,6 +91,41 @@ You buy the right - not the obligation - to sell or buy a crop at a locked price
 - Motion is a gentle rise and fade and respects `prefers-reduced-motion`.
 - The deadline is phase-based, not a real-time timer, so a student can pause and think.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a price can move and that a contract is a commitment; an option is a right, not an obligation.
+- **Likely misconception:** the premium is refundable if the option is not exercised. The premium is spent on opening; the Decide sheet must show "Let it expire" as premium lost with no further cost.
+- **First success:** open one put on a crop they grow, read the terms, and make a decide choice with both previews visible.
+- **Teaching order:** what an option is, premium and break-even, the expiry countdown, exercise versus expire, cash and collateral effects.
+- **Safe practice:** one small contract on a crop already harvested, with a reminder set before expiry.
+
+## Usability risks
+
+- **Exercising without enough cash** - prevention: the Exercise button is disabled with the shortfall and the reason; recovery: `Let it expire`, `Sell grain` or `Deposit margin` buttons.
+- **Missing the expiry** - prevention: the row countdown, one Inbox reminder and the Deadline wall item; recovery: the automatic outcome appears with a receipt and a lesson line.
+- **Reading the current value as guaranteed** - prevention: the detail labels the market number as the game's price, not the player's guess; recovery: the three-scenario strip shows rise, flat and fall.
+- **Double-settling an option** - prevention: a settled row is read-only; recovery: it links to the receipt.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity with a little market tension.
+- **During:** weighing exercise against expiry with the two big preview cards.
+- **After:** satisfaction at a good decision or a calm acceptance of a lost premium.
+- **Peak and ending:** the Decide confirm is the peak; the receipt with net after premium is the ending.
+
+## Juice and feedback moments
+
+- **Option opened** (level 1): the row slides in with premium and expiry and the value bar starts; reduced motion: instant row; sound: none.
+- **Decide sheet** (level 1): the two cards show net outcomes side by side; reduced motion: same; sound: none.
+- **Exercise settled** (level 3): the underlying moves, the cash posts and the receipt lines count up; reduced motion: final receipt; sound: none.
+- **Expiry** (level 1): the row closes with a quiet "premium spent" note; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does a student understand "right, not obligation" after one option or after one expiry?
+- Is the three-scenario strip enough to make exercise versus expiry feel honest?
+- When should the game push a reminder versus let a student miss one on purpose?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

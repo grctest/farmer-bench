@@ -82,6 +82,39 @@ Milltown is a few kilometres south, and it is the place your food, your donation
 - Reduced motion removes map pulse; the feed remains.
 - Buttons distinguish gift from sale in their labels.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the Neighbours directory and has a lot or cash to give, and understands that a donation is not a sale.
+- **Likely misconception:** donating produce will pay cash or count as a sale. The donation dialog must say "No cash for produce gifts" and show only a standing gain.
+- **First success:** donate one lot to Milltown within range, see the receipt with no cash line, and watch the town feed record it.
+- **Teaching order:** open the town card, read an event, donate produce, read the standing history, then respond to a complaint.
+- **Safe practice:** the donate dialog checks distance and previews the standing effect before confirming, and a rejected donation leaves inventory untouched.
+
+## Usability risks
+
+- **Expecting payment for a produce gift** - prevention: the dialog and receipt label the gift as non-cash; recovery: sale channels are listed beside the donation so the player can sell instead.
+- **Delivering out of town range** - prevention: the dialog shows "Within town reach" or the distance before confirming; recovery: Change outlet or Cancel with the lot kept.
+- **Confusing a town donation with a food-bank donation** - prevention: each destination card names its kind and what it does with the gift; recovery: the history shows the destination per donation.
+
+## Emotional experience and pacing
+
+- **Before:** goodwill and curiosity about what Milltown needs.
+- **During:** a warm, simple choice - what to give and how much.
+- **After:** pride from the receipt and standing gain; no sting when a gift is refused, just a clear reason.
+- **Peak and ending:** the event ask that matches something the farm grew this season is the peak; the standing timeline after a year is the ending. Remove any feeling that a gift was a transaction in disguise.
+
+## Juice and feedback moments
+
+- **Donation receipt** (level 2): the receipt unfurls with the lot and standing lines; reduced motion: static receipt; sound: none.
+- **Town event arrives** (level 1): the event card enters the feed with its date; reduced motion: same; sound: soft bell, opt-in.
+- **Standing band change** (level 2): the band word updates with a one-line reason; reduced motion: word and number only; sound: none.
+
+## Open questions
+
+- Is a non-cash donation satisfying, or does the player need a visible town benefit (a stand, a festival) to feel the gift landed?
+- What distance limit teaches "local" without feeling arbitrary - is 2.5 km the right reach for a trucked donation?
+- Should cash gifts and produce gifts share one standing scale or reward different things?
+
 ## Acceptance criteria
 
 - [ ] A student can donate to Milltown and see that produce gifts earn no cash.

@@ -81,6 +81,41 @@ Run two sunflower businesses on one farm and never mix them up: pounds of oilsee
 - Numbers use tabular figures and thousands separators.
 - A short glossary explains "oilseed", "bunch" and "test weight" in plain language.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a lot row with a product name and quantity, and knows a buyer takes a specific product.
+- **Likely misconception:** a sunflower is a sunflower. Oilseed is sold in pounds to the crusher and ornamentals in bunches to the florist, so the lot row must lead with the unit chip, not the crop name.
+- **First success:** sell one oilseed lot by the pound to the crusher, then one ornamental bunch lot to the florist, and see both settlements.
+- **Teaching order:** read the two product cards, check the unit chip, compare matching outlets, sell, then plan next season's split.
+- **Safe practice:** the seed path opens first, so the student masters one unit before the ornamental channel unlocks.
+
+## Usability risks
+
+- **Sending a pound lot to the florist** - prevention: the compare view lists only outlets matching product and unit; recovery: the mismatch card offers "Sell to the oil crusher".
+- **Comparing a per-pound price with a per-bunch price** - prevention: the price basis note sits beside every quote; recovery: each sale header names its unit.
+- **Double-paying a lot through two outlets** - prevention: a sold lot is marked and removed from both channels; recovery: a refused attempt shows the existing settlement.
+- **Forgetting which product the field grew** - prevention: the lot row's product name and unit chip; recovery: the field card shows the intended cut plan.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about how one crop becomes two businesses.
+- **During:** careful unit-checking, with a satisfying "aha" at the two outlets.
+- **After:** confidence in units; mild annoyance if a wrong outlet is tried.
+- **Peak and ending:** the first correct outlet match is the peak; the two product cards updating with inventory and quotes are the ending. Remove the confusion of two prices on one crop.
+
+## Juice and feedback moments
+
+- **Unit chip** (level 1): the lb or bunches chip is always visible on the lot row and sale header; reduced motion: same; sound: none.
+- **Outlet match** (level 2): the matching buyer lights up when a lot is selected; reduced motion: instant highlight; sound: none.
+- **Unit mismatch** (level 1): the mismatch card shows the lot's unit and the buyer's unit side by side; reduced motion: same; sound: none.
+- **Settlement** (level 2): the per-unit quote and net count out; reduced motion: final net; sound: none.
+
+## Open questions
+
+- Do students learn units better from a mistake or from an always-visible chip?
+- Should the game ever allow a negotiated bundle price across both products?
+- Is a per-pound quote meaningful without a test-weight refresher at the moment of sale?
+
 ## Acceptance criteria
 
 - [ ] A student can tell an oilseed lot from an ornamental lot by the unit and product name alone.

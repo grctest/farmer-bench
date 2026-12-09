@@ -91,6 +91,41 @@ Run a farrow-to-finish barn where the ration is a recipe you must complete, the 
 - Charts have text summaries.
 - Reduced motion removes the farrowing animation; no flashing for disease alerts.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows pigs are housed in a barn, need feed and water, and are sold by weight.
+- **Likely misconception:** a ration is one feed bag. Swine need four components - grain, soy protein, roots and mineral - so the feed tab must render four required slots, not a single picker.
+- **First success:** house pigs, fill all four ration slots and watch the 4/4 chip complete while the weight curve responds.
+- **Teaching order:** facility and water, the four-part ration, sow breeding and farrowing, weaning, biosecurity, then graded sales.
+- **Safe practice:** the "House -> Complete the ration -> Wean -> Sell" guided chain before a biosecurity standstill can occur.
+
+## Usability risks
+
+- **Forgetting soy-meal** - prevention: the missing slot is red with a Shop shortcut and the herd strip shows 3/4; recovery: "Buy soy-meal" restores the slot and intake.
+- **Ignoring ventilation in heat** - prevention: a heat badge plus airflow reading on the Home tab; recovery: fan adjustment is one click and the mortality risk is explained.
+- **Selling under withdrawal or standstill** - prevention: the Sell tab blocks with the days remaining; recovery: the lock banner links to the withdrawal list.
+- **Reading the standstill as a toast** - prevention: the ASF/PRRS standstill is a persistent banner with radius and countdown on every swine screen; recovery: "View lock" explains trace-back.
+
+## Emotional experience and pacing
+
+- **Before:** puzzle curiosity - a barn to assemble and a recipe to complete.
+- **During:** management pressure - sow calendar, farrowing, heat and the biosecurity shadow.
+- **After:** satisfaction at a weaned litter and a graded pork settlement; dread handled honestly when a lock lands.
+- **Peak and ending:** farrowing is the peak; the pork sale is the ending. The standstill should feel serious, not punishing.
+
+## Juice and feedback moments
+
+- **Farrowing** (level 3): piglet cards spill from the sow card with a litter count; reduced motion: instant litter list; sound: none by default.
+- **Ration slot filled** (level 2): the slot flips from missing to stocked and the 4/4 chip completes; reduced motion: instant flip; sound: none.
+- **Weaning** (level 2): the litter moves to the nursery with a 7 kg chip; reduced motion: instant move; sound: none.
+- **Standstill banner** (level 1): it appears in place with radius and countdown, steady rather than flashing; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the four-slot ration teach the recipe, or do players just click every slot without thinking?
+- How early should a biosecurity drill appear so the standstill is learned without ending a first run?
+- Is a 114-day sow calendar too slow beside the 120-day finish cycle?
+
 ## Acceptance criteria
 
 - [ ] A student can house, feed, breed, wean and sell without reading JSON or a tool name.

@@ -93,6 +93,41 @@
 - Form errors attach to their fields.
 - Reduced motion removes the pool-bar animation; the numbers remain.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns livestock and pasture and has seen the feed-aid program.
+- **Likely misconception:** grazing aid is feed aid under another name. The comparison strip must show different event kinds, rate, pool and documents side by side.
+- **First success:** pick grazing aid for a forage event from the comparison strip and see the pasture evidence accepted.
+- **Teaching order:** which program fits the event, pasture evidence, filing, then the recovery overlap.
+- **Safe practice:** the comparison strip stays open during the first claim and the estimate is previewed before the confirm.
+
+## Usability risks
+
+- **Choosing feed aid for a forage event** - prevention: the event kind drives a program hint on the claim form; recovery: the form explains the mismatch and offers the grazing program.
+- **Double recovery with insurance or feed aid** - prevention: the recovery panel lists every source before filing; recovery: "remaining eligible" shrinks to zero with an explicit explanation.
+- **Missing pasture evidence** - prevention: an evidence chip on the claim names what is required; recovery: a link to where the pasture record is kept.
+- **Filing a duplicate claim** - prevention: claimed events are excluded from the picker; recovery: a link to the existing claim and its status.
+
+## Emotional experience and pacing
+
+- **Before:** worry about the herd and the burned pasture.
+- **During:** comparison and evidence gathering; a sense of doing it properly.
+- **After:** relief at the payment; trust because the overlap was shown, not hidden.
+- **Peak and ending:** the grazing-pool payment is the peak; the recovery-overlap panel is the ending. Remove the suspicion that insurance already ate the aid silently.
+
+## Juice and feedback moments
+
+- **Comparison strip opens** (level 1): two columns fill with each program's own rate, pool and documents; reduced motion: same; sound: none.
+- **Claim filed** (level 2): the tracker advances with the claim reference; reduced motion: instant; sound: stamp, opt-in.
+- **Recovery overlap settles** (level 2): the remaining-eligible figure resolves in plain arithmetic beside each source; reduced motion: final number; sound: none.
+- **Payment posted** (level 3): the receipt posts and the pool bar drops by the amount; reduced motion: final values; sound: cash, opt-in.
+
+## Open questions
+
+- Can students reliably tell the two disaster programs apart, and does the comparison strip fix it?
+- Should insurance recovery be shown before the player files, or only after the claim is assessed?
+- Can a student read and trust the forage-condition record?
+
 ## Acceptance criteria
 
 - [ ] A student can tell grazing aid apart from feed aid without reading JSON or a tool name.

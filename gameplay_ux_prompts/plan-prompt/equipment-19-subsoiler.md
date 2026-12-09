@@ -89,6 +89,41 @@ There is a hard layer under this field and you are the only tool that can reach 
 - Reduced motion removes profile animation.
 - Units shown (cm/in, L, h, hp, m, ac); money with separators.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field can be compacted below the surface and that roots need depth.
+- **Likely misconception:** any deep pass helps, and wet soil is easier to work. A pass that stops above the hardpan gives no relief, and wet soil smears - the planner must call both out.
+- **First success:** relieve a detected hardpan with the guided layer-preselected pass and see the compaction profile open.
+- **Teaching order:** read the compaction profile, set depth to the layer, set shank spacing, check moisture, then weigh the fuel cost.
+- **Safe practice:** the player can cancel with no loss after reading the fuel line, and a rejected pass does not double-rip or double-charge.
+
+## Usability risks
+
+- **Running too shallow to reach the layer** - prevention: the verdict says "This depth stops above the hardpan - no relief"; recovery: the depth slider is aligned to the compacted layer.
+- **Subsoiling wet soil** - prevention: a moisture warning "Wet soil smears - wait" with a next-window estimate; recovery: the queue holds the job until conditions are right.
+- **Being surprised by the fuel bill** - prevention: the fuel compare ("84 L vs 22 L shallow, but shallow would not reach the layer") sits beside the relief estimate; recovery: cancel costs nothing.
+- **Trusting relief as guaranteed yield** - prevention: the preview calls relief an estimate and the crop card carries a rooting note, not a promise; recovery: next season's crop card compares.
+
+## Emotional experience and pacing
+
+- **Before:** diagnosis - there is a hidden problem under the field.
+- **During:** heavy, deliberate, expensive-feeling work.
+- **After:** satisfaction of a freed root zone, tempered by the fuel line.
+- **Peak and ending:** the compaction profile opening is the peak; the next-season rooting note is the ending. Remove the waste of a wet, smearing pass.
+
+## Juice and feedback moments
+
+- **Compaction profile opens** (level 2): the hardpan layer thins in the before/after outline; reduced motion: final outline; sound: low rumble, opt-in.
+- **Fuel compare** (level 1): the two bars settle side by side with litres; reduced motion: same; sound: none.
+- **Too-shallow verdict** (level 1): the depth marker sits above the layer in amber; reduced motion: static; sound: none.
+- **Moisture warning** (level 1): the moisture badge turns amber with wait text; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the fuel-versus-roots trade-off legible with numbers only, or does it need a season-long comparison card?
+- How does the game decide a hardpan exists, and can the student see that evidence before the card appears?
+- Should shank spacing be a meaningful choice or a fixed recommendation?
+
 ## Acceptance criteria
 
 - [ ] A student can relieve deep compaction without reading JSON or a tool name.

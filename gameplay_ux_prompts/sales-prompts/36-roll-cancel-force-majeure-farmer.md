@@ -80,6 +80,41 @@ Keep your contracts flexible without keeping them free: roll a delivery when the
 - Evidence status uses words.
 - Reduced motion disables the contract-tear animation on cancel.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student holds an active contract and knows delivery has a window.
+- **Likely misconception:** escaping a contract is free or always possible. Roll costs a fee, cancel costs a buyback, and force majeure needs evidence.
+- **First success:** open the options drawer, compare all three costs, roll one contract and see the new window on the card with the fee on the receipt.
+- **Teaching order:** roll as "move the date", the fee preview, cancel and buyback, the claim evidence gate, comparing all three.
+- **Safe practice:** only rolling exists at first, explained simply; the options drawer previews each action without committing.
+
+## Usability risks
+
+- **Choosing an action without comparing** - prevention: the options drawer shows three columns with cost and a "best when" sentence; recovery: the receipt states what the choice cost versus the alternative.
+- **Claiming relief without matching evidence** - prevention: the force-majeure dialog lists the event-specific evidence and a gate status; recovery: the refusal shows what is expected.
+- **Cancelling when rolling is cheaper** - prevention: "Cancelling costs more than rolling today" warning; recovery: "keep contract" is offered beside the buyback.
+- **Rolling past the final window** - prevention: the roll calendar blocks dates past the contract's end; recovery: "Cancel or deliver" options are shown.
+
+## Emotional experience and pacing
+
+- **Before:** pressure when a window tightens or the market shifts.
+- **During:** deliberate comparison of three priced escapes.
+- **After:** relief when the choice was cheap; an honest lesson when it was expensive.
+- **Peak and ending:** the fee preview is the peak; the receipt with cash before and after is the ending. Remove regret-by-hidden-fee: every fee is previewed and posted.
+
+## Juice and feedback moments
+
+- **Options drawer** (level 1): three columns align on the same fee basis; reduced motion: text table; sound: none.
+- **Roll confirm** (level 2): the delivery date slides to its new window on the card; reduced motion: date text change; sound: none.
+- **Force-majeure claim** (level 3): evidence items check, then the gate grants or refuses relief; reduced motion: text verdict; sound: none.
+- **Cancel** (level 2): the contract tears in two with the buyback price shown; reduced motion: status change; sound: paper tear, opt-in.
+
+## Open questions
+
+- Do students compare all three options before acting, or fixate on the first one they see?
+- Is a refuse-after-evidence attempt the best way to teach the gate?
+- Should the fee band be shown before or after the exact fee?
+
 ## Acceptance criteria
 
 - [ ] Roll, cancel and claim are each visible with a cost or evidence requirement before use.

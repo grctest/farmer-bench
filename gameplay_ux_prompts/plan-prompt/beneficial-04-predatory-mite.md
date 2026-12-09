@@ -84,6 +84,39 @@
 - Severity bars carry text values; charts have data-table alternatives.
 - Reduced motion removes pulses and bar animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows leaf spots signal a disease and that fungicides are one response.
+- **Likely misconception:** beneficials are insects that eat pests. The mites target gray leaf spot, a disease, so the disease card must be visually and verbally separate from the insect pest card.
+- **First success:** see a gray leaf spot severity reading, compare mites with a fungicide, release on a field and watch severity stabilize.
+- **Teaching order:** disease versus pest, the lower provisional band, the 2,000¢ per-acre total, the 28-day window and extra scouting.
+- **Safe practice:** the first use is guided and explicitly framed as a lower-efficacy option, with the organic journey linked.
+
+## Usability risks
+
+- **Expecting mites to eat aphids** - prevention: the release is offered from the disease card, not the pest list, and the label says "Living control (disease)"; recovery: the comparison explains the target.
+- **Rounding a flat result up to a win** - prevention: "Severity held steady" and "Severity improved" are distinct copy; recovery: the history row keeps the observed severity change.
+- **Disappointment at low efficacy** - prevention: the 0.25 band is shown with provenance and the floor explained; recovery: a scouting reminder is scheduled before expiry.
+
+## Emotional experience and pacing
+
+- **Before:** concern - spots are spreading.
+- **During:** careful, patient management with modest expectations.
+- **After:** honest calm - stabilized is a result, not a failure.
+- **Peak and ending:** the follow-up severity reading is the peak; the harvest-quality link is the ending. Remove hype - the mite must never be sold as a fungicide.
+
+## Juice and feedback moments
+
+- **Release confirm** (level 2): the active badge appears with the 28-day expiry date; reduced motion: instant badge; sound: none.
+- **Severity follow-up** (level 2): the severity bar updates with an explicit steady/improved label; reduced motion: instant bar; sound: none.
+- **Comparison with fungicide** (level 1): cost, duration, band and residue line up side by side; reduced motion: same table; sound: none.
+
+## Open questions
+
+- Will students accept a lower-efficacy living control, or always pick the fungicide?
+- Does the disease-versus-pest distinction land without a tutorial sentence?
+- Is a 28-day window right for a disease that moves slowly?
+
 ## Acceptance criteria
 
 - [ ] A student can tell that predatory mites target gray leaf spot, a disease, and not insects.

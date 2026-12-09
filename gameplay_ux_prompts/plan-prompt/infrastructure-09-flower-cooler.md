@@ -89,6 +89,40 @@ You cut an armful of zinnias at dawn, carry them into a humming cold room, and t
 - Reduced motion keeps the forecast strip static; no information is carried by the fan animation.
 - On narrow screens the lot table collapses into stacked cards.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows cut flowers are graded and sold for a price and that heat speeds spoilage.
+- **Likely misconception:** a cooler is a freezer - colder must be better. The card must show the setpoint against the grade forecast, and capacity in bunches as a hard limit.
+- **First success:** store one lot and see `Grade A, 1 night held, decay -0.4` the next morning.
+- **Teaching order:** build the cooler, store a lot, read the grade forecast, change a setpoint, repair a failure, sell by grade.
+- **Safe practice:** a starter cooler with spare capacity so the first lot can be stored, taken out and re-stored without a cull.
+
+## Usability risks
+
+- **Overfilling at 400/400 bunches** - prevention: the store action shows remaining capacity in bunches; recovery: the refusal lists the lots to sell or move out and keeps the lot intact.
+- **Missing a power failure overnight** - prevention: an Inbox alert, a red status chip and the accelerated decay forecast; recovery: the card links to the generator panel and offers `Repair`.
+- **Trusting the grade forecast as a promise** - prevention: it is labelled a forecast and recomputed when setpoints change or the cooler fails; recovery: the sale dialog shows the actual stored grade and discount before the sale.
+
+## Emotional experience and pacing
+
+- **Before:** pride at the armful of zinnias and the humming cold room.
+- **During:** caretaker attention - dials, capacity, the nightly line.
+- **After:** satisfaction at a premium sale, or a fair sting when a warm night slips a lot from A to B.
+- **Peak and ending:** the nightly grade hold is quiet drama; the florist settlement line is the ending that connects the cooler to the check.
+
+## Juice and feedback moments
+
+- **Lot stored** (level 2): the capacity bar fills and the lot row appears with `Nights held 0`; reduced motion: instant rows; sound: none.
+- **Nightly decay line** (level 1): a compact `A -> B` reason line per lot; reduced motion: same; sound: none.
+- **Cooler failure** (level 2): the status chip turns red and the forecast slides toward C; reduced motion: static red chip and values; sound: optional alert with a visual equivalent.
+- **Premium sale** (level 3): the settlement line shows grade, discount and final price with the count settling; reduced motion: final price highlighted; sound: none.
+
+## Open questions
+
+- Is capacity in bunches readable to a student, or should the card also show an acre equivalent?
+- Should the grade forecast update live while a setpoint is dragged, or only on release?
+- How many nights of decay are needed before a grade drop feels earned rather than arbitrary?
+
 ## Acceptance criteria
 
 - [ ] A student can build a cooler, store a flower lot and explain why the lot has the grade it does.

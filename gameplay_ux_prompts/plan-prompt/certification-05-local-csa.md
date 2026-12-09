@@ -84,6 +84,40 @@
 - Audit deadlines appear in the event rail and can be revisited.
 - Reduced motion removes card transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows different buyers can offer different prices and that some buyers have requirements.
+- **Likely misconception:** having the badge raises every price. The 12% premium applies only at outlets that require certification, so the buyer directory and the sale preview must make that restriction the central lesson.
+- **First success:** apply, browse buyers filtered by "requires certification", and see the 12% line on an eligible sale preview.
+- **Teaching order:** the buyer directory and its badges, the local CSA card, application and records, the audit, then reading the premium per buyer at sale.
+- **Safe practice:** it appears when the player first sells to a local buyer, and the buyer-match step explains requiring outlets before any application.
+
+## Usability risks
+
+- **Assuming every buyer pays the premium** - prevention: each buyer row shows its requirement badge and the sale preview explains when the premium is absent; recovery: the filter lists eligible buyers.
+- **Selling to a non-requiring buyer by mistake** - prevention: the preview shows the missed premium explicitly; recovery: the buyer list is re-sorted by eligibility.
+- **Unknown outlet requirement** - prevention: an unresolvable requirement is shown as "not eligible" with a neutral explanation, never an optimistic premium; recovery: the reason is one click away.
+- **Missing records** - prevention: the records drawer shows completeness; recovery: the blocked premium names the exact record needed.
+
+## Emotional experience and pacing
+
+- **Before:** community identity - I sell close to home.
+- **During:** learning the buyer landscape like a local farmer.
+- **After:** a fair premium when the outlet requires it, and a lesson when it does not.
+- **Peak and ending:** the first eligible premium sale is the peak; the buyer directory review is the ending. Remove the feeling of being cheated - a missing premium must always be explained.
+
+## Juice and feedback moments
+
+- **Buyer directory reveal** (level 1): requirement badges populate the rows with a filter count; reduced motion: same table; sound: none.
+- **Premium sale** (level 2): the local CSA line appears under the base price only for a requiring buyer; reduced motion: final figures; sound: none.
+- **Application confirmed** (level 1): dated status appears with a buyer list sorted by eligibility; reduced motion: instant list; sound: none.
+
+## Open questions
+
+- Do students read buyer badges before or only after a missed premium?
+- Is the 12% premium enough to justify the records and audit burden?
+- Should the directory highlight buyers the player has never used?
+
 ## Acceptance criteria
 
 - [ ] A student can identify which buyers require certification and pay the local CSA premium.

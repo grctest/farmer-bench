@@ -102,6 +102,39 @@ Every rejection is non-destructive, names the next valid action, and never doubl
 - Reduced motion removes truck animation; the ETA text remains.
 - Plain-language mode explains "service fee" as "a small charge based on how much the supplier trusts you".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has ordered an input before and knows seed must arrive before planting.
+- **Likely misconception:** the quoted price is the final price and the order ships whole. The quote must itemize each line, and the confirmation must flag partial-fill risk.
+- **First success:** quote seed, read the bulk-tier line, order, track the delivery chip to "delivered", then plant the field.
+- **Teaching order:** browse, quote, read the price lines, order and track delivery, read standing, then handle a shortage or a cancellation.
+- **Safe practice:** quotes move no cash, and a cancelled order previews the restocking fee and standing effect before the player confirms.
+
+## Usability risks
+
+- **Planting before the seed arrives** - prevention: the plant action checks delivery and says "Seed arrives on day N"; recovery: the field plan stays editable while the order is in transit.
+- **Cancelling and expecting a full refund** - prevention: the cancel dialog shows the restocking fee and the standing dock; recovery: the receipt shows one refund, and a second cancel cannot mint cash.
+- **Treating a partial fill as a full delivery** - prevention: the tracker shows "60 of 100 shipped"; recovery: accept the fill, reduce the order or wait for the rest.
+
+## Emotional experience and pacing
+
+- **Before:** a practical need - the field needs seed.
+- **During:** trust-building, with each quote line legible and no surprise at cash.
+- **After:** reliability when the order lands, and a fair deal even when it is short.
+- **Peak and ending:** the delivery arriving before planting day is the peak; the next quote showing better terms from standing is the ending.
+
+## Juice and feedback moments
+
+- **Quote refreshes** (level 1): price lines update with the bulk tier and the total; reduced motion: same; sound: none.
+- **Delivery arrives** (level 2): the delivery chip goes to delivered and the Inbox line posts; reduced motion: static chip; sound: truck horn, opt-in.
+- **Shortage banner** (level 1): the shock line attaches to the affected product with substitutes listed; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand prepayment - cash leaves before the goods arrive - without a worked example?
+- Is standing best taught by one cancellation penalty, or by a positive first-order bonus?
+- How much partial-fill risk is fair before a student feels cheated?
+
 ## Acceptance criteria
 
 - [ ] A student can find the supplier, quote, order, track delivery and read standing without JSON or a tool name.

@@ -84,6 +84,39 @@ You own the gate between a wet field and the ditch. Over the wet season you hold
 - Reduced motion keeps gauge changes instant; no essential information is carried by water animation.
 - Long field lists are filterable by name and sortable by `blocked days`.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a tile-drained field sheds water and that planting needs trafficable ground.
+- **Likely misconception:** blocking the outlet protects the field. It retains water and nutrients but makes the ground wetter, so the card must show retention and trafficability side by side.
+- **First success:** block the outlet after harvest and watch retention climb while the work-window ribbon tightens.
+- **Teaching order:** read the outlet badge, hold water, watch retention and trafficability, release before planting, read the release receipt.
+- **Safe practice:** a `What if?` preview of block and release dates before the first real change.
+
+## Usability risks
+
+- **Leaving the outlet blocked into the planting window** - prevention: a `Release before planting` suggestion and an Inbox reminder with a `Release now` button; recovery: the blocked banner keeps `Release` as the primary action.
+- **Reading `Blocked` as `Protected`** - prevention: the badge and card state both the benefit (less runoff) and the risk (too wet to work); recovery: the trafficability warning explains the limit and the next dry window.
+- **Blocking during a flood warning** - prevention: the action checks the warning and refuses; recovery: the dialog offers to retry after the warning clears.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity after harvest - the field is wet and the season is done.
+- **During:** quiet stewardship as retention rises night by night and the ribbon narrows.
+- **After:** a small, earned decision when the gate is opened in time for planting.
+- **Peak and ending:** the release receipt showing avoided runoff and nutrient loss is the peak; the reopened work-window ribbon is the ending.
+
+## Juice and feedback moments
+
+- **Outlet blocked** (level 1): the badge flips to `Blocked 14 days` and the gate diagram closes; reduced motion: instant diagram; sound: none.
+- **Retention gauge climbs** (level 2): the bar grows in percent and millimetres with a nightly step; reduced motion: value updates without the fill animation; sound: none.
+- **Release receipt** (level 3): the gauge drops, the ribbon reopens and the avoided-loss line counts up; reduced motion: final values with a highlight; sound: none.
+
+## Open questions
+
+- Should retention be shown in percent, millimetres or both as the headline?
+- How many dry days does the ribbon need before planting feels believable to a student?
+- Is a per-field outlet the right unit, or should one gate serve a whole drainage system?
+
 ## Acceptance criteria
 
 - [ ] A student can block and release an outlet and explain what each state does to water, trafficability and work windows.

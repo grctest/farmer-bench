@@ -80,6 +80,40 @@ Wake up to a full egg tray: a machine that walks the nest boxes overnight so no 
 - Dozens, prices and dates use tabular figures with units.
 - Reduced motion disables the conveyor animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows hens lay eggs daily, eggs are gathered and graded and eggs can be sold.
+- **Likely misconception:** collected eggs are automatically sellable. A treatment withdrawal still blocks the sale, so the morning egg card must carry the withdrawal chip next to the Sell action.
+- **First success:** collect overnight, find the morning egg lot with grade and price, and sell it.
+- **Teaching order:** the morning gather, grading and the market price, the withdrawal gate, then scale (200+ hens), power and service.
+- **Safe practice:** it appears when the flock passes 200 hens or the player first sells eggs, and manual collection remains.
+
+## Usability risks
+
+- **Selling eggs under withdrawal** - prevention: the withdrawal chip disables Sell with days remaining; recovery: "View withdrawal" links to the flock health card.
+- **Assuming a fixed egg price** - prevention: the price shown is the catalog/market value and updates with it; recovery: the lot card states the source of the price.
+- **Missing a stalled collector** - prevention: condition, power and rule state on the collector card; recovery: each failure names the next action.
+- **Unbound flock** - prevention: the card shows the bound flock or "none"; recovery: "Bind flock" from the error.
+
+## Emotional experience and pacing
+
+- **Before:** hopeful - mornings could be easier.
+- **During:** a pleasant routine as the tray fills and the price is read.
+- **After:** a small daily win when the lot sells.
+- **Peak and ending:** the first full morning egg card is the peak; the weekly egg revenue line is the ending. Remove grind - gathering should stop being a chore.
+
+## Juice and feedback moments
+
+- **Morning collection** (level 2): the egg tray fills and the dozen count posts on the inbox card; reduced motion: count update; sound: soft cluck, opt-in.
+- **Egg sale** (level 1): the lot card posts dozens times price with the withdrawal chip cleared; reduced motion: final numbers; sound: none.
+- **Collector stalled** (level 1): the card shows the reason with a fix button; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is 0.08 dozen per hen intuitive, or should the UI show eggs per hen?
+- Do students connect flock health to egg output before the first bad week?
+- Should grading be automatic, or is it the interesting morning decision?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, bind and sell collected eggs without reading JSON or a tool name.

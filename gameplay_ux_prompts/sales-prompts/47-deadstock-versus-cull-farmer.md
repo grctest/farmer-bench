@@ -84,6 +84,41 @@ A cow dies overnight. You handle it properly - dispose of her before the deadlin
 - Costs show the sign (-$150) and are repeated in the journal.
 - Reduced motion removes the alert pulse.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns animals and knows a dead animal cannot be sold.
+- **Likely misconception:** a dead cow is just a cull with a different label. Deadstock is a disposal cost plus a deadline; a cull is a live sale with gates.
+- **First success:** dispose of a dead animal before the deadline, clear the compliance chip, then sell a healthy cull separately and see the paired inbox results.
+- **Teaching order:** mortality event, disposal countdown, disposal methods and cost, compliance states, the separate cull path, the contrast.
+- **Safe practice:** the first mortality event is guided with no fine; attempting a deadstock sale produces an explicit refusal card rather than a failure.
+
+## Usability risks
+
+- **Missing the disposal deadline** - prevention: the countdown shows hours remaining on the card and in the banner; recovery: "Dispose now" with the fine explained and kept in the journal.
+- **Trying to sell deadstock** - prevention: disposal is the only action offered on a dead animal; recovery: an explicit refusal card stays in the inbox, never a silent failure.
+- **Confusing the two inbox results** - prevention: the paired card shows "Deadstock: -$150 disposal" and "Cull sale: +$835" side by side; recovery: each links to its own detail.
+- **Assuming the fine is avoidable once overdue** - prevention: the amber warning before the deadline; recovery: the fine stays in the journal even after disposal.
+
+## Emotional experience and pacing
+
+- **Before:** a sober moment - loss on the farm.
+- **During:** practical urgency with a clear countdown.
+- **After:** relief when compliant; a fair sting from a fine.
+- **Peak and ending:** the disposal confirm is the peak; the paired inbox card (cost versus revenue) is the ending. Remove guilt: the card is procedural, not blaming.
+
+## Juice and feedback moments
+
+- **Mortality event card** (level 1): the inbox card appears with animal, cause and day; reduced motion: same; sound: none.
+- **Countdown** (level 1): the bar and text shrink toward the deadline; reduced motion: text only; sound: none.
+- **Compliance clears** (level 2): the chip flips from amber to Compliant after disposal; reduced motion: text change; sound: none.
+- **Paired results** (level 2): the two-line contrast card stacks a cost and a revenue on the same day; reduced motion: static card; sound: none.
+
+## Open questions
+
+- Does the paired inbox card make the contrast memorable, or is it too clever?
+- Should a fine ever happen in the tutorial, or only after a warned miss?
+- Is disposal cost better shown by method up front?
+
 ## Acceptance criteria
 
 - [ ] A student can tell deadstock from a cull without reading internal codes.

@@ -86,6 +86,41 @@ Your combine is idle, your neighbour's harvest is not. Publish a custom-work off
 - Money and acreage are tabular with units.
 - Reduced motion removes the field-progress animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a machine plus a crew does field work, and that a service is paid per acre or per hour.
+- **Likely misconception:** you can take every job offered. Capacity, crew and the phase cap all bind, so the job board must show remaining capacity and cap before a booking.
+- **First success:** publish a small combining offer, book one local job, finish it on time and settle the net margin.
+- **Teaching order:** publish an offer, read a job's margin, book within capacity, finish by the deadline, then read the phase cap.
+- **Safe practice:** the first custom job is small, local and guided, with the margin and penalty shown up front.
+
+## Usability risks
+
+- **Double-booking a machine or crew** - prevention: the booking dialog checks capacity and warns "You are double-booked on day 221"; recovery: the job detail offers a different date or machine.
+- **Typing a settlement amount** - prevention: there is no editable price field; settlement uses the published offer rate; recovery: a rejected settlement names the offer it must match.
+- **Hitting the phase cap with a job already booked** - prevention: the phase cap meter sits on the board ("$4,200 of $6,000 settled"); recovery: the warning explains the reset day and offers "Wait".
+- **Being late without seeing the cost** - prevention: the deadline countdown shows the late liability and standing hit before the day; recovery: "Finish now" shows the penalty once more.
+
+## Emotional experience and pacing
+
+- **Before:** eagerness and a little pride - the neighbour needs you.
+- **During:** deadline pressure while juggling the machine, the crew and the field work.
+- **After:** satisfaction at a clean margin; a fair sting when a late job costs cash and standing.
+- **Peak and ending:** finishing the biggest booked job on time is the peak; the settlement ticket with net and standing is the ending. Remove the feeling that a late penalty came out of nowhere.
+
+## Juice and feedback moments
+
+- **Job accepted** (level 1): the job card pins to the calendar with the reserved machine and crew; reduced motion: same; sound: none.
+- **Work complete** (level 2): the field-progress bar finishes and the deadline chip flips to "done"; reduced motion: instant chip change; sound: none.
+- **Settlement ticket** (level 2): gross, costs and net count down to the final margin while the standing delta appears; reduced motion: final numbers; sound: register chime, opt-in.
+- **Late penalty** (level 3): the ticket shows the deduction in amber and the standing drop; reduced motion: static numbers; sound: none.
+
+## Open questions
+
+- Should the player set rates freely, or choose from a band shaped by neighbour competition?
+- Is the phase cap better taught by a first cap hit or by reading the meter early?
+- Do standing changes motivate care, or feel like an opaque punishment?
+
 ## Acceptance criteria
 
 - [ ] A student can publish an offer, book a job and settle income without JSON.

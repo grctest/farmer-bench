@@ -86,6 +86,39 @@ The student feels the rush of a market moment: the board jumps, the phone starts
 - Screen readers announce the event once when it becomes active and once when it resolves.
 - The sell dialog's warning is part of the normal reading order, not a hidden tooltip.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a lot to sell and knows a price can move up and back down.
+- **Likely misconception:** the spike is the new price. Every spike surface must show the pre-spike close and the typical duration so it reads as temporary.
+- **First success:** sell part of a lot into a spike and see the spike line separated from the base price on the ticket.
+- **Teaching order:** notice the badge, read the event card, sell part, watch the event resolve, then compare with the post-spike close in history.
+- **Safe practice:** the first spike is read-only, and holding is always a labelled choice with the reversion risk attached.
+
+## Usability risks
+
+- **Chasing the spike top** - prevention: the duration bar says "day 2 of typically 3-6" and the warning carries a number; recovery: the history shows the realized sale versus the post-event close.
+- **Confusing the spike with a permanent price change** - prevention: the event card shows the pre-spike close beside the current one; recovery: the resolved event posts the final magnitude and the player's outcome.
+- **Missing the window entirely** - prevention: a badge on the board and in Alerts; recovery: the history entry shows the missed delta and what a limit order would have done.
+
+## Emotional experience and pacing
+
+- **Before:** a jolt of opportunity - the board jumped.
+- **During:** quick, focused deliberation between selling and holding.
+- **After:** satisfaction if sold into strength; a calm lesson if it reverted first.
+- **Peak and ending:** the moment of the sale inside the window is the peak; the event resolution line is the ending. Remove panic design - no flashing, strobing or countdown sirens.
+
+## Juice and feedback moments
+
+- **Spike activates** (level 2): the badge appears beside the price with the magnitude and the stage ladder; reduced motion: static badge; sound: none.
+- **Sell into the spike** (level 3): the ticket reveals the spike line above the base price; reduced motion: all lines at once; sound: one bright coin, opt-in.
+- **Event resolves** (level 1): the ladder marks resolved and the history row lands; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students sell into strength, or do they wait for more? A short heuristic walkthrough of the first event would answer it.
+- Is a duration bar more honest than a countdown to a single number?
+- Should holding through a spike ever be rewarded, or is that teaching the wrong lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

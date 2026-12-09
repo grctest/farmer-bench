@@ -91,6 +91,40 @@ You are the one who keeps the iron moving. You match the right operator to the r
 - Reduced motion stops the field progress animation; the progress text remains.
 - Machine compatibility lists can be read as a table, not only as chips.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field operation needs a machine and an operator.
+- **Likely misconception:** any header and any settings will harvest fine. The header must match the crop, and concave, fan and speed outside the green window raise harvest loss.
+- **First success:** run a tillage order with the owner, then a harvest order with a matched header and a low loss estimate.
+- **Teaching order:** the work order builder, the header picker, the combine settings, service and fuel, then the contractor fallback.
+- **Safe practice:** the first tractor work needs no specialty, and the loss panel is live before confirm.
+
+## Usability risks
+
+- **Binding with a mismatched header** - prevention: incompatible headers say "Doesn't fit this crop"; recovery: `Choose a compatible header`.
+- **Ignoring a grounded machine** - prevention: the condition ring shows the band and the bind is blocked below 40; recovery: `Repair`.
+- **Skipping service** - prevention: "Service due in 6 h" on the card and a breakdown-risk warning; recovery: `Service now` or go with the risk shown.
+- **Assuming the contractor fallback is the same economy** - prevention: the fallback card prices the custom crew separately; recovery: compare both in the summary.
+
+## Emotional experience and pacing
+
+- **Before:** the anticipation of harvest.
+- **During:** tinkering with settings and watching the loss number.
+- **After:** pride in a clean run; a clear lesson from a breakdown.
+- **Peak and ending:** the harvest running at low loss is the peak; the field progress bar is the ending. Remove the feeling that settings are cosmetic.
+
+## Juice and feedback moments
+
+- **Settings inside the window** (level 1): each slider's target band turns green and the loss estimate falls; reduced motion: same; sound: none.
+- **Harvest completes** (level 3): the field progress fills and the harvest total settles; reduced motion: final values with a highlight; sound: combine rumble, opt-in.
+- **Breakdown** (level 2): the machine card shows the grounded band and the repair action; reduced motion: static card; sound: none.
+
+## Open questions
+
+- Is a three-slider combine setup teachable in one harvest, or does it need a guided preset first?
+- Do students trust the loss estimate enough to tune settings?
+- Should the contractor quote appear before or after the player sees their own capacity shortfall?
+
 ## Acceptance criteria
 
 - [ ] A student can create, preview and run a harvest order without reading JSON.

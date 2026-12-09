@@ -88,6 +88,39 @@ The student feels the small thrill of a market calendar: a report is coming, eve
 - Keyboard: calendar → briefing → action → confirm; focus stays trapped in the dialog.
 - Reduced motion disables the calendar pulse and number roll-ups.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a lot or contract exposed to a commodity and knows prices move.
+- **Likely misconception:** a report predicts the market. The briefing must say the band is a historical tendency and the step can go either way.
+- **First success:** read the calendar, open the briefing on the first report, and see the result card attributed to the player's own bushels.
+- **Teaching order:** watch a report, read the band and exposure, choose hold or sell part, then read the scenario strip and the history.
+- **Safe practice:** the first report is read-only - watch and read the result - and the sell-part choice only appears after it.
+
+## Usability risks
+
+- **Trading on the band as a forecast** - prevention: the briefing labels the band as a past range and the scenario strip as estimates; recovery: the result card shows the drawn step, not the expected one.
+- **Missing the report day** - prevention: the countdown chip and the night-before Inbox reminder with enabling actions; recovery: the result stays in the Inbox and history.
+- **Thinking reports are on when they are off** - prevention: the calendar header always shows "Reports on" or "Reports off"; recovery: one visible enable action, and no result is ever faked.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation - the calendar has a rhythm and everybody has a guess.
+- **During:** a deliberate decision under a little pressure, never a panic.
+- **After:** honesty - the step is what it is, and the attribution explains it.
+- **Peak and ending:** the evening result card is the peak; the history table of what the player did each time is the ending. Remove regret-baiting over a report that moved the other way.
+
+## Juice and feedback moments
+
+- **Countdown to report** (level 1): the calendar chip counts the days and highlights the next report; reduced motion: text only; sound: none.
+- **Result card** (level 2): the drawn step and new close reveal together with the effect on the player's lots; reduced motion: all values at once; sound: none.
+- **Scenario strip** (level 1): favourable, flat and unfavourable columns show estimated deltas; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students learn more from the pre-report briefing or from the post-report attribution?
+- Should a report interrupt the sell dialog if the player ignored the calendar?
+- Is a ± band motivating, or does it read as a promise when the actual step is smaller?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

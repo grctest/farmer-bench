@@ -91,6 +91,39 @@ This is where you start: forty rented acres, a yard, a shed and a hopper, and a 
 - Tables collapse to cards on narrow screens.
 - Reduced motion keeps the map static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows land can be rented or owned and that rent is a cost while owned land is an asset.
+- **Likely misconception:** improving rented ground builds the player's net worth. The parcel card must show tenure clearly and the season summary must separate rent paid from improvements made.
+- **First success:** read the lease, see the notice-day countdown, and make one field improvement that changes the drawer.
+- **Teaching order:** read the parcel and lease, read the calendar, make one improvement, handle notice day, decide renew, renegotiate, buy or roll.
+- **Safe practice:** the first year's lease offers a renewal decision before any purchase is required.
+
+## Usability risks
+
+- **Missing the Day 185 notice day** - prevention: the lease calendar marks it and an alert appears in advance; recovery: the rollover message explains the next chance.
+- **Requesting renegotiation with no deadline in view** - prevention: the request creates a 14-day deadline shown on the lease card; recovery: the expiry warning allows a new request.
+- **Reading the auction as a sure purchase** - prevention: the board shows the reserve and whether the bid is below it; recovery: the gap is shown with a chance to raise the bid or pass.
+
+## Emotional experience and pacing
+
+- **Before:** arrival - a yard, a shed, a hopper and a landlord.
+- **During:** rooted work - planting, improving, watching the field drawer change.
+- **After:** the first season summary tells whether the place is paying.
+- **Peak and ending:** the notice-day decision is the peak; the renewal or sale settlement in the journal is the ending.
+
+## Juice and feedback moments
+
+- **Field improvement posts** (level 2): the soil tab bar moves after the lag and a journal line appears; reduced motion: instant bar; sound: none.
+- **Notice-day alert** (level 1): an Inbox item with the three choices; reduced motion: same; sound: none.
+- **Purchase closes** (level 3): the tenure badge flips from `Leased` to `Owned` and NAV updates once; reduced motion: instant badge and values; sound: none.
+
+## Open questions
+
+- Should the first lease be cash rent only, or is crop share worth teaching on day one?
+- How much should the player be told about the auction before they can afford it?
+- Is buying the starter parcel meant to be reachable in season one or a longer goal?
+
 ## Acceptance criteria
 
 - [ ] A student can explain the difference between leased and owned ground and where each appears in net worth.

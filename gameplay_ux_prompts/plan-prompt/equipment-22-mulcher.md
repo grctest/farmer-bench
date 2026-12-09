@@ -91,6 +91,41 @@ The cover crop has done its job, and you are the one who decides when to stop it
 - Units shown (ac, ac/h, kg N, %, h, L, hp, m); money with separators.
 - The cover panel has a text summary for screen readers.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a cover crop growing and knows it will be ended before the next cash crop.
+- **Likely misconception:** mulch and terminate are the same action, or order does not matter. `mulch` manages residue, `terminate_cover` ends the cover, and mulching before tillage earns the establishment bonus.
+- **First success:** terminate a mature cover with the guided timing and see the N credit and residue appear on the field.
+- **Teaching order:** cover maturity, the two operations, the N and residue preview, order with tillage, then calibration honesty.
+- **Safe practice:** a rejected job does not double-terminate or double-charge, and an immature cover warns with a wait option.
+
+## Usability risks
+
+- **Mulching after tillage and losing the bonus** - prevention: the order tip and preview say "No establishment bonus - residue came too late"; recovery: the plan-order shortcut reorders the steps.
+- **Terminating an immature cover** - prevention: "Biomass still building - terminating now gives little N" with a wait option; recovery: wait or accept with the low-N estimate shown.
+- **Confusing mulch with terminate** - prevention: distinct verbs, icons and results in the work-order form; recovery: the log records which operation ran.
+- **Assuming calibration is live** - prevention: calibration shows read-only if the engine has no consumer; recovery: the asset page explains the status.
+
+## Emotional experience and pacing
+
+- **Before:** timing judgment - is the cover ready?
+- **During:** decisive, mechanical work.
+- **After:** the pleasant sense of free fertility when the N credit lands.
+- **Peak and ending:** the N credit appearing in the nutrient panel is the peak; the next planting bonus card is the ending. Remove the silent loss of a mistimed termination.
+
+## Juice and feedback moments
+
+- **Termination pass** (level 2): the cover stand collapses on the field map and the residue meter rises; reduced motion: instant state; sound: chopper hum, opt-in.
+- **N credit posts** (level 2): the nutrient panel counts up the credit; reduced motion: final value; sound: none.
+- **Order warning** (level 1): the late-order note appears with the bonus at stake; reduced motion: same; sound: none.
+- **Establishment bonus shown** (level 1): the next planting card displays the bonus; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students naturally mulch before tillage, or does the game need to enforce the order in the plan queue?
+- How much N does a cover actually return in the simulation, and is it worth the timing fuss?
+- Should the two operations be merged for beginners and split later?
+
 ## Acceptance criteria
 
 - [ ] A student can terminate a cover crop and see the N and residue result without reading JSON or a tool name.

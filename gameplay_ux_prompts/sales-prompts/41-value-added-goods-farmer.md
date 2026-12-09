@@ -86,6 +86,41 @@ Turn raw milk, meat and produce into cheese, butter, canned and cured goods, and
 - The shelf can be sorted and filtered by expiry with a text summary ("3 lots expire this week, $420 at risk").
 - Reduced motion turns off the product pop-in animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has raw goods (milk, meat, produce), storage and a market.
+- **Likely misconception:** processing always pays more. It adds time, labour and spoilage risk, and an expired lot is worth nothing.
+- **First success:** make one butter batch, collect it to the shelf, and sell it in date with the price matching the shelf.
+- **Teaching order:** one recipe, the batch preview, the shelf and freshness, selling in date, expiry and disposal, raw-versus-processed comparison.
+- **Safe practice:** a guided first batch with a small line and a preview; a batch can be sized down; the "sell raw instead" comparison sits beside every batch.
+
+## Usability risks
+
+- **Making a batch bigger than demand** - prevention: the preview warns "Shelf life is 21 days - you have 18 days of demand"; recovery: shrink the batch size before confirming.
+- **Trying to sell an expired lot** - prevention: the card is greyed with "EXPIRED - cannot be sold"; recovery: Discard or Compost, with a "what caused this?" note.
+- **Forgetting a lot on the shelf** - prevention: sort by "expires soonest" and an inbox warning "Butter expires in 3 days"; recovery: sell at the published price or improve storage.
+- **Expecting the shelf price to differ from the sale ticket** - prevention: the shelf price is the published price; recovery: the ticket reconciles, and a mismatch blocks the sale.
+
+## Emotional experience and pacing
+
+- **Before:** craft pride in turning raw goods into something finished.
+- **During:** planning tension - batch size versus time to sell.
+- **After:** satisfaction on an in-date sale; a fair lesson when something spoils.
+- **Peak and ending:** the finished lot appearing on the shelf is the peak; the sale ticket is the ending. Remove waste without teaching: a spoiled lot always explains why.
+
+## Juice and feedback moments
+
+- **Batch completes** (level 2): the finished lot pops onto the shelf with its freshness bar; reduced motion: instant card; sound: none.
+- **Sale posted** (level 3): the shelf card clears and cash posts with the published price; reduced motion: static receipt; sound: a canning pop, opt-in.
+- **Expiry warning** (level 1): the freshness bar turns amber with a text label; reduced motion: label only; sound: none.
+- **Spoiled lot** (level 2): the card greys with the cause note, never a cash mint; reduced motion: static state; sound: none.
+
+## Open questions
+
+- Do students plan batch size to demand, or do they overshoot once before learning?
+- Is the shelf or the market the better place to teach pricing?
+- Does a spoiled lot teach more when kept in history than when removed?
+
 ## Acceptance criteria
 
 - [ ] A student can run a batch from raw lot to finished lot to sale without reading JSON or a tool name.

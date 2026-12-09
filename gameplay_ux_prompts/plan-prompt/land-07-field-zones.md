@@ -88,6 +88,39 @@ You stop seeing a field as one flat rectangle and start seeing it as a neighbour
 - Reduced motion removes the map hover animation.
 - Focus moves from the field card to the zone board and back.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field can vary across its acres and that orders are normally whole-field.
+- **Likely misconception:** zones are cosmetic overlays. The zone board must show that a zone-scoped order changes acres, seed, cost and blocks, and the rollup must name the lagging zone.
+- **First success:** create zones from samples, plant one zone, and see a per-zone journal line with the field total beneath it.
+- **Teaching order:** view a sample-based zone set, edit one boundary, plant one zone, harvest one zone, read the rollup.
+- **Safe practice:** the zone editor validates count and acre total before anything is saved.
+
+## Usability risks
+
+- **Saving zones whose acres do not match the field** - prevention: a live acre counter against the field total and a 1-6 count; recovery: the counter highlights the gap and the draft stays open.
+- **A zone order silently becoming whole-field** - prevention: the work-order preview shows zone chips and total acres; recovery: the review requires an explicit whole-field choice.
+- **A blocked zone spray with no reason** - prevention: the blocked zone names the interval, re-entry, plant-back or buffer; recovery: the preview shows the next valid date or another product.
+
+## Emotional experience and pacing
+
+- **Before:** the field looks flat and simple.
+- **During:** discovery and precision - reshaping the field into a neighbourhood.
+- **After:** a sense of control when each zone gets what it needs.
+- **Peak and ending:** the first per-zone harvest is the peak; the field rollup that names the outlier is the honest ending.
+
+## Juice and feedback moments
+
+- **Zone created** (level 2): the zone card appears with acres and a band label; reduced motion: instant card; sound: none.
+- **Zone order committed** (level 2): per-zone journal lines post with the field total below; reduced motion: instant lines; sound: none.
+- **Rollup flags a lagging zone** (level 1): the field summary names Zone 3 and links to it; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should yield potential be player-set, sample-derived, or both, and which wins when they disagree?
+- How many zones are useful before management becomes fiddly - is six too many?
+- Should a zone with no soil record block planting, or only warn?
+
 ## Acceptance criteria
 
 - [ ] A student can create, edit and use zones without reading JSON or a tool name.

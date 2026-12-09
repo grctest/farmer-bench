@@ -80,6 +80,40 @@ You plant a turbine on a windy rise and let the prairie do the work. The appeal 
 - Charts provide a data table and a text summary.
 - Keyboard path from map to site to settlement; condition uses text plus color; reduced motion keeps the wind rose static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen the solar card, owns an empty field, and knows a settlement is annual.
+- **Likely misconception:** wind is just solar at night. The compare sheet and generation breakdown must show the season wind multiplier and the 35% performance ratio.
+- **First success:** compare solar and wind, build one turbine, and read the first settlement with the wind multiplier named.
+- **Teaching order:** the resource profile, capital versus solar, the generation formula, multiplier and regimes, settlement versus export, storm repair.
+- **Safe practice:** the side-by-side compare sheet shows both profiles before conversion, and the build preview shows payback with the decommission estimate.
+
+## Usability risks
+
+- **Choosing wind blind** - prevention: the compare sheet sets capital, revenue, land use and weather dependence side by side; recovery: the site card shows the season multiplier so the choice can be judged.
+- **Reading the multiplier as a price** - prevention: the breakdown reads "6 kW/ac x 0.35 x 8,760 h x 1.05 wind = X kWh"; recovery: the settlement receipt reconciles metered kWh to payment.
+- **Missing storm damage** - prevention: condition drops and an alert appears; recovery: the repair action is offered, and the site never pays as if nothing happened.
+- **Settling twice** - prevention: the due date and "already settled" state; recovery: the receipt opens with a specific sentence.
+
+## Emotional experience and pacing
+
+- **Before:** the long-game appeal of a big capital bet on a windy rise.
+- **During:** patient watching; the wind rose and multiplier make the season feel alive.
+- **After:** either a strong cheque or an honest weak-wind year.
+- **Peak and ending:** the settlement receipt is the peak; the export sale is the ending. Remove the feeling that the turbine is a lottery ticket.
+
+## Juice and feedback moments
+
+- **Turbine built** (level 3): the tower appears on the rise and the NAV line updates; reduced motion: map marker and cash update; sound: opt-in construction clunk.
+- **Wind multiplier shifts** (level 1): the wind rose turns and the multiplier updates with its regime name; reduced motion: static rose with the number; sound: none.
+- **Settlement receipt** (level 2): metered kWh resolves into the floor or the payment; reduced motion: final numbers; sound: opt-in register chime.
+
+## Open questions
+
+- Is the 6 kW/acre versus 12 kW/acre difference clear enough to make solar-versus-wind a real choice?
+- Do players notice the wind multiplier before the first settlement, or only in the receipt?
+- How much should storm repair cost before a windy site feels cursed?
+
 ## Acceptance criteria
 
 - [ ] A student can build a wind site and see it on the map without reading JSON.

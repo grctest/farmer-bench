@@ -82,6 +82,41 @@ Sign a standing order with a florist and become their dependable weekly supplier
 - Dates are written out ("Day 120, morning slot") rather than encoded.
 - Numbers use units and tabular figures ("300 bunches, $21.40 net").
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has made a direct florist sale and knows a delivery needs a lot, a quantity and a day.
+- **Likely misconception:** a contract guarantees the premium. It pays only if the variety matches, the documents are filed and the slot is met, so the contract detail must put the shortfall penalty beside the premium.
+- **First success:** sign one short contract, file its documents, book a slot and make one on-time delivery.
+- **Teaching order:** read the offer, compare it with spot, sign, file documents, book a slot, deliver, then reconcile the premium.
+- **Safe practice:** the first contract is short, with a lenient penalty and a tutorial delivery, so a mistake is a lesson, not a wipeout.
+
+## Usability risks
+
+- **Delivering the wrong variety** - prevention: the contracted variety badge sits on the contract and on each lot; recovery: the refusal says "Choose a matching lot" and greys the mismatched lots.
+- **Missing a required document** - prevention: the document checklist shows what is missing before the slot; recovery: "File document" from the refusal.
+- **Missing a slot and not seeing the charge** - prevention: the slot calendar and inbox reminder precede the due day; recovery: the shortfall charge posts with a "View settlement" link.
+- **Signing without comparing to spot** - prevention: the offer card includes a spot comparison; recovery: the cancel preview shows the penalty before the contract ends.
+
+## Emotional experience and pacing
+
+- **Before:** ambition - a standing order feels like a real business.
+- **During:** steady diligence on slots, documents and variety.
+- **After:** reliable pride when the premium lands; accountability, not panic, when a shortfall hits.
+- **Peak and ending:** the first on-time contracted delivery is the peak; the season reconciliation of premium versus shortfall is the ending. Remove the feeling that a refusal was arbitrary.
+
+## Juice and feedback moments
+
+- **Contract signed** (level 2): the offer card stamps "active" and the slot calendar fills in; reduced motion: instant calendar; sound: pen scratch, opt-in.
+- **Delivery settled** (level 2): the premium line posts and the shortfall meter drops; reduced motion: final meter; sound: none.
+- **Slot reminder** (level 1): the next due slot pulses once on the calendar; reduced motion: static highlight; sound: none.
+- **Shortfall charge** (level 3): the charge appears in amber on the meter and in the journal; reduced motion: static amount; sound: none.
+
+## Open questions
+
+- Is one contract at a time enough for a first season, or do florists offer several?
+- Should the shortfall penalty scale with the missed premium or be flat per unit?
+- How much paperwork is teaching, and how much is just friction?
+
 ## Acceptance criteria
 
 - [ ] A student can read an offer, sign, book a slot and deliver without reading JSON or a tool name.

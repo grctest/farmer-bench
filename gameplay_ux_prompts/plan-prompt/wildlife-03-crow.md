@@ -87,6 +87,40 @@ You just planted, and the crows know it. You want to catch the first black shape
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows freshly planted seed is vulnerable and can read the stand count.
+- **Likely misconception:** crows eat the harvest. They pull seedlings and seed, so the loss is a stand reduction, and a scare only matters while the stand is thin.
+- **First success:** after planting, scout the crow pressure and install a scare that keeps the stand count from thinning.
+- **Teaching order:** the post-planting chip, the vulnerable stage banner, scouting, the threshold, then habituation and replacement.
+- **Safe practice:** the first crows arrive on a small corn field and the stand loss is capped, so the lesson costs less than a full crop.
+
+## Usability risks
+
+- **Scaring after the vulnerable stage has passed** - prevention: the vulnerable stage banner shows the days of risk left; recovery: the control can be removed to stop its upkeep.
+- **Ignoring a peak/window mismatch** - prevention: the card shows both markers with the note that the peak falls outside the active window; recovery: the text summary repeats it.
+- **Using a stale observation** - prevention: the 30-day age chip disables install; recovery: `Scout again`.
+- **Misreading stand loss as a price loss** - prevention: the damage card shows stand share and ¢; recovery: the harvest journal ties the stand to the final yield.
+
+## Emotional experience and pacing
+
+- **Before:** hope right after planting.
+- **During:** irritation at the first black shapes and a quick decision.
+- **After:** satisfaction when the stand holds; honesty when the scare came too late.
+- **Peak and ending:** the stand count holding through the vulnerable window is the peak; the harvest is the ending. Remove the feeling of a silent loss in a log.
+
+## Juice and feedback moments
+
+- **Scare installed** (level 2): the device appears on the field and the stand count stops falling; reduced motion: instant chip; sound: none.
+- **Crows arrive after planting** (level 1): the crow chip appears with the vulnerable stage banner; reduced motion: same; sound: caw, opt-in.
+- **Stand loss reported** (level 1): the stand number drops with a plain reason line; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the stand count a number students can interpret, or does it need a plants-per-acre label?
+- Does the mismatch note build trust or look like a bug to a student?
+- Should a scare have a visible field presence, or is a chip enough?
+
 ## Acceptance criteria
 
 - [ ] A student can scout and protect a stand without reading JSON or a tool name.

@@ -81,6 +81,41 @@ Buy a safety net for the whole season's revenue, then watch it work: projected p
 - Deadlines are announced as both dates and days remaining.
 - Keyboard path from Insurance card -> coverage table -> enroll -> confirm.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a yield history exists, that prices move, and that a guarantee is a promised floor.
+- **Likely misconception:** the guarantee is fixed at enrollment. The harvest price can move it, so the guarantee meter must show the formula and a "what changed" note when a price moves.
+- **First success:** compare three coverage levels, enroll in one, and watch the guarantee meter update as the projected price moves.
+- **Teaching order:** compare coverage, read the two prices, enroll before the sales-closing day, monitor, then read the year-end settlement.
+- **Safe practice:** the first policy has one crop and three coverage levels with a plain-language explainer, and the sales-closing day is shown early.
+
+## Usability risks
+
+- **Choosing coverage without seeing the premium trade-off** - prevention: the coverage table shows guarantee, farmer premium and subsidy per level, sorted by risk; recovery: the recommended row is explained, not just highlighted.
+- **Missing the sales-closing day** - prevention: a countdown sits on the policy card and the season monitor; recovery: after it passes, the card explains the next enrollment window.
+- **Filing a duplicate or late claim** - prevention: the claim card shows the deadline and marks an existing claim; recovery: the refusal links to the existing claim or the deadline.
+- **Believing a typed price or APH changes the guarantee** - prevention: inputs are read-only and labeled from the engine; recovery: the formula shows the actual inputs.
+
+## Emotional experience and pacing
+
+- **Before:** prudence, with a little sticker shock at the premium.
+- **During:** watchful tension as the two price lines move against the guarantee.
+- **After:** relief if the indemnity lands; honest acceptance if the year was good enough without it.
+- **Peak and ending:** the harvest-price move that changes the guarantee is the peak; the settlement receipt comparing guarantee with actual revenue is the ending. Remove the feeling that the formula is a mystery.
+
+## Juice and feedback moments
+
+- **Guarantee meter** (level 1): the big number and formula update with a short "what changed" note when a price moves; reduced motion: same; sound: none.
+- **Price pair chart** (level 1): projected and harvest lines plot with latest values; reduced motion: table equivalent shown; sound: none.
+- **Enrollment posted** (level 2): the policy card appears with premium and subsidy split; reduced motion: final card; sound: none.
+- **Settlement receipt** (level 3): guarantee versus actual revenue resolves into an indemnity that counts up; reduced motion: final indemnity; sound: cash register, opt-in.
+
+## Open questions
+
+- Do students grasp the harvest-price effect better as a line crossing or as a sentence?
+- Should the coverage ladder recommend one row, or is that steering?
+- Is revenue protection taught too early if it outshines simpler insurance?
+
 ## Acceptance criteria
 
 - [ ] A student can compare coverage, enroll and understand the guarantee without JSON or tool names.

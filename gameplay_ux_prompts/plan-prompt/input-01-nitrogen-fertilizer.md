@@ -85,6 +85,39 @@ The corn is knee-high and pale, and you know exactly what it is missing. You buy
 - Reduced motion replaces the gauge animation with an instant value update.
 - Long histories collapse to a per-season summary.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a crop needs nitrogen and that a field's soil test reports available N.
+- **Likely misconception:** more nitrogen is always more yield. The preview must show burn risk above the crop target and leaching loss below it, with the retained amount rather than the applied amount rising in the soil.
+- **First success:** apply one pass at the recommended rate and see retained N credited to the soil, not the full applied amount.
+- **Teaching order:** read the nutrient panel, choose a rate within the band, apply one pass, compare split vs single retention, read the harvest nutrition line.
+- **Safe practice:** a low-stakes field early in the season where an over-application warns before it burns.
+
+## Usability risks
+
+- **Applying outside the nitrogen window** - prevention: the suggestion shows days left and the wizard shows the close date; recovery: the refusal names the closed window and offers the next open field or crop.
+- **Losing a filled form when inventory is empty** - prevention: the shortfall is checked inline; recovery: `Buy 500 lb` keeps every rate and field value.
+- **Trusting the retention preview as exact** - prevention: it is labelled an estimate with split and single values side by side; recovery: the harvest nutrition line reconciles what the season actually delivered.
+
+## Emotional experience and pacing
+
+- **Before:** worry at a pale, knee-high crop.
+- **During:** analysis and intent - rate, timing, method, weather.
+- **After:** either the rows go dark green or the report explains why the response was small; both are informative.
+- **Peak and ending:** the harvest nutrition line is the ending; the green-up is the pleasant middle, not the proof.
+
+## Juice and feedback moments
+
+- **Application queued** (level 1): the plan-queue card appears with the scheduled day and inventory drops; reduced motion: instant card; sound: none.
+- **Crop greens up after the pass** (level 3): the field tile deepens over a few days; reduced motion: a stage chip change instead of colour; sound: none.
+- **Rate out of band** (level 1): the warning bar names `1.4x the crop target - burn risk`; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should the player see a single number for N need, or a range with the weather-driven uncertainty?
+- Does the split-pass comparison teach retention better as a bar or as dollars?
+- At harvest, how strongly should the report attribute yield to nitrogen without overclaiming?
+
 ## Acceptance criteria
 
 - [ ] A student can buy nitrogen, apply it, and explain why the rate and timing they chose were good or bad.

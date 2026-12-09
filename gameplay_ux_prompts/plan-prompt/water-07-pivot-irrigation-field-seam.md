@@ -92,6 +92,40 @@ The satisfying moment of irrigation is when everything lines up: the pivot is he
 - Reduced motion: no sprinkler animation; the receipt appears at once.
 - Plain language for "uniformity", "wilting point" and "zone factor".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field can be watered by machine and that water is limited by a right.
+- **Likely misconception:** a green field check means the pass will succeed. All three checks - machine, right and field - must pass, and the dialog shows which one is red.
+- **First success:** complete a guided pass with a healthy pivot, a fresh right and a moist field, then read the receipt with litres, kWh and cents.
+- **Teaching order:** the three check cards, the amount slider, zone factors, the read-only budget strip, then a failed pass and its recovery.
+- **Safe practice:** the first pass is small and the field is moist, so the student cannot overdraw the right or waste energy.
+
+## Usability risks
+
+- **Trying to edit the budget strip** - prevention: it is read-only text with a lock icon and no input affordance; recovery: the tooltip explains where the right is renewed.
+- **Confirming with a zone total capped silently** - prevention: the preview shows the capped total and which zones were reduced; recovery: adjust the factors before confirming.
+- **Retrying a failed pass without fixing the blocker** - prevention: the failed-pass card names the exact blocker and confirm stays disabled; recovery: one button per blocker (`Service pivot`, `Renew right`, `Wait`, `Repair burst`).
+- **Reading the receipt as an estimate** - prevention: the receipt repeats the preview numbers with a settled label; recovery: the journal link holds the same values.
+
+## Emotional experience and pacing
+
+- **Before:** quiet competence when the three checks are green.
+- **During:** focus on amount and zones, with a small sting when one check turns red.
+- **After:** satisfaction at a settled receipt with no waste, and clarity when a pass is refused.
+- **Peak and ending:** confirming a pass with all three lights green is the peak; the receipt is the ending. Remove the feeling of losing water to a broken pivot.
+
+## Juice and feedback moments
+
+- **Three checks turn green** (level 1): each card settles with its value, one after another; reduced motion: all cards update at once; sound: none.
+- **Pass receipt** (level 2): litres, kWh and cents count to their settled values while the field water bar rises; reduced motion: final values with a highlight; sound: sprinkler patter, opt-in.
+- **Failed pass** (level 1): the red card expands with the reason and the next action; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the three-card stack read top-to-bottom as a checklist, or do students treat the red card as the only thing that matters?
+- Should zone factors be visible on the first pass, or withheld until the first multi-zone field?
+- Is a lost stand after dispatch understandable as rare and documented, or does it feel unfair even with the replant offer?
+
 ## Acceptance criteria
 
 - [ ] A student can complete a pass from the field card without reading JSON or a tool name.

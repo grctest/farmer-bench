@@ -84,6 +84,40 @@ This is the big iron: the tractor you plan a whole season around. The fantasy is
 - Keyboard path through Shop, order planner, on-order card, machine card and job preview.
 - Tabular numbers, AA contrast, reduced motion.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student runs a productive 150 hp operation and knows lead time, wear and NAV from it.
+- **Likely misconception:** the biggest tractor can be ordered when needed. The order planner must make the 21-day lead a calendar constraint, not a footnote.
+- **First success:** order in time for planting, track the on-order card, and run one high-capacity pass after delivery.
+- **Teaching order:** the T3 ceiling, the 21-day lead, new versus used versus lease, operating cost (500 L tank, 26 L/h), pairing, service and breakdown, resale and NAV.
+- **Safe practice:** the order planner shows the crop windows the delivery overlaps before a deposit is paid, and cancel terms sit on the on-order card.
+
+## Usability risks
+
+- **Ordering after the planting window is gone** - prevention: "too late for spring planting" is a first-class warning at order time; recovery: the on-order card repeats it and cancel terms are shown.
+- **Treating a breakdown like the 150 hp one** - prevention: the repair dialog notes the 21-day replacement lead; recovery: repair is the fast path and contractor fallback is quoted.
+- **Pairing the wrong tier** - prevention: the machine card lists the T3 requirement; recovery: the refusal names the matching machine.
+- **Trusting the auction hammer** - prevention: the auction card itemizes commission, transport, relist and lien; recovery: net and NAV delta are shown before listing.
+
+## Emotional experience and pacing
+
+- **Before:** big ambition - planning a whole season around one machine.
+- **During:** the tension of a countdown and the relief of a delivered machine doing serious work.
+- **After:** pride if the timing worked, a costly but clear lesson if it did not.
+- **Peak and ending:** the tractor arriving before the window opens is the peak; the year-end NAV review is the ending. Remove the feeling that a late order was unavoidable.
+
+## Juice and feedback moments
+
+- **Order placed** (level 1): the 21-day clock starts on the on-order card with the deposit line; reduced motion: static countdown; sound: none.
+- **Delivery** (level 3): the machine rolls in and the milestone checklist ticks; reduced motion: the card appears with details; sound: opt-in engine idle.
+- **High-capacity pass completes** (level 2): the large acreage outcome and hours post together; reduced motion: the same summary; sound: none.
+
+## Open questions
+
+- Does a 21-day lead make the 300 hp a strategy choice, or a trap for an unlucky first order?
+- Is the lease option meaningful next to the $160,000 purchase?
+- Should the milestone checklist tease the 300 hp before the player can afford it?
+
 ## Acceptance criteria
 
 - [ ] A student sees the 21-day lead before ordering and understands the planning risk.

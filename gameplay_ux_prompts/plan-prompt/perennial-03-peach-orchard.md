@@ -88,6 +88,40 @@ Peaches are the tender bet: soft fruit, thin margins, a tree that wakes early an
 - Chill hours show a value and a progress bar.
 - Reduced motion stops the blossom animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has read a perennial profile and understands chill hours fill through winter.
+- **Likely misconception:** a blossoming tree is a safe one. The frost-watch chip and strip explain that peaches bloom early and one cold night can cost the year.
+- **First success:** establish a block and prune it once inside the 350-60 window while the frost-watch strip is visible.
+- **Teaching order:** the profile and cost, establishment, the prune window, the thin band 90-150, the chill meter, then frost exposure.
+- **Safe practice:** a failed establishment posts nothing, and the frost strip can be read every day without cost.
+
+## Usability risks
+
+- **Reading a blossom as a sure crop** - prevention: the frost-watch strip pairs risk bands with the plain note about a hard frost; recovery: the harvest outlook shows the exposure.
+- **Missing the shorter thin window** - prevention: alerts arrive when the window opens and nears closing; recovery: "View block" shows what remains.
+- **Pruning outside the window** - prevention: the action is disabled with the window dates; recovery: "Schedule" queues it.
+- **Treating the off-year as a bug** - prevention: the biennial note explains the lighter year after a heavy one; recovery: planning is framed around it.
+
+## Emotional experience and pacing
+
+- **Before:** tenderness - soft fruit, thin margins, a fragile tree.
+- **During:** vigilance - prune, thin, watch the frost strip in spring.
+- **After:** relief if frost passes; disappointment handled as a lesson if it does not.
+- **Peak and ending:** a frost night survived is the peak; the NAV and history review is the ending.
+
+## Juice and feedback moments
+
+- **Establish block** (level 2): the peach tile appears and NAV posts; reduced motion: instant; sound: planting thud, opt-in.
+- **Frost-watch chip** (level 1): the chip changes word and icon with the risk band, not color alone; reduced motion: same; sound: none.
+- **Prune in window** (level 1): the chip turns done; reduced motion: static; sound: shears, opt-in.
+
+## Open questions
+
+- Does frost exposure feel like weather the player can respond to, or like bad luck?
+- Is the 90-150% thin band distinct enough from apple and cherry without a comparison?
+- Should frost protection appear in the tutorial or only after the first frost loss?
+
 ## Acceptance criteria
 
 - [ ] A student can establish and manage a peach block without reading JSON or a tool name.

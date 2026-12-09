@@ -85,6 +85,41 @@ You are the farmer with the binder. The inspector is coming, and you have every 
 - The vault is a keyboard-navigable table with a caption.
 - Reduced motion stops the meter animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has livestock or stored manure and has seen a deadline or fee in the game.
+- **Likely misconception:** the MMP is paperwork with no gameplay. The status card pairs the animal-unit meter with the fee and the penalty, so the binder is money and deadlines.
+- **First success:** read the status chip, prepare the plan from herd and storage, file it, and see a receipt in the vault.
+- **Teaching order:** status and why, the AU meter, preparing, filing, paying, then the five-year vault.
+- **Safe practice:** a rejected filing posts nothing and keeps the draft, so the form can be fixed and refiled.
+
+## Usability risks
+
+- **Assuming exemption is permanent** - prevention: the AU meter shows progress toward 500 units with the threshold labelled; recovery: crossing the threshold triggers the milestone suggestion and the prepare action.
+- **Misreading the annual fee as fixed** - prevention: the fee panel shows the minimum, the cap and the scaling note; recovery: the receipt itemizes what was charged.
+- **Missing a deadline** - prevention: the deadline calendar lists filing, update and fee dates with days remaining; recovery: a late filing shows the 10% penalty and "File now".
+- **Losing a document** - prevention: every filing and payment leaves a receipt in the vault; recovery: a missing record offers "Search the vault" or "Request a copy".
+
+## Emotional experience and pacing
+
+- **Before:** mild dread of bureaucracy.
+- **During:** calm order - the binder is in good shape, one page at a time.
+- **After:** quiet pride at a compliant year and the avoided penalty shown as a labelled saving.
+- **Peak and ending:** filing on time before the deadline is the peak; the green "Compliant - next update in 300 days" chip is the ending. Remove the sense of a tax form.
+
+## Juice and feedback moments
+
+- **Filing accepted** (level 1): the status chip flips to Filed and the receipt ID appears in the vault; reduced motion: instant chip change; sound: none.
+- **Fee paid** (level 1): the fee line settles and the deadline clears; reduced motion: same; sound: none.
+- **Threshold approaching** (level 1): the AU meter gains a "nearly there" caption, not a red alarm; reduced motion: same; sound: none.
+- **Compliant year** (level 2): the green compliant chip with the avoided penalty as a labelled saving; reduced motion: static chip; sound: soft chime, opt-in.
+
+## Open questions
+
+- Does a student need to see the actual plan document, or is the pre-filled form enough?
+- Is the avoided-penalty line motivating or confusing before the player has ever paid a penalty?
+- Should the vault be organized by year or by document type for a five-year search?
+
 ## Acceptance criteria
 
 - [ ] A student can see whether an MMP is required and why.

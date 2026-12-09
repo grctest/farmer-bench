@@ -81,6 +81,41 @@ Follow a sack of grain from field to silo to truck - every hand it touched writt
 - Rejection risk is stated in words and as a percentage.
 - Reduced motion disables timeline draw animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a stored lot and can read a timeline or list of dated entries.
+- **Likely misconception:** traceability is paperwork added at sale time. The chain is recorded as grain moves, and a gap at day 143 cannot be invented at the buyer's desk.
+- **First success:** open a lot's lineage, record the missing storage transfer, run the audit, and see the chain badge turn Complete with the buyer-confidence chip rising.
+- **Teaching order:** chain badge, lineage timeline, gap repair, audit report, residue test tied to lineage, buyer confidence at sale.
+- **Safe practice:** a first stored lot with a guided "where did this come from?" lesson; gap repair is reversible until the audit is rerun.
+
+## Usability risks
+
+- **Merging split lots incorrectly** - prevention: the merge action shows both source lots and quantities before confirming; recovery: the conflicting record comparison with a "resolve" choice.
+- **Ignoring a gap because the sale still goes through** - prevention: the sale preview shows the rejection-risk note beside the confidence chip; recovery: "View gaps" then "Fix and re-audit".
+- **Trusting a residue result with no lineage** - prevention: the result is labeled "unverified" when unattached; recovery: "Attach the sample record".
+- **Reading an audit verdict as a permanent stamp** - prevention: the report is dated and the chain can change after it; recovery: re-audit is one button from the lot drawer.
+
+## Emotional experience and pacing
+
+- **Before:** mild dread of bureaucracy.
+- **During:** detective-like focus while repairing gaps; satisfaction as the timeline closes.
+- **After:** confidence at the sale; a fair lesson after a rejection with the report kept.
+- **Peak and ending:** the audit verdict is the peak; the receipt with the confidence line is the ending. Remove blame: each gap names what is missing, where and when.
+
+## Juice and feedback moments
+
+- **Lineage timeline draws** (level 2): nodes connect in order as the drawer opens; reduced motion: instant list; sound: none.
+- **Audit verdict** (level 3): a clean verdict stamps the badge, a gapped one lists severity rows; reduced motion: static badge and list; sound: a rubber stamp, opt-in.
+- **Gap repair** (level 1): the broken node closes and the badge updates; reduced motion: same; sound: none.
+- **Residue outcome** (level 2): the lab result ties to the lineage node with its outcome; reduced motion: static node; sound: none.
+
+## Open questions
+
+- Is a vertical timeline clearer than a table of custody records for students?
+- Does showing rejection risk as a percentage help, or does it invite rounding to zero?
+- How much of a chain is enough for a first buyer requirement - should the first lesson need one gap or none?
+
 ## Acceptance criteria
 
 - [ ] Every saleable lot shows a chain status the player can open.

@@ -85,6 +85,41 @@ Stand in the ring on sale day: consign your best animals, set a reserve that fee
 - Prices show ¢/lb and total dollars; weights show lb and kg.
 - Reserve guidance is a table with a text summary, not only a chart.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a saleable animal and can read a weight and a price per pound.
+- **Likely misconception:** the hammer price is what you receive. Commission, shrink, yardage and trucking are deducted after the hammer.
+- **First success:** consign one animal with a guided reserve, watch the bid reveal, and read the net after deductions on the results panel.
+- **Teaching order:** auction day, consignment, reserve guidance, the bid reveal, deductions, unsold loss, re-consign or sell privately.
+- **Safe practice:** the first auction is a single animal with a suggested reserve and a tutorial bid, so the flow is learned without a loss.
+
+## Usability risks
+
+- **Setting the reserve too high** - prevention: guidance shows a plausible range and "roughly 1 in 5 similar lots go unsold"; recovery: re-consign at a lower reserve or sell privately.
+- **Expecting hammer price as net** - prevention: deductions are itemized in the results panel, not a single number; recovery: the journal repeats gross, commission, shrink, yardage and net.
+- **Forgetting the animal still costs feed if unsold** - prevention: the reserve dialog shows the downside if unsold, including feed cost until resale; recovery: the unsold card stays in the inbox with those numbers.
+- **Reading the bid reveal as rigged** - prevention: the same seed reproduces the same bids on replay; recovery: bids are shown in order with the reserve line.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation on sale day.
+- **During:** tension at the bid reveal, especially near the reserve.
+- **After:** elation when the hammer falls your way; a fair, recorded loss when unsold.
+- **Peak and ending:** the bid reveal is the peak; the net-to-you results panel is the ending. Remove mystery: every deduction has a line.
+
+## Juice and feedback moments
+
+- **Bid reveal** (level 3): sealed bids flip in order, highest highlighted, with the reserve line; reduced motion: static list; sound: an auctioneer murmur, opt-in.
+- **Hammer falls** (level 3): the gavel drops and the net counts down through deductions; reduced motion: final table; sound: a gavel, opt-in.
+- **Reserve failed** (level 2): "UNSOLD - reserve not met" with fees shown, not a silent return; reduced motion: static card; sound: none.
+- **Reserve slider** (level 1): the marker moves against recent clearing prices and the odds note updates; reduced motion: table; sound: none.
+
+## Open questions
+
+- Do students set a reserve with guidance or ignore it on the first try?
+- Is the unsold loss better felt with the animal's feed cost shown?
+- Does a replay of the same seed actually help a student learn the reserve decision?
+
 ## Acceptance criteria
 
 - [ ] A student can consign an animal, set a reserve and read the result without JSON or tool names.

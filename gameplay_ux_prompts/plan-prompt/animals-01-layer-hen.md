@@ -94,6 +94,41 @@ Raise a small laying flock from chicks to a steady egg business, keeping the hen
 - Reduced-motion setting disables the egg-count animation; the day advance never plays a long animation.
 - Dialog copy is plain language, 8th-grade reading level; domain jargon is explained in a tooltip.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a flock produces eggs daily and that animals need feed, water and housing.
+- **Likely misconception:** eggs appear automatically. The flock must be housed, fed and collected; the Poultry card should show the chain (hens -> feed and care -> eggs -> sale).
+- **First success:** house the starter flock and collect the first egg lot.
+- **Teaching order:** housing and range premium, daily feed and water, egg collection and sale, bedding and health, withdrawal, lifecycle and culling.
+- **Safe practice:** the starter flock is small and the first egg sale is reversible in practice mode; the flock screen explains each tab with one line.
+
+## Usability risks
+
+- **The withdrawal block looks like a bug** - prevention: the Sell tab and button say "5 days remaining" with the treatment that caused it; recovery: link to the Health tab and the countdown.
+- **Stale bedding is discovered only after health falls** - prevention: a bedding-age chip with a threshold and a refresh action; recovery: the refresh preview shows cost and expected recovery.
+- **Range premium is hidden until after housing** - prevention: show the premium beside both housing options; recovery: allow a housing change with its cost and transition effects.
+- **Egg counts are trusted as exact while production is still a range** - prevention: label today's count as observed and the forecast as an estimate; recovery: history shows daily actuals.
+
+## Emotional experience and pacing
+
+- **Before:** tenderness and ownership of a small flock.
+- **During:** routine care with small daily rewards; a spike of concern at a heat wave or disease card.
+- **After:** pride when eggs and money arrive; gravity, not glee, when culling.
+- **Peak and ending:** the first full egg sale is the peak; the retirement of the flock is the ending. Both should acknowledge the flock's history.
+
+## Juice and feedback moments
+
+- **Egg collection** (level 2): dozens tick into inventory and the flock card's egg count settles; reduced motion: final count with a highlight; sound: soft shell cluck, opt-in.
+- **Range premium applied** (level 2): a small premium badge lights on the sell ticket; reduced motion: static badge; sound: none.
+- **Disease card appears** (level 2): a calm amber card with the cause and the action; reduced motion: static; sound: one low note, opt-in.
+- **Cull sale** (level 3): the quote card shows age, condition and health before confirmation; reduced motion: all values visible; sound: quiet, no fanfare.
+
+## Open questions
+
+- Is 60 hens the right starter size for a first flock, or does it make the daily chore feel like a grind?
+- Should the game name individual hens, or keep the flock aggregate? Naming builds attachment but complicates culling.
+- How much of the egg-premium difference should be explained before housing versus discovered in the first sale?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, house, feed, collect and sell eggs without reading JSON or a tool name.

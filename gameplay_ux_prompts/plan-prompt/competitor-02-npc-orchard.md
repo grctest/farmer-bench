@@ -80,6 +80,40 @@
 - Tables are sortable by keyboard with visible focus.
 - Reduced motion disables chart transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has sold a commodity once and has seen a price with a basis component, or can learn it from the sale preview.
+- **Likely misconception:** "the basis is a random market factor." The basis detail attributes regional supply to Orchard in plain language, and the caption says neighbours are seeded.
+- **First success:** open a sale, read the basis line, follow the supply note to Orchard's row, and choose to sell now or store with the reason visible.
+- **Teaching order:** what basis is, who affects it locally, how to read broker capacity, then when to sell versus store.
+- **Safe practice:** the sale preview is non-binding until confirmed, so a student can compare sell-now and store scenarios first.
+
+## Usability risks
+
+- **Selling on a basis that moved since preview** - prevention: the confirmation re-reads the basis and shows the new price; recovery: the player must confirm the new price or cancel.
+- **Treating Orchard's band as a leaked ledger** - prevention: acreage is a labelled range, never an exact figure; recovery: the Neighbours caption explains the band is published, not private state.
+- **Reading relative NAV as a rank** - prevention: the strip is marked unofficial and excluded from the result card; recovery: the leaderboard is a separate view with no neighbour rows.
+- **Assuming a neighbour caused the basis when the arena is inactive** - prevention: if no arena is active the note says "no neighbours this run"; recovery: the basis explanation falls back to generic market text.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - "why did my price move?"
+- **During:** focus at the sell-or-store decision, with the basis direction and broker capacity in view.
+- **After:** confidence when the realised price matches the preview, with the basis component broken out.
+- **Peak and ending:** the moment a regional-supply marker lines up with a basis move is the peak; the settlement ticket with the basis component itemised is the ending. Remove any feeling that prices are arbitrary.
+
+## Juice and feedback moments
+
+- **Basis line updates** (level 1): the basis chart marks the supply-driven move with a labelled marker; reduced motion: no chart transition, marker stays; sound: none.
+- **Sale confirmed** (level 2): the realised price counts to the exact value with the basis component shown; reduced motion: final values with a highlight; sound: register chime, opt-in.
+- **Capacity shortage** (level 1): the broker panel shows remaining share and suggests another broker or week; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students learn basis faster from the chart or from the sentence "what this means for you"?
+- Should the supply attribution name Orchard by default or only on demand?
+- What is the smallest basis swing that students notice, and does the preview need a direction arrow?
+
 ## Acceptance criteria
 
 - [ ] A student can see that a neighbour's supply affects the basis and broker capacity.

@@ -85,6 +85,41 @@ Become the florist's favourite grower: cut fresh stems, bunch them neatly, deliv
 - The standing chart has a text summary and a table option.
 - Reduced motion stops the flower-bunch animation; amounts use tabular figures and clear currency formatting.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a flower lot has a grade and that a florist is a buyer with a price per bunch.
+- **Likely misconception:** the player can negotiate the price. The quote is engine-derived, so the sale form must state that a typed price is ignored while still showing the full breakdown.
+- **First success:** bunch the first stems and deliver one accepted-grade lot to the florist within the daily capacity.
+- **Teaching order:** bunch, read the price breakdown, check capacity and grade, sell, then read the standing change.
+- **Safe practice:** the first delivery is guided, within capacity, and at a grade the florist accepts, so standing only goes up.
+
+## Usability risks
+
+- **Trying to sell an off-grade or cull bunch** - prevention: the lot shows its grade badge and the florist card lists accepted grades (A, B, C); recovery: the block card offers "Route to compost" or another buyer.
+- **Blowing past the daily bunch capacity** - prevention: the quantity field is capped at the smaller of the lot and remaining capacity; recovery: "See other buyers" for the overflow.
+- **Typing a price and expecting it to stick** - prevention: the price field is read-only with a note "The florist's price comes from the market"; recovery: the receipt shows the engine quote that settled.
+- **Losing standing without knowing why** - prevention: the standing tab lists on-time, late and missed deliveries; recovery: the delta line links to the delivery history.
+
+## Emotional experience and pacing
+
+- **Before:** pride in a fresh cut and a little performance anxiety.
+- **During:** concentration on grade, capacity and labour as the breakdown fills in.
+- **After:** satisfaction at a premium earned; a fair sting when a late delivery drops standing.
+- **Peak and ending:** the standing premium rising on the receipt is the peak; the delivery log entry is the ending. Remove the feeling that the price was arbitrary.
+
+## Juice and feedback moments
+
+- **Sale confirm** (level 2): the bunch glyph leaves the lot and the capacity bar drops while net counts up; reduced motion: instant bar and final net; sound: snip, opt-in.
+- **Standing change** (level 2): the star band animates up or down with the reason line; reduced motion: instant band and reason; sound: none.
+- **Capacity strip** (level 1): remaining bunches update per buyer as the player compares; reduced motion: same; sound: none.
+- **Off-grade block** (level 1): the grade chip and the accepted-grade list highlight the mismatch; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a daily bunch cap legible to a new student, or does it need a "sold today / limit" sentence everywhere?
+- Should standing losses ever feel good, e.g., a warning that lets the player recover before a miss?
+- Do players understand that bunching labour is charged separately from the flower price?
+
 ## Acceptance criteria
 
 - [ ] A student can bunch and sell flowers to the florist without reading JSON or a tool name.

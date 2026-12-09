@@ -95,6 +95,40 @@ Somebody is casing the farm. You want to make the yard a harder target: string l
 - Sound alarms are optional with a visual equivalent.
 - Reduced motion keeps the meter update instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows theft exists in the game and that a patrol, a lock or a camera costs money and worker hours.
+- **Likely misconception:** buying any control removes theft. The deterrence meter is a capped sum of coverage, patrol recency, exposure and condition, so the `Why?` breakdown must be open before and after a purchase.
+- **First success:** install lighting and watch the deterrence factor rise on the meter with the cost posted once.
+- **Teaching order:** read the meter and its breakdown, install one control, run a patrol, investigate an alarm, read a theft receipt.
+- **Safe practice:** a week with no theft event where the player can experiment with controls and a patrol before the first loss.
+
+## Usability risks
+
+- **Stacking the same control twice** - prevention: the install action checks for an existing control and refuses with it shown; recovery: the card opens the existing control with its condition and expiry.
+- **Letting the patrol clock lapse unnoticed** - prevention: the patrol panel counts down the seven active days and the Inbox warns when it is stale; recovery: `Run patrol` sits on the warning itself.
+- **Dismissing an alarm by accident** - prevention: `Dismiss` warns that the alarm stays unresolved; recovery: Records > Security reopens it read-only.
+- **Distrusting the theft line** - prevention: every loss lists the deterrence contributions and the cash cap; recovery: the receipt can be reopened any time from the ledger.
+
+## Emotional experience and pacing
+
+- **Before:** vulnerability after a theft warning, mixed with curiosity about the catalogue.
+- **During:** planning satisfaction as controls and a patrol come together, then a jolt when the alarm fires.
+- **After:** agency - the loss was smaller because of choices the player made - or an honest explanation when it was not.
+- **Peak and ending:** investigating the alarm is the peak; the theft receipt is the ending, and it must credit the plan without blaming the player.
+
+## Juice and feedback moments
+
+- **Deterrence meter rises on install** (level 1): the bar steps up with the factor and the `Why?` entry that caused it highlighted; reduced motion: instant value; sound: none.
+- **Alarm arrives** (level 2): an Inbox item and a card pulse with time and site; reduced motion: static card with a badge; sound: optional alarm tone with a visual equivalent.
+- **Theft receipt** (level 3): the loss settles once while each deterrence factor is credited in turn; reduced motion: final breakdown shown at once; sound: none.
+
+## Open questions
+
+- Should a control's coverage be shown as a percentage or as expected dollars saved per theft night?
+- What patrol cadence feels worth the worker hours without becoming a chore?
+- Does investigating an alarm need a chance of a false lead to feel real, or would that just feel unfair?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

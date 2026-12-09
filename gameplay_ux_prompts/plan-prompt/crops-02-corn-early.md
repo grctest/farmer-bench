@@ -84,6 +84,40 @@ The student feels the real hybrid trade-off in their hands: paying a little more
 - Color-coded risk is always paired with a label and a number.
 - Units (days, bu/ac, °C, $) are consistent with the rest of the crop screens.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grown field corn once and can read a stage timeline, a moisture gauge and a seed cost line.
+- **Likely misconception:** earlier maturity means free yield. The hybrid comparison card shows the 96% yield ceiling and lower disease tolerance beside the −8 day maturity.
+- **First success:** compare the two hybrids on one field, plant the early one inside the Apr 10 – May 25 window, and watch the frost-risk strip shift its harvest window forward.
+- **Teaching order:** what a hybrid is, maturity versus yield, the seed premium, the frost-escape window, disease tolerance, the non-RMA caveat, the season review.
+- **Safe practice:** the season-review "Was the premium worth it?" card replays the choice with no penalty, and a test field can carry both hybrids.
+
+## Usability risks
+
+- **Reading "early" as frost-proof** - prevention: the frost badge shows a date and a probability and the guide says a late frost still hurts; recovery: the frost event explains stage, loss and salvage options.
+- **Missing the non-RMA final planting day** - prevention: the planting dialog words the caveat plainly with a coverage link; recovery: a panel explains what applies and offers the next step.
+- **Burying the seed premium in a generic seed total** - prevention: the premium is its own line in the cost preview and ledger; recovery: the season review reconciles it against frost loss avoided.
+- **Planting past the early window** - prevention: the window ribbon shows the lost GDD; recovery: the card offers full-season planting or prevented planting when eligible.
+
+## Emotional experience and pacing
+
+- **Before:** a gambler's curiosity - is the shorter season worth the premium?
+- **During:** a slow-building watch as the early stand runs ahead of full-season corn and the frost strip darkens.
+- **After:** clarity either way: the escape was genius, or the frost arrived first and that is a lesson, not a cheat.
+- **Peak and ending:** the frost-risk strip near the harvest window is the peak; the season review's premium verdict is the ending. Remove the feeling that the hybrid choice was a lottery ticket.
+
+## Juice and feedback moments
+
+- **Hybrid comparison locks in** (level 1): the two columns settle with the verdict line highlighted; reduced motion: the verdict line appears; sound: none.
+- **Frost escape** (level 3): the first-frost marker slides past the harvest window and the field badge flips to "escaped"; reduced motion: the dates and badge text update; sound: opt-in soft chime.
+- **Season review verdict** (level 2): frost loss avoided, yield difference and seed cost count into one net line; reduced motion: final numbers with a highlight; sound: none.
+
+## Open questions
+
+- Does the −8 day advantage read clearly on the calendar, or does it need a "days before frost" counter?
+- Is the 96% yield penalty noticeable in one season, or only across several?
+- Should the comparison card ever recommend the early hybrid, or always stay neutral?
+
 ## Acceptance criteria
 
 - [ ] A student can explain in one sentence why they would or would not pay the early-hybrid premium after one season.

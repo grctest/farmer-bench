@@ -93,6 +93,41 @@ You own a long steel pivot and one thirsty field. You read the sky and the soil,
 - Numbers use mm, %, hours and currency with thousands separators; deltas are always signed and explained in words.
 - Gauges expose text alternatives ("42% of field capacity") for screen readers.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field card, knows a crop can be short of water, and understands a pivot is bound to one field.
+- **Likely misconception:** a wet-looking field is watered enough, or more water is always better. The soil-moisture bands separate wilting point, field capacity and saturation, and a pass on a saturated field wastes diesel.
+- **First success:** water one stressed field with the one-slider guided pass and watch the moisture bar and stress color improve.
+- **Teaching order:** the Water card and deficit, the planner bands, rate and duration, cost versus stress relief, winterisation, then calibration and repair.
+- **Safe practice:** a rejected or cancelled run never changes field water or mints yield, and the contractor fallback waters the field without pivot hours.
+
+## Usability risks
+
+- **Irrigating a saturated field** - prevention: the gauge shows the saturation band and the preview names the runoff and wasted cost; recovery: "Wait N days" with another field suggested.
+- **Missing the winterisation deadline** - prevention: a banner from 14 days before the freeze, amber at 14 and red at 3; recovery: the burst-pipe card carries a repair quote and a "next time" hint.
+- **Assuming the pivot can water any field** - prevention: the planner shows the bound field chip only; recovery: changing the field is an explicit reinstallation flow.
+- **Reading the cost preview as the final bill** - prevention: previews never show a price the ledger will not charge; recovery: every amount appears as a signed ledger line in the pivot log.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship and mild worry as the deficit crosses the threshold.
+- **During:** calm precision adjusting rate and duration against the bands.
+- **After:** quiet pride as the stress color improves; honesty when the pass was mostly runoff.
+- **Peak and ending:** the moisture bar moving after the run is the peak; the ledger line and journal entry are the ending. Remove the dread of a silent freeze loss.
+
+## Juice and feedback moments
+
+- **Run completes** (level 2): the moisture bar fills toward field capacity and the sprinkler arc sweeps once; reduced motion: bar updates without the arc; sound: water hiss, opt-in.
+- **Winterisation confirmed** (level 2): the pivot folds into a stored icon and the deadline chip clears; reduced motion: instant state; sound: valve close, opt-in.
+- **Saturated-soil warning** (level 1): the saturation band highlights with the wasted cost; reduced motion: same; sound: none.
+- **Freeze countdown** (level 1): the chip turns amber then red as days run out; reduced motion: static text; sound: none.
+
+## Open questions
+
+- At what ET deficit does a pass actually pay, and is the threshold honest in the Water card?
+- Do students understand field capacity without a tooltip, or does the band need a short lesson?
+- Is the winterisation deadline memorable enough as a seasonal duty, or should it appear on the Today checklist every day in the last week?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task - water a stressed field - without reading JSON or a tool name.

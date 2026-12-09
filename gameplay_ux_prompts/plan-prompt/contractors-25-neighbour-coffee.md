@@ -83,6 +83,39 @@ The student feels the kitchen-table conversation every farmer knows: the neighbo
 - The compare tray reads each source in a stable order with cost and confidence.
 - The owner-hour cost uses the same units and formatting across the game.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a day has owner-hours, that advice arrives later, and where the Advisors tray lives.
+- **Likely misconception:** free advice costs nothing. The card states "free in cash · 0.25 owner-hours · answer tomorrow" before the ask.
+- **First success:** ask one question on day one, read the note tomorrow, and compare it with the bulletin in the compare tray.
+- **Teaching order:** who the neighbour is, the cash-versus-time cost, the one-day wait, the reliability hint, the compare tray, the advice journal.
+- **Safe practice:** the tutorial's first question is low-stakes, and ignoring the note costs nothing beyond the morning already spent.
+
+## Usability risks
+
+- **Asking with no owner-hours left** - prevention: the card shows the cost and disables the ask when the crew is spent; recovery: it offers to queue the question for tomorrow.
+- **Treating a rumour as fact** - prevention: the note footer splits fact from opinion; recovery: the compare tray opens the same question across all sources.
+- **Judging the source from one note** - prevention: the reliability meter is labeled "hit or miss"; recovery: the journal shows outcomes over three reads.
+
+## Emotional experience and pacing
+
+- **Before:** warm, low-stakes curiosity - the kitchen-table visit.
+- **During:** a short, human read; the student should smile but stay skeptical.
+- **After:** amusement plus a check - "was he right?" - answered by the journal.
+- **Peak and ending:** the neighbour's surprise visit is the peak; the journal verdict after the season is the ending. Remove any feeling that asking was stupid.
+
+## Juice and feedback moments
+
+- **Neighbour drops by** (level 2): his card slides into the tray with a coffee-cup glyph; reduced motion: the card fades in place; sound: opt-in mug clink.
+- **Note delivered** (level 1): the inbox line shows the topic and a confidence hint; reduced motion: same; sound: none.
+- **Journal verdict** (level 2): right and wrong notes get a check or a shrug glyph, never a buzzer; reduced motion: the text label; sound: none.
+
+## Open questions
+
+- Does 0.25 owner-hours feel like a real morning cost, or too cheap to matter?
+- Should the neighbour ever be right about something the paid sources miss, so students weigh sources instead of ranking them?
+- Is a friendly voice enough to keep a wrong note from feeling like wasted time?
+
 ## Acceptance criteria
 
 - [ ] A student can see that the coffee advice is free in cash but costs owner-hours and a day.

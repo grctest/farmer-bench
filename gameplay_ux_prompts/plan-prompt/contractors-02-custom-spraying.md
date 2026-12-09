@@ -89,6 +89,41 @@
 - The planner is keyboard operable with focus management across panels.
 - Charts have data tables; reduced motion removes transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has scouted a pest or disease and knows a spray needs a product and a window.
+- **Likely misconception:** "booking the spray crew sprays the field." The two-step card says it plainly: hiring secures capacity, then the player runs the application.
+- **First success:** book a crew window, then complete the "Apply spray" task with all gates green and see the pest/disease state move.
+- **Teaching order:** why a spray is needed, booking capacity, reading label and weather gates, then submitting the application.
+- **Safe practice:** the gate checklist shows green/amber/red before submission, so a student can fix a red gate without spending anything.
+
+## Usability risks
+
+- **Stopping after booking** - prevention: the "Apply spray" task persists with field and window after the booking; recovery: the task card links straight to the planner and the booking stays until used.
+- **Submitting with a PHI/REI violation** - prevention: the gate panel shows the product interval and the earliest date; recovery: the planner names the failing gate and keeps the booking for another product or date.
+- **Spraying a blooming field near hives** - prevention: the pollinator card shows hive proximity before submit; recovery: the warning offers a low-drift window or another product.
+- **Double-booking the same field** - prevention: an existing booking is shown instead of a second form; recovery: the player is sent to the existing window.
+
+## Emotional experience and pacing
+
+- **Before:** responsibility - a pest is spreading and a spray is a real decision.
+- **During:** careful checklist work at the planner, where each gate is a reason, not a colour.
+- **After:** competence when the application receipt shows the gates that passed and the treatment result.
+- **Peak and ending:** the moment all gates turn green before submission is the peak; the application receipt is the ending. Remove any feeling that a booking alone solved the problem.
+
+## Juice and feedback moments
+
+- **Two-step card progress** (level 1): step 1 checks off and step 2 enables with its reason; reduced motion: same text states; sound: none.
+- **Gate checklist** (level 1): each gate flips with an icon, label and reason; reduced motion: same; sound: none.
+- **Application receipt** (level 2): the receipt lists passed gates, the booking is consumed and cost posts once; reduced motion: final receipt with a highlight; sound: soft spray hiss, opt-in.
+- **Pollinator hazard** (level 1): the hive marker pulses once in amber with the hazard text before submit; reduced motion: static amber card; sound: none.
+
+## Open questions
+
+- Do students book a crew and then wander off, or is the persistent task enough?
+- Is the gate checklist (up to eight gates) too heavy before the first spray, and should it collapse?
+- Should a missed window refund part of the booking, and does the current copy make that clear?
+
 ## Acceptance criteria
 
 - [ ] A student understands that hiring a crew does not spray the field.

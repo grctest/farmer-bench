@@ -85,6 +85,39 @@ You almost grabbed the wrong mineral bucket. The label says cattle - and your sh
 - Reduced motion keeps the gauge static.
 - The mineral table has headers and readable prices.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows different species have different needs and that a sale needs healthy animals.
+- **Likely misconception:** minerals are generic - a bucket is a bucket. The species badge and copper line must be on every product card, and the trough dialog must check the group before feeding.
+- **First success:** feed sheep mineral to a sheep group and see `Safe for sheep` with the dose and no withdrawal.
+- **Teaching order:** read the species badge, feed the right mineral, meet a copper warning, handle a withdrawal before selling.
+- **Safe practice:** the trough dialog's safety block is read-only until the player sees `Safe for sheep` or `Not for sheep - copper`.
+
+## Usability risks
+
+- **Feeding cattle mineral to sheep** - prevention: the mismatch is refused by default and the safe choice is the primary button; recovery: `Choose sheep mineral` resolves the deficiency without a second toxicity charge.
+- **Trying to sell during withdrawal** - prevention: the sale dialog shows the block and the end date; recovery: the herd card and the sale block both show days remaining so another animal group can be chosen.
+- **Feeding more copper to an already toxic group** - prevention: the health card shows copper high and warns `do not feed more`; recovery: the recovery card offers sheep mineral and continues the existing countdown.
+
+## Emotional experience and pacing
+
+- **Before:** a near-miss - the wrong bucket in hand.
+- **During:** a firm, explained stop, then a careful recovery.
+- **After:** relief that the herd is safe, or an honest consequence with a path back.
+- **Peak and ending:** the copper warning dialog is the peak; the sale unblocking at the end of the 28-day withdrawal is the ending.
+
+## Juice and feedback moments
+
+- **Copper warning** (level 1): a full-width panel stating the risk with the safe action first; reduced motion: same; sound: none.
+- **Withdrawal countdown** (level 1): days and an end date on the herd card and in the sale dialog; reduced motion: same; sound: none.
+- **Recovery fed** (level 2): the deficiency gauge moves toward normal while the existing withdrawal keeps running; reduced motion: instant gauge; sound: none.
+
+## Open questions
+
+- Should the override exist at all, and if it does, what evidence should it require?
+- Is a 28-day withdrawal teachable in days, or does a calendar view make it stick?
+- Does the copper gauge need symptom text, or is the word plus the limit enough?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why sheep cannot have cattle mineral.

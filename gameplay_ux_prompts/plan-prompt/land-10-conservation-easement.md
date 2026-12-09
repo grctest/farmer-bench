@@ -86,6 +86,40 @@ You sign away the right to plow a piece of ground and get paid every year for ke
 - Color is never the only signal for a duty.
 - Reduced motion stops the payment confetti.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a parcel has acres, that cropped acres earn money, and that land can be owned.
+- **Likely misconception:** an easement is free money. The contract card shows duties, the payment day and the clawback meter next to the annual amount.
+- **First success:** read the rate on one parcel, enroll it, complete one duty and receive one payment in the inbox.
+- **Teaching order:** eligible acres and rate, the contract terms, enrollment, annual duties, the payment, then early exit and clawback.
+- **Safe practice:** the exit dialog opens with Cancel as the default, and a refused enrollment leaves the parcel untouched.
+
+## Usability risks
+
+- **Forgetting enrolled acres are still owned but not croppable** - prevention: the field card reads "35 ac in easement, 205 ac croppable"; recovery: the planting picker explains why the parcel is missing and points to the contract.
+- **Signing without seeing the clawback** - prevention: the preview shows the year-one exit cost beside the term income; recovery: the contract card keeps the clawback meter visible all year.
+- **Missing a duty deadline** - prevention: a duty reminder lands in the plan queue with days remaining; recovery: the checklist shows the mow or plant action and the compliance-notice path.
+- **Reading the annual amount as guaranteed forever** - prevention: the term end date sits beside the amount; recovery: the renew-or-release choice is explained at term.
+
+## Emotional experience and pacing
+
+- **Before:** quiet interest in a payment that asks something of you.
+- **During:** mild responsibility - the duty checklist and the nesting window keep you honest.
+- **After:** satisfaction at a posted payment and a NAV bucket that moved for the right reason.
+- **Peak and ending:** the first payment is the peak; the yearly review - renew or exit - is the ending. Remove the fear that signing is a trap.
+
+## Juice and feedback moments
+
+- **Enrollment confirm** (level 1): the contract card flips from available to active and the croppable acres number drops; reduced motion: instant state change; sound: none.
+- **Payment posted** (level 2): the inbox card shows the amount and the ledger line settles; reduced motion: static amount; sound: soft chime, opt-in.
+- **Duty at risk** (level 1): the checklist chip turns amber with days left, never red panic; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is one enrolled parcel enough to teach the trade-off, or does stacking with CRP need to appear in the tutorial?
+- Do students understand NAV well enough for the easement bucket to mean anything, or does it need its own explainer?
+- Should the payment day be fixed by the program or chosen by the player at enrollment?
+
 ## Acceptance criteria
 
 - [ ] A student can enroll acreage and receive a payment without reading JSON or a tool name.

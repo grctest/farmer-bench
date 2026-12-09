@@ -81,6 +81,40 @@ You already own a solar array or turbine; now you learn that the power you do no
 - Keyboard path from the power panel to the Sell confirm.
 - Color is not the only outage signal; reduced motion keeps the dial static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a solar array or turbine, has settled one energy contract, and can read the power panel.
+- **Likely misconception:** the meter is something you buy or build. The power panel must present it as a dial credited by settlement, not a shop item.
+- **First success:** settle a contract, see the meter credit, sell the 50% export share at $0.08/kWh, and match the receipt to the quote.
+- **Teaching order:** where surplus comes from, the meter credit, the export share and price, the quote, the receipt, grid outages and liens.
+- **Safe practice:** the quote is always shown before the sale and the meter value stays visible through every error, so nothing is lost by looking.
+
+## Usability risks
+
+- **Trying to type a kWh or price** - prevention: the fields are read-only with "Your meter sets this."; recovery: the quote explains the meter's value in dollars.
+- **Double-counting export with the contract** - prevention: the two actions are separate with separate receipts; recovery: the history table shows source site, metered and exported kWh.
+- **Selling during a grid outage** - prevention: the Sell button is disabled with the outage days; recovery: a retry appears when the grid clears and no cash was minted.
+- **Assuming a lien vanished** - prevention: the receipt shows gross, lien deduction and net; recovery: the held amount links to the lien and its release path.
+
+## Emotional experience and pacing
+
+- **Before:** the "and there is more" curiosity after the first settlement.
+- **During:** a quick, satisfying check-and-sell; the dial is the whole interaction.
+- **After:** a small second cheque that feels found rather than ground out.
+- **Peak and ending:** the meter crediting after settlement is the peak; the export receipt is the ending. Remove the feeling that exported power is pocket change.
+
+## Juice and feedback moments
+
+- **Meter credits** (level 2): the dial sweeps up as metered kWh arrive; reduced motion: numeric credit only; sound: none.
+- **Export sold** (level 2): the dial drops to zero and the quote resolves into the receipt; reduced motion: final values highlighted; sound: opt-in register chime.
+- **Grid outage** (level 1): the banner states the pause and the Sell button greys with the reason; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a 50% export share legible as "half the surplus", or does it need a worked example?
+- Do players wait for a bigger meter balance, or sell as soon as they see surplus?
+- Is 8¢/kWh enough for the second cheque to feel worth the extra step?
+
 ## Acceptance criteria
 
 - [ ] A student can explain where export money comes from without reading JSON.

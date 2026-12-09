@@ -89,6 +89,40 @@ The pit under the barn is your workhorse: it takes everything the herd makes, da
 - Tables and forms are keyboard-operable; the spread dialog traps focus.
 - Reduced motion stops the fill-level pulse.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has livestock, can read a fill gauge, and knows manure is a resource as well as a waste.
+- **Likely misconception:** a full pit is only a storage problem. The pit card pairs the fill level with the overflow fine, so a student sees the money at stake.
+- **First success:** haul one load from the pit to a field and watch the pit drop and the field nutrient card rise.
+- **Teaching order:** the fill gauge, hauling, compost, spreading gates, then the MMP.
+- **Safe practice:** a refused spread leaves the pit and the field unchanged and keeps the dialog open.
+
+## Usability risks
+
+- **Spreading too close to a well or water** - prevention: the spread dialog lists each setback with pass or fail before confirm; recovery: "Choose another field" keeps the rate and product.
+- **Ignoring the winter ban** - prevention: the winter gate sits beside the setback list and disables confirm; recovery: the dialog offers "Store or compost instead".
+- **Trusting the pit gauge without the days-to-full estimate** - prevention: the card shows kg stored, percent full and days to full together; recovery: the inbox warning at 80% links to hauling.
+- **Losing track of mass between pit and field** - prevention: the after-action line states kg hauled and kg N credited; recovery: the pit card and field card reconcile.
+
+## Emotional experience and pacing
+
+- **Before:** mild housekeeping pressure as the gauge climbs.
+- **During:** a practical rhythm - haul, turn, spread, file.
+- **After:** relief at a low gauge and a nutrient-rich field; no shame on a spill, just a cost and a next step.
+- **Peak and ending:** applying finished compost is the peak; filing the MMP and seeing the deadline clear is the ending.
+
+## Juice and feedback moments
+
+- **Haul confirm** (level 2): the pit gauge drops while the field nutrient card fills; reduced motion: both values update at once; sound: spreader rumble, opt-in.
+- **Compost turn** (level 1): the turn count moves to 1/3 and the cure counter resets its cue; reduced motion: static counters; sound: none.
+- **Overflow** (level 2): the gauge overshoots in amber with the fine line, not a siren; reduced motion: static fine text; sound: none.
+
+## Open questions
+
+- Is the 30 m setback readable on the map without a list view, or does the list carry the learning?
+- How many turns of compost should be taught in the tutorial before the player is left to the schedule?
+- Does a student understand animal units before the MMP card explains it, or does the gauge need its own primer?
+
 ## Acceptance criteria
 
 - [ ] A student can register a pit, haul, compost, spread and file an MMP without reading JSON or a tool name.

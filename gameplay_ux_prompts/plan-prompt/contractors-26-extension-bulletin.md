@@ -84,6 +84,39 @@ The student feels the trusted, slightly old-fashioned rhythm of the extension of
 - Cost, lag and accuracy are always presented in a consistent order.
 - The bulletin supports larger text without layout loss.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a seasonal decision is ahead, can read a pending request, and understands that a day has owner-hours.
+- **Likely misconception:** slow means useless. The lag timeline shows the request day, the answer day and the decision deadline side by side.
+- **First success:** ask one question three days before planting, watch the countdown, and read a brief that separates evidence from recommendation.
+- **Teaching order:** what the extension office is, the three-day lag, the owner-hour cost, planning ahead, reading evidence, the journal.
+- **Safe practice:** the bulletin is free in cash and reading it never changes farm state, so a first question risks only time.
+
+## Usability risks
+
+- **Asking too late for the decision** - prevention: the timeline warns before the owner-hours are spent; recovery: it suggests an earlier ask or a faster paid source.
+- **Acting from the summary and skipping the evidence** - prevention: recommendation and evidence sit in separate labeled blocks; recovery: the journal links the outcome back to the brief.
+- **Trusting a stale bulletin** - prevention: the footer date and age are always visible; recovery: "ask again" re-queues with the lag shown.
+
+## Emotional experience and pacing
+
+- **Before:** patient, planful curiosity - this is homework, not an emergency.
+- **During:** quiet reading; the student should feel the office is careful and unhurried.
+- **After:** grounded confidence, or a useful "I should have asked earlier" lesson.
+- **Peak and ending:** the brief arriving before the deadline is the peak; the journal's seasonal outcome is the ending. Remove the feeling that three days is dead time.
+
+## Juice and feedback moments
+
+- **Request queued** (level 1): the lag timeline fills its three day nodes; reduced motion: the static timeline with dates; sound: none.
+- **Bulletin arrives** (level 2): the brief unfolds and its evidence section opens; reduced motion: the full brief appears; sound: opt-in page turn.
+- **Deadline warning** (level 1): the timeline marks the answer after the deadline in amber; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a three-day lag the right span to teach planning without feeling punitive?
+- Do students read the evidence section, or jump straight to the recommendation?
+- Should the office ever decline a question as out of scope, and how much of the season would that cost?
+
 ## Acceptance criteria
 
 - [ ] A student understands the three-day lag before requesting advice.

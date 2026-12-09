@@ -87,6 +87,41 @@ Grow barley that actually meets the maltster's spec - protein, moisture, germina
 - The two-price comparison has a text summary line: "Malting pays $2,300 more than feed for this lot."
 - Reduced motion disables the band-fill animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can grow barley, read a lot quality card and dry grain.
+- **Likely misconception:** a barley lot is either malting or feed by luck. Protein, moisture and germination come from nitrogen, timing and drying decisions the player makes.
+- **First success:** grow a barley crop, read the three spec bands, dry to the moisture band, sample and claim a contract with the premium shown against feed.
+- **Teaching order:** moisture band, feed fallback, protein, germination, sampling, claiming, rotation memory.
+- **Safe practice:** the first barley crop sells as feed; the malting contract arrives with one spec band; the feed fallback is always one click away.
+
+## Usability risks
+
+- **Claiming without a lab sample** - prevention: the claim panel shows "not sampled" as a blocked state; recovery: "Request sample" from the same panel.
+- **Ignoring protein over the maximum** - prevention: the quality report marks each spec in-band, marginal or out, with a cause note; recovery: "Sell as feed" or "See next season's nitrogen plan".
+- **Delivering wet barley** - prevention: "Moisture 15.2% is above the 13.5% contract max"; recovery: "Dry barley" with the cost before confirming.
+- **Trusting a claim as guaranteed** - prevention: the claim status chip names the gate reason; recovery: the settlement ticket states the spec result that decided the price.
+
+## Emotional experience and pacing
+
+- **Before:** ambition to grow a premium crop.
+- **During:** careful agronomy - the bands give feedback while the crop is still growing.
+- **After:** pride on a malting settlement; a constructive lesson when the lot settles at feed.
+- **Peak and ending:** the claim result is the peak; the two-price settlement comparison is the ending. Remove blame: the cause note explains the spec.
+
+## Juice and feedback moments
+
+- **Spec band marker** (level 1): the marker slides inside the band with a text state; reduced motion: instant marker; sound: none.
+- **Quality report cause note** (level 1): the cause line appears under the failed spec; reduced motion: same; sound: none.
+- **Claim outcome** (level 3): the claim chip resolves to claimable or out of spec with the reason; reduced motion: static chip; sound: none.
+- **Settlement comparison** (level 2): malting and feed columns align and the difference is highlighted; reduced motion: table only; sound: a barley rattle, opt-in.
+
+## Open questions
+
+- Do students connect nitrogen decisions to protein after one season?
+- Is the feed fallback reassuring or a discouraging default?
+- Should rotation memory be a warning before planting rather than a note after settlement?
+
 ## Acceptance criteria
 
 - [ ] A student can see protein, moisture and germination for a barley lot and understand which band each is in.

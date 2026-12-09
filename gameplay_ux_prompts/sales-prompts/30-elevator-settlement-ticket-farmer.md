@@ -82,6 +82,41 @@ Stand at the scale house while the probe takes your grain, the grader calls the 
 - Numbers align in tabular columns.
 - Reduced motion disables the scale-house animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested a lot and can read moisture and quantity on a lot card.
+- **Likely misconception:** the posted bid is what you get. Inspection defects and moisture shrink deduct from it, line by line, on the ticket.
+- **First success:** haul one load, watch the inspection assign a grade, and read a ticket whose lines sum to the total.
+- **Teaching order:** lot quality, booking a haul, inspection and grade, dockage lines, settling the ticket, drying or cleaning before hauling.
+- **Safe practice:** a simple first ticket with only moisture and grade; "Show math" expands any line before the player settles.
+
+## Usability risks
+
+- **Bin-mixing lots of different quality** - prevention: the mixing warning states that the whole load prices at the lower grade; recovery: "Split" or "Continue at the lower grade" with the number shown.
+- **Not drying before hauling** - prevention: "Moisture 16.8% - drying recommended" with the drying cost; recovery: dry first with cost and time, or accept the repriced ticket.
+- **Assuming ticket total equals posted cash** - prevention: the total and posted amount are shown together; recovery: a mismatch locks settlement with "Request review" and both numbers side by side.
+- **Reading grade discounts as arbitrary** - prevention: expandable math ("2% moisture over standard x 1.2% shrink x 500 bu = X bu deducted"); recovery: the teaching moment stays on the ticket.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation - the scale house is the moment of truth.
+- **During:** focused attention on the probe and the grader.
+- **After:** satisfaction when the math is honest; fair frustration when a defect costs money but is explained.
+- **Peak and ending:** the ticket printing is the peak; settling it is the ending. Remove suspicion: every line adds up.
+
+## Juice and feedback moments
+
+- **Inspection probe** (level 2): each defect gauge fills in turn with its grade implication; reduced motion: static gauges; sound: none.
+- **Ticket prints** (level 3): line items stamp down in order and the total counts; reduced motion: full ticket; sound: dot-matrix print, opt-in.
+- **Bin-mixing warning** (level 1): two grade chips collide and the warning shows the lower-grade price; reduced motion: static chips; sound: none.
+- **Mismatch flag** (level 2): the two numbers highlight side by side on a locked settlement; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students learn dockage better from the ticket or from the pre-haul estimate?
+- Is a grade letter or a defect list more motivating before hauling?
+- How much of the ticket should be visible before settling versus after?
+
 ## Acceptance criteria
 
 - [ ] Lot quality is visible before a haul is booked.

@@ -84,6 +84,41 @@
 - Numbers carry units (metres, ¢, %).
 - Reduced motion disables map animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field can be sprayed and that hives sit somewhere on the farm map; they do not need to know what a drift class means yet.
+- **Likely misconception:** "the badge alone raises yield." The certificate earns a buyer premium from habitat and spray records; hive health and pollination are separate engine effects, and the card keeps them apart.
+- **First success:** complete one habitat row and one low-drift spray ticket, and watch both checklist streams move from missing to complete.
+- **Teaching order:** buffers first, then spray timing around hives, then habitat area, then the audit and the premium.
+- **Safe practice:** the premium preview and audit-risk line update without applying, so a student can compare record sets before paying the fee.
+
+## Usability risks
+
+- **Spraying a blooming field without noticing the hive buffer** - prevention: the spray safety card shows wind, drift class and buffer status before confirm; recovery: the warning names the bee-toxic product and offers a low-drift window.
+- **Assuming one evidence stream is enough** - prevention: the checklist labels Habitat and Spray practice separately with their own counts; recovery: the apply step names the incomplete stream and links to it.
+- **Trusting a premium line on an ineligible outlet** - prevention: the sale preview shows the premium only when records and buyer eligibility both pass; recovery: the reason line names the missing stream or the ineligible outlet.
+- **Reading a suspension as permanent** - prevention: the suspension banner shows the reason and the recovery steps; recovery: the reinstatement path is one click from the banner.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship and curiosity - "can my farm be a good home for bees?"
+- **During:** careful attention at the spray decision, where hive proximity makes the consequence feel real.
+- **After:** quiet pride when the audit passes and the premium appears on a sale; honesty, not shame, after a suspension.
+- **Peak and ending:** the audit verdict is the peak; the premium line on a settlement ticket is the ending. Remove any feeling that the certificate is a cosmetic badge.
+
+## Juice and feedback moments
+
+- **Checklist row completes** (level 1): the row ticks and the stream counter increments with a short "what this counts for" line; reduced motion: instant tick; sound: none.
+- **Buffer ring on the map** (level 1): the distance ring is labelled in metres when a hive or field is focused; reduced motion: same static ring; sound: none.
+- **Audit verdict** (level 2): the audit panel settles on pass or suspend with the reason and next step; reduced motion: final state with a highlight; sound: soft chime, opt-in.
+- **Premium applied at sale** (level 2): the premium line appears on the ticket beside the records that support it; reduced motion: static line; sound: none.
+
+## Open questions
+
+- Should the buffer ring be visible by default or only while a spray is being planned?
+- Which stream do students neglect first - habitat work or spray records - and should the checklist order change?
+- Is a per-stream audit chance understandable, or does the card need one combined risk number?
+
 ## Acceptance criteria
 
 - [ ] A student can explain the two evidence streams: habitat work and low-drift spray practice.

@@ -89,6 +89,39 @@ The flower seed catalog is a candy store: plug trays of zinnias, packets of sunf
 - Tables are keyboard-navigable; the order form traps and restores focus.
 - Reduced motion keeps the shelf static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows flowers are planted, later cooled and sold, and that seed arrives in lots.
+- **Likely misconception:** all sunflowers are the same crop. The shelf and lot cards must keep `Cut flowers`, `Sunflower flowers` and `Sunflower - oilseed` distinct in text everywhere.
+- **First success:** filter the shelf to cut flowers, order two plug trays, and take delivery of one lot with `identity confirmed`.
+- **Teaching order:** read the crop badge, compare a plug tray with a seed packet, order with a deposit, take delivery, match the lot at planting.
+- **Safe practice:** the comparison table and the order review show price, population and acres before the deposit is paid.
+
+## Usability risks
+
+- **Planting a look-alike lot** - prevention: the wizard enables only matching lots and greys others with `wrong crop`; recovery: the mismatch dialog shows both identities side by side.
+- **Ordering more than the plan can plant** - prevention: the review shows acres covered against planned acreage; recovery: the warning names the gap and the order can be changed before paying.
+- **Losing track of a deposit** - prevention: the in-transit list shows deposit paid and balance due with the ETA; recovery: the delivery notice links to the order and the lot.
+
+## Emotional experience and pacing
+
+- **Before:** the candy-store feeling of the flower shelf.
+- **During:** careful ordering - units, population, deposit, ETA.
+- **After:** anticipation until the delivery notice, then the small ritual of matching the lot at planting.
+- **Peak and ending:** delivery day is the peak; the bloom at harvest closing the loop with the cooler is the ending.
+
+## Juice and feedback moments
+
+- **Order placed** (level 2): the order card appears and the Inbox gets an ETA; reduced motion: instant card; sound: none.
+- **Delivery arrives** (level 3): the lot card is minted once with `identity confirmed`; reduced motion: instant lot card; sound: none.
+- **Wrong-crop lot disabled** (level 1): the row greys with the reason text; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a plug tray intuitively "one unit" to a student, or should the card always translate it to acres?
+- Should the three sunflower identities be renamed to remove the near-collision entirely?
+- What should happen to a deposit when the planting window closes before delivery?
+
 ## Acceptance criteria
 
 - [ ] A student can tell the three sunflower-ish SKUs apart and explain which field each plants.

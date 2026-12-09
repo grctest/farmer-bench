@@ -100,6 +100,41 @@ You run a small flower business, not a grain elevator with petals. You cut stems
 - Numbers use currency, units and separators; `per bunch` and `per acre` are always labelled.
 - Reduced motion removes bar animation but keeps the final values.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows flowers sell by the bunch and that a business has revenue and costs.
+- **Likely misconception:** revenue is profit. The margin bridge must show each cost step from revenue down to net, with cull as its own loss.
+- **First success:** sell one bunch, read the ticket, and find the same number in the margin bridge.
+- **Teaching order:** the ticket, the cost stack, the demand meter, grade and cull, the margin bridge, cooler and NAV.
+- **Safe practice:** a small flower block with a local florist demand cap high enough for the first sale.
+
+## Usability risks
+
+- **Cutting past demand** - prevention: the demand meter shows headroom before the cut and turns amber near the cap; recovery: "Hold in cooler" with its cost or "Cut fewer next time".
+- **Reading cull as grade A revenue** - prevention: the grade board gives cull its own row and a zero price; recovery: the cull tip explains the outlet.
+- **Leaving bunches warm** - prevention: the cooler band shows on the schedule; recovery: the warm-storage line names the lost grade and the cooler action.
+- **Double-counting the cooler in NAV** - prevention: the assets panel labels `Counts in NAV` once; recovery: the reconcile note explains the line.
+
+## Emotional experience and pacing
+
+- **Before:** entrepreneurial curiosity.
+- **During:** busy coordination - cut, grade, cool, sell.
+- **After:** the "oh, that's why grade C loses money" insight.
+- **Peak and ending:** the margin bridge is the peak; the weekly report is the ending.
+
+## Juice and feedback moments
+
+- **Sale ticket** (level 2): grade prices and net line settle into the card; reduced motion: instant ticket; sound: register, opt-in.
+- **Grade board update** (level 2): A, B, C and cull counts shift with names and patterns; reduced motion: instant counts; sound: none.
+- **Margin bridge** (level 1): each cost bar steps down from revenue to net; reduced motion: same; sound: none.
+- **Demand cap** (level 1): the meter turns amber with the unsold-cost note; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is one bunch enough to teach gross versus net, or does it need a whole cut?
+- Which grade mix makes the cull lesson land without feeling unfair?
+- Does the demand meter read as a market force or as an arbitrary cap?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

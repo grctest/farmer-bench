@@ -89,6 +89,40 @@ The student feels the wet-harvest scramble: the combine is running, the grain is
 - Units are labeled (°C, %, bu, $/bu) and a metric toggle exists for moisture display if the setting exists.
 - Reduced motion disables the gauge sweep.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested a wet lot and knows moisture affects storage.
+- **Likely misconception:** wet bushels sell as wet bushels at the same price. The ticket preview must show wet bushels, shrink bushels and dry bushels, and the gauge must separate the storage and market bands.
+- **First success:** read a 22% lot, compare drying versus selling wet side by side, and pick a route with the net difference explained.
+- **Teaching order:** moisture gauge, storage band, shrink, the dry-or-sell comparison, then the dryer queue and aeration.
+- **Safe practice:** the Dry-or-sell card is a preview, a batch can be queued, and the wet-sale route is always available.
+
+## Usability risks
+
+- **Misreading the bands as one target** - prevention: storage and market bands are labelled separately in text; recovery: the comparison card explains the trade-off.
+- **Selling wet without seeing the shrink** - prevention: the wet-sale preview itemizes shrink and drying deductions; recovery: the ticket keeps the same moisture number used in the preview.
+- **Queueing behind a busy dryer unknowingly** - prevention: the dryer card shows queue position and ETA before starting; recovery: sell wet or wait, each with its cost shown.
+- **Two conflicting moisture discounts** - prevention: one discount number consistent with the ticket; recovery: a discrepancy is treated as a defect, not a second line.
+
+## Emotional experience and pacing
+
+- **Before:** the wet-harvest scramble - pressure and time.
+- **During:** a clear cost comparison, not a panic.
+- **After:** relief that the grain is safe, or an honest loss if it spoiled.
+- **Peak and ending:** the dry-or-sell decision is the peak; the bin card settling at a safe moisture is the ending.
+
+## Juice and feedback moments
+
+- **Moisture gauge** (level 1): the needle and the numeric value move together with the band labels; reduced motion: number only; sound: none.
+- **Dryer batch progress** (level 2): the batch card fills with fuel and ETA; reduced motion: static progress text; sound: dryer hum, opt-in.
+- **Hot-bin warning** (level 2): the card turns warm amber with a clock and the two options; reduced motion: static clock; sound: none.
+
+## Open questions
+
+- Do students understand shrink before selling, or does the worked example need to be on the first ticket?
+- Is waiting for the dryer usually right? The comparison says it depends; is that clear?
+- How loud should the spoilage clock be before it becomes nagging?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

@@ -87,6 +87,40 @@ Every weed you let go to seed is next year's problem, and every clean pass is ne
 - Units on cost and hours; tabular figures.
 - Reduced motion: the meter jumps to its new value.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows weeds compete with the crop and that a field's history carries into next season.
+- **Likely misconception:** spraying clears weeds for good. The seedbank meter is the long-term pressure; a spray kills plants but escapes still add seed, and the forecast only advises.
+- **First success:** scout a lightly weedy field, run the guided mechanical weeder, and watch the meter drop with the journal line.
+- **Teaching order:** scouting and the meter, the three ladder tools with their fit notes, the multi-season forecast, then cover crops and rotation.
+- **Safe practice:** the first weeding is guided on a lightly weedy field, so one mistake cannot push the meter into the severe band.
+
+## Usability risks
+
+- **Choosing the hoe or herbicide when the tool does not fit** - prevention: the ladder table marks availability with a reason and a best-for note; recovery: the refusal lists the valid tools for the crop stage.
+- **Treating the forecast as a promise** - prevention: the panel is headed `Forecast - advice only, not a commitment` with its assumptions in one sentence; recovery: the history list shows actual seedbank values beside the past forecast.
+- **Ignoring escapes between passes** - prevention: the Night report announces `seedbank +6%` and the chip rises; recovery: the suggestion card offers the next tool.
+- **Reading the meter colour without the band word** - prevention: bands are named low, moderate, high and severe; recovery: the percentage is always shown with the bar.
+
+## Emotional experience and pacing
+
+- **Before:** quiet worry as the seedbank creeps up.
+- **During:** deliberate trade-offs between cost, hours and the tool that fits.
+- **After:** satisfaction when the meter falls; honesty when a spray raised resistance instead.
+- **Peak and ending:** the meter dropping after a good pass is the peak; the season-end forecast is the ending. Remove shame for a first-season mistake.
+
+## Juice and feedback moments
+
+- **Weeding pass completes** (level 2): the seedbank meter slides down and the escape count ticks to the settled value; reduced motion: the meter jumps to the final value; sound: mechanical rasp, opt-in.
+- **Escapes reported at Night** (level 1): the meter rises with an amber flash and the report line; reduced motion: instant value; sound: none.
+- **Forecast panel opens** (level 1): the three season lines draw once with the advice label visible; reduced motion: static chart plus the table alternative; sound: none.
+
+## Open questions
+
+- Does the seedbank percentage read as a weed amount or as a soil-health score to a first-year student?
+- Is the cost gap between weeder, hoe and spray enough to make the ladder a real choice?
+- Should cover crops appear before the first forecast, or after it so the forecast has a lever to show?
+
 ## Acceptance criteria
 
 - [ ] A student can scout and reduce the seedbank without reading JSON or a tool name.

@@ -80,6 +80,39 @@ Turn animals into a shelf of graded goods - a fleece with a staple score, a pond
 - Tables offer a plain-language summary above a sortable grid.
 - Reduced motion disables the shearing and filleting animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has animals or a pond and can read a lot with a quantity and unit.
+- **Likely misconception:** every animal product is sellable everywhere. The shelf must show only products that exist, and a lot card must say which animal or pond produced it.
+- **First success:** shear one wool lot, sell it by grade, and read the receipt with the grade and price per lb.
+- **Teaching order:** animal products shelf, lot grade and yield, processor ticket, buyer comparison, then breeding or feeding for a better grade.
+- **Safe practice:** the sale dialog previews acceptance risk and net, and a rejected load returns to the holding pen with its reason.
+
+## Usability risks
+
+- **Sending a lot a processor rejects** - prevention: the processor card lists acceptance rules before delivery; recovery: the ticket keeps the lot and offers another processor or improvement.
+- **Reading the yield gauge as a price** - prevention: yield is a percent labelled dressing yield, separate from the per-unit price; recovery: the ticket shows gross weight, grade, yield, dockage and net.
+- **Trusting a grade badge with no detail** - prevention: the badge expands to grade, yield and what moved them; recovery: the inspection card links to the animals or pond.
+
+## Emotional experience and pacing
+
+- **Before:** pride in the animals and the coming products.
+- **During:** the sorting and grading work should feel tangible and fair.
+- **After:** learning which grade actually pays.
+- **Peak and ending:** the accepted processor ticket is the peak; the shelf value after the sale is the ending. Remove the feeling of a mystery rejection.
+
+## Juice and feedback moments
+
+- **Product lot appears** (level 2): the lot card enters the shelf with grade and yield; reduced motion: static card; sound: none.
+- **Processor ticket** (level 3): the accepted or rejected stamp lands after the line items; reduced motion: stamp and lines at once; sound: none for a rejection.
+- **Buyer comparison** (level 1): net prices sort with the per-unit bid; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand dressing yield before the first carcass, or does the gauge need a worked example?
+- Is a rejection instructive enough with just a reason, or does it need the next best processor listed?
+- Should grade improvements from breeding or feeding be visible in the same season they are made?
+
 ## Acceptance criteria
 
 - [ ] Every product shown on the shelf can actually be sold somewhere.

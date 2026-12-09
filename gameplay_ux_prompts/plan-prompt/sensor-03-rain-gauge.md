@@ -86,6 +86,40 @@
 - Dialogs trap focus; purchase receipts are announced.
 - Reduced motion stops the gauge animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows scouting follows rain and that a field is a specific place.
+- **Likely misconception:** a rain gauge measures soil moisture or predicts weather. The coverage explainer must say plainly what it does not cover.
+- **First success:** install on one field and see the scouting band narrow with "source: rain gauge on this field".
+- **Teaching order:** local rainfall, scouting scope, what the gauge is not, then NAV.
+- **Safe practice:** it is a cheap device on one field, and the before/after band is visible before the purchase.
+
+## Usability risks
+
+- **Installing on no field** - prevention: the picker opens with an explanation that the gauge needs a home; recovery: choose a field.
+- **Installing a duplicate gauge** - prevention: the picker shows the existing gauge; recovery: no cash is taken and the existing one is linked.
+- **Asking it for moisture** - prevention: the coverage explainer links to the probe; recovery: a wrong-device message with a link to the right device.
+- **Over-trusting one field's rainfall** - prevention: the "field-local" label, not farm-wide; recovery: compare with the weather station.
+
+## Emotional experience and pacing
+
+- **Before:** a small, practical curiosity.
+- **During:** quick and local - one field, one number.
+- **After:** confidence in a scouting call.
+- **Peak and ending:** a scouting decision changing is the peak; the season's NAV line is the ending. Remove the feeling that it is a toy.
+
+## Juice and feedback moments
+
+- **Install** (level 1): the gauge chip snaps onto the field sensors strip; reduced motion: same; sound: none.
+- **Rain event** (level 2): the gauge tips and the amount ticks in millimetres; reduced motion: instant number; sound: rain patter, opt-in.
+- **Scouting band narrows** (level 1): before and after bands show with the source label; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a single-field gauge worth its price, or should it be bundled into the tutorial?
+- After one purchase, do students understand the difference between the gauge, the probe and the station?
+- Should the gauge show days since rain, or only the last amount?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, install and use a gauge without reading JSON or a tool name.

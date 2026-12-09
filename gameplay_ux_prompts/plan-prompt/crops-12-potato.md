@@ -94,6 +94,40 @@ The student feels the weight of the most demanding crop on the farm: heavy nitro
 - Blight alerts pair icon, text and color.
 - Charts have table alternatives and honor reduced motion.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has managed a grain dryer, a contract crop and a machine upgrade, and can read a cellar temperature.
+- **Likely misconception:** potatoes can be stored straight from the field. The cure countdown must show 10–14 days at 13–16 °C before the cellar drops to 4–10 °C.
+- **First success:** plant with the potato planter, harvest with the potato harvester, finish a cure, and watch the 30-day loss projection fall in a cool cellar.
+- **Teaching order:** the demanding crop, crop-scoped machines, blight scouting and spray, gentle harvest, curing, cellar temperature and humidity, grading and contract delivery, the next-season plow.
+- **Safe practice:** the cellar dashboard projects loss before the lot is at risk, and the machine gate names the right machine plus a hire option instead of a dead end.
+
+## Usability risks
+
+- **Booking a generic planter or harvester** - prevention: the picker greys out non-potato machines with a reason; recovery: the order is refused with the correct machine named and a hire option.
+- **Skipping or shortening the cure** - prevention: the countdown explains "why cure?" and flags early finishing as rot risk; recovery: the dashboard shows the projected loss per 30 days.
+- **Letting the cellar drift warm** - prevention: temperature and humidity are held on the dashboard with the loss clock; recovery: it recommends cooling or delivery with the dollars.
+- **Trusting the grade after a rough harvest** - prevention: the harvest panel previews stone and bruise damage; recovery: the lot card names US No.1/No.2/sample and the reason.
+
+## Emotional experience and pacing
+
+- **Before:** respect mixed with ambition - the most demanding crop on the farm.
+- **During:** constant stewardship: blight alerts, spray windows, a careful harvest, a watched cellar.
+- **After:** earned pride at a delivered contract, or a clear account of where the margin leaked.
+- **Peak and ending:** the harvest with a clean bruise preview is the peak; the contract delivery from the cellar is the ending. Remove the feeling that the cellar is a safe deposit box.
+
+## Juice and feedback moments
+
+- **Blight alert** (level 3): the alert card pulses once and the field tints; reduced motion: static card with the leaf-wetness hours; sound: opt-in low tone.
+- **Cure completes** (level 2): the 10–14 day timer closes and the storability estimate appears; reduced motion: final values; sound: none.
+- **Cellar loss clock** (level 1): the 30-day projection ticks in dollars as temperature moves; reduced motion: static numbers; sound: none.
+
+## Open questions
+
+- How punishing should a warm cellar be before the lesson feels unfair rather than instructive?
+- Do students plan the next-season plow, or only react when the card escalates?
+- Is the machine gate educational, or just an obstacle before the hire option?
+
 ## Acceptance criteria
 
 - [ ] A student can state why potatoes must be cured before storage.

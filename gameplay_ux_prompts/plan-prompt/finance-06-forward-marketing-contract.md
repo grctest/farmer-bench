@@ -94,6 +94,41 @@ You shake hands on a price before the grain is even in the bin. That should feel
 - Numbers carry units and separators; basis is explained with an example.
 - Reduced motion removes card transitions but keeps state changes readable.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a sale transfers grain for cash and that a contract can set the price earlier.
+- **Likely misconception:** a forward contract is a free option to sell. It is a binding delivery obligation; the signing review must show the default terms before the signature.
+- **First success:** sign one forward for corn, deliver a lot, and receive the payment receipt.
+- **Teaching order:** the contract card, the four contract types, delivery and ticket, payment, default and reputation, force majeure.
+- **Safe practice:** a small forward on grain already in the bin, with a practice default scenario shown safely.
+
+## Usability risks
+
+- **Over-contracting beyond expected harvest** - prevention: the signing wizard compares contracted quantity with the production estimate and shows the 115% warning; recovery: the player can reduce quantity or accept with the risk stated.
+- **Delivering a pledged lot** - prevention: the lot picker marks pledged grain; recovery: the block names the lien and links to release.
+- **Expecting the market price after signing** - prevention: the detail shows the locked price and a scenario strip for up, flat and down; recovery: the terms sheet shows what was locked and when.
+- **Reading a default as a wipe** - prevention: the default terms and the 80%-of-market fallback are on the review step; recovery: the default receipt shows the difference, the reputation note and next-season terms.
+
+## Emotional experience and pacing
+
+- **Before:** the satisfying risk of locking in certainty.
+- **During:** attention to the delivery window and the progress bar.
+- **After:** relief at payment; a fair sting at a default.
+- **Peak and ending:** the delivery ticket is the peak; the settled payment is the ending.
+
+## Juice and feedback moments
+
+- **Contract signed** (level 2): the row appears with its status timeline and the deadline entry lands; reduced motion: instant row; sound: pen scratch, opt-in.
+- **Delivery ticket** (level 1): the deductions and net show before confirm; reduced motion: same; sound: none.
+- **Payment settled** (level 3): the receivable clears and the cash line posts; reduced motion: final line; sound: none.
+- **Default receipt** (level 2): the fallback price and reputation effect appear in one card; reduced motion: same; sound: none.
+
+## Open questions
+
+- Which contract type should a student see second, HTA or basis?
+- Does the over-contract warning change behavior, or do students accept it every time?
+- Is a buyer default memorable enough without being punishing?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

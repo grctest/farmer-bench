@@ -88,6 +88,41 @@ Every morning you make one real decision: is today's water worth today's power b
 - Reduced motion: numbers update instantly; no sprinkler animation in the dialog.
 - Tooltips explain "stage weight", "kWh" and "uniformity".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows fields need water and a pass costs energy.
+- **Likely misconception:** every pass is worth the same. The stage weight must show flowering above emergence, with the multiplier explained.
+- **First success:** irrigate the flowering field on the suggested day and watch its stress indicator ease.
+- **Teaching order:** need and stage, the window, source cost, pivot uniformity, then sensor caution.
+- **Safe practice:** the first guided pass is a fixed low amount at a medium stage.
+
+## Usability risks
+
+- **Watering a saturated field** - prevention: the soil water bar and a saturated warning; recovery: wait or check drainage.
+- **Missing the window** - prevention: the days-left counter and a closing warning; recovery: prioritise the field with the highest stage weight.
+- **Trusting sensor advice blindly** - prevention: a confidence chip plus "verify in the field"; recovery: inspect the field before committing.
+- **Ignoring low pivot uniformity** - prevention: the uniformity grade warns below 85%; recovery: service the pivot.
+
+## Emotional experience and pacing
+
+- **Before:** a calm morning decision.
+- **During:** prioritisation under cost - which field deserves water today.
+- **After:** satisfaction when stress eases; honesty when the bill is high.
+- **Peak and ending:** the flowering pass that protects yield is the peak; the season's energy meter is the ending. Remove paralysis from too many numbers.
+
+## Juice and feedback moments
+
+- **Planner row updates** (level 1): rows re-sort by stage weight with the badge; reduced motion: same; sound: none.
+- **Pass applied** (level 2): the stress indicator eases, the water bar rises and cents post; reduced motion: instant values; sound: water, opt-in.
+- **Window closing** (level 1): the days-left chip turns amber with a reason; reduced motion: same; sound: none.
+- **Pivot serviced** (level 2): the uniformity gauge climbs back above 85%; reduced motion: instant; sound: none.
+
+## Open questions
+
+- Do stage weights actually change what students choose, or is the planner suggestion followed blindly?
+- Is a cents figure before commitment enough for the energy decision to feel real?
+- Should the planner ever recommend not irrigating?
+
 ## Acceptance criteria
 
 - [ ] A student can irrigate the most valuable field on the right day without reading JSON or a tool name.

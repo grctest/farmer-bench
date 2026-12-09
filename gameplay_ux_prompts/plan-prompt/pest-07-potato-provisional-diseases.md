@@ -84,6 +84,40 @@ You are the potato grower who has heard about PVY and blackleg and wants to know
 - Units and numbers read as words; screen-reader labels "provisional, reference only".
 - No motion required.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student grows potatoes and has seen late blight as the active potato problem.
+- **Likely misconception:** a listed disease with a cost is a disease that will charge them. The provisional notice says the disease is modeled provisionally and no unsimulated loss will ever be shown.
+- **First success:** open the PVY card and the blackleg card and see two distinct profiles, each with a Provisional ribbon and reference-only figures.
+- **Teaching order:** the two entries, the provisional ribbon, the late-blight precedence, then what a future promotion would change.
+- **Safe practice:** scouting surfaces the entries as informational with no loss and no charge.
+
+## Usability risks
+
+- **Expecting a spray to be charged or applied** - prevention: "No treatment is charged for a provisional disease" and the automation never queues one; recovery: the player is pointed at the active late-blight card.
+- **Seeing the two diseases collapsed into one** - prevention: each has its own card and name; recovery: reopening from the list shows the distinct profiles.
+- **Reading reference figures as real losses** - prevention: $38/acre, $32/acre, 55% and 50% are labelled reference only - not charged; recovery: the no-settlement badge on the AI trace.
+- **Wondering why late blight dominates** - prevention: the card states "Late blight takes precedence on potatoes this week"; recovery: the explanation is repeated in the drawer.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about two diseases you have heard of.
+- **During:** trust-building - clear labels, distinct entries, no fake numbers.
+- **After:** confidence that the game is honest about what it does not simulate.
+- **Peak and ending:** opening the second distinct entry is the peak; checking back for a changelog note is the ending.
+
+## Juice and feedback moments
+
+- **Provisional ribbon** (level 0): a static text and pattern ribbon on each card; reduced motion: same; sound: none.
+- **No-settlement trace** (level 0): the AI trace reads "Active: late blight. Informational: PVY, blackleg. No settlement applied."; reduced motion: same; sound: none.
+- **Promotion note** (level 1): if a disease is later promoted, a journal note explains the change; reduced motion: static note; sound: none.
+
+## Open questions
+
+- Do students read "provisional" as "not real" or as "still being researched"?
+- Should reference costs be shown at all if they are never charged?
+- How will a future promotion be taught without confusing players who saw the provisional card?
+
 ## Acceptance criteria
 
 - [ ] A student sees PVY and blackleg as two distinct entries with distinct profiles.

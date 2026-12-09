@@ -92,6 +92,41 @@ Cash is tight, a bill is due and the bank window is closed. A short-term emergen
 - Plain-language alternatives for `principal`, `accrued` and `solvency`, with a glossary tooltip.
 - Reduced motion keeps the card state change instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows cash can go negative and that borrowing must be repaid.
+- **Likely misconception:** a 10-day charge is a 10-day interest rate. The charge repeats every 10 days; the card must show the annual equivalent at the same size as the period rate.
+- **First success:** cover a small cash gap, read the annual equivalent, and repay on time.
+- **Teaching order:** the distress trigger, the draw and its price, the 10-day charge lines, the due day, repayment or default.
+- **Safe practice:** a scripted small overdraft in a tutorial lets the first draw be tiny.
+
+## Usability risks
+
+- **Stacking a second draw** - prevention: an open loan replaces the draw card with a loan card; recovery: "You already have an open emergency loan" shows balance and due day.
+- **Missing the due day** - prevention: the countdown, Inbox reminder and Deadline wall item; recovery: the default receipt explains the standing hit and offers repayment.
+- **Repaying twice** - prevention: a repaid loan id is closed; recovery: the read-only receipt is linked.
+- **Reading the charge as cheap** - prevention: the annual equivalent sits beside the period rate; recovery: `View terms` repeats the schedule.
+
+## Emotional experience and pacing
+
+- **Before:** cash pressure and the relief of an available lifeline.
+- **During:** sober calculation of the charge and the due day.
+- **After:** relief when repaid; responsibility when defaulted.
+- **Peak and ending:** covering the gap is the peak; the repaid stamp is the ending.
+
+## Juice and feedback moments
+
+- **Draw** (level 2): cash covers the gap and the card becomes a loan card; reduced motion: instant card; sound: none.
+- **First charge** (level 1): one interest line posts with the next charge date; reduced motion: same; sound: none.
+- **Repay** (level 2): the loan card closes with a `Paid` stamp; reduced motion: instant stamp; sound: none.
+- **Default** (level 1): the receipt shows the standing penalty in words; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the annual equivalent actually stop students treating a 10-day charge as cheap?
+- Should the loan card also suggest selling an asset before the draw, or only after?
+- How recoverable should a defaulted microloan feel without hiding its cost?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

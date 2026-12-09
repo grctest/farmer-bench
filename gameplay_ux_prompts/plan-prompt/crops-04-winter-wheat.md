@@ -88,6 +88,40 @@ The student feels the patience of a winter crop: sowing in autumn, watching the 
 - Year-boundary recaps are announced to screen readers and can be revisited from the journal.
 - Dormant-state visuals respect reduced motion and remain readable in high contrast.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has finished one summer crop year, knows a season boundary exists, and can read a growth-stage strip.
+- **Likely misconception:** the crop is lost at Day 365. The year-boundary recap card must count the field as an asset with its carried cost and harvest window.
+- **First success:** plant in the Aug 25 – Oct 5 window, watch the vernalization meter fill through winter, and bring the field through the boundary intact.
+- **Teaching order:** the two-year commitment, autumn planting, dormancy and vernalization, spring top-dress, the Feekes 10.5.1 spray, harvest, straw, DON.
+- **Safe practice:** the two-year cash-flow strip and the recap card rehearse the boundary before it happens, and field history stays inspectable all winter.
+
+## Usability risks
+
+- **Thinking the field vanished at the year boundary** - prevention: the "Still growing next year" tag and carried-cost line stay on the Field card; recovery: the recap card is revisitable from the journal.
+- **Missing the heading spray window** - prevention: the Feekes strip highlights 10.5.1 and a spring reminder can be set; recovery: a Fusarium/DON explanation shows what the miss cost.
+- **Confusing straw and grain income** - prevention: the straw toggle sits in the harvest panel and the lots stay separate; recovery: the ledger shows two lines, never one blended number.
+- **Trusting a warm winter** - prevention: the vernalization meter warns early with three plain states; recovery: it explains poor heading and offers salvage forage, terminate or wait for a cold snap.
+
+## Emotional experience and pacing
+
+- **Before:** the long-game curiosity of sowing into next year.
+- **During:** patience - a quiet dormant field, then a compressed spring of decisions.
+- **After:** payoff or an honest lesson, with the boundary feeling like a milestone rather than a reset.
+- **Peak and ending:** the summer harvest after a full year on the books is the peak; the next boundary's recap card is the ending. Remove anxiety about the Day-365 transition.
+
+## Juice and feedback moments
+
+- **Year-boundary recap** (level 3): the card sweeps through the field's carried cost and expected harvest, then dismisses to the field still on the map; reduced motion: static recap with the field highlighted; sound: opt-in page turn.
+- **Vernalization meter** (level 1): cold hours tick up through winter with a state label; reduced motion: the same numbers; sound: none.
+- **Heading spray window** (level 2): the Feekes strip pulses at 10.5.1 with the suppression estimate; reduced motion: a static marker; sound: none.
+
+## Open questions
+
+- Does the two-year cash-flow strip make the commitment clearer, or add a second thing to read at planting?
+- Is a warm-winter failure best framed as salvage, or should the player be allowed to gamble on a cold snap by default?
+- How much DON detail is useful before a wet year actually happens?
+
 ## Acceptance criteria
 
 - [ ] A student understands before planting that winter wheat harvests in the next year.

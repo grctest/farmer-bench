@@ -85,6 +85,40 @@
 - Audit and deadlines are announced in the event rail.
 - Reduced motion disables map transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows cattle graze pasture and that a premium is a higher price at some buyers.
+- **Likely misconception:** grass-fed is a label you buy. It is a claim about how the animals were raised, so the card must be gated on grazing and pasture state and fed by grazing records.
+- **First success:** log one grazing record with paddock, herd, dates and evidence, and see audit readiness update.
+- **Teaching order:** pasture state and eligibility, application and fee, grazing records across the season, the audit, then the premium at sale.
+- **Safe practice:** it appears with the first grazing herd, and the first season focuses on building the log rather than chasing the premium.
+
+## Usability risks
+
+- **Missing a grazing record** - prevention: a season summary of grazing days and a complete/missing chip per row; recovery: the sale blocks the premium and names the paddock and date range needed.
+- **Assuming an in-year payoff** - prevention: the application dialog gives the honest activation date; recovery: the premium line is shown only when it actually applies.
+- **Confusing base price with premium** - prevention: the sale preview separates the two lines; recovery: the outlet rule note explains any absence.
+- **Duplicate application** - prevention: Apply is disabled once status exists; recovery: link to the existing status, no second charge.
+
+## Emotional experience and pacing
+
+- **Before:** ownership of a pasture and a herd.
+- **During:** the season-long habit of logging rotations.
+- **After:** a claim that is earned by evidence, not asserted.
+- **Peak and ending:** the audit-ready moment is the peak; the first eligible sale with a separate premium line is the ending. Remove tedium - logging should connect to the paddock map the player already uses.
+
+## Juice and feedback moments
+
+- **Grazing record logged** (level 1): the paddock shading on the map extends by the days grazed; reduced motion: log row only; sound: none.
+- **Season summary** (level 2): grazing days tally per paddock into a season total; reduced motion: data table; sound: none.
+- **Premium sale** (level 2): the premium line appears under the base price; reduced motion: final figures; sound: none.
+
+## Open questions
+
+- Is a paddock map enough motivation to keep a grazing log all season?
+- Do students understand the difference between grass-fed and welfare certification?
+- Should the log be partially auto-filled from the player's own pasture moves?
+
 ## Acceptance criteria
 
 - [ ] A student understands that grass-fed is about pasture and grazing evidence, not just a label.

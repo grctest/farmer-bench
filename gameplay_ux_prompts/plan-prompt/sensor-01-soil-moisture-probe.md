@@ -93,6 +93,40 @@
 - Dialogs trap focus; the install receipt is announced.
 - Reduced motion disables the gauge animation; the band stays.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows irrigation applies water and costs energy.
+- **Likely misconception:** the probe gives an exact moisture number. Every reading must pair the number with an error band and a confidence word.
+- **First success:** buy, install on one field, and see the irrigation target in millimetres with a tighter band than the default.
+- **Teaching order:** buy, install, read the band, act on the mm target, settle the run.
+- **Safe practice:** the probe card shows install hours and lifetime before purchase, and the first irrigation previews water and energy cost.
+
+## Usability risks
+
+- **Installing twice on one field** - prevention: the field picker shows any existing sensor; recovery: the duplicate message with the existing probe and no cash taken.
+- **Treating a reading as exact** - prevention: number plus band plus word everywhere; recovery: the band stays visible in the advice card.
+- **Ignoring a failed feasibility gate** - prevention: gate chips name water right, pipe and saturation; recovery: each chip links to its enabling action.
+- **Expecting the probe to be worth its price in NAV** - prevention: "the device is worth at most what you pay"; recovery: the residual line in NAV shows the honest value.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity - buying a tool that turns a guess into a measurement.
+- **During:** growing confidence as the band narrows and the mm target appears.
+- **After:** satisfaction when the target saves a pass or protects a crop.
+- **Peak and ending:** the first decision the probe changes is the peak; the season's water receipt is the ending. Remove false precision.
+
+## Juice and feedback moments
+
+- **Install** (level 2): the probe glyph plants into the field and the moisture sparkline starts; reduced motion: instant chip; sound: soft thunk, opt-in.
+- **Reading updates** (level 1): the band narrows and the confidence word changes; reduced motion: same; sound: none.
+- **Irrigation settled** (level 2): the receipt posts millimetres, water and kWh; reduced motion: final values; sound: water, opt-in.
+
+## Open questions
+
+- Does a ± band actually change behaviour, or do students anchor on the number?
+- How many fields before probes feel like a fleet rather than a single purchase?
+- Is "worth at most what you pay" the right way to talk about NAV?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, install and read a probe without reading JSON or a tool name.

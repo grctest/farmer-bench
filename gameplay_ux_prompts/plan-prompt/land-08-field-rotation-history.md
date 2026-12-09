@@ -85,6 +85,39 @@ The field remembers. Every season writes a line in its story, and the next crop 
 - The diversity gauge has a text value and a data table.
 - Reduced motion keeps the timeline static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows crops are planted in sequence and that some sequences are better than others.
+- **Likely misconception:** the history strip is a record, not a lever. The next-crop preview must show the penalty or credit before the seed is booked.
+- **First success:** open the history of a field with three corn years and see the next-crop preview name the penalty and offer a legume alternative.
+- **Teaching order:** read the strip, read the rotation chip, preview the next crop, plant with the effect shown, harvest the reconciliation.
+- **Safe practice:** the history panel and comparator can be read without changing anything, and a "history needs repair" warning never blocks play.
+
+## Usability risks
+
+- **Discovering the penalty after harvest** - prevention: the planting confirm dialog shows the expected yield factor and nitrogen credit or debit; recovery: the harvest reconciliation itemizes what actually happened.
+- **Trusting an average over a divergent zone** - prevention: a zone that diverges is named on the field card; recovery: the zone history is reachable from the same strip.
+- **Panicking at a missing year** - prevention: a gap is flagged as an estimate made conservatively; recovery: `Repair history` explains the correction and the timeline stays readable.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about the field's story.
+- **During:** pattern reading - penalty, credit, diversity - and an intentional choice.
+- **After:** understanding when the harvest writes the next line.
+- **Peak and ending:** the `rotation reset` celebration after a legume breaks a corn streak is the peak; the four-season strip adding a row and dropping the oldest is the ending.
+
+## Juice and feedback moments
+
+- **Rotation preview** (level 1): the chip shows green, amber or grey with the plain sentence; reduced motion: same; sound: none.
+- **Rotation reset** (level 3): the field card celebrates the legume bonus and the diversity meter steps up; reduced motion: static badge and meter; sound: none.
+- **Harvest reconciliation** (level 2): removal and fixation lines settle into the soil pool change; reduced motion: final lines; sound: none.
+
+## Open questions
+
+- Is four seasons the right memory length to feel a rotation without feeling like a ledger?
+- Should the diversity meter change a decision, or only describe it?
+- How should the game treat a player who intentionally plants continuous corn for a year or two?
+
 ## Acceptance criteria
 
 - [ ] A player can see the last four crops on a field without opening a report.

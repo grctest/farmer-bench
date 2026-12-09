@@ -97,6 +97,41 @@ You are the keeper of the winter root cellar, turning a pile of potatoes and bee
 - Reduced motion on the thermometer animation.
 - Screen-reader labels for stage and days remaining.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows roots are harvested by weight and that cool, humid storage slows rot.
+- **Likely misconception:** a cellar is a cold room. Potatoes first need a warm, humid cure (13-16 °C) before the cool hold (4-10 °C), and beets need a clamp with frost protection; the cure panel must show both stages.
+- **First success:** build a cellar, load one potato lot, complete the cure, cool to the hold band and sell one lot at grade.
+- **Teaching order:** capacity and units, cure versus hold, beet clamp and frost, daily loss lines, protection, draw and sale.
+- **Safe practice:** a small starter cellar or practice mode holds the first lot with a forgiving loss band.
+
+## Usability risks
+
+- **Leaving potatoes in the cure band** - prevention: the day counter shows "10-14 cure" and a next-step hint at the end; recovery: the warning says "Cure complete - cool to 4-10 °C" and the climate control stays one click away.
+- **Mixing units on a load** - prevention: the load dialog shows cwt, t and short tons together with the chosen unit highlighted; recovery: every weight line keeps its unit and a hover conversion.
+- **Missing a frost night on a beet clamp** - prevention: the clamp panel pairs the 10-30 day window with the frost forecast and a protection toggle; recovery: one-click protection and a receipt that shows what was saved.
+- **Reading projected value as a promise** - prevention: label the lot value as projected from grade and real days; recovery: the journal shows the actual weight and dollars lost per 30 days.
+
+## Emotional experience and pacing
+
+- **Before:** custodial pride ("this pile will feed the winter market").
+- **During:** a daily rhythm of small readings - temperature, humidity, day counters.
+- **After:** reward when a lot comes out firm and graded; a fair explanation when it rots.
+- **Peak and ending:** the first successful cure completion is the peak; the sale at grade is the ending.
+
+## Juice and feedback moments
+
+- **Cellar build** (level 2): the cellar card appears with its ID and the two-zone layout draws in; reduced motion: instant card; sound: door latch, opt-in.
+- **Cure milestone** (level 2): the stage chip moves from Curing to Holding with the band highlighted; reduced motion: instant chip; sound: none.
+- **Daily loss line** (level 0): the journal prints "Lost 0.8% this 30 days (about 42 cwt)" with no flourish; reduced motion: same; sound: none.
+- **Clamp frost warning** (level 1): a frost chip with the protect toggle beside it; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand the difference between cure and hold after one lot, or does it need two?
+- Are cwt, tonnes and short tons three units too many, and which one should lead?
+- What loss band makes the cellar feel worth managing rather than merely punishing?
+
 ## Acceptance criteria
 
 - [ ] A student can build a cellar, load roots, cure, hold and sell without JSON.

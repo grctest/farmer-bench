@@ -87,6 +87,40 @@ You walk the field edge at dusk and see the browse line: deer have been here. Yo
 - Units: ¢, acres, days; tabular figures.
 - Reduced motion: the wheel is static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows wildlife can damage a crop and that a scouting observation ages.
+- **Likely misconception:** any control is worth buying. Controls only pay while pressure is above the break-even threshold, and deer habituate to a device that stays in one place.
+- **First success:** scout a field, read the pressure against the threshold marker, and install one control that pays - then watch the damage estimate fall.
+- **Teaching order:** the wildlife chip, scouting and the age chip, the threshold card, one control and its habituation, then the damage cap.
+- **Safe practice:** the first deer sighting is on a small corn stand and scouting is free, so the student can read the numbers before spending.
+
+## Usability risks
+
+- **Buying a control below break-even** - prevention: the install button reads `Below break-even - controls cost more than they save` and needs an explicit override; recovery: remove the control from the list.
+- **Acting on a stale observation** - prevention: the age chip marks an observation stale at 30 days and the action is disabled; recovery: `Scout again` from the card.
+- **Stacking a fifth control** - prevention: the cap is shown as `3 of 4` and the install button explains the limit; recovery: `Remove one` or `Strengthen another`.
+- **Treating the damage estimate as exact** - prevention: the damage card labels it an estimate and states the 40% cap; recovery: the journal shows the actual loss after harvest.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity at the dusk browse line.
+- **During:** an economic weighing of pressure against cost.
+- **After:** satisfaction when damage falls; annoyance when deer ignore a control.
+- **Peak and ending:** the season wheel peaking and the herd returning next year is the ending. Remove the feeling that scouting was pointless.
+
+## Juice and feedback moments
+
+- **Control installed** (level 2): the control chip appears on the field and the pressure needle nudges down; reduced motion: instant chip; sound: fence creak, opt-in.
+- **Pressure crosses the threshold** (level 1): the threshold marker and the pressure number change label; reduced motion: same; sound: none.
+- **Habituation rises** (level 1): the control's habituation label steps fresh, familiar, ignored; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the threshold concept land in the first season without a worked example?
+- Is the season wheel readable, or do students rely on the text summary more than the ring?
+- Should a habituated control decay automatically or only when replaced?
+
 ## Acceptance criteria
 
 - [ ] A student can scout, read the threshold and install a control without reading JSON or a tool name.

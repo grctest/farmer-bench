@@ -84,6 +84,41 @@ You are the dispatcher at the scale house. The feed mill can only take so much g
 - Distances and money use tabular figures with units.
 - Reduced motion stops the truck progress animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows grain is harvested into a lot and moved by truck, and that a buyer pays for a load.
+- **Likely misconception:** any truck can go anywhere. The destination board shows each buyer's free capacity in bu and a Full chip, so a student sees a receiver can say no.
+- **First success:** book the pinned feed mill for one truck, send it, and read the ticket with gross, freight and net.
+- **Teaching order:** the waiting truck, the destination board, ranking, booking, delivery, the ticket, then rerouting.
+- **Safe practice:** a cancelled booking releases capacity with no charge, and a failed delivery keeps the load on the truck.
+
+## Usability risks
+
+- **Booking a receiver that fills before the truck arrives** - prevention: the booking reserves against that receiver and the status chip updates live; recovery: the reroute card names an alternative with its extra distance and net difference.
+- **Double-reserving capacity with a stale booking** - prevention: expired bookings show Expired and release their slot; recovery: "Book again" starts from current free capacity.
+- **Reading the estimate as the ticket** - prevention: the board's net is marked estimate and the ticket is visually separate; recovery: the ticket explains each deduction line.
+- **Sending a truck that is already assigned** - prevention: the truck card shows its active booking; recovery: the error links to that booking.
+
+## Emotional experience and pacing
+
+- **Before:** the small pressure of grain ready and a truck idle.
+- **During:** focus on the board - who has room, who is close, who pays best.
+- **After:** the calm of a clean route and a printed ticket.
+- **Peak and ending:** the reroute that saves the load when the feed mill fills is the peak; the settlement ticket is the ending.
+
+## Juice and feedback moments
+
+- **Destination ranked** (level 1): the chosen row lifts with its reason line ("closest with room"); reduced motion: the reason appears as text; sound: none.
+- **Truck departs** (level 2): the truck tile travels the lane and the status moves Idle to En Route; reduced motion: status text change with a static route line; sound: engine hum, opt-in.
+- **Ticket posted** (level 2): the net amount counts up once and the capacity bar drops; reduced motion: final figures with a highlight; sound: none.
+- **Receiver full** (level 1): the row reads "Full today - 0 bu free" with a reroute button, not an error tone; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does ranking by net revenue hide the value of a closer but cheaper receiver, and should the player be able to re-rank by distance?
+- How many alternative buyers are needed before the reroute card feels like a choice rather than a consolation?
+- Is the pinned feed mill row helpful for a first load and clutter by the fifth?
+
 ## Acceptance criteria
 
 - [ ] A student can route a truck to a receiver with room without reading JSON or a tool name.

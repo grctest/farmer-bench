@@ -99,6 +99,41 @@ You are protecting the crop you have bet the season on. Insurance should feel li
 - Reduced motion.
 - Screen-reader step announcements in the wizard.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a crop can fail and that a policy is a contract with dates and exclusions.
+- **Likely misconception:** insurance pays for any loss automatically. A claim needs a covered cause, evidence and an adjuster, and the indemnity formula uses expected production, price and coverage.
+- **First success:** buy a policy, report acreage before the deadline, and read the premium line in the ledger.
+- **Teaching order:** coverage and premium, the three deadlines, reporting acreage, filing a claim, the indemnity math, appeal and renewal.
+- **Safe practice:** a practice policy on a small acreage lets the first report and claim run without risking the season.
+
+## Usability risks
+
+- **Missing a deadline** - prevention: the deadline rail counts down each of the three dates and warns amber at 7 days and red at 1 day; recovery: "Coverage lapsed" explains the renewal or the risk accepted.
+- **Assuming prevented planting pays like a normal loss** - prevention: the claim type shows the 55% factor as a separate path with its own explanation; recovery: the adjuster report shows the calculation.
+- **Reading an old promotional date** - prevention: the card shows only the live policy dates; recovery: the detail links each date to the policy record.
+- **Treating a denial as final** - prevention: every denial carries a reason and an appeal button; recovery: the appeal panel keeps the grounds and timeline.
+
+## Emotional experience and pacing
+
+- **Before:** caution and a bit of paperwork dread.
+- **During:** attentiveness around deadlines; worry when a loss appears.
+- **After:** fairness when a claim settles; resolve when it is denied.
+- **Peak and ending:** the adjuster's indemnity number is the peak; the renewal decision is the ending.
+
+## Juice and feedback moments
+
+- **Acreage reported** (level 2): the deadline row stamps "reported" and the countdown stops; reduced motion: instant stamp; sound: paper stamp, opt-in.
+- **Claim filed** (level 1): the claim wizard closes into a status timeline; reduced motion: same; sound: none.
+- **Indemnity settled** (level 3): the calculation lines reveal one by one and the net lands; reduced motion: full calculation at once; sound: none.
+- **Deadline warning** (level 1): the amber-then-red row holds text, not just colour; reduced motion: same; sound: none.
+
+## Open questions
+
+- Are three deadlines one too many for a first policy, and which should the tutorial show?
+- Does the 55% prevented-planting factor need a worked example before it is understood?
+- What makes an appeal feel fair rather than a gamble?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, report, claim and read the settlement without JSON.

@@ -97,6 +97,41 @@ You are the crop's bodyguard. You read the label, check the wind, warn the beeke
 - Units always shown (ac, L, L/ac, mph or kph, days, hours); money with separators.
 - Tables have headers and do not rely on color-coded rows.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen a pest or disease pressure number and knows a spray has a label with rules.
+- **Likely misconception:** spraying is just driving over the field. PHI, REI, plant-back, buffer, pollinator notice and weather are gates, and an overdue calibration quietly raises chemical use.
+- **First success:** complete the guided first job with a pre-chosen safe product and window, seeing every checklist row green before Spray.
+- **Teaching order:** the pressure event, the label card, the weather window, the pollinator notice, calibration, then the residue calendar.
+- **Safe practice:** a refused pass costs nothing - no chemical, no acres, no residue record - and the wizard keeps the chosen product.
+
+## Usability risks
+
+- **Spraying with a missing pollinator notice** - prevention: the checklist row is amber and the notice action is one click; recovery: notifying changes the checklist and records the decision.
+- **Missing a PHI conflict with a planned harvest** - prevention: the residue calendar flags a harvest inside the PHI window with the earliest safe date; recovery: the harvest booking shows the conflict.
+- **Treating the weather verdict as advisory** - prevention: the pass is refused with the reason and the next good window; recovery: any forced pass records a drift note and a consequence.
+- **Assuming the calibration banner is a warning only** - prevention: the preview shows "Over-application ~X% and overlap waste ~Y%" and the chemical cost rises; recovery: one-hour Calibrate clears it.
+
+## Emotional experience and pacing
+
+- **Before:** vigilance - is this the right product, the right day?
+- **During:** careful, checklist-driven focus.
+- **After:** quiet responsibility when the pressure drops and the residue clock starts.
+- **Peak and ending:** the checklist going fully green is the peak; the residue timer chip on the field is the ending. Remove the temptation to spray through a gate.
+
+## Juice and feedback moments
+
+- **Checklist completes** (level 1): the final row turns green and the Spray button enables; reduced motion: same; sound: none.
+- **Boom pass** (level 2): boom sections sweep the field map and the pressure bar falls; reduced motion: map jumps to final; sound: sprayer hum, opt-in.
+- **Residue timer starts** (level 1): a PHI chip appears on the field with the countdown; reduced motion: static chip; sound: none.
+- **Pollinator notice sent** (level 1): the hive chip flips to "notified" with a timestamp; reduced motion: same; sound: none.
+
+## Open questions
+
+- Which gate - wind, PHI, pollinator - trips up students first, and should the first job deliberately exercise it?
+- Is the buffer distance understandable without showing neighbor fields on the map?
+- Does the boom-cleanout step feel like real stewardship or an extra click?
+
 ## Acceptance criteria
 
 - [ ] A student can complete a legal, effective spray job without reading JSON or a tool name.

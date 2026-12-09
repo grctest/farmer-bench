@@ -86,6 +86,40 @@
 - Dialogs trap focus; purchase receipts are announced.
 - Reduced motion disables weather icon animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows weather gates spraying, baling and irrigation.
+- **Likely misconception:** the station reveals exact weather. It only narrows the band, so the honesty note and the confidence word must stay beside every value.
+- **First success:** install the station and watch one work-window flag change with a station-backed chip.
+- **Teaching order:** the forecast band, the station, the work-window flags, then the forecast-skill audit.
+- **Safe practice:** there is no field binding and the purchase preview shows the NAV note before the one-click install.
+
+## Usability risks
+
+- **Trying to install per field** - prevention: "farm-wide - no field needed" on the card; recovery: there is no field picker at all, install is one click.
+- **Buying a second station** - prevention: My sensors shows the existing one; recovery: the duplicate message with a link and no cash taken.
+- **Mistaking the band for certainty** - prevention: band plus confidence word; recovery: the skill audit shows past forecast error.
+- **Ignoring the skill audit** - prevention: a link from the weather panel; recovery: a summary with an honest small-sample note.
+
+## Emotional experience and pacing
+
+- **Before:** mild curiosity about sharper forecasts.
+- **During:** satisfaction as the band narrows and the flags stabilize.
+- **After:** confidence in the day's work-window choices.
+- **Peak and ending:** the first changed work-window decision is the peak; the season's skill audit is the ending. Remove flip-flopping decision fatigue.
+
+## Juice and feedback moments
+
+- **Station installed** (level 2): the weather panel band narrows and the station-backed chip appears; reduced motion: instant; sound: none.
+- **Work-window flag changes** (level 1): the flag flips with its reason line; reduced motion: same; sound: none.
+- **Forecast confirmed by rain** (level 3): the panel matches forecast against actual; reduced motion: final comparison; sound: rain, opt-in.
+
+## Open questions
+
+- Does one station per farm feel like a real decision, or too automatic?
+- What makes a student open the skill audit without being told?
+- Is the default band wide enough to make the purchase feel worth it?
+
 ## Acceptance criteria
 
 - [ ] A student can buy and install a farm-wide station without picking a field, and without reading JSON or a tool name.

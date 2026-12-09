@@ -95,6 +95,41 @@ Hail flattens your corn on a Tuesday. You have three days to report it, a week b
 - Reduced motion removes pulsing banners; an urgent text badge remains.
 - Forms keep field/crop/event/date first and collapse optional notes.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has an insured crop or asset and knows a weather event can damage a field.
+- **Likely misconception:** "insurance pays for any loss." The office shows coverage and deductible, and a blocked claim names the reason (no policy, lapsed, not covered).
+- **First success:** report a covered loss inside 72 hours and watch the claim tracker move from notice to adjuster hold.
+- **Teaching order:** enroll before the deadline, report quickly, wait out the hold, read the decision, then appeal with evidence.
+- **Safe practice:** the coverage calendar and policy cards are readable before any claim, so a student can learn the deadlines in advance.
+
+## Usability risks
+
+- **Missing the 72-hour notice window** - prevention: the disaster banner shows a countdown ring with hours left; recovery: a late claim is labelled honestly with any remaining path, never backdated.
+- **Assuming a hold is a denial** - prevention: the tracker shows Adjuster hold (7 days) as its own step with the decision day; recovery: the decision card explains the outcome and the appeal window.
+- **Appealing without evidence** - prevention: the appeal composer lists evidence items with strength hints; recovery: the insufficient-evidence outcome is distinct and the appeal can be retried inside 60 days.
+- **Choosing an ineligible event for prevented planting** - prevention: the picker greys out ineligible events with a reason; recovery: the note explains why and what qualifies.
+
+## Emotional experience and pacing
+
+- **Before:** shock - hail on a Tuesday and a field flattened.
+- **During:** urgency on the notice clock, then an uneasy wait through the adjuster hold.
+- **After:** relief if paid; determination if denied and an appeal is possible.
+- **Peak and ending:** the adjuster decision is the peak; the settlement card posting indemnity to cash and NAV is the ending. Remove the feeling that a claim can be gamed.
+
+## Juice and feedback moments
+
+- **Disaster banner countdown** (level 1): the ring and hours-left text update; reduced motion: static hours text; sound: none.
+- **Claim filed** (level 2): the tracker advances to the adjuster hold with the decision day; reduced motion: static step; sound: paper stamp, opt-in.
+- **Decision** (level 3): the claim card resolves to paid or denied with the reason; reduced motion: final state; sound: soft chime for paid, none for denied.
+- **Settlement** (level 2): the indemnity line posts to cash and NAV once; reduced motion: final values; sound: none.
+
+## Open questions
+
+- Is the 72-hour clock scary enough to teach urgency without punishing a first mistake unfairly?
+- Do students understand the difference between a denied claim and a late notice?
+- Should the four appeal outcomes be shown as a list before the appeal, or after?
+
 ## Acceptance criteria
 
 - [ ] A student can enroll before the deadline and file a loss within 72 hours without reading a tool name.

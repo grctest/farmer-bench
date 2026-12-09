@@ -85,6 +85,40 @@ You start with a pile. It is the cheapest way to store manure, and it shows: no 
 - kg and tonnes are labelled, with conversions on hover.
 - Reduced motion stops the pile animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has livestock and can read a fill gauge with a percent value.
+- **Likely misconception:** the cheapest storage is the safest. The stockpile card pairs the smallest overflow fine with a weather exposure chip, so cheap and exposed are read together.
+- **First success:** register the pile, haul one load to a field, and see the pile shrink and the field nutrients rise.
+- **Teaching order:** the pile card, hauling, spreading gates, the MMP, then the upgrade comparison.
+- **Safe practice:** a refused spread changes neither the pile nor the field, and the upgrade comparison can be browsed without committing.
+
+## Usability risks
+
+- **Underestimating storm runoff** - prevention: the exposure chip reads "rain forecast - runoff risk" and the inbox warns before a storm; recovery: the runoff note lists the kg lost and the fine.
+- **Choosing the stockpile forever without seeing the trade-off** - prevention: the upgrade comparison puts pit and lagoon beside it on cost per kg, capacity, fine and exposure; recovery: the nudge appears after a second overflow or a winter with no spreading.
+- **Spreading inside a setback or the winter ban** - prevention: gate results show before confirm; recovery: "Compost or build a pit" when storage must hold.
+- **Reading a stale fill number** - prevention: the gauge is the settled stored kg, refreshed by the Night tick; recovery: the history shows what moved.
+
+## Emotional experience and pacing
+
+- **Before:** the small-farm feeling of starting cheap and simple.
+- **During:** weather watching and hauling - the pile is an honest, exposed asset.
+- **After:** satisfaction at mass moved and fields fed; a spill is a clear cost, not a scolding.
+- **Peak and ending:** the first successful spread is the peak; deciding to upgrade storage is the ending.
+
+## Juice and feedback moments
+
+- **Haul confirm** (level 2): the pile gauge drops and the field nutrient card updates; reduced motion: both values update at once; sound: loader scoop, opt-in.
+- **Weather exposure warning** (level 1): the chip changes word and icon with the forecast, no alarm color alone; reduced motion: same; sound: none.
+- **Overflow** (level 2): the gauge pins at full with the runoff line and fine; reduced motion: static text; sound: none.
+
+## Open questions
+
+- Does the weather exposure chip teach runoff risk before the first storm, or only explain it after?
+- Should the upgrade nudge fire on the first winter with a full pile rather than the second overflow?
+- Can a student read the per-kg cost comparison between the three storages without a commodity-price context?
+
 ## Acceptance criteria
 
 - [ ] A student can register a stockpile, haul, spread and file without reading JSON or a tool name.

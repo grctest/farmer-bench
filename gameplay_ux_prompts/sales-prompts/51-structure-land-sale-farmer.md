@@ -85,6 +85,41 @@ You own a barn and a field. You want to sell the field - but there is a crop gro
 - The map has a list alternative for screen readers.
 - Reduced motion removes the parcel fly-out animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a parcel is land with acreage, that a crop can be growing on it, and that a structure is a building tied to the farm.
+- **Likely misconception:** land sells like a machine. Land carries a growing-crop block, capital gain and closing costs, so the parcel sheet must state "cannot sell while a crop is growing" before the sale button.
+- **First success:** open a small parcel, read the sale sheet (value, gain, closing costs, net) and complete a sale with no crop on it.
+- **Teaching order:** read holdings, read the parcel sheet, hit the growing-crop block once, resolve it by harvesting, then sell and check net worth.
+- **Safe practice:** a first small lease or parcel purchase is guided, and the sale sheet's net is shown with a simple breakdown before the block appears.
+
+## Usability risks
+
+- **Discovering the growing-crop block only after clicking Sell** - prevention: the parcel card shows "42 acres of corn, harvest day 240" and the disabled sale button carries the reason; recovery: the block card offers "Harvest", "Abandon the crop" and "Wait".
+- **Expecting structures to sell like land** - prevention: the structure card states "Held asset - contributes to net worth, no sale available" and shows no dead button; recovery: a "what is this worth" link explains its net-worth role.
+- **Reading gross value as the cheque** - prevention: the sale sheet leads with net after closing costs and gain; recovery: the settlement ticket reconciles gross, costs and net against the preview.
+- **Missing that a parcel holds a needed structure** - prevention: a warning names the grain bin before confirmation; recovery: the player can cancel and keep the parcel.
+
+## Emotional experience and pacing
+
+- **Before:** attachment to the land and a little greed at the estimated value.
+- **During:** the tension of the block - harvest now, abandon, or wait - and the closing-cost arithmetic.
+- **After:** a clean sense of a trade well made, tempered by losing the parcel's future income.
+- **Peak and ending:** resolving the growing-crop block is the peak; the settlement ticket and the changed land bucket in net worth are the ending. Remove the feeling of a hidden fee.
+
+## Juice and feedback moments
+
+- **Sale sheet preview** (level 1): the net line updates as the parcel is selected, with closing costs itemized; reduced motion: same; sound: none.
+- **Blocked sale card** (level 1): the corn acreage and harvest day pulse once beside the three options; reduced motion: static text with the date; sound: none.
+- **Settlement** (level 2): the parcel tile flies off the holdings map while cash counts up; reduced motion: tile greys out and the final cash appears; sound: paper tear, opt-in.
+- **Structure held note** (level 0): the structure value sits quietly in the net-worth line with no animation; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should the first sale be a whole parcel or a fraction, so the student feels the cost of losing income?
+- Is "abandon the crop" clear enough, or does it need a yield-loss preview before it is offered?
+- Do players understand capital gain at all, or is a one-line tax note the most the game should show?
+
 ## Acceptance criteria
 
 - [ ] A student can open a parcel and see its value, gain, costs and net before selling.

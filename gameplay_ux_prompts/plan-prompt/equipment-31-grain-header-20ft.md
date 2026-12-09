@@ -96,6 +96,41 @@ You are cutting your first small-grain and soybean harvest with a 20-foot header
 - Reduced motion for the pass animation.
 - Screen-reader announcements when loss changes materially.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a combine needs a header and that a field has a crop, a moisture and a readiness state.
+- **Likely misconception:** any header cuts any crop. The 20 ft header covers soybean, winter wheat, oats, barley, canola and dry bean, not corn; the crop chips and the mismatch banner must say so before the pass.
+- **First success:** mount the header on the combine, set reel and height inside their windows, and cut one soybean field with the loss preview staying under its warning line.
+- **Teaching order:** mount and switch, the three prices, settings and loss, tank and storage handoff, wear and lay-up.
+- **Safe practice:** a small starter field or practice mode absorbs the first pass, and the loss report stays open beside the pass card.
+
+## Usability risks
+
+- **Buying the used header while reading the new price** - prevention: each price tab carries its own label ("New", "Used/replacement", "Lease per month") on the same row; recovery: the receipt repeats the chosen figure and the 7-day lead before payment posts.
+- **Forcing the header onto a crop it does not cover** - prevention: the harvest dialog shows red crop chips and the ~18% loss estimate in bushels and dollars before the confirm; recovery: the confirm repeats the warning and the lot card attributes the lost bushels to the header.
+- **Losing a settings change after a rejection** - prevention: validate reel, height, concave and fan against the published window inline; recovery: keep every entered value and link the error to the field.
+- **Trusting the loss preview as final** - prevention: label it an estimate and keep the graded lot card visually separate; recovery: the journal places the preview beside the booked loss.
+
+## Emotional experience and pacing
+
+- **Before:** ownership and a little caution ("is this header right for this field?").
+- **During:** steady focus while the pass runs, with a small spike when the tank fills or moisture crosses the storage line.
+- **After:** satisfaction at a clean lot; a clear, non-punishing explanation when the loss is high.
+- **Peak and ending:** the tank unloading into the bin is the peak; the lot card with its loss breakdown is the ending. Remove the feeling of being tricked by the header.
+
+## Juice and feedback moments
+
+- **Mount confirm** (level 2): the header slides onto the combine slot and the crop-coverage strip lights the valid chips; reduced motion: instant slot swap with the crop list; sound: metal latch, opt-in.
+- **Loss preview updates** (level 1): the loss figure and dollar value tick as a slider moves, with the window marker; reduced motion: same; sound: none.
+- **Pass complete** (level 3): bushels count into the tank, the loss bar settles and the lot card slides in; reduced motion: final numbers with a highlight; sound: grain rustle, opt-in.
+- **Mismatch warning** (level 1): the banner holds a steady red with the 18% figure until confirmed; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the 1-hour header switch felt as a real cost, or does it need a visible "lost field time" line in the plan?
+- Which loss source - header, settings or mismatch - do students hit first, and does the report name it in their words?
+- Should the three prices default to used for a beginning farm, or stay neutral until the player compares them?
+
 ## Acceptance criteria
 
 - [ ] A student can mount, set, cut and store grain without reading JSON.

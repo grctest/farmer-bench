@@ -89,6 +89,39 @@ Two seed bags look almost the same, but one of them was bred for your field and 
 - Reduced motion keeps the stand-count updates instant.
 - Long seed lists are searchable by crop and variety.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows what crop they intend to plant and that seed comes in lots.
+- **Likely misconception:** any seed bag of the right crop will do. The lot picker must bind crop identity and quantity, and show `wrong crop` for a sunflower lot on a corn field.
+- **First success:** compare two corn varieties, set a population and see the seed cost and expected stand update.
+- **Teaching order:** browse and compare varieties, set population, pick the lot, review the order, read the variety report.
+- **Safe practice:** the comparison table and the population dial change nothing until the planting order is confirmed.
+
+## Usability risks
+
+- **Planting the wrong lot** - prevention: only matching lots are enabled and disabled rows say why; recovery: the review names crop, variety and lot before confirmation.
+- **Buying seed the chosen lot cannot cover** - prevention: the population dial shows units needed against lot quantity; recovery: the error offers another lot or an order.
+- **Reading a population outside the band as fine** - prevention: the dial labels the `thin stand risk` and `more seed cost` ends and warns outside the band; recovery: the review repeats the warning with the cost.
+
+## Emotional experience and pacing
+
+- **Before:** the window is open and the choice feels real.
+- **During:** comparison and dial-twisting - the feeling of setting up a stand.
+- **After:** ownership when the stand emerges with the variety's maturity progress.
+- **Peak and ending:** the planting review is the peak of commitment; the variety report is the ending that judges the choice.
+
+## Juice and feedback moments
+
+- **Population dial moves** (level 1): the seed-cost readout and expected stand update live; reduced motion: same values without the dial easing; sound: none.
+- **Lot selected** (level 1): the crop badge confirms and the review line updates; reduced motion: same; sound: none.
+- **Stand emerges** (level 3): the field shows the emerged population; reduced motion: a stand count card instead of the field animation; sound: none.
+
+## Open questions
+
+- Should the ranking for a field be explained in one sentence, or left as a score the student learns to trust?
+- Is population better taught as seeds per acre or as expected plants per acre?
+- How should the variety report handle a field with only one season of history?
+
 ## Acceptance criteria
 
 - [ ] A student can compare varieties on price and traits and explain why one suits the field better.

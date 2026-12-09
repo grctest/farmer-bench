@@ -88,6 +88,40 @@ The student feels the satisfaction of a scrappy, forgiving early-spring crop: ge
 - Charts have table alternatives and respect reduced motion.
 - The nurse-crop comparison reads as a list in screen readers.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can plant a crop, knows what a test weight is from corn or wheat, and has opened a bin card.
+- **Likely misconception:** a bushel is a bushel. The seed calculator must show the 32 lb/bu chain - acres → bu/ac → pounds → seeds → bags - with every unit named.
+- **First success:** plant early, watch the bu/ac rate convert to bags, and harvest a lot whose 32 lb/bu test weight carries into grade and price.
+- **Teaching order:** the early window and frost risk, the seed-rate unit, test weight, nurse cropping, harvest moisture, bin airflow, feed versus food grade.
+- **Safe practice:** the seed calculator previews the conversion before purchase, and the nurse-crop card states its competition trade-off before the player commits.
+
+## Usability risks
+
+- **Entering a seed rate in the wrong unit** - prevention: the calculator labels bu/ac and seeds/ac side by side with inline validation; recovery: the field keeps the entered acres and asks for a corrected rate.
+- **Ignoring a damp bin** - prevention: the mould-risk meter pairs a sentence with the airflow recommendation; recovery: the bin card offers airflow, drying or immediate sale with discounts shown.
+- **Expecting food grade without the grades** - prevention: the food-grade card lists test-weight, moisture and dockage requirements; recovery: a rejection names the reason and the feed fallback.
+- **Planting into frost** - prevention: the frost chip and exposure line appear in the planting dialog; recovery: a frost event shows stage, loss and the replant option.
+
+## Emotional experience and pacing
+
+- **Before:** the eager start-of-spring feeling - first crop in the ground.
+- **During:** quick, low-friction work, with one eye on the bin moisture.
+- **After:** either a clean sale, or a salvaged feed lot that still taught something.
+- **Peak and ending:** the first test-weight reading on the lot card is the peak; the feed-versus-food split at the market desk is the ending. Remove the sense that oats are a throwaway crop.
+
+## Juice and feedback moments
+
+- **Seed calculator converts** (level 1): bu/ac rolls into pounds, seeds and bags with each unit labeled; reduced motion: all values appear at once; sound: none.
+- **Bin mould risk rises** (level 2): the meter warms from green to amber and the airflow sentence appears; reduced motion: static meter with the sentence; sound: none.
+- **Food-grade lot accepted** (level 3): the grade stamp lands on the lot card and the premium line fills; reduced motion: the stamp and premium appear highlighted; sound: opt-in stamp thunk.
+
+## Open questions
+
+- Does the 32 lb/bu story land in one season, or does it need a side-by-side with wheat's test weight?
+- Is the nurse-crop trade-off visible enough to be a real choice rather than a tutorial nudge?
+- At what moisture does a student actually react to the bin warning instead of selling later anyway?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why oats are seeded in bushels and how the 32 lb/bu weight affects the lot.

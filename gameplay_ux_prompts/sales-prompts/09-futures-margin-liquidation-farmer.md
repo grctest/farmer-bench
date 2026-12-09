@@ -89,6 +89,39 @@ The student feels the tension of a hedged position: a deposit is on the table, t
 - The statement is a real table: keyboard navigable, sortable, with row descriptions.
 - Reduced motion stops gauge animation and number roll-ups.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has sold grain and knows a hedge locks a price for the physical lot.
+- **Likely misconception:** a losing futures position is a failed hedge. The hedge-link view must show the physical gain beside the futures loss and the combined net.
+- **First success:** open one small hedge, post margin, read the nightly P&L line, and see the call price on the gauge before any call happens.
+- **Teaching order:** forward contract, one futures hedge, margin and the mark, the call, then partial closes and the hedge link.
+- **Safe practice:** the open-position dialog previews margin, fees, call price and worst case, and a guided first hedge uses one contract.
+
+## Usability risks
+
+- **Not understanding a margin call deadline** - prevention: the call dialog shows amount, deadline, equity and the default if nothing is done; recovery: deposit, close part or close all from the same dialog.
+- **Reading the gauge as a score** - prevention: margin is dollars plus percent plus words ("62% used"); recovery: the statement shows each margin and mark entry.
+- **Closing the wrong quantity** - prevention: the confirmation names quantity and estimated P&L before commit; recovery: the liquidation receipt is inspectable, and there is no instant undo.
+
+## Emotional experience and pacing
+
+- **Before:** tension - real money is on deposit.
+- **During:** focus each night as the mark posts, with the call price visible.
+- **After:** relief when the hedge is closed against the sale, or a sober accounting after a liquidation.
+- **Peak and ending:** the margin-call decision is the peak; closing the hedge when the grain sells is the ending. Remove shock - a liquidation must have been foreseeable.
+
+## Juice and feedback moments
+
+- **Nightly mark** (level 1): the P&L line posts with the gauge moving; reduced motion: number only; sound: none.
+- **Margin call** (level 2): the banner and deadline appear with the amount and choices; reduced motion: static banner; sound: one urgent but soft tone, opt-in.
+- **Hedge closed** (level 3): the futures P&L and the physical lot settle into a combined net; reduced motion: final net; sound: none.
+
+## Open questions
+
+- Does the hedge link make a losing futures position feel fair, or is it read too late?
+- How much margin education is needed before the first position - a guide or a forced small trade?
+- Should a liquidation be reversible at a cost, or is finality the lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

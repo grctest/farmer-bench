@@ -97,6 +97,41 @@ You walk the drainage before a storm, spot a soft bank before it becomes a flood
 - Money and condition use separators and units; `construct` is explained as "hire a crew and machine to do the work".
 - Reduced motion removes the ring animation but keeps the value.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows water must leave a field and that machines need access.
+- **Likely misconception:** a ditch is a static map decoration. It decays, has a 90-day inspection clock and can fail at night; the card must show condition, due day and service chips.
+- **First success:** inspect one ditch before its due day and see the condition and next due day update.
+- **Teaching order:** condition and due day, inspect, service effects, failure and blocked field, repair with a work order.
+- **Safe practice:** a starter ditch far from harvest lets the first overdue inspection be survivable.
+
+## Usability risks
+
+- **Letting the inspection go overdue** - prevention: the due-day countdown, Inbox reminder and Deadline wall item; recovery: "Inspection overdue" explains the higher failure risk and offers `Inspect now`.
+- **Repairing without a machine or crew** - prevention: the repair sheet shows the machine and crew before confirm; recovery: "No machine available" offers `Assign another machine` or `Queue the work order`.
+- **Reading a field block as a crop problem** - prevention: the blocked banner names `ditch D-2` and links to the card; recovery: the banner offers `Repair ditch`, `Inspect` and `Choose another field`.
+- **Treating storm damage as random** - prevention: the receipt states condition lost, the cap and the NAV change; recovery: the protection action is offered before the next storm.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship and quiet awareness of the drainage.
+- **During:** a satisfying inspection rhythm with a little risk.
+- **After:** relief when a field reopens; responsibility when a failure was avoidable.
+- **Peak and ending:** the repaired field banner clearing is the peak; the receipt with avoided loss is the ending.
+
+## Juice and feedback moments
+
+- **Inspection receipt** (level 2): the condition ring moves and the new due day prints; reduced motion: instant ring; sound: none.
+- **Failure at night** (level 2): the card turns red and the field banner appears; reduced motion: static banner; sound: none.
+- **Repair complete** (level 3): the condition ring refills and the blocked banner clears; reduced motion: final state; sound: gravel, opt-in.
+- **Storm protection** (level 1): the protection price and covered ids show before the event; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is 90 days long enough that students forget, and is the reminder the only thing saving them?
+- Does a failed ditch read as fair when the inspection was overdue?
+- Should the service effect be a percentage or a plain "field blocked" state?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

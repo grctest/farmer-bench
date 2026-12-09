@@ -88,6 +88,41 @@ Sit across from a buyer, make your case, read their counters, and close a deal a
 - Reduced motion removes the message slide-in; new counters appear instantly.
 - The conversation is a semantic list that screen readers can follow in order.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a lot, can read a buyer card, and understands a counter-offer.
+- **Likely misconception:** the buyer has a visible price you can type in. The reservation is hidden, so the player proposes and reads the buyer's responses.
+- **First success:** open a session, make an opening offer inside the range, read a counter, and settle at an agreed price the buyer accepted.
+- **Teaching order:** open a negotiation, the range band, offer and counter, shrinking concessions, accept or hold, settlement with payment terms.
+- **Safe practice:** the first buyer allows three rounds with a visible range band and a guided accept; a walk-away preserves the relationship.
+
+## Usability risks
+
+- **Offering far outside the band** - prevention: the offer field shows the typical range and suggests a nearby valid number; recovery: the rejection keeps the session alive with the range shown.
+- **Typing an agreed price** - prevention: the confirm button is disabled until both sides agree and no price field is editable; recovery: settlement pays only the engine-derived agreed price.
+- **Missing the payment terms** - prevention: terms (cash or receivable) are in the deal summary before confirm; recovery: the settlement ticket repeats them with the buyer link.
+- **Reading a lowball counter as final** - prevention: hints say when the buyer barely moved; recovery: hold, counter or walk away with the standing effect shown.
+
+## Emotional experience and pacing
+
+- **Before:** a personal, slightly competitive curiosity about this buyer.
+- **During:** conversational tension - each round is information.
+- **After:** pride in a good close; a calm walk-away when the price is wrong.
+- **Peak and ending:** the agreed price lock is the peak; the settlement ticket comparing it to the market reference is the ending. Remove intimidation: the reservation is never shown, so no one can feel cheated by a hidden number.
+
+## Juice and feedback moments
+
+- **Counter arrives** (level 2): the buyer's message slides in on the price axis beside your offer; reduced motion: instant row; sound: none.
+- **Concession shrinks** (level 1): the axis marker shows a smaller move than last round with a hint line; reduced motion: table row; sound: none.
+- **Deal locked** (level 3): the price locks and the summary confirms; reduced motion: summary only; sound: a handshake, opt-in.
+- **Walk away** (level 1): the session closes with "This buyer remains available for a future lot"; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students read shrinking concessions as a signal without a hint?
+- Is the hidden reservation satisfying or frustrating on the first session?
+- Should payment terms be a mid-game reveal or visible from the start?
+
 ## Acceptance criteria
 
 - [ ] A student can negotiate a sale from opening offer to settlement without JSON or tool names.

@@ -97,6 +97,41 @@ Your harvested grain is sitting in storage doing nothing. A warehouse receipt tu
 - Money has separators, units and a sign where relevant.
 - Reduced motion removes card transitions only.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows stored grain has value and that a lender can take it as security.
+- **Likely misconception:** a receipt is a sale. The receipt changes no ownership and posts no cash; the lot card must keep the same lot id through receipt, pledge and release.
+- **First success:** record a receipt on a stored lot, pledge it, see the $15,400 advance, then release and sell.
+- **Teaching order:** stored lot, receipt, pledge and advance, the blocked sale, payoff and release, final sale.
+- **Safe practice:** one small lot with a small advance makes the first full cycle cheap to repeat.
+
+## Usability risks
+
+- **Trying to sell before release** - prevention: the `Pledged` badge and the sale guard appear everywhere the lot appears; recovery: the blocked-sale card names the lien and offers `Release lien` or `Pledge another lot`.
+- **Confusing receipt status with sale status** - prevention: the status pill reads `In storage`, `Receipted`, `Pledged` or `Released` and never "sold"; recovery: the detail shows the chain as steps.
+- **Paying off without enough cash** - prevention: the payoff sheet shows the amount and cash after; recovery: the shortfall offers `Sell another lot` or `Emergency microloan`.
+- **Double-counting NAV** - prevention: the NAV label appears once on the lot; recovery: the reconcile note shows the asset removed on sale.
+
+## Emotional experience and pacing
+
+- **Before:** the pleasant discovery that stored grain can unlock cash.
+- **During:** step-by-step confidence as the lot card changes state.
+- **After:** satisfaction at a clean release and sale.
+- **Peak and ending:** the advance landing is the peak; the release receipt with `Sell now` is the ending.
+
+## Juice and feedback moments
+
+- **Receipt recorded** (level 2): a receipt id stamps onto the lot row; reduced motion: instant stamp; sound: paper, opt-in.
+- **Advance posted** (level 3): the cash line lands separately from the pledge line; reduced motion: final lines; sound: none.
+- **Blocked sale** (level 1): the card explains the lien with the release button; reduced motion: same; sound: none.
+- **Release** (level 2): the badge clears and the sale button visibly returns; reduced motion: instant state; sound: none.
+
+## Open questions
+
+- Do students distinguish receipt, pledge and sale after one cycle, or does it take two?
+- Is the advance rate better taught as a sentence or as a slider example?
+- What is the right first lot size to make the chain feel worth it?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

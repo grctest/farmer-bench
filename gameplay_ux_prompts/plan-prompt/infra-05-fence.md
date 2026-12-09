@@ -89,6 +89,39 @@ The fence is the line between your animals and the wide world. You want to ride 
 - Amounts and days use units and separators.
 - Reduced motion keeps the state update.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a pasture is assigned to a herd and that animals can break out or be stolen.
+- **Likely misconception:** a fence that looks intact is secure. Condition and the 140-day inspection clock decide, so the fence card must show the condition bar, due day and last inspected date together.
+- **First success:** assign a herd to Pasture 2 after a repair, and watch the refusal banner clear and the theft-exposure chip improve.
+- **Teaching order:** pasture refusal, fence condition and inspection clock, repair work order, storm damage, theft receipt.
+- **Safe practice:** a starter pasture whose fence can fail without losing animals teaches the repair loop before a real breakout.
+
+## Usability risks
+
+- **Ignoring the overdue inspection chip until a pasture is refused** - prevention: the Deadline wall carries the inspection and the fence row shows the due day; recovery: the refusal banner links straight to the repair sheet.
+- **Reading a theft loss as a bare number** - prevention: the theft receipt breaks out the fence's contribution alongside the other deterrence factors; recovery: the receipt can be reopened from Records > Infrastructure.
+- **Repairing the wrong boundary asset** - prevention: the card names the pastures and herds it serves; recovery: the preview lists `Restores: Pasture 2, Herd 4` before the work order is confirmed.
+
+## Emotional experience and pacing
+
+- **Before:** quiet stewardship - the boundary is yours to ride and check.
+- **During:** focused tension when a storm or an overdue chip threatens the herd, with the repair cost in view.
+- **After:** relief when containment is restored and the pasture assigns again; honesty, not blame, if a breakout happened.
+- **Peak and ending:** the repair completing and the herd moving back in is the peak; the theft or breakout receipt is the ending, and it must read as a lesson, not a punishment.
+
+## Juice and feedback moments
+
+- **Pasture assignment refused** (level 1): the banner pins with the fence id and a `Fix fence` link; reduced motion: same banner, no slide; sound: none.
+- **Repair work order completes** (level 2): the condition bar refills and the theft-exposure chip steps down; reduced motion: instant bar and chip update; sound: a soft hammer thunk, opt-in.
+- **Breakout receipt** (level 3): the animals appear back in the pasture and the cost line settles; reduced motion: final values with a highlight; sound: none.
+
+## Open questions
+
+- Does a failed fence stop every pasture assignment, or only the pastures it serves?
+- Would a student understand theft exposure better as a percentage or as an expected dollar loss per week?
+- Should the breakout receipt lead with the cost or with the recovery steps?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

@@ -87,6 +87,41 @@ The seed is in the ground and the surface is starting to crust. You roll the fie
 - Units shown (ac, h, L, hp, m); the crust index is explained in plain language.
 - The emergence strip has a text summary.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted a field and knows seedlings must break through the surface.
+- **Likely misconception:** any roll helps, or more rolling is better. The crusting window matters more than the pass itself, and out-of-window passes give little benefit.
+- **First success:** roll a crusted field inside the window and watch the emergence forecast improve.
+- **Teaching order:** what crusting does, the window, the before/after emergence strip, then speed/ballast only if exposed.
+- **Safe practice:** a rejected pass does not double-roll or double-charge, and an out-of-window pass is labeled low-benefit before it runs.
+
+## Usability risks
+
+- **Rolling outside the window** - prevention: the window indicator says too early / in window / too late before confirm; recovery: the result is honestly labeled "little benefit - outside the crusting window".
+- **Rolling the wrong crop or stage** - prevention: refused or clearly consequential with a reason; recovery: the field card shows why.
+- **Looking for a calibration control that does nothing** - prevention: none is drawn, per the honest-roller rule; recovery: the asset page explains the roller has no live settings beyond what the engine models.
+- **Expecting a guaranteed stand gain** - prevention: the emergence strip is labeled a forecast; recovery: the stand check after emergence shows the result.
+
+## Emotional experience and pacing
+
+- **Before:** concern - the surface is crusting and the seedlings are trapped.
+- **During:** a quick, careful, well-timed action.
+- **After:** quiet satisfaction as the forecast improves.
+- **Peak and ending:** the emergence forecast rising is the peak; the stand check is the ending. Remove the regret of a mistimed pass.
+
+## Juice and feedback moments
+
+- **Crust relieved** (level 2): the crust index falls and the emergence bars widen; reduced motion: final bars; sound: roller hum, opt-in.
+- **Window indicator** (level 1): a band marker moves from amber to green; reduced motion: text only; sound: none.
+- **Out-of-window result** (level 1): a low-benefit note is recorded in the log; reduced motion: same; sound: none.
+- **Second unit owned** (level 1): the shop card lists owned units rather than duplicating a row; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the crusting window observable from the field card, or does the student need a tooltip to know when to roll?
+- Should an out-of-window pass ever be blocked, or is honest labeling enough?
+- Does owning a second roller ever matter, or is one enough?
+
 ## Acceptance criteria
 
 - [ ] A student can roll a crusted field and see the emergence benefit without reading JSON or a tool name.

@@ -84,6 +84,40 @@
 - Numbers use tabular figures with units; status chips have text.
 - Reduced motion disables the journey-map animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a certification has a premium, a fee, records and possible audits.
+- **Likely misconception:** transitional organic is "almost organic" marketing. It is its own badge with a 9% premium, and the journey map must show it as a step toward organic, not a consolation prize.
+- **First success:** apply, complete both records with evidence and see the checklist read 2 of 2.
+- **Teaching order:** the badge and premium, the 1,500¢ per-acre fee, the two records, the 35% audit chance, then buyer eligibility.
+- **Safe practice:** it is the teaching certification for the hub, so a player who completes its two records is ready for the stricter organic path.
+
+## Usability risks
+
+- **Confusing it with full organic** - prevention: the badge always reads "Transitional organic" and the journey map shows the year gap; recovery: each card explains its own premium.
+- **Missing one record** - prevention: the checklist shows 1 of 2 with a direct "Add record" button per row; recovery: the blocked sale pre-fills the missing record form.
+- **Underestimating the audit** - prevention: "35% chance" is written with a sentence ("about one in three applications"); recovery: the audit panel lists the recovery checklist.
+- **Duplicate charge** - prevention: Apply is disabled once status exists; recovery: the refusal links to the existing record.
+
+## Emotional experience and pacing
+
+- **Before:** momentum - I can start farming organic this season.
+- **During:** productive paperwork with a visible checklist.
+- **After:** a real 9% premium on eligible sales, tempered by the next rung being years away.
+- **Peak and ending**: the first premium sale is the peak; the journey-map review is the ending. Remove the feeling of being patronized - it is a legitimate badge.
+
+## Juice and feedback moments
+
+- **Second record complete** (level 2): the checklist completes and the premium badge lights on eligible buyers; reduced motion: instant badge; sound: none.
+- **Premium sale** (level 2): the sale preview adds a separate 9% line before the final price; reduced motion: final figures; sound: none.
+- **Audit result** (level 1): a persistent banner with the result and path, steady rather than flashing; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students treat transitional as a step or stop at it?
+- Is a 35% audit chance high enough to change how carefully records are kept?
+- Should the 9% premium be compared against organic's 18% on the same screen?
+
 ## Acceptance criteria
 
 - [ ] A student can tell transitional organic apart from full organic and knows why it is reachable now.

@@ -94,6 +94,41 @@
 - Dialogs trap focus and return it; the sale receipt is announced.
 - Reduced motion disables bin-fill animations; the percentages remain.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a harvested lot has moisture and a grade and that buyers discount on both.
+- **Likely misconception:** a buyer's optimistic label can improve the lot. The bin is the truth, so the sale screen must show "source: stored lot" on the shared grade badge.
+- **First success:** dry one wet lot, watch the grade badge improve, and sell it at the same badge on two different outlets.
+- **Teaching order:** moisture, bin risk, drying, the grade badge, then outlet consistency.
+- **Safe practice:** the drying dialog previews fuel, time, cost and the bounded moisture reduction before anything is charged.
+
+## Usability risks
+
+- **Selling a heating lot at another outlet after a refusal** - prevention: every outlet shows the same message and the same fix; recovery: aerate or dry from the block itself.
+- **Mixing a wet lot into a dry bin blind** - prevention: the weighted moisture preview before commit; recovery: cancel and keep both lots untouched.
+- **Expecting one drying pass to hit any target** - prevention: the bounded-reduction note with the second-pass cost; recovery: choose an achievable target or dry twice.
+- **Trusting an outlet's optimistic price** - prevention: the shared persisted-grade badge and ticket; recovery: a visible bug card if two outlets disagree.
+
+## Emotional experience and pacing
+
+- **Before:** urgency after a wet harvest.
+- **During:** careful management with mild tension while watching bin temperature.
+- **After:** relief at a good grade; honesty, not shame, at a discount.
+- **Peak and ending:** the improved-grade ticket is the peak; the NAV reconciliation is the ending. Remove the feeling of being cheated by one outlet.
+
+## Juice and feedback moments
+
+- **Drying run** (level 2): the moisture gauge falls to target and the fuel cost posts; reduced motion: instant values; sound: dryer hum, opt-in.
+- **Grade badge update** (level 2): the badge flips once and everywhere at the same time; reduced motion: instant text change; sound: none.
+- **Heating alert** (level 1): the bin card turns amber with the quarantine sentence; reduced motion: same; sound: none.
+- **Settlement** (level 3): the ticket lines itemize down to the net; reduced motion: final values; sound: cash, opt-in.
+
+## Open questions
+
+- Is one shared grade badge enough to convince a student that outlets agree?
+- How much decay per night is fair before storage feels punishing?
+- Should mixing be a tutorial step, or discovered only when it goes wrong?
+
 ## Acceptance criteria
 
 - [ ] A student can dry a wet lot and sell it at the improved grade without reading JSON or a tool name.

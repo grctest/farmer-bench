@@ -84,6 +84,40 @@
 - Audit deadlines appear in the event rail and remain reviewable.
 - Reduced motion removes meter animations.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows herds are sold to processors and that animal treatment affects a buyer's trust.
+- **Likely misconception:** welfare certification is about fields and grain buyers like organic. It is tied to herds and processors, so the card must frame herds, welfare scores and standing instead of acreage.
+- **First success:** log one welfare record and watch the processor standing meter move with an explained cause.
+- **Teaching order:** herd welfare status, processor standing, application and records, the audit, then the premium at a livestock sale.
+- **Safe practice:** it appears with the first herd and the Guided Farm card explains the herd-to-processor link before applying.
+
+## Usability risks
+
+- **Expecting the premium in-year** - prevention: the application states the activation date honestly, including carryover-only; recovery: the timeline shows when it can activate.
+- **Selling to an ineligible processor** - prevention: the sale preview shows the premium line only when eligible; recovery: the row explains why and lists eligible processors.
+- **Standing changes with no explanation** - prevention: each change lists its cause and date; recovery: the relationship panel shows the recent-change history.
+- **Duplicate application** - prevention: Apply is disabled once status exists; recovery: link to the existing status, no second charge.
+
+## Emotional experience and pacing
+
+- **Before:** pride in how the animals are kept.
+- **During:** diligence - records, audits, keeping the processor relationship healthy.
+- **After:** recognition when the premium applies, or clarity when it cannot yet.
+- **Peak and ending:** the first premium livestock sale is the peak; the standing review is the ending. Remove defensiveness - welfare should feel earned, not arbitrary.
+
+## Juice and feedback moments
+
+- **Standing up** (level 2): the meter nudges up a band with a dated cause line; reduced motion: instant band; sound: none.
+- **Premium sale** (level 2): the sale preview adds the welfare premium as its own line; reduced motion: final figures; sound: none.
+- **Audit result** (level 1): a persistent, reviewable banner; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does processor standing feel like a relationship or another bar?
+- Is the carryover-only premium honest enough to keep students engaged?
+- Which welfare record kinds are meaningful to a student without a real animal in front of them?
+
 ## Acceptance criteria
 
 - [ ] A student understands that welfare certification is tied to herds and processors, not fields and grain buyers.

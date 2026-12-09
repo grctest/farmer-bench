@@ -81,6 +81,40 @@ You close the loop on your own farm: manure becomes power, and the leftover dige
 - Keyboard path through build, settle and apply.
 - Reduced motion keeps the map marker static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a herd and has seen an Energy shop card and a NAV line in Holdings.
+- **Likely misconception:** the digester is a cash machine. The head-gate dialog and settlement receipt must show it as a capital asset with one flat annual payment.
+- **First success:** pass the 100-head gate, build, settle one year, and spread digestate on a field before spring.
+- **Teaching order:** the herd gate, capital and NAV, the flat annual settlement, digestate inventory and application, comparing with solar and wind.
+- **Safe practice:** the head-gate dialog shows the exact count versus the requirement, and the digestate application previews N/P/K before it is spread.
+
+## Usability risks
+
+- **Building short of 100 head** - prevention: the gate dialog shows your count against the requirement and "Grow your herd"; recovery: the herd link opens the right panel.
+- **Counting the digester twice on the books** - prevention: the NAV record lists the digester once with its value; recovery: Holdings reconciles cash and NAV after the build.
+- **Applying digestate at too high a rate** - prevention: the preview shows kg, N/P/K and handling cost against the field; recovery: a blocked application names the reason and the next valid field or rate.
+- **Settling twice** - prevention: the due date and settled state; recovery: the receipt explains the repeat in a sentence.
+
+## Emotional experience and pacing
+
+- **Before:** the appeal of closing a loop - manure to power to fertilizer.
+- **During:** steady stewardship; the structure and the digestate pile grow all season.
+- **After:** satisfaction at a settlement plus a field that got fed.
+- **Peak and ending:** the first settlement is the peak; spreading digestate before spring is the ending. Remove the feeling that the digester is a set-and-forget building.
+
+## Juice and feedback moments
+
+- **Digester built** (level 3): the structure rises on the map and cash and NAV update together; reduced motion: map marker and numbers; sound: opt-in construction clunk.
+- **Digestate accumulates** (level 1): the inventory kg ticks up through the season; reduced motion: the same numbers; sound: none.
+- **Settlement posts** (level 2): the flat payment lands on the ledger line; reduced motion: final number; sound: opt-in register chime.
+
+## Open questions
+
+- Is 100 head the right gate to make the digester feel earned rather than locked?
+- Does a flat $10,000/year stay interesting without any variation?
+- Should digestate value be shown in dollars, in N/P/K, or both?
+
 ## Acceptance criteria
 
 - [ ] A student can see why a digester is locked or available from the herd count alone.

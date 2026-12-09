@@ -88,6 +88,41 @@
 - Dialogs manage focus and inline errors.
 - Reduced motion removes transitions.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested grain in a bin and knows an elevator can take a delivery.
+- **Likely misconception:** "hiring a haul crew moves my grain." The recorded-only banner says the opposite in plain words: it books capacity and records a cost, and Deliver grain moves the grain.
+- **First success:** run a delivery first - choose elevator, quantity and truck - and watch bin stock fall while the receivable posts.
+- **Teaching order:** the delivery path, then the crew hire as an optional capacity tool, then reconciliation of the two costs.
+- **Safe practice:** the hire dialog is clearly optional and the delivery form is non-destructive until confirmed, so the student can compare both paths before spending.
+
+## Usability risks
+
+- **Paying a haul crew and assuming the grain left the bin** - prevention: the recorded-only sentence sits at the confirm button, not only in a help link; recovery: after booking, the journal line reads "Hired haul crew: cost. No grain moved." and the delivery task stays open.
+- **Trying to sell grain through the crew booking** - prevention: the sale flow always routes through the delivery step; recovery: the UI explains that the crew cannot carry grain and links to delivery.
+- **Reading the "Recorded only" chip as a delivery status** - prevention: My Bookings shows the chip and no delivery column; recovery: the reconciliation card matches crew cost to real freight.
+- **Cancelling a crew and expecting a phantom delivery** - prevention: the cancel receipt states that no delivery exists; recovery: the UI reports "no delivery was created" after cancellation.
+
+## Emotional experience and pacing
+
+- **Before:** pressure - the bin is filling and trucking is missing.
+- **During:** clarity while the split between capacity and delivery stays visible at every step.
+- **After:** understanding when the freight reconciliation shows crew cost beside actual freight and revenue.
+- **Peak and ending:** the truck leaving the bin with the log line is the peak; the season freight table is the ending. Remove the false comfort of "I paid, so it moved."
+
+## Juice and feedback moments
+
+- **Recorded-only banner** (level 1): the banner repeats at the confirm button and the chip appears in My Bookings; reduced motion: same; sound: none.
+- **Delivery** (level 2): the bin level drops and the load log lines appear, with freight and receivable posted; reduced motion: text log only; sound: tailgate clunk, opt-in.
+- **Crew booking confirmed** (level 2): the contract card shows week, crew-days and "Grain not moved yet"; reduced motion: static card; sound: none.
+- **Freight reconciliation** (level 1): the net line settles beside hire cost and revenue; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students need the recorded-only banner on every screen, or does the confirm-button copy carry it?
+- Is the hauling crew worth hiring at all if it only costs money and standing, and should the card say what capacity it actually adds?
+- Should the delivery form pre-fill from the most recent crew booking to reduce the double-entry?
+
 ## Acceptance criteria
 
 - [ ] A student can explain the difference between hiring a haul crew and delivering grain.

@@ -89,6 +89,39 @@ The student feels like a market analyst with dirt on their boots: they make a ca
 - Colors for inside/outside the range are paired with labels.
 - Plain-language mode defines MAE, RMSE and bias on first use.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a price chart and knows a commodity has a current close.
+- **Likely misconception:** a narrow range is a better forecast, or the score judges luck. The range feedback must compare width with past moves and the calibration card must separate skill from luck.
+- **First success:** submit a point forecast for one commodity and see it Pending with the day it will be scored.
+- **Teaching order:** point forecast, then range, then the score explanation, then linking a forecast to a sale plan.
+- **Safe practice:** forecasts are free to submit and cancel, and the form previews how the range would have scored against the last three years before submitting.
+
+## Usability risks
+
+- **Gaming the score with a huge range** - prevention: the range feedback shows width against historical moves and the calibration card reports range quality; recovery: the miss breakdown explains what a wider range gave up.
+- **Submitting an unscorable forecast** - prevention: the commodity and unit are validated and the card shows the unit; recovery: an unscorable record is marked "not scored: no price" rather than guessed.
+- **Reading a bad score as failure** - prevention: the verdict is neutral and instructive; recovery: a suggested adjustment (widen the range, review bias) appears with the score.
+
+## Emotional experience and pacing
+
+- **Before:** a small-stakes challenge - where do I think it goes?
+- **During:** analysis with the band history and current close in view.
+- **After:** anticipation while pending, then a fair, readable verdict.
+- **Peak and ending:** the day the forecast is scored is the peak; the calibration card after several forecasts is the ending - skill should feel earned, not awarded.
+
+## Juice and feedback moments
+
+- **Forecast submitted** (level 1): the range bar settles with the pending badge; reduced motion: same; sound: none.
+- **Forecast scored** (level 2): the realized close appears on the chart with the band and the miss; reduced motion: static markers; sound: none.
+- **Calibration milestone** (level 3): the skill card updates its plain sentence and count after a scored set; reduced motion: text update; sound: one soft stamp, opt-in.
+
+## Open questions
+
+- Do students prefer a point forecast or a range first? The tutorial order assumes point.
+- Does seeing a calibration card motivate practice or embarrass a student?
+- What range width counts as honest for a first forecast - 5% or 10%?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

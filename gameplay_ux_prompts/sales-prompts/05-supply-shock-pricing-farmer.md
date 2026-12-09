@@ -89,6 +89,39 @@ The student feels the squeeze of a real farm economy: diesel jumps, fertilizer g
 - Delivery dates are written as day numbers and season names, not only relative ("soon").
 - Reduced motion disables the availability-bar animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student buys inputs in the Shop and can read a quote with a unit price.
+- **Likely misconception:** a shocked price is the new normal, or the shock also applies to sale prices. The quote drawer must show the start, magnitude and expected end, and the UI must not imply output-commodity shocks.
+- **First success:** read a shocked quote line by line, compare a substitute, and place one order with the multiplier visible on the receipt.
+- **Teaching order:** read the shock badge, open the quote build-up, compare a substitute, order, then read the margin card.
+- **Safe practice:** the quote drawer is read-only, and the order preview shows the effective price and partial fill before cash moves.
+
+## Usability risks
+
+- **Ordering without seeing the shock line** - prevention: the multiplier is on the card and repeated in the order preview; recovery: the receipt keeps the price actually paid even if the shock expires.
+- **Assuming a partial fill is a full order** - prevention: the preview says "380 can ship today, 120 later"; recovery: the order card shows shipped versus back-ordered and the refund rule.
+- **Losing the quote's reasoning** - prevention: each line names its source and as-of date; recovery: the drawer reopens from the receipt.
+
+## Emotional experience and pacing
+
+- **Before:** a squeeze - diesel is up and the plan is in question.
+- **During:** analytic and a little tense while comparing cost per acre.
+- **After:** control - the player either absorbed it or re-planned with a reason.
+- **Peak and ending:** the margin card showing which enterprise still pays is the peak; the shock expiring in the history is the ending.
+
+## Juice and feedback moments
+
+- **Shock badge appears** (level 1): the chip shows the multiplier and category; reduced motion: same; sound: none.
+- **Quote drawer opens** (level 1): lines build in order with source badges; reduced motion: all lines at once; sound: none.
+- **Order receipt** (level 2): the applied multiplier and supplier post to the receipt; reduced motion: static receipt; sound: none.
+
+## Open questions
+
+- Does a red margin pill make students pause an enterprise, or do they ignore it until cash is short?
+- Is "wait it out" ever the right choice, and does the UI say so honestly?
+- Do students read substitute prices as cost per usable unit, or as sticker price?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

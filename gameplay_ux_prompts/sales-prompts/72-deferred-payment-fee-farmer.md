@@ -82,6 +82,41 @@ Choose your payday: take cash now, or take a better price later and wait for it 
 - Dates are shown as day numbers and human labels.
 - Keyboard path from Grain Offers -> offer -> fee details -> accept -> confirm.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a grain sale can settle now, and that a buyer can owe money later.
+- **Likely misconception:** deferred payment is the same price, just later. It is a different net after a storage fee and carries default risk, so the two columns must show fee and net side by side.
+- **First success:** compare cash versus deferred on one lot, accept a short-term deferred offer, and collect the receivable on its due day.
+- **Teaching order:** compare the columns, read the fee breakdown, accept, track the receivable, then collect.
+- **Safe practice:** the first deferred choice is short-term with a strong buyer, so no default is possible while the concept is learned.
+
+## Usability risks
+
+- **Reading the deferred gross as the amount received** - prevention: the comparison highlights net after fee, not gross; recovery: the fee breakdown sentence restates "costs $180.00 for 45 days".
+- **Ignoring buyer default risk** - prevention: the buyer risk card shows standing and a plain warning; recovery: the default haircut is explained with its amount on the receivable.
+- **Typing a fee or price** - prevention: the fee field is read-only from the schedule; recovery: the tooltip says the schedule is fixed.
+- **Losing track of the due day** - prevention: the collection calendar groups expected cash by buyer; recovery: the receivables monitor alerts before the day.
+
+## Emotional experience and pacing
+
+- **Before:** greedy curiosity - a better price for waiting?
+- **During:** analytical calm as the fee eats into the deferred premium.
+- **After:** satisfaction when the receivable pays; a fair hit if the buyer defaults.
+- **Peak and ending:** the day the deferred net beats cash is the peak; the collection posting on the due day is the ending. Remove the feeling that waiting was free.
+
+## Juice and feedback moments
+
+- **Offer comparison** (level 1): the cash and deferred columns update with the difference highlighted as the lot changes; reduced motion: same; sound: none.
+- **Fee breakdown** (level 1): bushels x days x rate resolve into a total with the plain sentence; reduced motion: same; sound: none.
+- **Receivable booked** (level 2): the ledger row appears with due day and risk chip; reduced motion: final row; sound: none.
+- **Collection** (level 2): cash posts once on the due day and the row closes; reduced motion: final cash; sound: register chime, opt-in.
+
+## Open questions
+
+- Do students understand a receivable as an asset, or does it need a net-worth line?
+- How should a buyer default be paced so it teaches without feeling like a cheat?
+- Is a per-bushel-per-day fee intuitive, or does a flat storage rate teach better?
+
 ## Acceptance criteria
 
 - [ ] A student can compare cash versus deferred and understand the fee without JSON or tool names.

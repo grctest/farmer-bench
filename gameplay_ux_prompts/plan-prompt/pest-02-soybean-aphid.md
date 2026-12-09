@@ -96,6 +96,41 @@ You part a soybean canopy and find it crawling with aphids - and a few lady beet
 - The beneficial icons have text labels and screen-reader descriptions.
 - Reduced motion turns the pressure animation into a static delta.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has scouted a field once and understands a pest can reduce yield.
+- **Likely misconception:** a spray always helps. The treatment compare shows $22/acre, 80% efficacy and the beneficial-harm cost beside the free wait and beneficial options.
+- **First success:** scout a soybean field, see lady beetles in the beneficials tray, and choose release or spray with the trade-off shown.
+- **Teaching order:** the pressure bar and Scout, the threshold, spray versus beneficials, then resistance.
+- **Safe practice:** a rejection is specific and recoverable, and a weather-washed spray is reported, not hidden.
+
+## Usability risks
+
+- **Knocking out the beneficials that were holding the aphids** - prevention: "this spray will also reduce your beneficials by Y%" appears before confirm; recovery: the beneficial lineup explains what each species eats.
+- **Spraying when beneficial suppression is high** - prevention: the suggestion card asks "Beneficials are holding - wait?"; recovery: the optional automation guard can refuse the spray.
+- **Treating the degree-day band as money** - prevention: the band is tagged advisory and never drawn as dollars; recovery: the harvest attribution is the only money readout.
+- **Repeated same-mode sprays without noticing resistance** - prevention: the resistance meter reads "Same-mode sprays: 2 - resistance rising"; recovery: rotation is flagged in the spray form.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity and a little alarm at a canopy crawling with aphids.
+- **During:** careful weighing - allies in the same rows, a cheap rescue, a long-term cost.
+- **After:** pride when beneficials held the line, or a clear-eyed lesson when a spray backfired.
+- **Peak and ending:** the harvest attribution beside the settled grade is the ending; the choice in the aphid drawer is the peak.
+
+## Juice and feedback moments
+
+- **Beneficial release** (level 2): the suppression meter rises and the aphid pressure dips; reduced motion: static delta; sound: soft chime, opt-in.
+- **Spray work order** (level 2): ledger line and journal sentence post once; reduced motion: instant; sound: sprayer, opt-in.
+- **Resistance meter** (level 1): segments advance with the same-mode count; reduced motion: same; sound: none.
+- **Tray hover** (level 1): each beneficial icon expands to "what it eats" and release cost; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students trust a beneficial-first strategy before they have seen a spray fail?
+- Is the lady beetle's role distinct enough from the parasitic wasp without a field guide?
+- What share of the aphid loss should beneficials alone be able to prevent?
+
 ## Acceptance criteria
 
 - [ ] A student can diagnose an aphid outbreak and choose spray versus beneficials without JSON.

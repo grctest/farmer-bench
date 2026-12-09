@@ -86,6 +86,40 @@ The rabbits find the tender rows before you do. You want to see the browse damag
 - Units on amounts; tabular figures.
 - Reduced motion: static wheel.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can scout the field edge and read a pressure band.
+- **Likely misconception:** rabbits damage the whole field evenly. Browse clusters at edges and hedgerows, so fencing the edge can protect most of the value.
+- **First success:** scout the hedgerow, see the spring pressure, and fence the edge before the first browse.
+- **Teaching order:** the spring window on the wheel, edge scouting, the threshold, fencing, then rechecking for habituation.
+- **Safe practice:** the first rabbits appear after the first seedling planting, and the damage cap keeps the first lesson affordable.
+
+## Usability risks
+
+- **Fencing after the window opens** - prevention: the spring band and the days-left note are on the wheel; recovery: the control still reduces damage but the summary says it is late.
+- **Browsing in the wrong area** - prevention: the browse note and the edge highlight on the field; recovery: the observation names where the sightings were.
+- **Using a stale count** - prevention: the 30-day age chip; recovery: `Scout again`.
+- **Purchasing below the threshold** - prevention: the button states `Below break-even`; recovery: explicit override or removal.
+
+## Emotional experience and pacing
+
+- **Before:** noticing chewed rows early.
+- **During:** a quick, low-cost decision about the edge.
+- **After:** satisfaction when the rows recover; mild annoyance when the rabbits move along the hedge.
+- **Peak and ending:** the first browse-free week is the peak; the season summary is the ending. Remove the feeling that the hedgerow is a lost cause.
+
+## Juice and feedback moments
+
+- **Fence installed** (level 2): the fence line draws along the edge and the browse estimate drops; reduced motion: instant line; sound: none.
+- **Browse found** (level 1): the field edge highlights with the browse note; reduced motion: same; sound: none.
+- **Habituation step** (level 1): the control label changes and the efficacy number falls; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the edge model teach habitat thinking, or does it just look like a random damage multiplier?
+- Is rabbit fencing visually distinct enough from the deer fence to avoid confusion?
+- Should mowing the hedgerow be offered as a habitat control here?
+
 ## Acceptance criteria
 
 - [ ] A student can scout and control rabbits without reading JSON or a tool name.

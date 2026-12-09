@@ -96,6 +96,41 @@ You are walking your corn rows in high summer, pulling a plant and seeing the ro
 - The degree-day chart has a text summary and reduced-motion option.
 - Screen-reader labels on the gauge ("Pressure 42 of 100, threshold 55"), the resistance meter and the treatment table.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a corn field card (stage, pressure bar) and knows a pest can cost yield.
+- **Likely misconception:** any bug means spray now. The treatment compare sets $26/acre, 75% efficacy and a threshold against the wait option, so "treat because it pays" replaces "treat because bugs".
+- **First success:** scout a corn field, read the pressure against the threshold, and make one decision with the cost and window shown.
+- **Teaching order:** the pressure bar and Scout, the economic threshold, spray cost and window, beneficial release, then resistance.
+- **Safe practice:** every rejection is specific and non-destructive, and weather-washing a spray is shown with a re-spray option rather than silently lost.
+
+## Usability risks
+
+- **Spraying outside the stage window** - prevention: the stage strip reads "vulnerable now / closing in N days / too late" and the drawer warns before confirm; recovery: "Set a stage alert" keeps the plan alive.
+- **Treating the advisory degree-day forecast as settled loss** - prevention: the forecast band is tagged Advisory forecast and never rendered as money; recovery: only the settled harvest attribution shows bushels and dollars.
+- **Ignoring resistance from repeated same-mode sprays** - prevention: the resistance meter and the +0.05 tank-mix warning appear before confirm; recovery: the treatment history shows the mode sequence.
+- **Harming beneficials without knowing** - prevention: the beneficial-harm line is in the pre-commitment list; recovery: the release option applies suppression with no resistance cost.
+
+## Emotional experience and pacing
+
+- **Before:** alertness - a field needs a look and the pressure chip is up.
+- **During:** a real scouting call - read pressure, threshold, stage and weather, then weigh $26/acre against a possible loss.
+- **After:** justified confidence when the spray paid, or an honest lesson when it did not.
+- **Peak and ending:** the harvest attribution card - "Rootworm cost you X bu" beside the settled grade - is the ending; the decision in the drawer is the peak.
+
+## Juice and feedback moments
+
+- **Pressure bar response** (level 1): the bar drops after treatment with the delta stated; reduced motion: static delta; sound: none.
+- **Spray work order** (level 2): the ledger line posts once and the journal sentence appears; reduced motion: instant ledger line; sound: sprayer, opt-in.
+- **Resistance tick** (level 1): the meter segment advances with a plain sentence; reduced motion: same; sound: none.
+- **Harvest attribution** (level 3): the attribution card counts the estimated bushel loss beside the settled grade; reduced motion: final numbers with a highlight; sound: none.
+
+## Open questions
+
+- Does a student understand an economic threshold from one season, or does it need a worked example?
+- Is the degree-day advisory useful in a single run, or only as flavor?
+- How much resistance growth should one bad decision cause before the penalty is felt at harvest?
+
 ## Acceptance criteria
 
 - [ ] A student can scout a corn field, read the rootworm pressure and threshold, and decide without reading JSON or a tool name.

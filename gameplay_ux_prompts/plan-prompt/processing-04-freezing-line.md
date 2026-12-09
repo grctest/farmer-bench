@@ -97,6 +97,41 @@ You are running the big freezer: the line that can take almost anything and keep
 - Numeric field plus slider.
 - Reduced motion; screen-reader labels.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has reliable harvest volume, knows a lot is stock, and has read a capacity gauge.
+- **Likely misconception:** build it and profit follows. The line card shows utilization and says idle capacity costs you, so keeping the freezer fed is the job.
+- **First success:** run a large batch (2,000 kg -> 1,940 kg), sell it, and keep the line busy for three days.
+- **Teaching order:** capital, throughput and yield, batching, utilization, the 180-day shelf, then comparing with canning.
+- **Safe practice:** no auto-sell, and a duplicate batch is refused without a double mint.
+
+## Usability risks
+
+- **Building the line with nothing to feed it** - prevention: the unlock requires reliable volume and the card shows a "line is idle - feed it" prompt; recovery: the empty state points to harvest or buying a raw lot.
+- **Ignoring the 180-day shelf** - prevention: amber at 30 days, red at 7, with kg at risk; recovery: spoilage is reported with kg and value.
+- **Over-capacity batches** - prevention: the slider is capped at 300 kg/day; recovery: reduce or split.
+- **Treating throughput as automatic** - prevention: the utilization gauge reads "used 45% today"; recovery: an optional duty can keep it fed with a preview and a minimum-stock guard.
+
+## Emotional experience and pacing
+
+- **Before:** industrial ambition - a big freezer and steady income.
+- **During:** logistics focus - line up lots, keep utilization high.
+- **After:** satisfaction at volume moved without waste.
+- **Peak and ending:** a fully utilized day is the peak; the price-dip hold decision is the ending.
+
+## Juice and feedback moments
+
+- **Build line** (level 2): the line card appears and capital posts once; reduced motion: instant; sound: construction thud, opt-in.
+- **Big batch complete** (level 2): 97% output mints with its lot id; reduced motion: static; sound: none.
+- **Utilization gauge** (level 1): the gauge fills through the day with a text percentage; reduced motion: static number; sound: none.
+- **Sale** (level 3): proceeds count to the exact value and settle; reduced motion: final figures with a highlight; sound: register, opt-in.
+
+## Open questions
+
+- Is 300 kg/day too much capacity for the early game, making the line idle by default?
+- Does the utilization nudge feel helpful or nagging?
+- Should freezing or canning be the recommended first line for a steady income strategy?
+
 ## Acceptance criteria
 
 - [ ] A student can build, batch and sell frozen goods without JSON.

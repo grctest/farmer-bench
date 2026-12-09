@@ -95,6 +95,41 @@ Harvest just dumped a mountain of produce in your yard. You are the packhouse ma
 - The window timer has a text value and is announced at 3, 1 and 0 days.
 - Reduced motion on lot chips.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a harvested lot's grade and value, and knows a grade letter can go up.
+- **Likely misconception:** the 7-day timer is shelf life. It is the processing window, so every timer must be labelled "processing window, not shelf life".
+- **First success:** wash and pack one fresh lot, watch its grade improve, and sell it for more than the unprocessed price.
+- **Teaching order:** wash/pack, cool, grade, then routing a lot through the chain; one line does one step.
+- **Safe practice:** the first harvest lot is small, and each process dialog previews the grade change and cost before the player commits.
+
+## Usability risks
+
+- **Letting a lot sit past day 7** - prevention: a window chip on every lot chip with amber at 3 days and red at 1; recovery: a salvage sale and a journal line that explains the expired window.
+- **Doing the steps out of order** - prevention: the pipeline view shows the valid next step for each lot; recovery: the dialog names the step to do first and keeps the lot in place.
+- **Building another cooling line when the grader is the bottleneck** - prevention: line chips show utilization and flag the busiest line; recovery: retire or repurpose a line.
+- **Trusting the estimated sale price as the real one** - prevention: "estimate" on the preview; recovery: the final ticket and the journal pair estimate with actual.
+
+## Emotional experience and pacing
+
+- **Before:** urgency - harvest just dumped a mountain of produce in the yard.
+- **During:** fast, tactile sorting; each line is a small satisfying decision.
+- **After:** relief when a lot clears the whole chain inside the window; honest loss when it expires.
+- **Peak and ending:** the graded lot hitting a premium buyer is the peak; the window closing on the last lot is the ending. Remove panic by making the remaining days always visible.
+
+## Juice and feedback moments
+
+- **Lot enters the chain** (level 2): the lot chip slides along the pipeline and the 7-day timer starts; reduced motion: the chip jumps with a text update; sound: conveyor clunk, opt-in.
+- **Grade stamp** (level 2): the grade ladder animates one rung up with the new letter; reduced motion: instant letter change; sound: stamp thud, opt-in.
+- **Window warning** (level 1): the timer shifts amber then red with a plain sentence; reduced motion: static colour plus text; sound: none.
+- **Premium sale** (level 3): the ticket shows grade premium against the base price; reduced motion: final numbers; sound: cash, opt-in.
+
+## Open questions
+
+- How many chain steps can a student hold in mind before the pipeline view needs a numbered guide?
+- Does cooling before grading actually pay under the current grade rules, or does it only slow decay?
+- What is the right default route for a first harvest - fully manual, or auto-routed with a stop before sale?
+
 ## Acceptance criteria
 
 - [ ] A student can take a fresh lot through the whole chain and sell it without JSON.

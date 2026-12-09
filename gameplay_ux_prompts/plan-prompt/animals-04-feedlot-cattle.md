@@ -86,6 +86,40 @@ Buy a pen of feeder cattle, pour on the grain, keep them cool and healthy, and t
 - The weight curve has a text summary and a data-table view.
 - Reduced motion removes the pen-fill animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a pen holds a fixed head count and that cattle are sold by weight and grade.
+- **Likely misconception:** more grain always means faster gain. The ration needs hay, and a broken starter-grower-finisher sequence is penalized, so the phase strip must show the gap and its cost.
+- **First success:** place a pen of feeders, complete the starter ration and watch daily gain post at the first week boundary.
+- **Teaching order:** pen facility choice, the three-phase sequence, ration completion, heat and water care, then the graded sale.
+- **Safe practice:** the guided chain "Place -> Reach finisher -> Sell a graded carcass" on one pen before a second pen or contract buyers appear.
+
+## Usability risks
+
+- **Skipping a phase** - prevention: the phase strip shows connected steps and a warning icon on a gap; recovery: "Review phases" explains the gain penalty before it compounds.
+- **Running a grass-only ration** - prevention: the feed tab states the grade cap while the mix is built; recovery: the sale forecast shows the lower grade and the fix.
+- **Trusting the grade forecast** - prevention: the A/B/C forecast is labelled an estimate and kept separate from the settlement; recovery: the settlement card explains what moved the grade.
+- **Losing the placement form on a capacity refusal** - prevention: pen capacity is checked inline; recovery: every entry is kept and the error names the pen.
+
+## Emotional experience and pacing
+
+- **Before:** optimism with a 180-day runway ahead.
+- **During:** tuning tension - ration, heat, mud, and the sell-now versus hold-one-week card.
+- **After:** payoff or a lesson; the grade explanation keeps a lower grade instructive rather than shaming.
+- **Peak and ending:** the carcass settlement is both peak and ending; it must feel like the sum of 180 days, not a dice roll.
+
+## Juice and feedback moments
+
+- **Phase advance** (level 2): the strip fills the next step and the ration card updates; reduced motion: instant fill; sound: none.
+- **Weekly gain in the journal** (level 0): a quiet table row with kg and FCR; reduced motion: same; sound: none.
+- **Pen settlement** (level 3): carcass weight, grade stamp and price per lb assemble into a ticket while cash rolls; reduced motion: final ticket with a highlight; sound: gavel thump, opt-in.
+
+## Open questions
+
+- Does the sell-now versus hold-one-week card actually change student behavior, or do they always wait?
+- How much of the 180 days should be time-compressed before the loop feels like a grind?
+- Which is more instructive for a first pen: a mediocre grade with a clear cause, or a high grade?
+
 ## Acceptance criteria
 
 - [ ] A student can place, feed, finish and sell a pen without reading JSON or a tool name.

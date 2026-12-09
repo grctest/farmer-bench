@@ -96,6 +96,41 @@ Your pumpkins are flowering and the bees in your own hives aren't enough. The ne
 - Reduced motion replaces flying-bee animation with a static icon and a count.
 - Contract cards expose all numbers as text for screen readers.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a blooming pollination-sensitive crop and either owns hives or sees an apiary on the map.
+- **Likely misconception:** "paying for colonies guarantees pollination." The bloom-confidence label ("Crop in bloom", "Projected bloom", "Calendar estimate") says how likely the timing is, and it is always visible.
+- **First success:** accept one contract for one field with a recommended hive count and inspect the settlement.
+- **Teaching order:** bloom timing, hive capacity and fee, the on-farm contribution trade-off, then spray protection.
+- **Safe practice:** the accept preview shows fee, colonies placed and what on-farm contribution you give up before reserving anything.
+
+## Usability risks
+
+- **Renting more hives than exist** - prevention: the stepper caps at living colonies available; recovery: "There are only N colonies available. Reduce the hive count or wait for a new offer."
+- **Accepting late and paying for no pollination** - prevention: the preview warns "The bloom may be over; colonies may not pollinate" and needs a deliberate confirm; recovery: the contract inspector records the confidence actually earned.
+- **Forgetting the one-contract-per-field rule** - prevention: the accept preview checks it; recovery: the duplicate message links to the existing contract.
+- **Spraying a blooming field near rented hives** - prevention: the spray form warns with hive proximity and yield factor before confirm; recovery: the dusk-spray or cancel choice is offered.
+
+## Emotional experience and pacing
+
+- **Before:** hope - the pumpkins are flowering and the bees are not enough.
+- **During:** a careful negotiation over timing, hive count and what the farm gives up.
+- **After:** satisfaction when fruit set improves at settlement, or an honest lesson when the bloom was missed.
+- **Peak and ending:** colonies appearing on the field is the peak; the settlement card with the earned confidence is the ending. Remove any feeling that a paid contract is guaranteed pollination.
+
+## Juice and feedback moments
+
+- **Colonies placed** (level 2): hive icons settle onto the field and the "Rented colonies: N" line updates; reduced motion: static count; sound: soft buzz, opt-in.
+- **Settlement** (level 3): the fee line posts once and the pollination result is shown with the confidence string; reduced motion: final values; sound: none.
+- **Spray bee-hazard warning** (level 1): the warning appears before confirmation with the yield factor; reduced motion: same; sound: none.
+- **On-farm contribution drop** (level 1): the Holdings apiary card shows the lower colony count with a why note; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand that rented colonies stop working their own farm, or does it feel like a bug?
+- Is the bloom-confidence label enough to communicate risk, or does it need a probability?
+- Should the recommended hives per acre be adjustable, and does the stepper explain the coverage bar well?
+
 ## Acceptance criteria
 
 - [ ] A student can rent hives for a blooming field and see colonies placed without reading an offer ID format.

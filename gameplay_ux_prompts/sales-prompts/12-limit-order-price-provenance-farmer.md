@@ -89,6 +89,39 @@ The student feels like a disciplined marketer: they name their price, leave the 
 - Notifications are also available as a static Inbox list; no information lives only in a toast.
 - Reduced motion disables the fill flash.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has sold a lot at spot and understands a price can be reached later.
+- **Likely misconception:** a working order reserves a buyer, or any price on the board is authoritative. The order ticket must say it does not reserve a buyer, and every price needs a source badge.
+- **First success:** place one limit order, watch it sit Working with its expiry, then read the fill receipt with the executed price and source.
+- **Teaching order:** spot sale, limit order, order states, price provenance, then stop orders and editing.
+- **Safe practice:** orders can be cancelled with no cash effect, and the ticket previews the target net and the "if it never fills" outcome.
+
+## Usability risks
+
+- **Confusing a working order with a completed sale** - prevention: the status chip uses words and the lot stays in inventory until a fill ticket exists; recovery: the order history shows every state change with a reason.
+- **Treating a provisional price as executed** - prevention: the badge says "provisional estimate" wherever the price appears; recovery: the source drawer names the register and the as-of day.
+- **Leaving an order stranded past expiry** - prevention: expiry is visible and warned; recovery: extend, reprice or cancel from the orders panel.
+
+## Emotional experience and pacing
+
+- **Before:** discipline - naming a price and meaning it.
+- **During:** patience; the waiting order should feel alive but quiet.
+- **After:** trust - the fill is a real settlement, or the unfilled order is honest about why.
+- **Peak and ending:** the fill notice is the peak; the order history as a clean record is the ending.
+
+## Juice and feedback moments
+
+- **Order placed** (level 1): the row appears Working with the target and expiry; reduced motion: same; sound: none.
+- **Fill** (level 3): the receipt reveals the executed price and net; reduced motion: final receipt; sound: one bell, opt-in.
+- **Price source badge** (level 1): the badge expands to the drawer with source and as-of day; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students set the limit too far from the market and then forget the order?
+- Is a "no fill engine" state acceptable, or should limits be hidden until fills exist?
+- Would a fill-probability hint teach better order pricing, or read as a promise?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

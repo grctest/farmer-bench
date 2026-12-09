@@ -85,6 +85,41 @@ You are the one who moves the heavy stuff: pallets of seed, lumber, a crate of p
 - Reduced motion.
 - Screen-reader labels.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows pallets and materials must be moved and that the loader mounts one attachment at a time.
+- **Likely misconception:** the forks are just a narrower bucket. Forks are for material handling and still bind a construct order; the job form must say what the job needs.
+- **First success:** mount the forks, move one material load, and complete one construct order with the +10% receipt.
+- **Teaching order:** forks as an asset, prices, mount and switch, material handling, construct order, service.
+- **Safe practice:** one light pallet on level ground before a structure job.
+
+## Usability risks
+
+- **Using forks for a job that needs the bucket** - prevention: the required-attachment chip sits on the work-order form; recovery: the refusal names the bucket and offers the switch.
+- **Expecting precision from a narrow attachment on rough ground** - prevention: the site state (wet, frozen, grounded) shows before binding; recovery: wait or accept the wear.
+- **Treating the forks as a separate machine in Holdings** - prevention: the row names the parent loader; recovery: the NAV line keeps the attachment and loader distinct but linked.
+- **Losing a queued job in the Night resolve** - prevention: the job card stays open with its state; recovery: the pass card and journal show fuel, wear and result.
+
+## Emotional experience and pacing
+
+- **Before:** the practical satisfaction of having the right tool for heavy things.
+- **During:** careful, precise moves - the narrowest attachment should feel the most exact.
+- **After:** a tidy stack and a job done.
+- **Peak and ending:** a clean material move is the peak; the condition and service line is the ending.
+
+## Juice and feedback moments
+
+- **Fork mount** (level 2): the tines slide into the bay and the mount pill shows 0.5 h; reduced motion: instant swap; sound: pin click, opt-in.
+- **Material move** (level 2): the pallet snaps to the tines and settles on the pad; reduced motion: instant placement; sound: none.
+- **Construct complete** (level 3): the structure bar gains its segment and the receipt stamps; reduced motion: final bar; sound: wood creak, opt-in.
+- **Wear chip** (level 1): condition text updates; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students ever choose the forks over the bucket for construction, or is the bucket always first?
+- Is the 1.2 m narrowness a felt advantage anywhere on the map?
+- How should three attachments share one loader's tank in the UI without confusing the player?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, mount, work and sell the forks without JSON.

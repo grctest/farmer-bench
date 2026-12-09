@@ -88,6 +88,41 @@ You have a machine, a crew and a field ready to go - and the last fifty feet sto
 - Numbers carry units and separators.
 - Reduced motion removes the resume animation but not the state.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field needs a way in for machines and that a work order needs a field.
+- **Likely misconception:** the entrance is cosmetic once the lane reaches the field. The entrance itself gates the work order; the paused entry and banner must name it.
+- **First success:** inspect an entrance before its 180-day due day and repair it to resume a paused planting order.
+- **Teaching order:** what an entrance is, condition and due day, blocked work orders, repair and resume, maintenance versus a missed window.
+- **Safe practice:** one entrance serving one small field lets the first failure pause a low-stakes order.
+
+## Usability risks
+
+- **Not realizing which asset paused the order** - prevention: the paused work order names the entrance in `Why paused`; recovery: the banner offers `Repair entrance` and `Resume work`.
+- **Repairing without seeing what resumes** - prevention: the repair sheet lists the exact work orders that will resume; recovery: the plan entry turns green and starts after the job.
+- **Waiting for the inspection to be due** - prevention: the due-day chip and low-condition warning appear early; recovery: `Overdue inspection` explains the risk.
+- **Losing a paused order in the queue** - prevention: paused entries keep their place and stay visible; recovery: the resume action re-checks access and starts only if valid.
+
+## Emotional experience and pacing
+
+- **Before:** momentum toward planting or harvest.
+- **During:** the small frustration of a bottleneck, then a focused fix.
+- **After:** satisfaction as the job starts.
+- **Peak and ending:** the paused work order turning executable is the peak; the receipt with days saved is the ending.
+
+## Juice and feedback moments
+
+- **Work order pauses** (level 2): the plan entry turns amber with the reason; reduced motion: static entry; sound: none.
+- **Inspection** (level 2): condition and due day update on the card; reduced motion: instant; sound: none.
+- **Repair resumes work** (level 3): the entry turns green and begins; reduced motion: instant state; sound: engine start, opt-in.
+- **Storm damage** (level 2): the cap and NAV line land in one receipt; reduced motion: static; sound: none.
+
+## Open questions
+
+- Does a paused work order teach faster than a failed one?
+- Is 180 days so long that students only meet the entrance when it breaks?
+- Should the entrance be visible on the field row before it blocks anything?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

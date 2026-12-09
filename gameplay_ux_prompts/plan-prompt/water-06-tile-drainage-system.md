@@ -88,6 +88,41 @@ That field is a bog every spring and you know it. You want to watch a drainage c
 - Reduced motion: the field drying is a value change, not an animation.
 - Tooltips for "spacing", "coefficient", "blowout" and "trafficability".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a wet field delays planting and that machines cannot work soft ground.
+- **Likely misconception:** tile drainage makes the field dry all the time. It lowers the water table; irrigation and heavy rain still add water, and a blocked outlet undoes the relief.
+- **First success:** install drainage on the first wet field, watch the waterlogging bar fall and the trafficability badge turn workable over the following days.
+- **Teaching order:** the wet-field chip, the waterlogging gauge, the install wizard's three inputs, maintenance, outlet and blowout repair.
+- **Safe practice:** the first proposal is a small field with a validated default design, so the student can confirm without guessing spacing and depth.
+
+## Usability risks
+
+- **Entering spacing, depth or coefficient outside the valid range** - prevention: the wizard shows the allowed range and a plain-language reason for each input; recovery: the inline error keeps the other values and the map overlay.
+- **Expecting the field to dry instantly after install** - prevention: the preview states that the field dries over the next days; recovery: the drainage card shows the effective coefficient and the daily progress.
+- **Deferring annual maintenance without understanding the risk** - prevention: the Defer button shows the condition decline and the blowout risk; recovery: pay later from the maintenance card.
+- **Trusting a blowout repair when the waterway is silted** - prevention: the repair receipt checks the waterway; recovery: it offers `Schedule waterway maintenance`.
+
+## Emotional experience and pacing
+
+- **Before:** frustration at a soggy field that keeps delaying work.
+- **During:** satisfaction of laying a real grid and watching the map dry.
+- **After:** pride in a maintained system, with a jolt of urgency at a blowout.
+- **Peak and ending:** the field turning workable is the peak; the yearly maintenance receipt is the ending. Remove any feeling that a blowout is unexplained.
+
+## Juice and feedback moments
+
+- **Install confirm** (level 2): the grid overlay solidifies on the field map and the waterlogging bar sinks; reduced motion: the bar jumps to the new value; sound: none.
+- **Trafficability flips to workable** (level 1): the badge changes text and icon beside the field card; reduced motion: same; sound: none.
+- **Blowout** (level 2): the banner appears with the coefficient drop shown in amber, not alarm red; reduced motion: static banner; sound: none.
+- **Maintenance paid** (level 1): the due badge clears and the receipt posts; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students read the coefficient as drainage speed, or confuse it with the waterlogging percentage?
+- Is the per-acre price enough for a student to judge whether a field is worth draining, or do they need a payback estimate?
+- Does the yearly maintenance cost feel like a fair ritual or an annoying tax?
+
 ## Acceptance criteria
 
 - [ ] A student can install drainage on a wet field and see the field dry without reading JSON or a tool name.

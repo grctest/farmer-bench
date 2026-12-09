@@ -84,6 +84,41 @@ The combine fills, the truck runs. You are the bridge between field and elevator
 - Units are explicit: bu, tons, lb, mi, L.
 - Reduced motion keeps queue updates text-only.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows grain moves from field or bin to an elevator and that a truck has a payload and a legal weight limit.
+- **Likely misconception:** a 25-ton truck can carry 25 tons of anything anywhere. GVW, axle limits, the spring frost restriction and the 150-mile CDL farm exemption can each stop a load, so the load dialog must show every check side by side.
+- **First success:** complete one legal bin-to-elevator haul and read the settlement ticket, with the 80,000 lb GVW bar green.
+- **Teaching order:** load weights, axle/GVW, frost restriction, exemption distance, queue strategy, then wear and service.
+- **Safe practice:** an overweight load cannot be confirmed and a rejected haul leaves grain where it was, so the first attempts cost only time.
+
+## Usability risks
+
+- **Guessing the load size and hitting the axle limit** - prevention: per-axle and GVW bars update as bushels change, with the exact overweight reduction; recovery: the load stepper trims to the legal number.
+- **Missing the CDL exemption limit** - prevention: the compliance chip shows the distance check before dispatch; recovery: "hire a commercial hauler or reduce distance" options.
+- **Believing the queue estimate is a promise** - prevention: the wait is labeled an estimate from the buyer's card; recovery: the elevator queue view offers another buyer or a divert during the haul.
+- **Treating the frost axle limit as a normal limit** - prevention: in frost months the lower limit is labeled "spring frost restriction"; recovery: a suggested split load.
+
+## Emotional experience and pacing
+
+- **Before:** mild logistics tension - is the load legal and is the elevator busy?
+- **During:** the wait at the scale, with a sense of time passing and a choice to divert.
+- **After:** quiet satisfaction from a clean ticket and a fair settlement.
+- **Peak and ending:** the scale ticket appearing is the peak; the net payment line is the ending. Remove the fear of a surprise rejection at the scale.
+
+## Juice and feedback moments
+
+- **Load weight bars** (level 1): axle bars fill and the GVW bar turns amber near the limit; reduced motion: numeric labels only; sound: none.
+- **Truck departs** (level 2): the truck token rolls out of the yard and the queue timer starts; reduced motion: instant status line; sound: engine, opt-in.
+- **Settlement ticket** (level 2): grade, moisture, dockage and net settle line by line; reduced motion: rows appear at once; sound: ticket print, opt-in.
+- **Overweight refusal** (level 1): the GVW bar flashes once red with the reduction needed; reduced motion: static red bar with text; sound: none.
+
+## Open questions
+
+- Are the axle weight bars understandable without a lesson on axle distribution, or is a simplified single limit better for students?
+- How often does the frost restriction actually bind in a normal play season, and is it taught at the right moment?
+- Should queue wait cost time only, or also a visible dollar cost of the driver's hours?
+
 ## Acceptance criteria
 
 - [ ] A student can complete a legal haul from bin to elevator without reading JSON.

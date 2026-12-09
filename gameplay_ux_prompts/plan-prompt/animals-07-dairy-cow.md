@@ -92,6 +92,41 @@ Be the milker: a herd in the parlor every day, a bulk tank you keep cold, and a 
 - The lactation chart has a text summary and a data table.
 - Reduced motion disables the milk-flow animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows milk is produced daily, must be kept cold and is sold on quality.
+- **Likely misconception:** the tank stays cold on its own. It warms each tick without cooling, so the tank widget must show the 3°/4°/9° marks and the dump risk as a live state.
+- **First success:** milk the herd, ship one milk check and see the tank reset with grade, components and net pay.
+- **Teaching order:** milking rhythm, tank temperature, TMR components, SCC and mastitis, dry-off and the lactation calendar.
+- **Safe practice:** the "Buy cows -> Ship first milk check -> Keep the tank cold" guided chain before 3x milking and dry-off decisions unlock.
+
+## Usability risks
+
+- **Letting the tank reach 9°C** - prevention: the gauge turns to a dump-risk state with the consequence stated; recovery: "Turn on cooling" plus the dumped-milk line in the journal.
+- **Shipping under withdrawal** - prevention: the ship dialog names WITHDRAWAL with the milk-discard hours left; recovery: the withdrawal card shows all three clocks.
+- **Mixing up withdrawal clocks** - prevention: injectable, feed and milk-discard clocks are separate rows; recovery: each row states its own remaining time.
+- **Trusting SCC as a vague number** - prevention: the SCC band with a plain label sits beside the price effect; recovery: the milk check shows the dock as a line item.
+
+## Emotional experience and pacing
+
+- **Before:** rhythm and responsibility - animals that need you twice a day.
+- **During:** steady focus with a recurring twinge at the tank temperature and SCC trend.
+- **After:** a clean milk check is quietly satisfying; a refused load is a fair, explained setback.
+- **Peak and ending:** the milk check landing in the inbox is the daily peak and ending; the rhythm itself is the long arc. Remove panic - the tank gauge should warn before it reaches dump temperature.
+
+## Juice and feedback moments
+
+- **Milking** (level 2): litres flow into the tank gauge; reduced motion: numeric litres update; sound: soft churn, opt-in.
+- **Milk check** (level 2): the inbox card stamps the grade and the net check rolls; reduced motion: final figures; sound: none.
+- **Tank cooling** (level 1): the thermometer settles toward 3°C with a "good" label; reduced motion: instant value; sound: none.
+- **Mastitis detected** (level 1): a health card appears with the cow and the discard clock; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is twice-daily milking too repetitive over a long run, and should the rhythm compress?
+- Do students understand SCC as a herd-level penalty or as a cow-level disease before the first refused load?
+- Should the dump consequence be reversible once, as a lesson, before it becomes permanent?
+
 ## Acceptance criteria
 
 - [ ] A student can milk, cool, feed, treat and ship milk without reading JSON or a tool name.

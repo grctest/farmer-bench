@@ -98,6 +98,41 @@ You are cutting flowers at dawn with a small crew, filling buckets before the he
 - Reduced motion.
 - Screen-reader labels on worker and cooler lists.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows flowers are a crop with a harvest window and that a machine plus crew does the cutting.
+- **Likely misconception:** any harvesting machine can cut flowers. Only the flower cutting implement works on the two flower crops; a combine or mower damages the bloom, and the refusal must say so.
+- **First success:** acquire the cutter, bind a qualified crew, cut one small flower block and move the bunches into the cooler.
+- **Teaching order:** the two-crop scope, acquisition and 7-day lead, crew qualification, bloom stage and weather, cooler capacity, sale grade.
+- **Safe practice:** a small flower block with a nearby cooler lets the first cut finish even if the crew is slow.
+
+## Usability risks
+
+- **Selecting a combine or mower for the cut** - prevention: the work-order form offers only the cutter for flower crops and greys the rest; recovery: the refusal is non-destructive and offers the cutter.
+- **Cutting with no qualified crew** - prevention: the crew picker shows qualification and warns before confirm; recovery: "Assign a qualified crew" with the picker open.
+- **Overfilling the cooler** - prevention: the pre-cut dialog shows cooler space and the 40-bunch cap; recovery: sell or expand, and the pass card shows the overflow.
+- **Cutting open blooms before rain** - prevention: the pre-cut dialog pairs bloom stage with the rain forecast and a grade warning; recovery: the lot card shows the grade actually earned.
+
+## Emotional experience and pacing
+
+- **Before:** dawn-work anticipation and a little time pressure.
+- **During:** busy, careful cutting with the crew's hours ticking.
+- **After:** pride in a graded bunch; a fair lesson when rain wins.
+- **Peak and ending:** the cooler filling with bunches is the peak; the bunch grade and sale value is the ending.
+
+## Juice and feedback moments
+
+- **Cut starts** (level 2): the tractor and cutter line the block and stems begin to count; reduced motion: instant counters; sound: snips, opt-in.
+- **Pass complete** (level 3): bunches stack into the cooler and the grade chip settles; reduced motion: final counts; sound: bucket set-down, opt-in.
+- **Rain warning** (level 1): a rain chip beside the bloom stage with "Cut now or wait"; reduced motion: same; sound: none.
+- **Crew fatigue** (level 1): the crew row shows fatigue next to hours; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is the two-crop scope understood as a rule or as a limitation to argue with?
+- Does the 7-day lead create a satisfying plan or just a wait?
+- Which does a student feel more: wage cost or cooler space?
+
 ## Acceptance criteria
 
 - [ ] A student can acquire, crew, cut, cool and sell without JSON.

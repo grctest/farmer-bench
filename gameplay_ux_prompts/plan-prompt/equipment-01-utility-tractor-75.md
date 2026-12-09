@@ -89,6 +89,41 @@ This is your first real tractor: small enough to be affordable, big enough to fe
 - Keyboard path through Shop, purchase compare, machine card and job preview.
 - Numbers are tabular; reduced motion disables needle animations but keeps values.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows machinery costs money and that a tractor pulls implements.
+- **Likely misconception:** more horsepower is always better. The power ceiling and the implement match must be shown as a pair, not as a bigger-is-better ladder.
+- **First success:** buy or lease the 75-hp tractor, attach a matching implement, and complete one field job.
+- **Teaching order:** acquisition (new/used/lease), implement matching, fuel and service rhythm, breakdown and repair, resale and auction.
+- **Safe practice:** the compare sheet shows all three options side by side, and a first guided job uses a forgiving field.
+
+## Usability risks
+
+- **Underestimating used-machine condition** - prevention: condition and hours are plain, with a "what this means" line; recovery: the repair quote is available before purchase.
+- **Buying an over-tier implement** - prevention: the implement picker filters by the tractor's hp and explains the filter; recovery: the rejection links to a matching tractor.
+- **Missing a service interval** - prevention: the machine card shows a countdown and a calibration chip; recovery: a warning names the consequences (overlap waste, uneven work).
+- **Expecting the auction net to equal the hammer price** - prevention: commission, transport and lien lines are shown before listing; recovery: the settlement reconciles every deduction.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation of the first big purchase.
+- **During:** pride of ownership, then the small responsibilities of fuel, service and care.
+- **After:** competence when a job finishes and the machine earns its keep.
+- **Peak and ending:** the first successful field job is the peak; the resale or auction is the ending. Ownership should feel earned, not cute.
+
+## Juice and feedback moments
+
+- **Purchase confirm** (level 3): the machine card slides into Holdings with its condition ring and hours, and the cash line updates; reduced motion: card appears with final values; sound: a low engine thrum, opt-in.
+- **Attach implement** (level 2): the implement snaps into the hitch slot with a short settle; reduced motion: instant swap; sound: mechanical clunk, opt-in.
+- **Breakdown** (level 2): an out-of-service banner with readiness days and the repair button; reduced motion: static banner; sound: one muted stutter, opt-in.
+- **Auction settlement** (level 3): the net line reveals after the hammer; reduced motion: all values visible; sound: a gavel tap, opt-in.
+
+## Open questions
+
+- Does a first tractor feel better as a purchase, a lease, or a guided choice between them?
+- How much mechanical detail (hours, calibration, wear) can a student hold before it stops feeling like ownership and starts feeling like maintenance?
+- Should breakdowns be random events or consequences of visible wear?
+
 ## Acceptance criteria
 
 - [ ] A student can buy or lease a tractor and attach an implement without reading JSON.

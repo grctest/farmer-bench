@@ -84,6 +84,40 @@ You are the alchemist of the manure pile. Three turns, sixty days of cure, and a
 - kg and days use tabular figures.
 - Reduced motion stops the steam animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has hauled manure once and knows compost is a slow, processed form of it.
+- **Likely misconception:** turning is optional maintenance. The windrow card shows three required turns and a paused cure clock, so the student sees the sequence is the process.
+- **First success:** build one windrow, turn it once, and see the stage chip move from Building to Turning 1.
+- **Teaching order:** build, turn three times, cure sixty days, apply, then juggling several windrows.
+- **Safe practice:** a stopped windrow explains what happens to the mass, and the yard accepts only up to twelve.
+
+## Usability risks
+
+- **Letting the cure clock stall unnoticed** - prevention: the card reads "needs a turn - cure paused" and sits in the plan queue; recovery: "Turn now" resumes the clock.
+- **Overbuilding the yard** - prevention: the yard shows 12 of 12 slots before Build is enabled; recovery: "Apply or stop one" frees a slot.
+- **Applying compost without checking the gates** - prevention: the apply dialog shows setbacks, winter status and rate cap like any manure spread; recovery: choose another field with the windrow kept.
+- **Trusting the finished-mass estimate as final** - prevention: the estimate is labelled until the windrow is Ready; recovery: the apply result posts the actual credited nutrients.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about turning waste into something the field wants.
+- **During:** a patient craft rhythm - turn, wait, turn, watch the cure counter.
+- **After:** satisfaction when a Ready windrow empties into a field and the journal records the credit.
+- **Peak and ending:** applying the first finished compost is the peak; the full yard of Ready windrows is the ending.
+
+## Juice and feedback moments
+
+- **Turn** (level 1): the progress ring advances and the days-curing text refreshes; reduced motion: static text update; sound: pitchfork scrape, opt-in.
+- **Cure complete** (level 2): the stage chip changes to Ready and the inbox card arrives; reduced motion: instant chip change; sound: soft chime, opt-in.
+- **Apply finished compost** (level 2): the windrow empties and the field nutrient card fills; reduced motion: both update at once; sound: none.
+
+## Open questions
+
+- Twelve windrows: is that a comprehensible yard at a glance, or does it need grouping by stage?
+- Does a turn-reminder need to be automatic, or is the plan-queue pin enough?
+- How should the game explain that compost is worth more per field than raw spreading without hiding the time cost?
+
 ## Acceptance criteria
 
 - [ ] A student can build, turn, cure and apply a windrow without reading JSON or a tool name.

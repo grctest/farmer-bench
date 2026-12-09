@@ -90,6 +90,41 @@ You plant trees you will not harvest this year - and that is the point. The appl
 - The age tracker is a simple "Year N of M" with a timeline.
 - Reduced motion stops the leaf animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a field, can read a season as 365 days, and understands an asset has a value even before it produces.
+- **Likely misconception:** a harvest button means fruit this year. The block card says "Year 2 of 4 until bearing" beside the harvest action, and the not-bearing panel explains NAV is the crop for now.
+- **First success:** establish a block, then prune it once inside the dormant window and see the status chip change.
+- **Teaching order:** the profile and cost, establishment and NAV, the dormant prune window, thinning to the crop-load band, the age tracker, then the chill meter.
+- **Safe practice:** a failed establishment rolls back and posts nothing, and the block can be inspected any time.
+
+## Usability risks
+
+- **Expecting fruit in the first run** - prevention: the profile and establish preview state the four-year wait; recovery: the not-bearing panel offers the orchard timeline instead of an error.
+- **Pruning outside the dormant window** - prevention: the prune action shows the window band and is disabled outside it; recovery: "Schedule for the window" queues the task.
+- **Thinning outside the crop-load band** - prevention: the dial shows 100-160% with the band in words; recovery: the block card explains the overload penalty.
+- **Mistaking NAV for cash** - prevention: the NAV card separates book value from what removal would pay; recovery: the difference is explained in a sentence.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about a long bet and the cost of trees.
+- **During:** patient stewardship - prune once, thin once, watch the chill meter fill.
+- **After:** quiet satisfaction that the asset grew while nothing was harvested.
+- **Peak and ending:** the first prune inside the window is the peak; reading the NAV line at the season's end is the ending. Remove the feeling of a broken crop.
+
+## Juice and feedback moments
+
+- **Establish block** (level 2): the orchard tile appears with the structure and the NAV card posts; reduced motion: instant tile and value; sound: planting thud, opt-in.
+- **Prune in window** (level 1): the chip turns done and the penalty-avoided line shows; reduced motion: static chip; sound: shears, opt-in.
+- **Chill meter** (level 1): the bar fills through the winter with the hour count in text; reduced motion: static number; sound: none.
+- **Window alert** (level 1): the inbox card names the action and days remaining; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is a four-year horizon motivating or discouraging for a student who may only play one season?
+- Does the training-system choice read as a real trade-off at the establish dialog?
+- Should the chill meter explain what chill hours are, or assume a fruit-growing student knows?
+
 ## Acceptance criteria
 
 - [ ] A student can establish an orchard block without reading JSON or a tool name.

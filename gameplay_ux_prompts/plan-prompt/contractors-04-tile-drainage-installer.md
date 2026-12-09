@@ -95,6 +95,41 @@ You spot a field drowning after spring storms, call in a specialist crew with a 
 - Reduced motion replaces water shimmer with a static icon; no essential information is carried by animation.
 - Long tables collapse to stacked cards on narrow screens, and the week picker supports arrow keys.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a field card (crop, stage, standing water) and knows contractors have quotes and weeks.
+- **Likely misconception:** "booked means drained." Between booking and the till work order the field keeps its old drainage state, and the UI says so.
+- **First success:** book one crew for one waterlogged field and see the post-job report show waterlogging drop from 6 days to 0.
+- **Teaching order:** spotting standing water, reading the quote strip and capacity, booking a week, then outlet inspection and storm repair.
+- **Safe practice:** the booking wizard previews total, expected drainage gain and penalty, and nothing changes on the field until the crew completes the work.
+
+## Usability risks
+
+- **Booking a frozen or already-tiled field** - prevention: the wizard refuses inline at field selection with the reason; recovery: the picker stays open and offers another field or season.
+- **Raising the offer to get crew-days** - prevention: the offer field states that a higher rate never creates crew-days; recovery: the standing meter explains that relationship improves access instead.
+- **Losing the booked contract after a storm** - prevention: the contract card keeps a "blown out" status; recovery: the alert names the damaged segment and offers Repair drainage with the cost.
+- **Reading the expense as the benefit** - prevention: the post-job report pairs cost with the waterlogging delta and yield protection; recovery: the field card's yield-risk badge updates from the same record.
+
+## Emotional experience and pacing
+
+- **Before:** worry - the field is drowning after spring storms.
+- **During:** purposeful investigation, weighing weeks, weather risk and the comparison with owning equipment.
+- **After:** relief when the water table falls and the field report shows the delta; annoyance when the outlet clogs, but with a clear repair path.
+- **Peak and ending:** the crew finishing the till order and the wet patches clearing is the peak; the reconciled journal expense is the ending. Remove the feeling that the money vanished without a field change.
+
+## Juice and feedback moments
+
+- **Week scanned** (level 1): the quote strip highlights rate, booked share and crew-days left as text; reduced motion: same; sound: none.
+- **Booking confirmed** (level 2): the plan-queue contract card appears and the field card adds the crew week; reduced motion: static card; sound: calendar stamp, opt-in.
+- **Job complete** (level 3): wet patches recede on the field diagram and the report counts waterlogging days from 6 to 0; reduced motion: final diagram with a highlight; sound: soft water drain, opt-in.
+- **Storm blowout alert** (level 2): the damaged segment is shown in amber with a repair action; reduced motion: static alert; sound: none.
+
+## Open questions
+
+- Should the drainage overlay be on by default for a waterlogged field or only when the field is selected?
+- Do students understand "standing buys crew-days, not a lower price" from the meter alone?
+- How likely should the first storm blowout be - early enough to teach repair, or late enough not to feel punitive?
+
 ## Acceptance criteria
 
 - [ ] A student can get from a waterlogged field to a booked tile crew in two clicks plus the wizard.

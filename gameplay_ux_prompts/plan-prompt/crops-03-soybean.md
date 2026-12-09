@@ -87,6 +87,40 @@ The student feels the rotation click: soybeans are both a cash crop and a gift t
 - Tables of channels sort by net price and announce the unit for every number.
 - Reduced motion turns the rotation diagram into a static before/after card.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has planted corn, can read a rotation view, and knows a lot card carries moisture and grade.
+- **Likely misconception:** the legume credit is free nitrogen now. The rotation memory panel shows it as a next-crop credit, with "+2% quality and 40 lb/ac N" drawn as "this year → next year".
+- **First success:** plant soybeans after corn, see the low starter N explained as intentional, and find the N-credit line in next season's field plan after the sale.
+- **Teaching order:** what a legume does, low starter N, the carried credit, pollination at flowering, harvest moisture and shatter, specialty channels, rotation pressure.
+- **Safe practice:** the "why rotate?" lesson on the empty state and the rotation preview let the student try a two-year plan before committing seed.
+
+## Usability risks
+
+- **Reading low starter N as a missing fertilizer line** - prevention: the planting dialog labels it intentional and previews the credit separately; recovery: the guide's legume explainer opens from the same line.
+- **Spraying at flowering with hives nearby** - prevention: the bee-hazard note appears before confirmation; recovery: a pollination-impact journal line explains any loss.
+- **Harvesting past the shatter threshold** - prevention: the 0.5 bu/ac shatter warning sits on the harvest panel; recovery: "harvest now" versus "wait for price" show both risks.
+- **Assuming a specialty premium is banked** - prevention: the food-grade card lists protein, oil and cleanout gates; recovery: a failed contract shows the reason and the spot fallback together.
+
+## Emotional experience and pacing
+
+- **Before:** the satisfying puzzle of "what follows what?".
+- **During:** quiet attention at flowering, then a tightening decision as pods mature and the weather turns wet.
+- **After:** the click of seeing the credit land in next season's plan - the rotation promise kept.
+- **Peak and ending:** the lot card carrying the N credit is the peak; next spring's rotation view is the ending. Remove the feeling that soybean is just "corn's cheap cousin".
+
+## Juice and feedback moments
+
+- **Rotation diagram** (level 2): the "this year → next year" arrow draws the credit from the soybean field to the corn field; reduced motion: static before/after card; sound: none.
+- **Pollination chip** (level 1): the chip appears at flowering with a short note; reduced motion: same; sound: none.
+- **N-credit carried** (level 3): after the sale the credit line slots into next season's plan with a small ledger roll; reduced motion: the number appears highlighted; sound: opt-in soft chime.
+
+## Open questions
+
+- Is the 40 lb/ac N credit legible as a number, or does it need a "bags of fertilizer saved" translation?
+- Does the shatter warning arrive early enough to be a decision rather than a post-mortem?
+- How many soybean-after-soybean seasons before pathogen pressure visibly hurts a student who ignores the hint?
+
 ## Acceptance criteria
 
 - [ ] A student can explain what the legume credit is and where it went after one soybean season.

@@ -87,6 +87,39 @@ The student feels like a farmer with one phone call to make before the elevator 
 - Freshness uses text and date, not color alone.
 - All prices show cents and the unit; charts have table alternatives.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read today's elevator price, knows a lot can be sold or contracted, and has seen sale lines in the marketing journal.
+- **Likely misconception:** a paid forecast is a promise. The report reader must label the analyst's 0.60-accuracy output as a probability with a confidence band, beside today's settled price.
+- **First success:** request one read on a ready lot, see the $500 fee and one-day lag in the confirm dialog, then apply the report to a sell dialog with the recommendation pinned.
+- **Teaching order:** free sources, the fee and lag, forecast versus fact versus recommendation, basis and contracts, buyer reputation, the outcome review.
+- **Safe practice:** the compare tray and the "information only" report let the student rehearse before committing a lot; a hold decision costs nothing irreversible.
+
+## Usability risks
+
+- **Buying advice without noticing the fee or owner-hours** - prevention: the request button states "$500 and 0.25 owner-hours, report tomorrow"; recovery: the pending card can be cancelled before delivery.
+- **Applying a stale report** - prevention: the freshness chip turns red with the exact date; recovery: apply buttons disable and offer "request a fresh read".
+- **Treating a recommendation as a guarantee** - prevention: every headline carries a confidence band and a "what this does not guarantee" footer; recovery: the journal places the forecast beside the price at sale.
+
+## Emotional experience and pacing
+
+- **Before:** a small, real lump of uncertainty before a big sale - "should I hold?".
+- **During:** focused comparison of cost, wait and confidence; the fee should feel like a real decision, not a button.
+- **After:** quiet vindication, or an honest "the market moved" that teaches without shame.
+- **Peak and ending:** the report landing in the inbox is the peak; the journal's advice-versus-sale line is the ending. Remove any feeling that the analyst lost the student money.
+
+## Juice and feedback moments
+
+- **Report delivered** (level 2): the inbox envelope opens into a one-page brief and the confidence band draws in; reduced motion: the brief appears with the band already drawn; sound: opt-in paper rustle.
+- **Fee charged** (level 1): the ledger line slides into the cash strip with the exact $500; reduced motion: instant update with a highlight; sound: none.
+- **Outcome review** (level 2): the journal draws the advice price and the sale price as two bars; reduced motion: the two numbers and their difference; sound: none.
+
+## Open questions
+
+- Is $500 the right fee to make the analyst worth considering but not automatic for a first-season student?
+- Should the free sources show a confidence band too, or are "solid" and "hit or miss" enough?
+- Which report line do students act on first - the headline, the basis note or the buyer-reputation note?
+
 ## Acceptance criteria
 
 - [ ] A student can compare the paid analyst with the free sources on cost, wait and usefulness.

@@ -85,6 +85,39 @@ You are about to plant a field and you have one small choice that could make eve
 - Reduced motion keeps the bars static.
 - Long amendment lists are sortable by expiry.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student is at the planting step and knows amendments have durations and costs.
+- **Likely misconception:** the two products are interchangeable. The cards must separate the 60-day early-season seed treatment from the 120-day root inoculant by timing and purpose.
+- **First success:** treat one seed lot at planting and see the boost on the crop card with its remaining days.
+- **Teaching order:** read both product cards, check headroom, treat seed, watch duration, reapply from the expiry suggestion.
+- **Safe practice:** the planting wizard's optional step can be skipped, so the first treated lot is a choice the player can repeat on the next field.
+
+## Usability risks
+
+- **Treating seed after the order is submitted** - prevention: the treatment is a wizard step before submission; recovery: the error returns to that step with the lot intact.
+- **Not noticing the uptake cap** - prevention: the stacking meter marks the cap and the preview shows the factor after applying; recovery: the warning explains that slots are added but uptake is not.
+- **Expiry slipping past a stress period** - prevention: the expiry suggestion names the field and the coming dry spell; recovery: `Plan reapplication` prefills the order in one action.
+
+## Emotional experience and pacing
+
+- **Before:** a small, hopeful choice before planting.
+- **During:** quick comparison and a one-click treatment.
+- **After:** reassurance as the boost stays visible on the crop card.
+- **Peak and ending:** the harvest comparison with the field's history is the ending; watching the first stand emerge is the peak.
+
+## Juice and feedback moments
+
+- **Seed treated** (level 2): the chip appears on the crop card and the planting summary adds the price; reduced motion: instant chip; sound: none.
+- **Boost expires** (level 1): the chip turns `Expired` and the suggestion appears; reduced motion: same; sound: none.
+- **Reapplied** (level 2): the duration bar refills and the factor updates; reduced motion: instant bar; sound: none.
+
+## Open questions
+
+- Should seed treatment be shown in the seed cost or as its own line in the planting summary?
+- Do students understand "uptake factor" better as a percentage or as a yield hint?
+- Which product should the wizard recommend first, and should it recommend at all?
+
 ## Acceptance criteria
 
 - [ ] A student can explain the difference between the seed treatment and the inoculant.

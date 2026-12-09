@@ -82,6 +82,41 @@ Earn the little green seal on your grain - apply, pass the inspector's visit, an
 - Premium amounts show as money and as a percentage with the base price beside them.
 - Reduced motion disables the seal-stamp animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a sale quote, knows buyers can require standards, and understands a certificate has a status.
+- **Likely misconception:** certification is a one-time badge that permanently raises the price. It can be suspended or revoked after a failed audit, and the premium disappears with it.
+- **First success:** apply to a programme, work the dossier checklist, schedule and pass an audit, then sell one lot on a certified channel with the premium line on the quote.
+- **Teaching order:** what certification is, apply and pay the fee, transitional labeling, audit readiness, pass or fail, premium on the quote, revocation and reapply.
+- **Safe practice:** a guided lesson after the first grain sale; the audit dialog states what will be inspected; a practice dossier shows unmet requirements with fix links.
+
+## Usability risks
+
+- **Selling a transitional lot as certified** - prevention: the transitional label sits on the lot and the sale form; recovery: "Sell as transitional" with its own honest label.
+- **Booking an audit with unmet requirements** - prevention: the readiness score and unmet chips in the dossier; recovery: a "fix this" link per requirement and a reschedule option.
+- **Assuming the premium survives a failed audit** - prevention: the audit dialog warns "failure may revoke" before confirm; recovery: a revocation banner, the affected-buyer list and a reapply path.
+- **Trusting the premium estimate as guaranteed** - prevention: the estimate is labeled and separated from the multiplier applied at settlement; recovery: the sale preview shows the active multiplier or "no premium - certificate revoked".
+
+## Emotional experience and pacing
+
+- **Before:** aspiration with a little wariness about the paperwork.
+- **During:** focus while assembling the dossier; tension at the audit.
+- **After:** pride when the seal is granted; honest disappointment on failure with a clear reapply path.
+- **Peak and ending:** the audit result is the peak; the first certified sale quote with the premium line is the ending. Remove opaque rejection: every finding points to a fixable requirement.
+
+## Juice and feedback moments
+
+- **Seal stamp on a pass** (level 3): the seal stamps onto the certification card and the status pill flips to Certified; reduced motion: pill change with text; sound: a stamp thump, opt-in.
+- **Premium chip on sale preview** (level 1): the certification line and multiplier appear beside the base price; reduced motion: same; sound: none.
+- **Audit readiness meter** (level 1): the meter moves as requirements are met; reduced motion: numeric readiness; sound: none.
+- **Revocation** (level 2): the seal greys out with the finding that caused it, not a red alarm; reduced motion: static state; sound: none.
+
+## Open questions
+
+- Should the first audit be passable from the dossier alone, or does it need one deliberate near miss to teach revocation?
+- Do students distinguish "transitional" from "certified" without a comparison example?
+- Is the premium better taught as a percentage or as dollars on a typical load?
+
 ## Acceptance criteria
 
 - [ ] A player can apply, progress through transition, pass an audit and sell certified without reading a tool name or JSON.

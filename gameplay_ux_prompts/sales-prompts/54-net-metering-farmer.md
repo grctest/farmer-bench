@@ -85,6 +85,41 @@ Keep the farm's lights on. Watch the power draw, pay the bill, handle an outage 
 - Costs show units and totals.
 - Reduced motion removes the outage pulse.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows electricity is something the farm buys and machines consume, and can read a monthly expense line.
+- **Likely misconception:** a farm with a solar array can sell power back to the grid. There is no export path in the core, so the "Sell power" entry must open an honest explainer, never a disabled mystery button.
+- **First success:** handle one guided outage by starting the generator and seeing the irrigator come back online with its fuel cost posted.
+- **Teaching order:** read the Utilities card, see what an outage stops, start a generator, pay a bill, then read the no-export explainer.
+- **Safe practice:** the first outage is a guided event with a working generator, so no crop is lost while the student learns.
+
+## Usability risks
+
+- **Hunting for a sell-power button that does not exist** - prevention: the Utilities card offers "Can I sell power?" as a help card that leads to the explainer; recovery: the explainer links to the solar/wind and biogas screens that do earn.
+- **Ignoring an outage while irrigation is stopped** - prevention: the outage card names each offline activity and the accruing cost; recovery: "Start generator" or "Wait for repair" both stay on the card until cleared.
+- **Running the generator dry** - prevention: the generator row shows fuel level and daily cost; recovery: "Refuel" with the price before the outage worsens.
+- **Reading the electricity bill as income** - prevention: the bill is styled as an expense with a negative sign; recovery: the expense breakdown shows the line in place.
+
+## Emotional experience and pacing
+
+- **Before:** mild worry when a utility problem appears.
+- **During:** focused triage - what is offline, what does waiting cost, is the generator worth it.
+- **After:** relief when the power returns, and a clear sense that the farm buys power, not sells it.
+- **Peak and ending:** the moment power returns to the irrigator is the peak; the paid bill with its usage line is the ending. Remove the frustration of a dead-end search.
+
+## Juice and feedback moments
+
+- **Outage alert** (level 1): the Utilities card shows an icon and text ("Power: out since day 213") with the offline list; reduced motion: same; sound: none.
+- **Generator start** (level 2): the power badge flips from out to on and the irrigator icon resumes; reduced motion: instant badge change; sound: engine rumble, opt-in.
+- **Bill paid** (level 1): the expense line posts with kWh and dollars; reduced motion: same; sound: none.
+- **No-export explainer** (level 0): a plain card with the alternatives, no animation; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is "no net metering" a gap the game should eventually fill, or a deliberate part of the teaching?
+- How much outage pain is fair before a new student learns to keep the generator fueled?
+- Should power price vary by time of day to make load planning meaningful?
+
 ## Acceptance criteria
 
 - [ ] A student can see the power state, the cost and what an outage stops.

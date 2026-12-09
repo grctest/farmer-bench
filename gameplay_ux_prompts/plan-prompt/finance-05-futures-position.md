@@ -94,6 +94,41 @@ You hedge a crop like a professional marketer and learn to live with the thing t
 - Scenario tables are real tables, not colour-coded heat maps alone.
 - Reduced motion removes gauge animation but keeps the state change.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a forward price locks a sale and that a futures position is marked daily.
+- **Likely misconception:** margin is a fee or a maximum loss. Margin is a deposit, and losses can exceed it; the deposit sheet and scenario table must say so before the first position.
+- **First success:** open one short hedge, read the gauge, and cure a small margin call before its deadline.
+- **Teaching order:** the position row, the margin gauge, the nightly mark, a call and its cure, the hedge view, liquidation as the last lesson.
+- **Safe practice:** one contract on a single crop with a margin cushion large enough for the first call to be small.
+
+## Usability risks
+
+- **Treating the maintenance floor as a target** - prevention: the gauge marks the floor and labels the cushion in dollars; recovery: the call banner states the exact shortfall and deadline.
+- **Ignoring a call until liquidation** - prevention: the call is pinned, high contrast, and cannot be dismissed without "Remind me later"; recovery: the liquidation preview appears before the deadline when possible.
+- **Reading unrealized P&L as cash** - prevention: the row separates unrealized P&L from the margin balance; recovery: the settlement history shows the daily marks.
+- **Expecting the hedge to cancel every loss** - prevention: the hedge view shows cash crop and futures side by side; recovery: the explanation notes basis and timing differences.
+
+## Emotional experience and pacing
+
+- **Before:** confident curiosity about hedging.
+- **During:** nightly tension at the gauge, then focused relief while curing a call.
+- **After:** a lesson that feels earned: the farm was protected even when the position lost.
+- **Peak and ending:** the call-and-cure night is the peak; the hedge view comparison is the ending.
+
+## Juice and feedback moments
+
+- **Nightly mark** (level 1): one journal line with price move, P&L delta, margin and floor; reduced motion: same; sound: none.
+- **Call banner** (level 2): the gauge turns red and the banner pins with both buttons; reduced motion: static red with text; sound: none.
+- **Cure** (level 2): the gauge refills to its new level and the banner becomes "Cured - $350 deposited"; reduced motion: instant refill; sound: none.
+- **Liquidation** (level 3): the receipt lays out price, loss and payable; reduced motion: final receipt; sound: none.
+
+## Open questions
+
+- Which scenario teaches "losses can exceed margin" best - a near-miss, a real liquidation, or the table?
+- Does the nightly mark feel like tension or like noise after a few days?
+- Should the first hedge be on a crop the player has already sold, to keep the lesson clean?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

@@ -84,6 +84,41 @@ Keep a clean, honest flower farm: the beautiful bunches go to market, the cull s
 - The waste ledger is a proper table with column headers and row summaries.
 - Plain-language copy: "cull" is explained as "flowers too damaged or old to sell".
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a harvest produces lots and that some flowers are too damaged to sell.
+- **Likely misconception:** cull flowers can go to the food bank or the market. They cannot, so cull lots must be marked unsellable and both blocked paths must explain themselves.
+- **First success:** route the first cull lot to the compost windrow and see the feedstock added and the finished-compost estimate rise.
+- **Teaching order:** read the cull tray, inspect a lot's grade reasons, compost one, then meet the waste-duty ledger.
+- **Safe practice:** the first cull is small and the compost route is free, so the disposal cost is understood before it is charged.
+
+## Usability risks
+
+- **Leaving cull material unmanaged until a waste duty accrues** - prevention: the cull tray shows the duty that starts tomorrow; recovery: "Dispose" posts the cost with the reason, and the ledger keeps the line.
+- **Trying to donate unsound flowers** - prevention: donation rows are disabled with "Cull and unsound flowers cannot be donated"; recovery: "See eligible lots" filters to sound surplus.
+- **Filling the compost pile** - prevention: the windrow card shows capacity and cure days; recovery: "Apply compost to a field" frees space.
+- **Expecting cash from cull flowers** - prevention: no sale tool is offered on a cull lot; recovery: the refused sale names the block and offers compost or waste.
+
+## Emotional experience and pacing
+
+- **Before:** mild distaste - waste feels like failure.
+- **During:** a useful routing decision that turns trash into feedstock.
+- **After:** quiet stewardship satisfaction, or a small pang at a waste-duty charge.
+- **Peak and ending:** the cull tray emptying into the windrow is the peak; the finished compost going onto a field is the ending. Remove shame from the cull itself.
+
+## Juice and feedback moments
+
+- **Route to compost** (level 2): the cull bunches shrink and the windrow bar grows with the feedstock tonnes; reduced motion: instant numbers; sound: soft rustle, opt-in.
+- **Finished compost applied** (level 3): the field nutrient bars rise while the windrow empties; reduced motion: final bars; sound: none.
+- **Waste duty posted** (level 1): the ledger line appears in amber with the amount and reason; reduced motion: same; sound: none.
+- **Donation blocked** (level 1): the disabled row shows the reason beside it; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is composting motivating enough on its own, or does it need a visible field-nutrient payoff?
+- Should cull material ever be sellable to a specialty buyer, or is the no-sale rule the lesson?
+- How harsh should the waste duty be before students simply pile waste out of sight?
+
 ## Acceptance criteria
 
 - [ ] A student can route cull flowers to compost or waste without reading JSON or a tool name.

@@ -97,6 +97,41 @@ You are churning cream into golden blocks of butter. It is a small, precious out
 - Numeric kg field plus slider.
 - Reduced motion; screen-reader gauge labels.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has milk, can read a cost line, and has seen a processed lot or two.
+- **Likely misconception:** a smaller output means a worse business. The preview states "1,000 kg milk -> 45 kg butter" beside the $95/kg value, so the ratio and the price are read together.
+- **First success:** run one butter batch and sell it before day 45.
+- **Teaching order:** the build cost and yield, batching, the 45-day clock, selling, then comparing with cheese.
+- **Safe practice:** a duplicate batch is refused without a double mint, and a lien-blocked sale is explained.
+
+## Usability risks
+
+- **Underestimating the input needed for a small butter output** - prevention: the batch preview states the ratio plainly before confirm; recovery: the raw-lot picker shows what each lot can produce.
+- **Missing the short 45-day shelf** - prevention: amber at 10 days, red at 3, with kg at risk; recovery: salvage sale of a stale lot.
+- **Over-capacity batches** - prevention: the slider is capped at 180 kg/day; recovery: reduce or split.
+- **Expecting a negotiable price** - prevention: $95/kg is read-only; recovery: net proceeds are shown before sale.
+
+## Emotional experience and pacing
+
+- **Before:** charm - a boutique product from a big input.
+- **During:** tight-timing focus - churn, inspect, move it.
+- **After:** satisfaction at a small, valuable lot sold in time.
+- **Peak and ending:** the first butter sale is the peak; the hold-or-sell aging decision is the ending.
+
+## Juice and feedback moments
+
+- **Build line** (level 2): the line card appears and capital posts; reduced motion: instant; sound: construction thud, opt-in.
+- **Batch complete** (level 2): the butter lot mints with its id and the raw lot draws down; reduced motion: static; sound: none.
+- **Aging warning** (level 1): the clock shifts amber then red with kg at risk; reduced motion: static; sound: none.
+- **Sale** (level 3): the proceeds count to the exact value and the margin line settles; reduced motion: final figures with a highlight; sound: register, opt-in.
+
+## Open questions
+
+- Is the dramatic yield ratio motivating or discouraging at the Shop card?
+- Should butter be unlocked before or after cheese for a first dairy lesson?
+- Does the 45-day clock need a calendar view, or is the line card enough?
+
 ## Acceptance criteria
 
 - [ ] A student can build, batch and sell butter without JSON.

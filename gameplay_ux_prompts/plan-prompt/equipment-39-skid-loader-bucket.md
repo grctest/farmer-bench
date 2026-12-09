@@ -91,6 +91,41 @@ You are the person with the loader: scooping, moving dirt and gravel, and fixing
 - Reduced motion.
 - Screen-reader labels on the condition gauge.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a skid loader is a machine and that attachments change what it can do.
+- **Likely misconception:** an attachment is a free label on the loader. The bucket has its own price, condition, hours and Holdings row; the loader bay and attachment detail must show that separation.
+- **First success:** buy or lease the bucket, mount it with the 0.5 h switch, and complete one construct order that raises a structure by 10%.
+- **Teaching order:** attachment as an asset, three prices, mount and switch, the construct order, fuel and wear, service and sale.
+- **Safe practice:** one small structure job with a forgiving site lets the first construct order finish without a breakdown.
+
+## Usability risks
+
+- **Expecting a second construct order to add another 10%** - prevention: the job card carries a "once per work order" note and the order id; recovery: a repeat attempt shows the completed receipt and posts nothing.
+- **Starting a job with the wrong attachment mounted** - prevention: the structure work-order form names the required attachment before binding; recovery: "This job needs the blade" with a switch shortcut.
+- **Running on a wet site for the extra pass** - prevention: the site warning shows wear x2.5 and the fuel cost; recovery: wait or choose another structure, and the condition gauge shows the wear.
+- **Assuming the loader's tank is the bucket's tank** - prevention: the detail shows fuel share from the loader's 70 L tank and the 5 L reserve; recovery: refuel the loader and queue the work.
+
+## Emotional experience and pacing
+
+- **Before:** practical pride in having the right tool.
+- **During:** satisfying, visible work as the structure condition climbs.
+- **After:** a clean receipt and a tidy Holdings slot.
+- **Peak and ending:** the "+10% structure condition" receipt is the peak; the service-or-sell decision is the ending.
+
+## Juice and feedback moments
+
+- **Mount confirm** (level 2): the bucket snaps into its slot and the other two dim; reduced motion: instant highlight; sound: pin click, opt-in.
+- **Construct complete** (level 3): the structure bar rises by one segment and the job card stamps complete; reduced motion: final bar; sound: gravel scoop, opt-in.
+- **Wear chip** (level 1): condition text and icon update after the job; reduced motion: same; sound: none.
+- **Sale** (level 1): resale value and fees shown before confirm; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does 10% per work order make the bucket feel useful or capped too quickly?
+- Are three near-identical loader attachments distinguishable enough in NAV and Holdings?
+- Is leasing at $40/month understood as a real alternative to buying by the first season?
+
 ## Acceptance criteria
 
 - [ ] A student can buy, mount, work and sell the bucket without JSON.

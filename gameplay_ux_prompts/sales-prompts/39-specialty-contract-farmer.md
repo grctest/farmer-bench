@@ -91,6 +91,41 @@ Sign a crop into a premium programme, do the paperwork and cleanout properly, an
 - Reduced motion removes the ticket-stamp animation; the day advance is instant.
 - Programme jargon (identity preserved, off-type, cleanout) has a tooltip glossary entry.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested and sold once at the elevator, and can read a lot passport.
+- **Likely misconception:** a premium programme can be claimed by relabeling a lot. Identity is stamped on the lot; preparation is what earns the premium.
+- **First success:** file one document on a simple programme, deliver a conforming lot, and read the premium line on the settlement ticket.
+- **Teaching order:** programme card and terms, document gate, cleanout evidence, isolation, off-type sample, settlement preview versus commodity.
+- **Safe practice:** the first programme has one document; every gate row pairs its measured value with the requirement and a fix action; "Sell as commodity" is always one click away.
+
+## Usability risks
+
+- **Accepting 0/0 cleanout as evidenced** - prevention: the passport marks unevidenced cleanout as Missing, never Pass; recovery: "Start cleanout" opens the work order.
+- **Delivering with a red gate** - prevention: the passport predicts which gates would fail on delivery day; recovery: the downgraded ticket pays commodity less a discount and never shows the programme premium.
+- **Missing the premium ceiling** - prevention: the premium is always shown capped at the published ceiling; recovery: the ticket notes when the cap applied.
+- **Editing stamped identity** - prevention: the passport identity is read-only; recovery: there is no control to edit it, so the rule is learned by absence.
+
+## Emotional experience and pacing
+
+- **Before:** the pull of a premium opportunity.
+- **During:** purposeful preparation - bin cleaning, documents, sampling - with visible gate progress.
+- **After:** pride on a premium ticket; an understandable lesson on a downgrade.
+- **Peak and ending:** the settlement preview is the peak; the inbox ticket is the ending. Remove ambiguity: the deciding gate is always named.
+
+## Juice and feedback moments
+
+- **Gate row turns green** (level 2): the state icon flips to Pass with the measured value; reduced motion: instant icon swap; sound: none.
+- **Cleanout wizard** (level 1): bins fill in the running total against the requirement; reduced motion: progress text; sound: none.
+- **Settlement preview** (level 1): programme versus commodity columns align with the discount clamped and noted; reduced motion: table only; sound: none.
+- **Settlement ticket** (level 3): the ticket stamps into the inbox with the final numbers; reduced motion: static ticket; sound: a ticket stamp, opt-in.
+
+## Open questions
+
+- Is one document the right first gate, or does starting with cleanout teach the work better?
+- Do students compare programme versus commodity prices before delivering?
+- Is a ceiling note motivating or demotivating after a lot is already conforming?
+
 ## Acceptance criteria
 
 - [ ] A student can find a programme, file its documents, prepare a lot and deliver it without reading JSON or a tool name.

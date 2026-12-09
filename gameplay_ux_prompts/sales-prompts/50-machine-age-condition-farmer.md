@@ -82,6 +82,41 @@ Take a high-hours machine that everyone else would scrap, spend a winter repairi
 - Values are tabular with currency units.
 - Reduced motion removes the wrench animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a machine card (hours, age, condition %) and knows net worth sums cash, machinery, land and livestock.
+- **Likely misconception:** a repair always adds its cost back in value. Condition raises book value but not always resale, so the repair table must show resale gain separately from net gain.
+- **First success:** open the starter tractor's Valuation tab, repair it once and watch condition move from 41% to 78% on both the machine card and the machinery line of net worth.
+- **Teaching order:** read condition and hours, read full-condition value versus current value, compare one repair, repair it, then check net worth.
+- **Safe practice:** the starter tractor's first repair is cheap and guided, with the recommendation chip explaining the choice.
+
+## Usability risks
+
+- **Repairing a machine whose repair costs more than the resale gain** - prevention: the compare table shows net gain or loss and a "not worth it" chip; recovery: the dialog names the cheaper alternative or replace option before cash is spent.
+- **Expecting net worth to jump by the repair cost** - prevention: the payoff preview shows book value up but resale value unchanged; recovery: the net-worth card expands the machinery line to explain the difference.
+- **Working a machine below 25% condition** - prevention: the shed card warns "may break down mid-job"; recovery: the breakdown keeps the machine and job visible with a repair path.
+- **Blocked repair on a busy machine** - prevention: the repair button is disabled with "bound to a work order"; recovery: "Reassign" or "Wait" from the card.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity mixed with skepticism about whether an old tractor is worth a winter.
+- **During:** focused comparison as the repair table updates cost against value.
+- **After:** pride when the balance sheet climbs; honest disappointment when the repair fails or is not worth it, with the cost still visible.
+- **Peak and ending:** the condition bar jumping after the repair is the peak; the net-worth card showing the new machinery line is the ending. Remove any feeling that depreciation is a mystery drop.
+
+## Juice and feedback moments
+
+- **Repair confirm** (level 2): the condition bar fills and the value digits roll up; reduced motion: instant bar and final value; sound: wrench clank, opt-in.
+- **Repair compare hover** (level 1): the before/after resale numbers preview on the row; reduced motion: same; sound: none.
+- **Depreciation line** (level 1): the annual drop animates once with a signed number and a sentence; reduced motion: static signed number; sound: none.
+- **Net-worth breakdown** (level 2): the machinery bucket expands to per-machine values with the repaired machine highlighted; reduced motion: list opens without the highlight pulse; sound: none.
+
+## Open questions
+
+- Does a student learn more from one guided repair or from comparing three repair tiers at once?
+- Should breakdowns from low condition be deterministic or chancy, and how does the UI keep either fair?
+- Is "condition %" intuitive, or does it need an anchor like "tires and engine still good"?
+
 ## Acceptance criteria
 
 - [ ] A student can see why a machine is worth what it is worth (hours, age, condition).

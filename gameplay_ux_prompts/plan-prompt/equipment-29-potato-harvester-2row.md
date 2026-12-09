@@ -100,6 +100,41 @@ Every rejection is non-destructive: no potatoes are half-lifted and no cash move
 - Reduced motion: no shaking or animated damage effects; progress updates discretely.
 - Storage fill bars have accessible labels ("Cellar: 820 of 1,000 cwt").
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has grown potatoes and knows they are stored before sale, and that a harvester is potato-only.
+- **Likely misconception:** the harvester is the bottleneck. Storage is: a full cellar blocks lifting, and the 35-day lead means the machine must be planned before the frost window closes.
+- **First success:** lift one field with storage space free, then see the cure/grade panel and the stored lot.
+- **Teaching order:** compare own vs lease vs hire, storage capacity, pre-lift risks (stone, frost, mud), the pass, then cure and grade.
+- **Safe practice:** every refusal is non-destructive - no potatoes half-lifted, no cash moved - and the pass can stop at the field boundary.
+
+## Usability risks
+
+- **Lifting into a nearly full cellar** - prevention: the pre-lift dialog shows destination and free capacity, and a full store blocks with "Sell, move or expand storage first"; recovery: the enabling tool is linked.
+- **Ignoring stone, frost or mud risk** - prevention: the pre-lift warnings each state the effect ("Mud increases wear x2.5 and can ground the machine"); recovery: wait, choose another field, or accept with a damage warning.
+- **Treating grade as a flag rather than money** - prevention: damage and grade show as cwt and dollars; recovery: the sale value on the lot reconciles.
+- **Trusting a contractor option that does not exist** - prevention: an honest "not available yet" state rather than an invented service; recovery: own or lease is offered.
+
+## Emotional experience and pacing
+
+- **Before:** protective tension - the crop you grew is at risk.
+- **During:** slow, careful pace with the storage bar in view.
+- **After:** pride at a good grade; candid loss at damage.
+- **Peak and ending:** the cure/grade panel settling is the peak; the stored lot and its sale value are the ending. Remove the surprise of a rejected load.
+
+## Juice and feedback moments
+
+- **Lift pass** (level 2): tonnes lifted count up while the storage fill bar rises; reduced motion: discrete updates; sound: harvester chain, opt-in.
+- **Grade panel** (level 2): grade chips settle with damage reasons attached; reduced motion: instant; sound: none.
+- **Storage-full block** (level 1): the block reason and next tool appear in the dialog; reduced motion: same; sound: none.
+- **Frost warning** (level 1): the forecast chip turns amber with "lift now or protect"; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is 2 ac/h too slow to be fun, or does it sell the weight of harvest?
+- Do students understand the cure window, or is it just a waiting timer?
+- How should the game show that storage is not free - shrink, loss rate, or a dollar figure?
+
 ## Acceptance criteria
 
 - [ ] A student can compare owning versus hiring before buying.

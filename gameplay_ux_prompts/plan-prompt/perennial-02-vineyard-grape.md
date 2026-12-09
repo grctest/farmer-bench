@@ -89,6 +89,40 @@ You stake out rows on a slope and plant vines that will not give you a grape for
 - Chill progress has a text value.
 - Reduced motion stops the vine-row animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen an orchard block or read the perennials tutorial, and knows a perennial is an asset.
+- **Likely misconception:** the priciest block should pay soonest. The profile states $22,000/acre and year 3 together, and the vintage timeline shows where this run sits.
+- **First success:** establish a vineyard, then prune it in the dormant window 345-60 and see the chip update.
+- **Teaching order:** the profile and cost, establishment and NAV, the winter prune, thinning to 110-170%, the age tracker, then the vintage timeline.
+- **Safe practice:** a failed establishment changes nothing, and the block can be inspected without spending.
+
+## Usability risks
+
+- **Expecting a first vintage this run** - prevention: the not-bearing panel says year 1 is the asset, not the fruit; recovery: the vintage timeline shows the later crop year.
+- **Pruning after the window closes** - prevention: the window band is on the alert card and the action is disabled outside it; recovery: "Schedule it" queues the prune.
+- **Thinning outside the band** - prevention: the dial shows 110-170% with band words; recovery: the card explains the yield-factor effect.
+- **Confusing NAV with resale** - prevention: NAV line and removal salvage appear separately; recovery: the remove preview states both numbers.
+
+## Emotional experience and pacing
+
+- **Before:** romance of rows on a slope, tempered by the price.
+- **During:** winter craft - prune, thin, read the chill meter.
+- **After:** pride in a steady asset and a tidy block history.
+- **Peak and ending:** the first prune in the window is the peak; the NAV review is the ending. Remove the disappointment of no harvest.
+
+## Juice and feedback moments
+
+- **Establish block** (level 2): rows appear on the tile and the NAV line posts; reduced motion: instant tile and value; sound: stake driving, opt-in.
+- **Prune in window** (level 1): the chip turns done with the cost line; reduced motion: static chip; sound: snip, opt-in.
+- **Vintage timeline position** (level 1): the current year column lights up as the run advances; reduced motion: static highlight; sound: none.
+
+## Open questions
+
+- Do students distinguish the vineyard's steadier biennial swing from apples without a side-by-side?
+- Is the training style choice legible at the profile, or does it need a comparison row?
+- What makes a multi-year save worth planning when a single run ends before vintage?
+
 ## Acceptance criteria
 
 - [ ] A student can establish and care for a vineyard without reading JSON or a tool name.

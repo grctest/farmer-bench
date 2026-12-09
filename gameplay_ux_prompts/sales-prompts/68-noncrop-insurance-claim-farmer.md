@@ -82,6 +82,41 @@ When a storm wrecks the grain bin or the barn roof peels back, your insurance sh
 - Forms keep labels above inputs and errors next to fields.
 - Reduced motion disables the adjuster animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a structure, knows what it would cost to replace, and has seen an insurance policy or premium.
+- **Likely misconception:** insurance pays what the loss was worth. It pays a share bounded by the sum insured and the 80% coinsurance rule, so the coinsurance meter must show the payout fraction before a loss.
+- **First success:** read the policy, file one claim after a storm, complete the adjuster report and receive the indemnity.
+- **Teaching order:** read sum insured versus replacement, learn the coinsurance meter, file within 30 days, follow the adjuster, then read the payout.
+- **Safe practice:** a guided policy on the starter bin and a walkthrough claim with the deadline visible.
+
+## Usability risks
+
+- **Missing the 30-day notice window** - prevention: the countdown starts at the damage event and appears in the inbox; recovery: after the window closes, the card explains and points to next year's policy options.
+- **Under-insuring without realizing** - prevention: the coinsurance meter shows "you insured" versus "80% of replacement" with the expected payout share; recovery: the policy tab offers a coverage change before the next event.
+- **Refiling the same event** - prevention: the claim card marks an existing claim for the event; recovery: the refusal shows the existing claim and pays nothing.
+- **Expecting a player-entered loss number to set the payout** - prevention: the payout preview is bounded by the priced event; recovery: the settlement explains each reduction.
+
+## Emotional experience and pacing
+
+- **Before:** alarm at the storm damage, then a search for the policy.
+- **During:** paperwork pressure - deadline, documents, adjuster.
+- **After:** relief at the payout; honest frustration if coinsurance cut it down.
+- **Peak and ending:** the adjuster's payout preview is the peak; the indemnity posting and the rebuild choice are the ending. Remove the feeling that the policy was a trap.
+
+## Juice and feedback moments
+
+- **Damage event** (level 1): the structure card shows the damage and the notice deadline starts; reduced motion: same; sound: none.
+- **Coinsurance meter** (level 1): the two markers and the payout sentence update as coverage changes; reduced motion: same; sound: none.
+- **Claim paid** (level 3): the indemnity posts and the structure's repair options appear; reduced motion: final amount and options; sound: approval stamp, opt-in.
+- **Denied claim** (level 2): the reason and the appeal path appear in the claim history; reduced motion: static card; sound: none.
+
+## Open questions
+
+- Is a 30-day window generous enough in a game with seasons and skipped days?
+- Should the game ever allow insuring after a loss is known, or is that exploit closed?
+- Do students understand coinsurance better from the meter or from a sample-loss sentence?
+
 ## Acceptance criteria
 
 - [ ] A student can buy a policy and file a claim without reading JSON or a tool name.

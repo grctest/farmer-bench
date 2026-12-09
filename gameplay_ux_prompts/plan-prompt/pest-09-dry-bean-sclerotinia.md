@@ -93,6 +93,40 @@ Your dry beans are closing canopy in cool, damp weather, and you know white moul
 - Reduced motion; screen-reader chart summaries.
 - Harvest result announced as text.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has scouted a crop and seen a canopy risk card.
+- **Likely misconception:** a spray ends the disease. The efficacy honesty panel says about 60 of 100 pressure points are controlled, and the harvest card settles what remained.
+- **First success:** scout a damp canopy, spray inside the window, then inspect at harvest and read the grade result.
+- **Teaching order:** canopy and wetness, the pressure gauge, the 60% efficacy, the window and PHI, then harvest inspection.
+- **Safe practice:** a refused spray changes nothing, and the harvest inspection happens before any sale.
+
+## Usability risks
+
+- **Believing treated means safe** - prevention: "treated does not mean safe" plus residual-risk language; recovery: the harvest inspection shows the settled level.
+- **Being surprised at completion** - prevention: the harvest card announces sclerotinia at completion; recovery: the grade deduction is explained beside the season history.
+- **Spraying past PHI** - prevention: the PHI is shown in the window strip; recovery: harvest and inspect is offered instead.
+- **Repeating one mode** - prevention: the resistance meter; recovery: rotate is offered in the compare.
+
+## Emotional experience and pacing
+
+- **Before:** watchfulness as the bean canopy closes in cool damp weather.
+- **During:** sober hedging - a decent but imperfect tool.
+- **After:** honest acceptance; no false safety.
+- **Peak and ending:** the harvest inspection is the ending; the spray decision is the peak.
+
+## Juice and feedback moments
+
+- **Spray work order** (level 2): ledger and journal post once with the efficacy note; reduced motion: instant; sound: mist, opt-in.
+- **Harvest inspection** (level 2): stem symptoms and grade deduction in plain text; reduced motion: static; sound: none.
+- **Canopy risk card** (level 1): wetness and canopy update with a sentence; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should dry beans and sunflowers share one tutorial, given the same disease story?
+- Does the completion-time reveal teach more than a mid-season gauge?
+- Is 60% efficacy better taught as a number or as a worked example?
+
 ## Acceptance criteria
 
 - [ ] A student understands the 60% efficacy and 25% maximum loss.

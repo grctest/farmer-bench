@@ -89,6 +89,39 @@ The student feels the elevator's sample probe go into the truck: the grade comes
 - Screen readers announce the ticket line by line.
 - Plain-language mode defines test weight, foreign matter and sample grade.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has harvested grain and seen a moisture or test-weight number.
+- **Likely misconception:** grade is fixed and the buyer's lower total is arbitrary. The grade panel must show each factor, its band and the exact discount line.
+- **First success:** read a lot's grade drivers, compare two buyers on the same lot, and see the discount as its own ticket line.
+- **Teaching order:** grade badge, grading factors, the discount ladder, buyer comparison, then cleaning and drying to improve.
+- **Safe practice:** the grade panel and buyer matrix are read-only, and cleaning or drying previews cost and expected grade before commitment.
+
+## Usability risks
+
+- **Seeing two grades for one lot** - prevention: one authoritative grade source is labelled and panels never show a second conflicting number; recovery: a "report this" action flags a disagreement instead of displaying both.
+- **Blending away a premium lot** - prevention: the segregation warning shows the band and the value lost before blending; recovery: split lots next time, with the note on the panel.
+- **Ignoring discounts until the ticket** - prevention: the estimated discount appears on the lot card; recovery: the ticket itemizes every deduction.
+
+## Emotional experience and pacing
+
+- **Before:** optimism about the crop.
+- **During:** the probe result lands - a small deflation if the grade is lower than hoped.
+- **After:** agency - clean, dry, route or hold are real levers.
+- **Peak and ending:** the buyer comparison on one lot is the peak; the settlement ticket with the grade line is the ending. Remove the feeling that the buyer can invent a number.
+
+## Juice and feedback moments
+
+- **Grade badge** (level 1): the letter appears with a short cause; reduced motion: same; sound: none.
+- **Sample result** (level 2): factors fill in one by one with values and bands; reduced motion: all at once; sound: none.
+- **Settlement ticket** (level 3): the grade discount line reveals before the net; reduced motion: full ticket; sound: none.
+
+## Open questions
+
+- Do students act on the discount ladder, or only on the final price?
+- Is cleaning or drying usually worth it in the first season, and does the break-even line teach that?
+- When two engine views disagree on grade, is a defect flag enough, or does the player need a support path?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

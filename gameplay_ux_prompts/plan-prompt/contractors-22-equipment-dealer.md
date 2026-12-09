@@ -95,6 +95,41 @@ The student walks into a machinery dealership where the salesperson is friendly,
 - All money is formatted with the unit and grouped digits; percentages are labeled.
 - The purchase flow is fully keyboard operable with a visible focus ring and a confirmation step.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a work order needs a machine and that machines cost money.
+- **Likely misconception:** "the dealer's advice is neutral." The salesperson is paid when you buy, so every advice card carries the accuracy and seller-conflict badge with a second-opinion link.
+- **First success:** request a quote, compare new versus used, and see the delivery date against the work window before buying.
+- **Teaching order:** advice and conflict, quote building, new versus used, financing, then delivery and repair.
+- **Safe practice:** the quote builder is editable and removable line by line, so a student can explore configurations before placing an order.
+
+## Usability risks
+
+- **Trusting advice as objective** - prevention: the conflict badge and accuracy band appear on every advice card; recovery: a one-tap second opinion goes to another advisor.
+- **Buying a machine that arrives after the work window** - prevention: the order tracker overlays the work window and warns if it will be missed; recovery: the contractor alternative and a cancel option are offered before delivery.
+- **Not seeing the true loan cost** - prevention: the financing calculator shows payment, term and total interest before commitment; recovery: the quote total includes the loan line and can be recalculated.
+- **Surprise auction or relist fees** - prevention: auction and relist terms sit in the quote and the manage dialog; recovery: the net proceeds preview shows fees before listing.
+
+## Emotional experience and pacing
+
+- **Before:** need - a machine is missing and a window is approaching.
+- **During:** deliberate comparison, with friendly sales pressure and honest badges in tension.
+- **After:** justified confidence when the machine arrives in time, or a lesson when the window was missed.
+- **Peak and ending:** the new-versus-used comparison resolving into a choice is the peak; the delivered machine bound to work orders is the ending. Remove the feeling that the dealer is either a villain or a friend.
+
+## Juice and feedback moments
+
+- **Quote total updates** (level 1): line items add and remove with the total recalculating live; reduced motion: instant total; sound: none.
+- **Financing preview** (level 1): the payment chart and total interest settle as down payment and term change; reduced motion: table only; sound: none.
+- **Order delivered** (level 3): the machine appears in the equipment list and binds to work orders; reduced motion: final list entry; sound: engine start, opt-in.
+- **Work-window warning** (level 2): the tracker flags a late delivery in amber with the contractor alternative; reduced motion: static flag; sound: none.
+
+## Open questions
+
+- Do students trust the conflict badge, or does it read as flavour text?
+- Is the used-machine trade-off (here now, unknown condition) clearer than the new-machine lead time?
+- Should financing be the default when cash is short, or always an explicit choice?
+
 ## Acceptance criteria
 
 - [ ] A student can request advice, build a quote, compare new versus used and see delivery time before buying.

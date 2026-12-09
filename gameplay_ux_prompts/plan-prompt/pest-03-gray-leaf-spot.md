@@ -94,6 +94,40 @@ It has been humid for a week. You walk the corn and see the long gray lesions cl
 - Reduced-motion option for the pressure animation.
 - Screen-reader table view of the 7-day weather risk.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student can read a weather strip and knows humidity affects a crop.
+- **Likely misconception:** spraying any time protects the crop. The fungicide window strip shows open, closing and closed with the PHI zone, so timing is visible before the $30/acre pass.
+- **First success:** scout after a humid week, read the wetness-hours card, and spray inside the window with the window-met badge shown.
+- **Teaching order:** wetness and canopy, the pressure gauge, the threshold, the window and PHI, then resistance and rotation.
+- **Safe practice:** a mistimed spray is reported honestly with a partial-protection option, and every rejection keeps the form.
+
+## Usability risks
+
+- **Spraying outside the infection window** - prevention: the window strip with days remaining and a warning before confirm; recovery: "Applied outside the infection window - little effect" with a re-spray option if inside PHI.
+- **Confusing the advisory degree-day ghost with actual pressure** - prevention: the ghost bar is tagged Advisory; recovery: the settled pressure gauge is the decision input.
+- **Repeating the same mode until efficacy collapses** - prevention: the resistance meter and the third-pass warning; recovery: mode rotation is offered in the form.
+- **Assuming a sale price will ignore the disease** - prevention: the lot card shows grade attribution before sale; recovery: the same discount appears at every outlet.
+
+## Emotional experience and pacing
+
+- **Before:** attention - humid weather and a canopy closing.
+- **During:** a weather-smart decision - read the strip, check the window, weigh $30/acre.
+- **After:** confidence if the window was met; honesty if it was missed.
+- **Peak and ending:** the harvest attribution beside the settled grade is the ending; the window decision is the peak.
+
+## Juice and feedback moments
+
+- **Window met** (level 1): a green badge with the days remaining confirms the timing; reduced motion: static badge; sound: none.
+- **Fungicide work order** (level 2): ledger line and journal post once; reduced motion: instant; sound: mist, opt-in.
+- **Wetness strip** (level 1): bars grow through the week with text hour values; reduced motion: static values; sound: none.
+
+## Open questions
+
+- Can a student infer "wet canopy favours infection" from the strip, or does it need a one-line primer?
+- Should a mistimed spray be partially refundable, or is the loss the lesson?
+- Is mode rotation understandable without a chemistry primer?
+
 ## Acceptance criteria
 
 - [ ] A student can see why the weather raises risk and decide without JSON.

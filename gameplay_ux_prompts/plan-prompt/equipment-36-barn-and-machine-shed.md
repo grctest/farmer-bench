@@ -92,6 +92,41 @@ You are the builder and caretaker of the farmstead: a barn full of animals and a
 - Reduced motion on storm effects.
 - Screen-reader labels on capacity and damage bars.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows animals need housing and machines need cover, and that structures have a condition.
+- **Likely misconception:** a repaired structure is fully protected. Storm damage only clears at 100% condition; the repair dialog must say so before the quote.
+- **First success:** house one herd in the barn, lay up one machine in the shed, and see both capacity bars and condition chips update.
+- **Teaching order:** capacity, condition and storm exposure, housing versus lay-up, partial versus full repair, resale.
+- **Safe practice:** a mild first storm season with one structure lets a student watch damage and repair without losing animals.
+
+## Usability risks
+
+- **Overstocking the barn** - prevention: the capacity stepper caps at the housed head and shows "40 head" beside the herd; recovery: the message "Barn holds 40 head - you tried to house 48" and a destock or expand choice.
+- **Assuming a partial repair clears storm damage** - prevention: the repair dialog separates condition repair from storm-damage clearing; recovery: the card keeps the storm damage % until a full repair, and the receipt says why.
+- **Leaving machines outside for winter** - prevention: an uncovered machine chip shows the extra winter wear; recovery: lay up from the shed card and watch the condition trend while stored.
+- **Reading the 40% storm cap as a guarantee** - prevention: the storm panel shows expected damage up to the cap, not always the cap; recovery: the receipt states the damage, the cap and the NAV change.
+
+## Emotional experience and pacing
+
+- **Before:** quiet competence and a sense of responsibility for the farmstead.
+- **During:** steady management, sharpening when a storm forecast appears.
+- **After:** relief after a protected storm; resolve after damage.
+- **Peak and ending:** the storm receipt is the peak; the restored condition bar and resale value are the ending.
+
+## Juice and feedback moments
+
+- **Housing confirm** (level 2): the barn capacity bar fills by head and the herd chip appears; reduced motion: instant fill; sound: barn door, opt-in.
+- **Storm alert** (level 2): a dark cloud crosses the farmstead card and the damage % lands on both structures; reduced motion: static receipt; sound: wind, opt-in.
+- **Repair complete** (level 2): the condition bar rises to the new value and the storm chip clears only at 100%; reduced motion: final bar; sound: hammer, opt-in.
+- **Sale** (level 1): the resale value and fees show before confirm; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does a student feel the 20-head housing loss without actually losing animals in the first failure?
+- Is the 40% storm cap better taught by one big storm or several small ones?
+- Which structure should the tutorial start with, barn or shed, for a student with neither?
+
 ## Acceptance criteria
 
 - [ ] A student can build, house, lay up, repair and sell without JSON.

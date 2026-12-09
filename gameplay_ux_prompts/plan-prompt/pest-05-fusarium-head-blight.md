@@ -95,6 +95,41 @@ Your wheat is heading and the humid forecast lands exactly on flowering - the on
 - Reduced motion; chart tables for screen readers.
 - The mycotoxin band is announced textually.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows wheat heads at flowering and can read a forecast strip.
+- **Likely misconception:** there is always time to spray. The flowering window strip turns the late zone red, and the late-spray outcome is shown as much lower protection.
+- **First success:** catch the flowering banner, spray inside the window, and see the window-met result.
+- **Teaching order:** flowering timing, wetness at flowering, the pressure gauge, cost and PHI, then mycotoxin and buyer rules.
+- **Safe practice:** a late application is reported honestly, and the grain inspector lets the player inspect before selling.
+
+## Usability risks
+
+- **Missing the flowering window** - prevention: the Inbox alert "Flowering in 3 days - humid forecast" and the plan-queue spray; recovery: a late spray explains reduced protection and the next option is harvest and sort.
+- **Treating mycotoxin risk as cosmetic** - prevention: the risk card says buyers may discount or reject at High; recovery: the inspector lists each buyer's acceptance rule before sale.
+- **Selling a high-risk lot without knowing** - prevention: the lot card shows the mycotoxin band; recovery: hold and inspect is offered beside sell.
+- **Assuming the advisory band is a loss figure** - prevention: the degree-day ghost is tagged advisory; recovery: only grade and dockage show money.
+
+## Emotional experience and pacing
+
+- **Before:** urgency - heading wheat, humid forecast, a narrow window.
+- **During:** timing pressure - spray now or accept the risk.
+- **After:** relief if protected; a fair, explained dock if not.
+- **Peak and ending:** the flowering spray decision is the peak; the buyer acceptance check at sale is the ending.
+
+## Juice and feedback moments
+
+- **Flowering banner** (level 1): the strip highlights the flowering days with text and the forecast overlay; reduced motion: static highlight; sound: none.
+- **Spray at flowering** (level 2): ledger line and journal with the window-met badge; reduced motion: instant; sound: mist, opt-in.
+- **Mycotoxin band change** (level 1): the index moves bands with a sentence, warm not alarm colors; reduced motion: static band; sound: none.
+- **Buyer rejection** (level 2): the ticket explains the refusal and offers hold or a lower outlet; reduced motion: static; sound: none.
+
+## Open questions
+
+- Do students understand mycotoxin as a buyer rule rather than a yield problem?
+- Is one flowering window per season enough tension, or should weather shift it?
+- Should blending be offered at all if buyer rules vary?
+
 ## Acceptance criteria
 
 - [ ] A student can time a spray to flowering and understands why timing matters.

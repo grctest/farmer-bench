@@ -93,6 +93,41 @@
 - Dialogs trap focus and return it; receipts are announced.
 - Reduced motion stops the digester animation; the status text remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the herd produces manure and that a field takes nutrient applications.
+- **Likely misconception:** biogas pays monthly or per animal. It is a flat annual settlement, so the digester card must say "annual" and show the next settlement date.
+- **First success:** build the digester once after the herd gate passes, then see the first annual settlement post biogas and mint one digestate lot.
+- **Teaching order:** herd gate, build once, annual settlement, spread digestate, export power, then the lien.
+- **Safe practice:** the digester card stays visible-but-locked until the herd is ready, and the spread dialog previews N/P/K before the player commits.
+
+## Usability risks
+
+- **Expecting a second digester or a second payment** - prevention: the "one per farm" note and the settled-this-year state; recovery: a link to the settlement receipt.
+- **Trying to sell digestate as grain** - prevention: the lot card says "not a grain lot - cannot be sold as grain"; recovery: the refusal offers apply-to-field or store.
+- **Spreading without seeing the nutrient effect** - prevention: the application preview shows N/P/K applied, handling cost and the field's before/after levels; recovery: cancel, nothing applied.
+- **Exporting power while the energy site is pledged** - prevention: the lien badge on the power card; recovery: a one-click "Release lien" path to the lender desk.
+
+## Emotional experience and pacing
+
+- **Before:** builder's ambition and curiosity about the chain.
+- **During:** satisfaction watching four links tick off in order.
+- **After:** pride in a closed loop; tension when the lien appears.
+- **Peak and ending:** the first power-export settlement is the peak; the second-year repeat with no double counting is the ending. Remove worry about whether the same dollar was counted twice.
+
+## Juice and feedback moments
+
+- **Chain link completes** (level 2): a link in the chain view ticks with its receipt; reduced motion: instant check; sound: soft mechanical click, opt-in.
+- **Annual settlement** (level 3): the biogas amount and the digestate lot appear together; reduced motion: final values; sound: cash plus a low fan hum, opt-in.
+- **Spreading digestate** (level 2): the field nutrient bars rise as the lot shrinks; reduced motion: instant values; sound: none.
+- **Lien block** (level 1): the power card dims with the release path highlighted; reduced motion: same; sound: none.
+
+## Open questions
+
+- After one settlement, can a student see manure as three products, or does it need a diagram?
+- Should digestate have a market alternative, or is apply-only the honest design?
+- How visible should the lender lien be before the player hits it?
+
 ## Acceptance criteria
 
 - [ ] A student can build a digester, see the annual payment and spread digestate without reading JSON or a tool name.

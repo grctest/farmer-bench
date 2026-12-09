@@ -86,6 +86,41 @@ Walk the herd, spot the cow that is no longer paying her way, check that she is 
 - The welfare badge has a written reason, not just a color.
 - Reduced motion removes the truck departure animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a herd, can read an animal card and understands a withdrawal period from treatments.
+- **Likely misconception:** culling is a failure. It is a management decision, and keeping a low-producing cow costs feed every day.
+- **First success:** open a cull candidate, read the quote factors, check gates, and sell one cow with the settlement ticket matching the quote.
+- **Teaching order:** cull candidate and reason, quote factors, gate checks, transport welfare, sale and ticket, keep-versus-sell comparison.
+- **Safe practice:** a guided card after a cow drops in production; a blocked sale keeps the animal and explains the next valid day.
+
+## Usability risks
+
+- **Selling during a standstill or withdrawal** - prevention: gate chips show the block with the date it clears; recovery: "Schedule after standstill".
+- **Ignoring transport welfare in heat** - prevention: the welfare badge has a written reason before confirming; recovery: "Book a cooler day" or accept the reduced quote knowingly.
+- **Choosing cull now without the keep comparison** - prevention: the preview shows keep cost per day beside the quote; recovery: "Keep instead" dismisses the recommendation for N days with a reason.
+- **Trusting the quote as a rough guess** - prevention: the quote is shown with its factor rows; recovery: the ticket reconciles to the preview.
+
+## Emotional experience and pacing
+
+- **Before:** a farmer's matter-of-fact scan of the herd.
+- **During:** thoughtful weighing - the reason, the gates, the cost of keeping.
+- **After:** a clean sale with no guilt; a blocked sale that is informative, not punitive.
+- **Peak and ending:** the sale confirmation is the peak; the settlement ticket is the ending. Remove callousness: every recommendation has a reason.
+
+## Juice and feedback moments
+
+- **Cull recommendation** (level 1): the badge appears on the animal row with the reason; reduced motion: same; sound: none.
+- **Gate chip** (level 1): the blocked gate shows icon, text and date; reduced motion: same; sound: none.
+- **Sale settlement** (level 3): the quote factors resolve into the net on the ticket; reduced motion: final table; sound: a truck engine fading, opt-in.
+- **Transport welfare badge** (level 1): the badge shows good, marginal or poor with its effect on the quote; reduced motion: text only; sound: none.
+
+## Open questions
+
+- Do students check gates before selling, or only after a refusal?
+- Does showing the keep-cost comparison change cull timing?
+- Is the welfare badge legible as a money effect, or only as a warning?
+
 ## Acceptance criteria
 
 - [ ] A student can find a cull candidate, understand why, check gates and sell without JSON.

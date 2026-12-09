@@ -88,6 +88,41 @@ You are setting the table for the seed. The cultivator knocks down clods, levels
 - Units shown (ac, in/cm, h, L, hp, m); money with separators.
 - The weed-flush tip is short, plain language with a link to the crop guide.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has a field that is about to be planted and understands a rough surface is hard on seed.
+- **Likely misconception:** cultivating right before planting is the same as cultivating a week earlier. The weed flush needs a germination interval, so immediate planting gives up the stale-seedbed advantage.
+- **First success:** cultivate a rough field, see "Seedbed: good", and watch the planting card change to "Ready".
+- **Teaching order:** seedbed quality, depth and pass count, the weed-flush interval, no-till respect, then wear and service.
+- **Safe practice:** a rejected pass does not double-till or double-charge, and the planner previews seedbed and flush before committing.
+
+## Usability risks
+
+- **Planting immediately after cultivating** - prevention: the "weeds will compete" warning when no flush interval is planned; recovery: the weed-flush card offers "schedule planting" after N days.
+- **Cultivating a no-till field** - prevention: the refusal card with an alternative; recovery: the alternative action is in the refusal.
+- **Cultivating wet or frozen ground** - prevention: refusal with a next-window estimate; recovery: wait.
+- **Assuming a shallow pass is enough** - prevention: the preview shows a smaller seedbed gain and weaker flush for shallow depth; recovery: the depth slider shows the recommended band.
+
+## Emotional experience and pacing
+
+- **Before:** anticipation of planting, with a nagging "is this field ready?".
+- **During:** quiet, methodical work.
+- **After:** the calm confidence of a prepared seedbed.
+- **Peak and ending:** the seedbed meter reaching "good" is the peak; the planting card turning "Ready" is the ending. Remove the doubt of a vague readiness counter.
+
+## Juice and feedback moments
+
+- **Seedbed improves** (level 2): the seedbed meter steps up with a one-line explanation; reduced motion: text update; sound: none.
+- **Weed-flush window starts** (level 1): a flush timer appears on the field card; reduced motion: static timer; sound: none.
+- **No-till refusal** (level 1): the card states the policy and alternative; reduced motion: same; sound: none.
+- **Cultivation pass** (level 2): the field surface smooths in the map view; reduced motion: instant; sound: engine, opt-in.
+
+## Open questions
+
+- Do students use the weed-flush interval, or does the game need to schedule the plant as a paired step by default?
+- Is the rough / fair / good / excellent scale the right granularity for seedbed quality?
+- How often should a second shallow pass be worth it?
+
 ## Acceptance criteria
 
 - [ ] A student can cultivate a field and see the seedbed and weed-flush change without reading JSON or a tool name.

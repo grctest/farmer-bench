@@ -95,6 +95,41 @@ Waterhemp is the weed that outsmarts you. You walk the row, see escapes above th
 - Charts have text summaries and reduced-motion options.
 - Plant-back dialog reads as a clear list of allowed/blocked crops.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has scouted a field and knows weeds compete with the crop.
+- **Likely misconception:** one good herbicide solves weeds. The tool ladder shows cost, efficacy, resistance effect and plant-back for each tool, and the seedbank chart shows the multi-year bill.
+- **First success:** scout a patchy field, pick one tool from the ladder, and see pressure fall with the resistance and seedbank deltas reported.
+- **Teaching order:** the weed map, the tool ladder, resistance, the seedbank, then plant-back.
+- **Safe practice:** a refused application is specific and recoverable, and the ladder can be browsed before committing.
+
+## Usability risks
+
+- **Repeating one mode until it fails** - prevention: the resistance panel warns and the ladder flags the mode history; recovery: cultivation offers a different resistance profile.
+- **Planting a crop behind a carryover herbicide** - prevention: the plant-back dialog runs first with allowed crops and a wait period; recovery: "Choose an allowed crop or wait" keeps the plan.
+- **Judging control by this season only** - prevention: the seedbank line shows this season's deposits and removals; recovery: the multi-year trend explains fewer escapes next year.
+- **Treating the advisory degree-day band as a guarantee** - prevention: the band is tagged advisory; recovery: the settled pressure is the decision input.
+
+## Emotional experience and pacing
+
+- **Before:** annoyance at escapes above the canopy.
+- **During:** strategic thinking - this year's cost against next year's resistance and seedbank.
+- **After:** satisfaction when the seedbank falls, or a clear lesson when resistance rises.
+- **Peak and ending:** the first season where the seedbank visibly drops is the peak; the plant-back-aware rotation plan is the ending.
+
+## Juice and feedback moments
+
+- **Tool applied** (level 2): the weed map patches fade and the ledger line posts; reduced motion: static patch change; sound: sprayer or cultivator, opt-in.
+- **Seedbank chart** (level 1): the line updates with deposits and removals labelled; reduced motion: static values; sound: none.
+- **Resistance rise** (level 1): the panel sentence explains what is reduced; reduced motion: same; sound: none.
+- **Plant-back refusal** (level 1): the dialog lists allowed and blocked crops clearly; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students plan across three seasons well enough for the seedbank chart to pay off?
+- Is the plant-back rule understood as a future constraint, or only as an error?
+- Which tool should be the tutorial default so the first choice teaches rotation?
+
 ## Acceptance criteria
 
 - [ ] A student can scout waterhemp, pick a tool and understand the cost without JSON.

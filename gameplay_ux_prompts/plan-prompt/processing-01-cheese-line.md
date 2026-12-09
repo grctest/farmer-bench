@@ -97,6 +97,41 @@ You are turning the farm's milk into wheels of cheese. It is the big bet of your
 - The kg slider has a numeric field and step buttons.
 - Reduced motion on the aging animation; screen-reader labels on the capacity and shelf-life gauges.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student has milk or can buy it, knows a lot is a unit of stock, and can read a cost line.
+- **Likely misconception:** processing multiplies milk into cheese. The Shop card states 11 kg cheese per 100 kg milk, so the small yield is understood before the $90,000 build.
+- **First success:** pick a raw milk lot, preview the batch, run it, and sell 132 kg of cheese with the ledger reconciled.
+- **Teaching order:** the build cost and payback estimate, batching, the yield preview, the shelf-life clock, then selling.
+- **Safe practice:** a duplicate batch is refused without a double mint, and a lien-blocked sale explains how to release it.
+
+## Usability risks
+
+- **Building the line without understanding payback** - prevention: the Shop card shows a payback estimate with a caution that it is an estimate; recovery: the build confirm repeats capital and throughput.
+- **Letting cheese age past 60 days** - prevention: amber at 15 days, red at 5, with kg at risk; recovery: a salvage sale is offered for a stale lot.
+- **Batching more than capacity** - prevention: the kg slider is capped at 120 kg/day and the preview validates; recovery: reduce kg or split into days.
+- **Typing a price that the market ignores** - prevention: $85/kg is read-only everywhere; recovery: the sale panel shows the enforced price and net proceeds.
+
+## Emotional experience and pacing
+
+- **Before:** ambition - a real value-added business.
+- **During:** operational focus - source milk, run batches, watch the aging clock.
+- **After:** pride in a scarce product and a clean margin.
+- **Peak and ending:** the first sale at $85/kg is the peak; the aging-clock decision to hold or sell is the ending.
+
+## Juice and feedback moments
+
+- **Build line** (level 2): the line card appears in Holdings with the capital posted once; reduced motion: instant card; sound: construction thud, opt-in.
+- **Batch complete** (level 2): the processed lot id appears and the raw lot draws down; reduced motion: static lot card; sound: none.
+- **Aging warning** (level 1): the clock shifts amber then red with days and kg at risk; reduced motion: static warning; sound: none.
+- **Sale** (level 3): the net proceeds count to the exact value and the ledger settles; reduced motion: final figures with a highlight; sound: register, opt-in.
+
+## Open questions
+
+- Is $90,000 reachable in a first season, and if not, what should the card say about saving?
+- Do students value the 60-day clock as a decision or treat it as a timer to ignore?
+- Should cheese vs raw milk be compared side by side in the tutorial?
+
 ## Acceptance criteria
 
 - [ ] A student can build the line, run a batch and sell cheese without JSON.

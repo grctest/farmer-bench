@@ -85,6 +85,40 @@ The 80 acres next door come up for auction. You study the soil and the commodity
 - Reduced motion removes the envelope-opening reveal.
 - Reserve guidance is a range in text, not only a chart.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows parcels have soil quality and acreage, and has seen a crop income estimate somewhere.
+- **Likely misconception:** reserve guidance is the reserve. It is a range derived from soil and the commodity cycle, so the listing must say "guidance, not the reserve" and never reveal an exact number.
+- **First success:** bid on the first small parcel with no competitors, win it inside the guidance band, and see the lease card.
+- **Teaching order:** read the listing and soil, estimate income, read reserve guidance, bid once, then read a won, outbid or reserve-not-met result.
+- **Safe practice:** the new-player auction has one transparent parcel and no competitors, so a sealed bid is learned without a loss.
+
+## Usability risks
+
+- **Treating a sealed bid as editable** - prevention: the confirm step says "sealed and final" and shows the exact per-acre and total; recovery: where the rules allow, a withdraw action exists before close.
+- **Bidding more than cash on hand** - prevention: the bid dialog checks the budget and shows the maximum bid; recovery: the field is capped or a financing source must be chosen.
+- **Reading "outbid" as a loss of cash** - prevention: the result card states "Nothing was charged"; recovery: the result card stays in the inbox with the winning bid and the next auction date.
+- **Trusting a neighbour bid as random** - prevention: the result explains the neighbour-interest hint that preceded it; recovery: a replay with the same seed shows the same clearing.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity and a competitive itch while reading the parcel and the neighbour-interest note.
+- **During:** commitment tension as the sealed bid is entered and cannot be edited.
+- **After:** elation on a win, a fair sting on an outbid, and relief that a no-sale costs nothing.
+- **Peak and ending:** the envelope reveal is the peak; the lease or purchase card with the cash effect is the ending. Remove any sense that the outcome was arbitrary.
+
+## Juice and feedback moments
+
+- **Bid confirm** (level 1): the total and deposit lock into a sealed-bid summary that cannot be edited; reduced motion: same; sound: none.
+- **Results reveal** (level 3): the envelope opens and the outcome stamp lands with the winning bid beside yours; reduced motion: direct result card; sound: seal crack, opt-in.
+- **Reserve guidance badge** (level 0): a quiet range chip on the listing with no gauge; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does showing neighbour interest hints make the auction feel fairer or more like a tease?
+- What is the right first parcel value so a win feels earned but not trivial?
+- Should losing bidders see the whole bid ladder or only the winning bid?
+
 ## Acceptance criteria
 
 - [ ] A student can find a land auction, read it and bid without JSON.

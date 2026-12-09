@@ -90,6 +90,39 @@ On a hot week the pump is the heartbeat of the farm: it moves water to the crops
 - Amounts, depths and volumes carry units.
 - Reduced motion keeps the gauge update instant.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows irrigation delivers water to a field and that animals drink from a stock tank.
+- **Likely misconception:** a pump that runs delivers water everywhere. The pump card must show the service list and the pressure state (`normal`, `low`, `off`) so a derated or blocked field is visible.
+- **First success:** repair pump P-1 and see the blocked irrigation order resume and `Water system normal` return.
+- **Teaching order:** read the pressure gauge, what a pump serves, blocked orders, power dependency, stock water and freeze exposure.
+- **Safe practice:** a low-condition pump that warns before it fails, so the first repair is done under no time pressure.
+
+## Usability risks
+
+- **Scheduling irrigation without noticing the pump is failed or unpowered** - prevention: the order preview checks the pump and the power state; recovery: the blocked-order banner offers `Repair pump`, `Cancel order` and `Queue`.
+- **Assuming a dispatched order delivered water** - prevention: a post-dispatch blocked notice, emitted once; recovery: the notice links to the pump and pauses the order instead of skipping the day.
+- **Panicking at the pressure gauge** - prevention: `low` and `off` carry a plain sentence, not just a colour; recovery: the card links to repair, or to the generator when power is out.
+
+## Emotional experience and pacing
+
+- **Before:** a hot week and a field or herd that needs water - a low hum of urgency.
+- **During:** diagnostic focus on the pump card, the pressure and the service list.
+- **After:** relief as the tank fills and the irrigation runs again.
+- **Peak and ending:** water returning after the repair is the peak; the recovered-service receipt is the ending, showing exactly what came back.
+
+## Juice and feedback moments
+
+- **Pressure gauge recovers** (level 2): the meter eases from `low` to `normal` and the field card chip clears; reduced motion: instant value with the word; sound: a soft pump hum, opt-in.
+- **Blocked order banner** (level 1): a compact strip naming the field, the pump and the reason; reduced motion: same; sound: none.
+- **Stock tank refills** (level 2): the trough level rises and the freeze-exposure chip fades; reduced motion: final level shown; sound: none.
+
+## Open questions
+
+- Should a failed pump block new irrigation orders, or let them queue with a clear pause?
+- Is stock water more urgent than irrigation to a student, and should the herd card rank it first?
+- What pressure vocabulary (`low`, `derated`, `off`) is clearest without teaching hydraulics?
+
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.

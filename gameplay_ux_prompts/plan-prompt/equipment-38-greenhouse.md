@@ -96,6 +96,41 @@ You are running a small protected farm: warm beds, transplants waiting for the f
 - Reduced motion.
 - Screen-reader labels for the climate panel.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a crop grows in a field and that a greenhouse changes the climate around it.
+- **Likely misconception:** more heat and humidity always help. High humidity drives disease and a heat failure on a cold night can freeze the crop; the panel must pair setpoints with the disease meter and energy cost.
+- **First success:** enable the climate on one field, set the bands, scout once and release one matching beneficial.
+- **Teaching order:** enable and set bands, scout and read pest pressure, release a valid beneficial, advance the night, then repair or protect the structure.
+- **Safe practice:** a starter greenhouse seam with a tolerant crop survives a first clumsy setpoint.
+
+## Usability risks
+
+- **Setting humidity high for "comfort"** - prevention: the setpoint editor shows the safe range and a disease-risk hint beside the value; recovery: the night line shows the disease factor and the vent action.
+- **Releasing a beneficial that does not target the pest** - prevention: the release panel checks the active crop and pest and greys invalid species with a reason; recovery: the message names a valid species.
+- **Confusing the field seam with the structure asset** - prevention: the panel and the structure card use different labels and icons; recovery: the journal groups climate lines by field and damage lines by structure.
+- **Trusting the night line as a forecast** - prevention: label the line as last night's result, not a prediction; recovery: the disease meter shows the current pressure against the published factor.
+
+## Emotional experience and pacing
+
+- **Before:** cozy ownership of a small protected farm.
+- **During:** attentive daily walks - set, scout, release, advance.
+- **After:** pride when disease stays low; a fair lesson when it spikes.
+- **Peak and ending:** the first successful beneficial release is the peak; the harvest grade line is the ending.
+
+## Juice and feedback moments
+
+- **Night advance** (level 2): the climate line prints and the disease meter moves; reduced motion: meter jumps to the value; sound: soft rain on glass, opt-in.
+- **Beneficial release** (level 2): the species chip flies to the pest row and the pressure drops; reduced motion: instant pressure change; sound: none.
+- **Cold night** (level 2): the heat indicator strains and the temperature dips below the line; reduced motion: static dip marker; sound: wind, opt-in.
+- **Scout report** (level 1): pest name, severity and a recommended species in one card; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students connect humidity setpoints to disease, or does it need a named cause in the night line?
+- Which pest should the first scout show so that one beneficial release visibly works?
+- Is the seam-versus-structure distinction better taught by the journal grouping or by a single labeled diagram?
+
 ## Acceptance criteria
 
 - [ ] A student can enable, set, scout, release and advance a night without JSON.

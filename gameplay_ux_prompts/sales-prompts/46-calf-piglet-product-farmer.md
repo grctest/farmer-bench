@@ -85,6 +85,41 @@ Raise calves and piglets and sell them as the products buyers actually want - a 
 - The no-market state is a full card, not a dimmed button, so screen readers announce it.
 - Reduced motion removes the calf icon animation.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns breeding animals, knows young stock becomes saleable at weaning, and can read a herd list.
+- **Likely misconception:** every young animal sells as one generic product. Each species maps to its own product, grade and buyer - and some species have no market yet.
+- **First success:** sell a beef calf from the young-stock list and read a ticket that names the species.
+- **Teaching order:** young-stock list, product card, selecting animals, grade multiplier, the no-market state, keeping a replacement.
+- **Safe practice:** one species (beef calf) with a guided sale; the no-market state is a full card with real alternatives, not a dead end.
+
+## Usability risks
+
+- **Selling the wrong species** - prevention: the sale dialog title names the species ("Sell beef calves") and only that species is selectable; recovery: a failed sale leaves the herd unchanged and names the attempted species.
+- **Hitting a silent no-op for an unsupported product** - prevention: the no-market card says so plainly with "Raise them to market weight or keep them for breeding"; recovery: "See pig enterprise" and "Keep" actions.
+- **Missing the grade multiplier** - prevention: the multiplier row sits in the preview with the grade band; recovery: the warning "Grade B reduces the quote by X%".
+- **Selling a retained replacement by accident** - prevention: retained animals are marked in the list; recovery: "Sell anyway?" with a warning.
+
+## Emotional experience and pacing
+
+- **Before:** the satisfaction of a herd growing.
+- **During:** a simple selection flow with the grade shown, not hidden.
+- **After:** a clean sale with the species on the ticket; an honest "not yet" when there is no market.
+- **Peak and ending:** the settlement ticket is the peak; the next-batch planning (keep or sell) is the ending. Remove confusion: species is never ambiguous.
+
+## Juice and feedback moments
+
+- **Product lookup** (level 1): the product card resolves the species to a name, grade and quote - or an honest unavailable state; reduced motion: same; sound: none.
+- **Grade multiplier row** (level 1): the multiplier shifts the quote live as animals are selected; reduced motion: numeric change; sound: none.
+- **Sale confirm** (level 2): the selected animals leave the correct cohort with the ticket; reduced motion: list update; sound: none.
+- **Settlement ticket** (level 3): the ticket prints with species, head count, weight and net; reduced motion: static ticket; sound: a calf call, opt-in.
+
+## Open questions
+
+- Does naming the species in the title prevent mismatched sales?
+- Is a no-market card better learned early or after hope for a sale?
+- Do grade multipliers teach quality, or do they need a comparison lot?
+
 ## Acceptance criteria
 
 - [ ] A student can sell a beef calf from the herd screen without JSON or a tool name.

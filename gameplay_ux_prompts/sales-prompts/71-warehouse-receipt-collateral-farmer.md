@@ -82,6 +82,41 @@ Use the grain in your bin as working capital: pledge a warehouse receipt to the 
 - Tables have headers and a summary row.
 - Confirmation dialogs trap focus and have a clear cancel.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student stores grain in a bin and knows a loan is money borrowed against an obligation.
+- **Likely misconception:** pledged grain can still be sold. The lien blocks every outlet, so the lot badge and the blocked sale card must say "pledged" before a sale is attempted.
+- **First success:** pledge one receipt-backed lot, borrow against it, pay it off, release the lien and sell the grain.
+- **Teaching order:** read the borrowing base, pledge, borrow, pay off, release, sell, then check NAV.
+- **Safe practice:** the first lender tutorial walks pledge -> borrow -> release -> sell on a single lot.
+
+## Usability risks
+
+- **Trying to sell a pledged lot** - prevention: a padlock badge sits on the lot in holdings and in every sale dialog; recovery: the blocked sale card offers "Pay off" and "View loan".
+- **Double-pledging one lot** - prevention: the pledge action refuses a lot that is already pledged; recovery: "View pledge" shows the existing lien.
+- **Borrowing more than the base allows** - prevention: the borrow field caps at available credit; recovery: the field shows the maximum and the shortfall.
+- **Paying off without a release** - prevention: the payoff preview shows principal, interest and the release step; recovery: the pledged lot card offers "Release" once fully paid.
+
+## Emotional experience and pacing
+
+- **Before:** pragmatism - the grain in the bin is idle capital.
+- **During:** careful deal-making as the base, interest and due day are weighed.
+- **After:** satisfaction at a cleared lien and a clean sale; tension near the due day.
+- **Peak and ending:** the release clearing the padlock is the peak; the sale and single NAV change is the ending. Remove the feeling that the bank could quietly take the grain.
+
+## Juice and feedback moments
+
+- **Pledge** (level 2): the padlock snaps onto the lot and the borrowing base rises once; reduced motion: instant badge and number; sound: latch click, opt-in.
+- **Borrow** (level 1): the available credit converts into drawn cash; reduced motion: same; sound: none.
+- **Payoff preview** (level 1): principal, interest and total settle into a single line with the NAV effect; reduced motion: same; sound: none.
+- **Release** (level 2): the padlock opens and the lot becomes sellable; reduced motion: instant badge change; sound: none.
+
+## Open questions
+
+- Should the operating line ever call in a loan, and how would the player be warned?
+- Is a padlock the clearest lien metaphor, or does it need the word "Pledged" everywhere (it has it)?
+- Do students understand that a pledge raises credit but not net worth?
+
 ## Acceptance criteria
 
 - [ ] A student can pledge, borrow, pay off, release and sell without reading JSON or a tool name.

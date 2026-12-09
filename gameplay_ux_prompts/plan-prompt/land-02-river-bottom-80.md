@@ -88,6 +88,39 @@ This is the best dirt on the river - deep, dark A-class soil that can grow anyth
 - Auction and holdings tables are keyboard-navigable.
 - Reduced motion keeps water overlays static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows soil classes exist, that water drains through tile, and that crops need trafficable ground.
+- **Likely misconception:** the best soil is the safest buy. The parcel card must put `A soil` and `Flood risk` together, and the flood brief must show the low spots before purchase.
+- **First success:** inspect the flood brief, see the wet zone, and repair a tile blowout so the drainage panel shows the water gone.
+- **Teaching order:** read the flood brief, lease or buy, protect drainage, choose a wet-tolerant crop and window, handle storm damage, decide at sale.
+- **Safe practice:** the drainage panel and the zone map can be inspected before any lease or purchase.
+
+## Usability risks
+
+- **Planting into a waterlogged field** - prevention: trafficability and standing water show before planting and warn about compaction; recovery: the field suggests waiting, improving drainage or another field.
+- **Ignoring a blowout until harvest** - prevention: the storm alert names the damaged acres and the repair cost; recovery: the drainage alert offers `Repair` with the yield risk of waiting.
+- **Overpaying on a wet-year dream** - prevention: the purchase quote includes the flood-risk explanation and the wet-year history; recovery: the sale summary shows the capital gain against what was actually made.
+
+## Emotional experience and pacing
+
+- **Before:** attraction to the best dirt on the river, tempered by the flood chip.
+- **During:** a gamble managed with drainage, crop choice and timing.
+- **After:** either a proud wet-year save or an honest loss, with the storm receipts to show why.
+- **Peak and ending:** the storm-and-repair sequence is the peak; the sale's capital-gain summary is the ending.
+
+## Juice and feedback moments
+
+- **Storm damage alert** (level 2): the drainage panel shows standing water and the damaged acres; reduced motion: static overlay; sound: none.
+- **Blowout repaired** (level 3): the water overlay recedes on the field and the panel returns to normal; reduced motion: instant state change; sound: none.
+- **Zone map update** (level 1): the zone table reflects acres and yield potential; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should flood risk be a probability, a recent-history note, or both?
+- How many seasons of wet-year history make the risk fair rather than surprising?
+- Does the player learn more from insurance, drainage or crop choice as the first flood lesson?
+
 ## Acceptance criteria
 
 - [ ] A student can explain why the river bottom is both the best and the riskiest ground.

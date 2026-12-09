@@ -91,6 +91,40 @@
 - Forms group fields with hints; errors attach to fields.
 - Reduced motion stops the map's pulse animation; the overlay remains.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows what a habitat strip is and that remote-sensing imagery can serve as evidence.
+- **Likely misconception:** a habitat checkbox is enough. The strip must exist on the map and fresh imagery is required, so the imagery-freshness chip must always show its capture date.
+- **First success:** enrol one strip and verify one program year with fresh imagery, seeing `habitat-acre-year` units and the dollars on the receipt.
+- **Teaching order:** the habitat place on the map, imagery freshness, the five-year term, certification overlap, then the payment.
+- **Safe practice:** the habitat overlay can be inspected before enrolling, and the wizard states the five-year term before the confirm.
+
+## Usability risks
+
+- **Stale imagery at verify time** - prevention: the freshness chip with the capture date; recovery: a "Refresh imagery" action from the evidence drawer.
+- **Pollinator certification colliding silently** - prevention: its own decision row in the wizard, separate from a generic stacking conflict; recovery: "Keep certification" or "Enroll anyway if the rules allow", never an auto-decision.
+- **Not seeing the five-year commitment** - prevention: the term note and the timeline; recovery: the exit preview shows the clawback before any confirm.
+- **Claiming the same acre-year twice** - prevention: the stacking panel at enrollment; recovery: the other contract is shown.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship and curiosity - what will the habitat become?
+- **During:** a waiting beat for imagery, then a careful choice about the term.
+- **After:** pride when the year verifies; fairness at the certification decision.
+- **Peak and ending:** the first verified payment is the peak; the five-year timeline is the ending. Remove bureaucratic dread.
+
+## Juice and feedback moments
+
+- **Imagery captured** (level 2): the habitat overlay sharpens on the map with a freshness date; reduced motion: static overlay; sound: none.
+- **Credits verified** (level 3): units tick into the receipt and the NAV chip updates; reduced motion: final values; sound: soft chime, opt-in.
+- **Certification overlap** (level 1): the collision row appears with two plain options; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does a five-year term make sense in a benchmark that may not run five seasons, or should the timeline compress?
+- How do we make imagery feel real without pretending to have a satellite?
+- Should a pollinator-friendly certification be a blocker or a trade-off the player weighs?
+
 ## Acceptance criteria
 
 - [ ] A student can enroll habitat acres and see the unit, rate, term and fee without reading JSON or a tool name.

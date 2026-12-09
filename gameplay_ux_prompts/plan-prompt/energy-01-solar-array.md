@@ -83,6 +83,40 @@ You are turning a marginal field into a quiet money-maker: rows of panels drinki
 - Keyboard path from map to site card to settlement.
 - Color is not the only signal for condition or eligibility; reduced motion keeps the sparkline static.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a spare empty field, has seen the Energy shop card, and can read a Holdings row.
+- **Likely misconception:** the panels pay whatever the weather gives. The site card must separate contracted settlement from export and show capacity × performance × radiation.
+- **First success:** convert one field, see the structure on the map, and collect a first annual settlement receipt.
+- **Teaching order:** eligible field, capital and decommission liability, generation breakdown, the two income streams, weather regimes, condition and storms.
+- **Safe practice:** the build preview shows payback and the decommission estimate before confirmation, and wind can be compared in the same shop.
+
+## Usability risks
+
+- **Converting without seeing the decommission liability** - prevention: the preview lists it beside capital; recovery: the receipt and enterprise record keep it visible.
+- **Reading the meter as profit** - prevention: the export card labels metered kWh, the 50% share and $0.08/kWh; recovery: the settlement receipt reconciles what was paid.
+- **Expecting a settlement twice** - prevention: the site card shows the due date and "already settled"; recovery: the duplicate attempt opens the receipt with a friendly message.
+- **Ignoring storm damage** - prevention: a condition warning and alert appear after a storm; recovery: a repair or inspect action restores the path, and the site never pays full output meanwhile.
+
+## Emotional experience and pacing
+
+- **Before:** quiet ambition - a marginal field becoming a money-maker.
+- **During:** calm monitoring; the daily meter is the small heartbeat.
+- **After:** satisfaction at a traceable cheque - sunshine to cash.
+- **Peak and ending:** the annual settlement receipt is the peak; the export sale is the ending. Remove the feeling that the site is passive income with nothing to watch.
+
+## Juice and feedback moments
+
+- **Conversion completes** (level 3): the field flips to a panel array on the map and the NAV line updates; reduced motion: map marker and cash update; sound: opt-in construction clunk.
+- **Daily generation meter** (level 1): the meter advances with today's MJ/m2 and a "why" tooltip; reduced motion: static number with the regime name; sound: none.
+- **Settlement receipt** (level 2): metered kWh and the applied floor resolve into the payment; reduced motion: final numbers; sound: opt-in register chime.
+
+## Open questions
+
+- Is a 12 kW/acre site small enough that the first one feels affordable after the tutorial?
+- Does the contracted-floor explanation land when the student sees it only once a year?
+- Should the decommission liability be shown as a number, as a future task, or both?
+
 ## Acceptance criteria
 
 - [ ] A student can convert a field and see the site on the map without reading JSON.

@@ -99,6 +99,41 @@ You are the grain keeper: deciding what goes in which bin, watching moisture and
 - Reduced motion on gauges.
 - Screen-reader labels on the fill gauge and trend chart.
 
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows grain comes off the field wet or dry and must be kept somewhere before sale.
+- **Likely misconception:** a bin is a passive container. Moisture, temperature and mixing keep changing the lot at night; the card must show the heating, wet-holding and mycotoxin lines, not just bushels.
+- **First success:** prep a bin, fill it with a dry lot, see the prep badge and a healthy status chip, then draw and sell at the grade earned.
+- **Teaching order:** capacity and moisture compatibility, prep freshness, mixing, aeration and inspection, safe entry, draw and sale.
+- **Safe practice:** a prepped starter bin with one dry lot lets the first fill and draw run with no spoilage risk.
+
+## Usability risks
+
+- **Filling a wet lot into a dry bin** - prevention: the fill dialog shows the two-point mixing warning and the moisture gap before the load moves; recovery: choose another bin or dry first, and the lot card keeps its history.
+- **Assuming a bin is safe because it is full** - prevention: the status chip reads Healthy / Watch / Heating / Failed with the temperature and days held; recovery: aerate or move the grain and watch the nightly line change.
+- **Entering the bin to "check" it** - prevention: the safety dialog lists oxygen, crust, harness and standby observer as separate red/green gates; recovery: the refusal names the failing gate and the fix (ventilate, add an observer).
+- **Trusting the 25 °C heating figure as measured** - prevention: label it an estimate in the bin detail; recovery: show the model value beside the assumed value whenever they differ.
+
+## Emotional experience and pacing
+
+- **Before:** stewardship and a little worry ("what is in the bins?").
+- **During:** calm routine on healthy bins, rising attention when a chip turns amber.
+- **After:** relief when a heating event is caught in time; honesty when a lot loses grade.
+- **Peak and ending:** the night alert that turns a bin around is the peak; the sale ticket with its shrink and spoilage lines is the ending.
+
+## Juice and feedback moments
+
+- **Prep complete** (level 2): the prep badge stamps with "fresh for 180 days" and the spoilage multiplier; reduced motion: instant badge; sound: broom sweep, opt-in.
+- **Heating alert** (level 1): the amber chip and the nightly line sit together with an `Aerate` action; reduced motion: same; sound: none.
+- **Draw and sale** (level 3): bushels count down, the grade chip settles and the check posts; reduced motion: final values with a highlight; sound: auger hum, opt-in.
+- **Entry refusal** (level 1): each gate shows red or green with the reason; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the 180-day prep clock read as a maintenance rhythm or as an arbitrary expiry?
+- Which spoilage cause - wet holding, mixing or failed structure - should the first season teach?
+- Is the 25 °C heating assumption visible enough that a student can explain the estimate?
+
 ## Acceptance criteria
 
 - [ ] A student can prep, fill, aerate and sell grain without JSON.
