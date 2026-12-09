@@ -2,6 +2,7 @@
 import { ClientRouter } from 'astro:transitions';
 import '../styles/global.css';
 import BrandMark from '../components/brand/BrandMark.astro';
+import { Toaster } from '../components/common/toaster';
 import { PreferencesApplier } from '../islands/PreferencesApplier';
 
 interface Props {
@@ -11,13 +12,10 @@ interface Props {
 
 const { title = 'FarmBench', subtitle } = Astro.props;
 const nav = [
-  { href: '/overview', label: 'Overview' },
   { href: '/game', label: 'Farm' },
+  { href: '/play', label: 'Manual' },
   { href: '/ai', label: 'AI' },
-  { href: '/play', label: 'Play' },
   { href: '/runs', label: 'Runs' },
-  { href: '/seasons', label: 'Seasons' },
-  { href: '/jobs', label: 'Jobs' },
   { href: '/compare', label: 'Compare' },
   { href: '/settings', label: 'Settings' },
 ];
@@ -45,10 +43,9 @@ const isActive = (href: string) =>
       Skip to content
     </a>
     <PreferencesApplier client:load />
+    <Toaster client:load />
     <div class="flex min-h-screen flex-col">
-      <header
-        class="sticky top-0 z-20 border-b bg-background/95 backdrop-blur"
-      >
+      <header class="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
         <div class="fb-furrows h-1 w-full opacity-60" aria-hidden="true"></div>
         <div class="flex flex-wrap items-center gap-3 px-4 py-3">
           <a
@@ -58,19 +55,12 @@ const isActive = (href: string) =>
             <BrandMark class="h-6 w-6" />
             FarmBench
           </a>
-          <span class="text-xs text-muted-foreground">local operator</span>
           <h1 class="ml-2 text-sm font-medium">{title}</h1>
           {
             subtitle && (
               <span class="text-xs text-muted-foreground">{subtitle}</span>
             )
           }
-          <div
-            class="ml-auto flex items-center gap-2 text-xs text-muted-foreground"
-          >
-            <span class="rounded border px-2 py-0.5">no key in browser</span>
-            <span class="rounded bg-muted px-2 py-0.5">local</span>
-          </div>
         </div>
       </header>
 
@@ -121,16 +111,6 @@ const isActive = (href: string) =>
               ))
             }
           </ul>
-          <div
-            data-event-rail
-            class="mt-6 rounded border p-3 text-xs text-muted-foreground"
-          >
-            <div class="font-medium text-foreground">Event rail</div>
-            <p class="mt-1">
-              Alerts, deadlines, and pending turns appear here when a session
-              is live.
-            </p>
-          </div>
         </nav>
 
         <main id="main" class="min-w-0 flex-1 p-4 md:p-6">

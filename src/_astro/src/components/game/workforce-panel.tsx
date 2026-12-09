@@ -1,0 +1,147 @@
+import type { ToolView, TurnContext } from '@/api/types.ts';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { money } from '@/lib/format';
+
+const SHORTCUTS = [
+  'hire_worker',
+  'manage_workforce',
+  'train_worker',
+  'fire_worker',
+] as const;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function pick(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+export function WorkforcePanel({
+  context,
+  onUseTool,
+}: {
+  context: TurnContext | undefined;
+  onUseTool: (name: string) => void;
+}) {
+  if (context === undefined) return null;
+  const workers = context.workers.map(asRecord);
+  const tools = SHORTCUTS.map((name) =>
+    context.tools.find((tool) => tool.name === name),
+  ).filter((tool): tool is ToolView => tool !== undefined);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Crew</CardTitle>
+        <CardDescription>
+          {workers.length} employed · wages, skills, and standing duties.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {workers.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No workers employed.</p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {workers.map((worker, index) => {
+              const id =
+                pick(worker, ['workerId', 'worker_id', 'id']) ??
+                `worker-${index + 1}`;
+              const role = pick(worker, ['role']) ?? 'worker';
+              const skill =
+                typeof worker['skill'] === 'number'
+                  ? worker['skill']
+                  : undefined;
+              const wage =
+                typeof worker['wageCentsPerHour'] === 'number'
+                  ? worker['wageCentsPerHour']
+                  : undefined;
+              const fatigue =
+                typeof worker['fatigue'] === 'number'
+                  ? worker['fatigue']
+                  : undefined;
+              const morale =
+                typeof worker['morale'] === 'number'
+                  ? worker['morale']
+                  : undefined;
+              const certifications = Array.isArray(worker['certifications'])
+                ? worker['certifications'].filter(
+                    (entry): entry is string => typeof entry === 'string',
+                  )
+                : [];
+              return (
+                <li key={id} className="rounded border px-2 py-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium">{role}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {id}
+                    </span>
+                    {worker['injured'] === true ? (
+                      <span className="rounded bg-destructive/10 px-1.5 text-destructive">
+                        injured
+                      </span>
+                    ) : null}
+                    {worker['ill'] === true ? (
+                      <span className="rounded bg-destructive/10 px-1.5 text-destructive">
+                        ill
+                      </span>
+                    ) : null}
+                    {worker['timeOffDays'] === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        off {String(worker['timeOffDays'])}d
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground">
+                    {skill === undefined ? null : (
+                      <span>skill {skill.toFixed(2)}</span>
+                    )}
+                    {wage === undefined ? null : <span>{money(wage)}/hr</span>}
+                    {fatigue === undefined ? null : (
+                      <span>fatigue {Math.round(fatigue)}</span>
+                    )}
+                    {morale === undefined ? null : (
+                      <span>morale {Math.round(morale)}</span>
+                    )}
+                    {certifications.length === 0 ? null : (
+                      <span>cert: {certifications.join(', ')}</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-1">
+          {tools.map((tool) => (
+            <Button
+              key={tool.name}
+              size="sm"
+              variant="outline"
+              disabled={!tool.available}
+              title={tool.prerequisite ?? tool.description}
+              onClick={() => onUseTool(tool.name)}
+            >
+              {tool.name}
+            </Button>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

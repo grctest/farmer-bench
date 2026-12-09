@@ -5,15 +5,26 @@ import type {
   CreateSessionRequest,
   PreviewResult,
   SessionDetail,
-  TurnContext,
   TurnResultView,
 } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
 import { SessionList } from '@/components/common/session-list';
 import { ErrorState } from '@/components/common/states';
-import { AsciiFarm, type FarmSelection } from '@/components/game/ascii-farm';
+import { pushToast } from '@/components/common/toast-store';
+import { ActionDialog } from '@/components/game/action-dialog';
+import { DayRecapDialog } from '@/components/game/day-recap-dialog';
+import { FarmBoard, type FarmSelection } from '@/components/game/farm-board';
+import { Hud, Objectives } from '@/components/game/farm-summary';
 import { JournalPanel } from '@/components/game/journal-panel';
-import { PreviewResults } from '@/components/play/preview-results';
+import { OfficeDialog } from '@/components/game/office-dialog';
+import { OnboardingDialog } from '@/components/game/onboarding-dialog';
+import { PlanTray } from '@/components/game/plan-tray';
+import { RecordsDialog } from '@/components/game/records-dialog';
+import { SelectedEntity } from '@/components/game/selected-entity';
+import { ShopDialog } from '@/components/game/shop-dialog';
+import { SuggestionsPanel } from '@/components/game/suggestions-panel';
+import { ToolIndexDialog } from '@/components/game/tool-index-dialog';
+import { WorkforcePanel } from '@/components/game/workforce-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,10 +38,19 @@ import { Input } from '@/components/ui/input';
 import {
   buildGameActions,
   defaultChoice,
+  type GameActionGroup,
   gameActionsByVerb,
+  partitionActionGroups,
   planGameAction,
   suggestedInputValue,
 } from '@/game/action-catalog';
+import {
+  computeFarmDelta,
+  describeFarmDelta,
+  type FarmDelta,
+  snapshotFromContext,
+} from '@/game/feedback';
+import { actionHint } from '@/game/hints';
 import {
   appendJournal,
   explainCode,
@@ -39,6 +59,7 @@ import {
   readJournal,
   toolCategory,
 } from '@/game/language';
+import { hasSeenOnboarding } from '@/game/onboarding';
 import {
   addPlanEntry,
   canAddToPlan,
@@ -46,9 +67,7 @@ import {
   emptyPlan,
   type GamePlan,
   movePlanEntry,
-  planCallCount,
   planCalls,
-  planRounds,
   removePlanEntry,
 } from '@/game/plan';
 import { buildSuggestions } from '@/game/suggestions';
@@ -58,10 +77,9 @@ import {
   readProgress,
   recordProgress,
 } from '@/game/tutorial';
-import type { GameActionView, GameChoice, GameInput } from '@/game/types';
-import { buildFarmView, farmHeaderLines } from '@/game/view-model';
+import type { GameActionView, GameChoice } from '@/game/types';
+import { buildFarmView } from '@/game/view-model';
 import { useEventStream } from '@/hooks/use-event-stream';
-import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { useStore } from '@/hooks/use-store';
 import { titleCase } from '@/lib/format';
 import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
@@ -81,353 +99,6 @@ const SESSION_EVENTS = [
   'stream_closed',
 ] as const;
 
-function Hud({
-  context,
-  farmName,
-}: {
-  context: TurnContext;
-  farmName: string;
-}) {
-  const view = buildFarmView(context);
-  if (view === undefined) return null;
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {farmName}
-          <Badge variant="secondary">Standard · scored</Badge>
-        </CardTitle>
-        <CardDescription>
-          Mouse-first management view. The farm work happens behind the scenes.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-1 font-mono text-xs">
-        {farmHeaderLines(view).map((line) => (
-          <p key={line}>{line}</p>
-        ))}
-        {view.weather === undefined ? null : (
-          <p className="text-muted-foreground">
-            Weather {view.weather.highC ?? '?'}°/{view.weather.lowC ?? '?'}° ·
-            rain {view.weather.precipMm ?? 0} mm
-            {view.weather.today === undefined ? '' : ` · ${view.weather.today}`}
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Objectives({
-  objectives,
-}: {
-  objectives: ReturnType<typeof buildObjectives>;
-}) {
-  const done = objectives.filter((objective) => objective.done).length;
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>First week</CardTitle>
-        <CardDescription>
-          {done}/{objectives.length} objectives complete.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ul className="space-y-1 text-sm">
-          {objectives.map((objective) => (
-            <li key={objective.id} className="flex gap-2">
-              <span aria-hidden="true" className="font-mono">
-                {objective.done ? '[x]' : '[ ]'}
-              </span>
-              <span>
-                <span
-                  className={objective.done ? 'line-through opacity-60' : ''}
-                >
-                  {objective.label}
-                </span>
-                {objective.done ? null : (
-                  <span className="block text-xs text-muted-foreground">
-                    {objective.hint}
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-function ActionDialog({
-  action,
-  choice,
-  suggestions,
-  preview,
-  busy,
-  devMode,
-  onChange,
-  onTarget,
-  onPreview,
-  onConfirm,
-  onAddToPlan,
-  planBlockedReason,
-  onCancel,
-  onManual,
-}: {
-  action: GameActionView;
-  choice: GameChoice;
-  suggestions: Record<string, number>;
-  preview: readonly PreviewResult[];
-  busy: boolean;
-  devMode: boolean;
-  onChange: (key: string, value: unknown) => void;
-  onTarget: (targetId: string) => void;
-  onPreview: () => void;
-  onConfirm: () => void;
-  onAddToPlan?: () => void;
-  planBlockedReason?: string;
-  onCancel: () => void;
-  onManual?: () => void;
-}) {
-  const dialogRef = useFocusTrap<HTMLDivElement>(true);
-  const plan = planGameAction(action, choice);
-  const ready =
-    (action.targetEntity === undefined || choice.targetId !== undefined) &&
-    action.inputs.every((input) => {
-      if (input.allowEmpty === true) return true;
-      const value = choice.values[input.key];
-      return value !== undefined && value !== '';
-    });
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/30 p-4">
-      <div
-        ref={dialogRef}
-        className="mt-10 w-full max-w-xl rounded-xl border bg-background p-4 shadow-xl"
-        role="dialog"
-        aria-modal="true"
-        aria-label={action.label}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">{action.label}</h2>
-            <p className="text-sm text-muted-foreground">
-              {action.description}
-            </p>
-          </div>
-          <Button size="sm" variant="outline" onClick={onCancel}>
-            Close
-          </Button>
-        </div>
-
-        <div className="mt-4 space-y-3">
-          {action.targets.length === 0 ? null : (
-            <div className="text-sm">
-              <span className="mb-1 block text-muted-foreground">
-                {action.targetEntity === 'herd' ? 'Herd' : 'Field'}
-              </span>
-              <select
-                aria-label="Target"
-                className="w-full rounded border bg-background px-2 py-1"
-                value={choice.targetId ?? ''}
-                onChange={(event) => onTarget(event.target.value)}
-              >
-                {action.targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.label}
-                    {target.detail === undefined ? '' : ` · ${target.detail}`}
-                  </option>
-                ))}
-              </select>
-              {action.targets.find((target) => target.id === choice.targetId)
-                ?.detail === undefined ? null : (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {
-                    action.targets.find(
-                      (target) => target.id === choice.targetId,
-                    )?.detail
-                  }
-                </p>
-              )}
-            </div>
-          )}
-
-          {action.inputs.map((input) => (
-            <GameInputControl
-              key={input.key}
-              input={input}
-              value={choice.values[input.key]}
-              suggested={suggestions[input.key]}
-              onChange={(value) => onChange(input.key, value)}
-            />
-          ))}
-
-          {action.inputs.length === 0 && action.targets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No choices needed.</p>
-          ) : null}
-        </div>
-
-        {devMode ? (
-          <details className="mt-3 rounded border p-2">
-            <summary className="cursor-pointer text-xs text-muted-foreground">
-              Developer: underlying call
-            </summary>
-            <pre className="mt-1 max-h-40 overflow-auto text-[11px]">
-              {JSON.stringify(plan.calls, null, 2)}
-            </pre>
-          </details>
-        ) : null}
-
-        <PreviewResults results={preview} />
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!ready || busy}
-            data-game-action="preview"
-            onClick={onPreview}
-          >
-            Preview
-          </Button>
-          <Button
-            size="sm"
-            disabled={!ready || busy}
-            data-game-action="confirm"
-            onClick={onConfirm}
-          >
-            Do it
-          </Button>
-          {onAddToPlan === undefined ? null : (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!ready || busy || planBlockedReason !== undefined}
-              title={planBlockedReason}
-              data-game-action="add-to-plan"
-              onClick={onAddToPlan}
-            >
-              Add to plan
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          {onManual === undefined ? null : (
-            <Button size="sm" variant="ghost" onClick={onManual}>
-              Advanced: manual mode
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function GameInputControl({
-  input,
-  value,
-  suggested,
-  onChange,
-}: {
-  input: GameInput;
-  value: unknown;
-  suggested?: number;
-  onChange: (value: unknown) => void;
-}) {
-  if (input.kind === 'select') {
-    return (
-      <div className="text-sm">
-        <span className="mb-1 block text-muted-foreground">{input.label}</span>
-        <select
-          aria-label={input.label}
-          className="w-full rounded border bg-background px-2 py-1"
-          value={value === undefined ? '' : String(value)}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {input.allowEmpty === true ? <option value="">Auto</option> : null}
-          {(input.options ?? []).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        {input.hint === undefined ? null : (
-          <p className="text-xs text-muted-foreground">{input.hint}</p>
-        )}
-        {(() => {
-          const selected = (input.options ?? []).find(
-            (option) => option.value === String(value),
-          );
-          return selected?.detail === undefined ? null : (
-            <p className="text-xs text-muted-foreground">{selected.detail}</p>
-          );
-        })()}
-      </div>
-    );
-  }
-  if (input.kind === 'boolean') {
-    return (
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={value === true}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        {input.label}
-      </label>
-    );
-  }
-  if (input.kind === 'number') {
-    return (
-      <div className="text-sm">
-        <span className="mb-1 block text-muted-foreground">{input.label}</span>
-        <input
-          type="number"
-          aria-label={input.label}
-          className="w-full rounded border bg-background px-2 py-1"
-          min={input.min}
-          max={input.max}
-          step={input.step}
-          value={typeof value === 'number' ? value : ''}
-          onChange={(event) =>
-            onChange(
-              event.target.value === ''
-                ? undefined
-                : Number(event.target.value),
-            )
-          }
-        />
-        {input.hint === undefined ? null : (
-          <p className="text-xs text-muted-foreground">{input.hint}</p>
-        )}
-        {suggested === undefined ? null : (
-          <button
-            type="button"
-            className="text-xs text-primary underline-offset-2 hover:underline"
-            onClick={() => onChange(suggested)}
-          >
-            Use suggested {suggested}
-          </button>
-        )}
-      </div>
-    );
-  }
-  return (
-    <div className="text-sm">
-      <span className="mb-1 block text-muted-foreground">{input.label}</span>
-      <input
-        aria-label={input.label}
-        className="w-full rounded border bg-background px-2 py-1"
-        value={typeof value === 'string' ? value : ''}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {input.hint === undefined ? null : (
-        <p className="text-xs text-muted-foreground">{input.hint}</p>
-      )}
-    </div>
-  );
-}
-
 function GameScreenInner() {
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [detail, setDetail] = useState<SessionDetail | undefined>();
@@ -444,6 +115,18 @@ function GameScreenInner() {
   const [pulse, setPulse] = useState(0);
   const [plan, setPlan] = useState<GamePlan>(emptyPlan);
   const [planPreview, setPlanPreview] = useState<PreviewResult[]>([]);
+  const [farmDelta, setFarmDelta] = useState<FarmDelta | undefined>();
+  const [dayRecap, setDayRecap] = useState<
+    { day: number; nextDay: number; delta: FarmDelta } | undefined
+  >();
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<unknown>();
+  const [shopOpen, setShopOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [officeOpen, setOfficeOpen] = useState(false);
+  const [toolIndexOpen, setToolIndexOpen] = useState(false);
+  const previousSnapshot =
+    useRef<ReturnType<typeof snapshotFromContext>>(undefined);
   const [progress, setProgress] = useState<ObjectiveProgress>({
     planted: false,
     tended: false,
@@ -454,6 +137,7 @@ function GameScreenInner() {
   const [participant, setParticipant] = useState('local');
   const [days, setDays] = useState('365');
   const [blindSeed, setBlindSeed] = useState(false);
+  const [seed, setSeed] = useState('');
   const devMode = useStore(devModeStore);
 
   useEffect(() => {
@@ -487,6 +171,11 @@ function GameScreenInner() {
     if (sessionId === undefined) return;
     setProgress(readProgress(sessionId));
     setJournal(readJournal(sessionId));
+    previousSnapshot.current = undefined;
+    setFarmDelta(undefined);
+    setDayRecap(undefined);
+    setDialogError(undefined);
+    setOnboardingOpen(!hasSeenOnboarding(sessionId));
     void refresh(sessionId);
   }, [sessionId]);
 
@@ -504,15 +193,42 @@ function GameScreenInner() {
   const context = detail?.context;
   const session = detail?.session;
   const view = buildFarmView(context);
+  useEffect(() => {
+    const after = snapshotFromContext(context, detail?.inbox?.length ?? 0);
+    const before = previousSnapshot.current;
+    previousSnapshot.current = after;
+    if (after === undefined || before === undefined) return;
+    const delta = computeFarmDelta(before, after);
+    if (delta.changed) setFarmDelta(delta);
+    if (delta.dayChanged) {
+      setDayRecap({ day: after.day - 1, nextDay: after.day, delta });
+    }
+  }, [context, detail?.inbox]);
+
   const actions = useMemo(() => buildGameActions(context), [context]);
   const objectives = useMemo(
     () => buildObjectives(context, progress),
     [context, progress],
   );
   const grouped = gameActionsByVerb(
-    actions.filter((action) => action.verb !== 'advance'),
+    actions.filter(
+      (action) => action.verb !== 'advance' && action.verb !== 'specialist',
+    ),
   );
   const advanceActions = actions.filter((action) => action.verb === 'advance');
+  const { visible: visibleGroups, hidden: hiddenGroups } =
+    partitionActionGroups(grouped);
+  const coveredTools = new Set(actions.map((action) => action.toolName));
+  const availableToolNames = [
+    ...new Set(
+      (context?.tools ?? [])
+        .filter((tool) => tool.available)
+        .map((tool) => tool.name),
+    ),
+  ].sort();
+  const uncoveredTools = availableToolNames.filter(
+    (name) => !coveredTools.has(name),
+  );
   const suggestions = useMemo(() => {
     if (activeAction === undefined) return {};
     const result: Record<string, number> = {};
@@ -528,6 +244,26 @@ function GameScreenInner() {
     return result;
   }, [activeAction, choice, context]);
   const farmSuggestions = useMemo(() => buildSuggestions(context), [context]);
+  const seenObjectives = useRef<Set<string> | undefined>(undefined);
+  useEffect(() => {
+    const done = new Set(
+      objectives.filter((objective) => objective.done).map((entry) => entry.id),
+    );
+    const previous = seenObjectives.current;
+    seenObjectives.current = done;
+    if (previous === undefined) return;
+    for (const id of done) {
+      if (previous.has(id)) continue;
+      const objective = objectives.find((entry) => entry.id === id);
+      if (objective !== undefined) {
+        pushToast({
+          title: 'Objective complete',
+          description: objective.label,
+          variant: 'success',
+        });
+      }
+    }
+  }, [objectives]);
   const planCheck =
     activeAction === undefined
       ? undefined
@@ -540,29 +276,89 @@ function GameScreenInner() {
       await run();
     } catch (cause) {
       setError(cause);
+      setDialogError(cause);
+      pushToast({
+        title: 'Action failed',
+        description: cause instanceof Error ? cause.message : String(cause),
+        variant: 'destructive',
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  const openAction = (action: GameActionView): void => {
+  const openAction = (
+    action: GameActionView,
+    prefill: Record<string, unknown> = {},
+  ): void => {
     const base = defaultChoice(action);
     const selectedTarget =
       selection !== undefined && action.targetEntity === selection.kind
         ? selection.id
         : undefined;
+    setDialogError(undefined);
     setActiveAction(action);
     setChoice({
       ...base,
       ...(selectedTarget === undefined ? {} : { targetId: selectedTarget }),
+      values: { ...base.values, ...prefill },
     });
     setPreview([]);
   };
+
+  const openActionById = (
+    id: string,
+    prefill: Record<string, unknown> = {},
+  ): void => {
+    const action = actions.find((entry) => entry.id === id);
+    if (action !== undefined) openAction(action, prefill);
+  };
+
+  const orderProductKey =
+    actions
+      .find((action) => action.id === 'order-input')
+      ?.propertyKeys.find((key) => /^(product|item|product_id)$/.test(key)) ??
+    'product';
+
+  const useToolByName = (name: string): void => {
+    const action = actions.find((entry) => entry.toolName === name);
+    if (action !== undefined) openAction(action);
+  };
+
+  const renderGroup = (group: GameActionGroup) => (
+    <section key={group.verb}>
+      <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {titleCase(group.verb)}
+      </h3>
+      <div className="flex flex-wrap gap-2">
+        {[...group.actions]
+          .sort(
+            (left, right) =>
+              Number(right.available) - Number(left.available) ||
+              left.label.localeCompare(right.label),
+          )
+          .map((action) => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant={action.available ? 'outline' : 'ghost'}
+              disabled={!action.available}
+              data-game-action={action.id}
+              title={action.reason ?? action.description}
+              onClick={() => openAction(action)}
+            >
+              {action.label}
+            </Button>
+          ))}
+      </div>
+    </section>
+  );
 
   const startFarm = (): void => {
     const body: CreateSessionRequest = {
       mode: 'manual',
       participant,
+      ...(seed.trim() === '' ? {} : { seed: seed.trim() }),
       ...(days.trim() === '' ? {} : { days: Number(days) }),
       ...(blindSeed ? { blindSeed: true } : {}),
     };
@@ -614,6 +410,11 @@ function GameScreenInner() {
       }),
     );
     setPulse((value) => value + 1);
+    pushToast({
+      title: result.ok ? 'Turn resolved' : 'Turn had problems',
+      description: explainCode(result.code),
+      variant: result.ok ? 'success' : 'destructive',
+    });
   };
 
   const confirmAction = (): void => {
@@ -783,6 +584,16 @@ function GameScreenInner() {
                   onChange={(event) => setDays(event.target.value)}
                 />
               </div>
+              <div className="text-sm">
+                <span className="mb-1 block text-muted-foreground">
+                  Seed (optional)
+                </span>
+                <Input
+                  aria-label="Seed"
+                  value={seed}
+                  onChange={(event) => setSeed(event.target.value)}
+                />
+              </div>
               <label className="flex items-center gap-2 pt-6 text-sm">
                 <input
                   type="checkbox"
@@ -830,6 +641,37 @@ function GameScreenInner() {
         <div className="ml-auto flex gap-2">
           <Button
             size="sm"
+            onClick={() => setOfficeOpen(true)}
+            disabled={context === undefined}
+          >
+            Office
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShopOpen(true)}
+            disabled={context === undefined}
+          >
+            Shop
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setRecordsOpen(true)}
+            disabled={context === undefined}
+          >
+            Records
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setToolIndexOpen(true)}
+            disabled={context === undefined}
+          >
+            More tools
+          </Button>
+          <Button
+            size="sm"
             variant="outline"
             onClick={() => advance('phase')}
             disabled={busy}
@@ -865,7 +707,7 @@ function GameScreenInner() {
           ) : (
             <>
               <div key={pulse} className="fb-rise">
-                <AsciiFarm
+                <FarmBoard
                   fields={view?.fields ?? []}
                   herds={view?.herds ?? []}
                   buildings={view?.buildings ?? []}
@@ -873,6 +715,12 @@ function GameScreenInner() {
                   onSelect={(kind, id) => setSelection({ kind, id })}
                 />
               </div>
+              <SelectedEntity
+                selection={selection}
+                view={view}
+                actions={actions}
+                onOpen={openAction}
+              />
               <Card>
                 <CardHeader>
                   <CardTitle>What will you do?</CardTitle>
@@ -882,28 +730,22 @@ function GameScreenInner() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {grouped.map((group) => (
-                    <section key={group.verb}>
-                      <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {titleCase(group.verb)}
-                      </h3>
-                      <div className="flex flex-wrap gap-2">
-                        {group.actions.map((action) => (
-                          <Button
-                            key={action.id}
-                            size="sm"
-                            variant={action.available ? 'outline' : 'ghost'}
-                            disabled={!action.available}
-                            data-game-action={action.id}
-                            title={action.reason ?? action.description}
-                            onClick={() => openAction(action)}
-                          >
-                            {action.label}
-                          </Button>
-                        ))}
+                  {visibleGroups.map(renderGroup)}
+                  {hiddenGroups.length === 0 ? null : (
+                    <details className="rounded border p-2">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">
+                        More chores (
+                        {hiddenGroups.reduce(
+                          (count, group) => count + group.actions.length,
+                          0,
+                        )}
+                        )
+                      </summary>
+                      <div className="mt-2 space-y-3">
+                        {hiddenGroups.map(renderGroup)}
                       </div>
-                    </section>
-                  ))}
+                    </details>
+                  )}
                   <div className="flex flex-wrap gap-2 border-t pt-3">
                     {advanceActions.map((action) => (
                       <Button
@@ -921,161 +763,61 @@ function GameScreenInner() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Plan</CardTitle>
-                  <CardDescription>
-                    {plan.entries.length} chore
-                    {plan.entries.length === 1 ? '' : 's'} ·{' '}
-                    {planCallCount(plan)} calls · {planRounds(plan)} round
-                    {session === undefined
-                      ? ''
-                      : ` · ${session.roundsLeft} left`}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {plan.entries.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Add chores to run several in one round.
-                    </p>
-                  ) : (
-                    <ol className="space-y-1">
-                      {plan.entries.map((entry, index) => (
-                        <li
-                          key={entry.id}
-                          className="flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-sm"
-                        >
-                          <span>{entry.label}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {entry.calls.length} call
-                            {entry.calls.length === 1 ? '' : 's'}
-                          </span>
-                          <div className="ml-auto flex gap-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              aria-label={`Move ${entry.label} earlier`}
-                              disabled={index === 0}
-                              onClick={() =>
-                                setPlan((current) =>
-                                  movePlanEntry(current, entry.id, -1),
-                                )
-                              }
-                            >
-                              ↑
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              aria-label={`Move ${entry.label} later`}
-                              disabled={index === plan.entries.length - 1}
-                              onClick={() =>
-                                setPlan((current) =>
-                                  movePlanEntry(current, entry.id, 1),
-                                )
-                              }
-                            >
-                              ↓
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              aria-label={`Remove ${entry.label}`}
-                              onClick={() =>
-                                setPlan((current) =>
-                                  removePlanEntry(current, entry.id),
-                                )
-                              }
-                            >
-                              ×
-                            </Button>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      disabled={
-                        busy ||
-                        plan.entries.length === 0 ||
-                        (session?.roundsLeft ?? 0) === 0
-                      }
-                      onClick={runPlan}
-                    >
-                      Run plan
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || plan.entries.length === 0}
-                      onClick={previewPlan}
-                    >
-                      Preview plan
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={plan.entries.length === 0}
-                      onClick={() => {
-                        setPlan(clearPlan());
-                        setPlanPreview([]);
-                      }}
-                    >
-                      Clear
-                    </Button>
-                  </div>
-                  <PreviewResults results={planPreview} />
-                </CardContent>
-              </Card>
+              <PlanTray
+                plan={plan}
+                preview={planPreview}
+                roundsLeft={session?.roundsLeft}
+                busy={busy}
+                onRun={runPlan}
+                onPreview={previewPlan}
+                onClear={() => {
+                  setPlan(clearPlan());
+                  setPlanPreview([]);
+                }}
+                onMove={(id, direction) =>
+                  setPlan((current) => movePlanEntry(current, id, direction))
+                }
+                onRemove={(id) =>
+                  setPlan((current) => removePlanEntry(current, id))
+                }
+              />
             </>
           )}
         </div>
 
         <div className="space-y-4">
-          {context === undefined ? null : (
-            <Hud context={context} farmName={farmName} />
+          {farmDelta === undefined ? null : (
+            <Card>
+              <CardHeader className="flex flex-row items-start justify-between gap-2">
+                <div>
+                  <CardTitle>Since last turn</CardTitle>
+                  <CardDescription>
+                    {describeFarmDelta(farmDelta).join(' · ')}
+                  </CardDescription>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFarmDelta(undefined)}
+                >
+                  Dismiss
+                </Button>
+              </CardHeader>
+            </Card>
           )}
-          <Card>
-            <CardHeader>
-              <CardTitle>Today at the farm</CardTitle>
-              <CardDescription>
-                Static hints from the current state.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2">
-                {farmSuggestions.map((suggestion) => (
-                  <li
-                    key={suggestion.id}
-                    className="rounded border p-2 text-sm"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium">{suggestion.label}</span>
-                      {suggestion.actionId === undefined ? null : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const action = actions.find(
-                              (entry) => entry.id === suggestion.actionId,
-                            );
-                            if (action !== undefined) openAction(action);
-                          }}
-                        >
-                          Open
-                        </Button>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {suggestion.reason}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
+          {context === undefined ? null : (
+            <>
+              <Hud context={context} farmName={farmName} />
+              <WorkforcePanel context={context} onUseTool={useToolByName} />
+            </>
+          )}
+          <SuggestionsPanel
+            suggestions={farmSuggestions}
+            onOpen={(actionId) => {
+              const action = actions.find((entry) => entry.id === actionId);
+              if (action !== undefined) openAction(action);
+            }}
+          />
           <Objectives objectives={objectives} />
           <JournalPanel
             context={context}
@@ -1084,8 +826,98 @@ function GameScreenInner() {
             journal={journal}
             devMode={devMode}
           />
+          {!devMode ? null : (
+            <Card>
+              <CardHeader>
+                <CardTitle>Developer</CardTitle>
+                <CardDescription>
+                  Catalog coverage: {coveredTools.size} action tools over{' '}
+                  {availableToolNames.length} available tools.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <details>
+                  <summary className="cursor-pointer text-sm text-muted-foreground">
+                    Uncovered tools ({uncoveredTools.length})
+                  </summary>
+                  <p className="mt-1 max-h-40 overflow-auto font-mono text-[11px]">
+                    {uncoveredTools.join(', ') || 'none'}
+                  </p>
+                </details>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
+
+      <OnboardingDialog
+        open={onboardingOpen}
+        sessionId={sessionId}
+        farmName={farmName}
+        onClose={() => setOnboardingOpen(false)}
+      />
+
+      <DayRecapDialog
+        open={dayRecap !== undefined}
+        day={dayRecap?.day ?? 0}
+        nextDay={dayRecap?.nextDay ?? 0}
+        delta={
+          dayRecap?.delta ?? {
+            changed: false,
+            cashDeltaCents: 0,
+            newMessages: 0,
+            alertDelta: 0,
+            deadlineDelta: 0,
+            dayChanged: false,
+            phaseChanged: false,
+          }
+        }
+        suggestions={farmSuggestions}
+        onClose={() => setDayRecap(undefined)}
+      />
+
+      <OfficeDialog
+        open={officeOpen}
+        context={context}
+        detail={detail}
+        actions={actions}
+        onOpenAction={(id, prefill) => {
+          setOfficeOpen(false);
+          openActionById(id, prefill);
+        }}
+        onOpenToolIndex={() => {
+          setOfficeOpen(false);
+          setToolIndexOpen(true);
+        }}
+        onClose={() => setOfficeOpen(false)}
+      />
+
+      <RecordsDialog
+        open={recordsOpen}
+        records={context?.records ?? []}
+        onClose={() => setRecordsOpen(false)}
+      />
+
+      <ToolIndexDialog
+        open={toolIndexOpen}
+        actions={actions.filter((action) => action.verb !== 'advance')}
+        onChoose={(action) => {
+          setToolIndexOpen(false);
+          openAction(action);
+        }}
+        onClose={() => setToolIndexOpen(false)}
+      />
+
+      <ShopDialog
+        open={shopOpen}
+        context={context}
+        orderProductKey={orderProductKey}
+        onChoose={(id, prefill) => {
+          setShopOpen(false);
+          openActionById(id, prefill);
+        }}
+        onClose={() => setShopOpen(false)}
+      />
 
       {activeAction === undefined ? null : (
         <ActionDialog
@@ -1116,6 +948,8 @@ function GameScreenInner() {
           }
           onConfirm={confirmAction}
           onAddToPlan={addToPlan}
+          error={dialogError}
+          hint={actionHint(activeAction)}
           {...(planCheck?.ok === false
             ? { planBlockedReason: planCheck.reason }
             : {})}

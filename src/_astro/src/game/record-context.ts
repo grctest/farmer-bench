@@ -1,0 +1,64 @@
+import type { EntityRecordView, TurnContext } from '@/api/types.ts';
+
+export interface RecordMetric {
+  readonly label: string;
+  readonly value: string | number | boolean;
+}
+
+const MAX_METRICS = 20;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function entityFor(
+  recordKind: string,
+  context: TurnContext,
+): readonly unknown[] | undefined {
+  const kind = recordKind.toLowerCase();
+  if (/field|paddock|zone|stand|perennial|soil|parcel/.test(kind)) {
+    return context.fields;
+  }
+  if (/herd|animal|livestock|poultry/.test(kind)) return context.herds;
+  if (/machine|implement|attachment|equipment/.test(kind)) {
+    return context.machines;
+  }
+  if (/worker|labor|labour/.test(kind)) return context.workers;
+  if (/housing|building|barn/.test(kind)) return context.housings;
+  if (/lot|inventory/.test(kind)) return context.inventory;
+  if (/crop/.test(kind)) return context.crops;
+  if (/product/.test(kind)) return context.products;
+  return undefined;
+}
+
+/** Live observation values for a record, matched by its id. */
+export function liveMetricsFor(
+  record: EntityRecordView,
+  context: TurnContext | undefined,
+): RecordMetric[] {
+  if (context === undefined) return [];
+  const items = entityFor(record.kind, context);
+  if (items === undefined) return [];
+  const match = items
+    .map(asRecord)
+    .find((entry) =>
+      Object.values(entry).some(
+        (value) => typeof value === 'string' && value === record.id,
+      ),
+    );
+  if (match === undefined) return [];
+  const metrics: RecordMetric[] = [];
+  for (const [key, value] of Object.entries(match)) {
+    if (metrics.length >= MAX_METRICS) break;
+    if (typeof value === 'string' && value.length > 0 && value.length <= 120) {
+      metrics.push({ label: key, value });
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      metrics.push({ label: key, value });
+    } else if (typeof value === 'boolean') {
+      metrics.push({ label: key, value });
+    }
+  }
+  return metrics;
+}

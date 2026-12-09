@@ -23,8 +23,49 @@ export function PageHeader({
   );
 }
 
-export function LoadingState({ label = 'Loading' }: { label?: string }) {
-  return <p className="text-sm text-muted-foreground">{label}…</p>;
+const SKELETON_WIDTHS = ['w-3/4', 'w-full', 'w-2/3', 'w-5/6'] as const;
+
+export function LoadingState({
+  label = 'Loading',
+  rows = 3,
+}: {
+  label?: string;
+  rows?: number;
+}) {
+  return (
+    <div role="status" aria-label={label} className="space-y-2">
+      {Array.from({ length: rows }, (_, index) => (
+        <div
+          key={index}
+          className={`h-4 animate-pulse rounded bg-muted ${
+            SKELETON_WIDTHS[index % SKELETON_WIDTHS.length]
+          }`}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function StatCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+}) {
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      {hint === undefined ? null : (
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      )}
+    </div>
+  );
 }
 
 export function EmptyState({

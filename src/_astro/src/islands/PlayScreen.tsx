@@ -13,7 +13,7 @@ import type {
 import { withErrorBoundary } from '@/components/common/error-boundary';
 import { SessionList } from '@/components/common/session-list';
 import { ErrorState } from '@/components/common/states';
-import { type EntityOption, SchemaForm } from '@/components/forms/schema-form';
+import { SchemaForm } from '@/components/forms/schema-form';
 import { AlertList, DeadlineList } from '@/components/play/evidence-lists';
 import { FarmMap } from '@/components/play/farm-map';
 import {
@@ -33,6 +33,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { buildEntityOptions } from '@/game/entity-options';
 import { useEventStream } from '@/hooks/use-event-stream';
 import { useStore } from '@/hooks/use-store';
 import { money } from '@/lib/format';
@@ -105,32 +106,6 @@ function summarizeEntity(value: unknown): string {
   return JSON.stringify(record).slice(0, 160);
 }
 
-function idsFrom(
-  items: readonly unknown[] | undefined,
-  keys: readonly string[],
-): EntityOption[] {
-  if (items === undefined) return [];
-  const options: EntityOption[] = [];
-  for (const [index, item] of items.entries()) {
-    const record = asRecord(item);
-    let id: string | undefined;
-    for (const key of keys) {
-      const value = record[key];
-      if (typeof value === 'string' && value.length > 0) {
-        id = value;
-        break;
-      }
-    }
-    if (id === undefined) continue;
-    const label =
-      (typeof record['name'] === 'string' && record['name']) ||
-      (typeof record['label'] === 'string' && record['label']) ||
-      id;
-    options.push({ value: id, label: `${label} (${index + 1})` });
-  }
-  return options;
-}
-
 function defaultsFor(
   schema: Record<string, unknown>,
   selectedField: string | undefined,
@@ -160,6 +135,7 @@ function PlayScreenInner() {
   const [participant, setParticipant] = useState('local');
   const [practice, setPractice] = useState(false);
   const [blindSeed, setBlindSeed] = useState(false);
+  const [seed, setSeed] = useState('');
   const [days, setDays] = useState('365');
 
   const [selectedTool, setSelectedTool] = useState<ToolView | undefined>();
@@ -236,42 +212,7 @@ function PlayScreenInner() {
   const effectiveSchema = adaptedForm?.schema ?? selectedTool?.inputSchema;
   const effectiveValue = adaptedForm?.value ?? formValue;
 
-  const entities = useMemo(() => {
-    const field = idsFrom(context?.fields, ['fieldId', 'field_id', 'id']);
-    const herd = idsFrom(context?.herds, ['herdId', 'herd_id', 'id']);
-    const workOrder = idsFrom(context?.workOrders, [
-      'workOrderId',
-      'work_order_id',
-      'id',
-    ]);
-    const machine = idsFrom(context?.machines, ['machineId', 'machine_id']);
-    const worker = idsFrom(context?.workers, ['workerId', 'worker_id', 'id']);
-    const housing = idsFrom(context?.housings, [
-      'housingId',
-      'housing_id',
-      'id',
-    ]);
-    const crop = idsFrom(context?.crops, ['cropId', 'crop_id']);
-    const product = idsFrom(context?.products, ['productId', 'product_id']);
-    return {
-      fieldId: field,
-      field_id: field,
-      herdId: herd,
-      herd_id: herd,
-      workOrderId: workOrder,
-      work_order_id: workOrder,
-      machineId: machine,
-      machine_id: machine,
-      workerId: worker,
-      worker_id: worker,
-      housingId: housing,
-      housing_id: housing,
-      cropId: crop,
-      crop_id: crop,
-      productId: product,
-      product_id: product,
-    };
-  }, [context]);
+  const entities = useMemo(() => buildEntityOptions(context), [context]);
 
   const stageBlock =
     effectiveSchema === undefined
@@ -343,6 +284,7 @@ function PlayScreenInner() {
       mode: 'manual',
       participant,
       practice,
+      ...(seed.trim() === '' ? {} : { seed: seed.trim() }),
       ...(blindSeed ? { blindSeed: true } : {}),
       ...(days.trim() === '' ? {} : { days: Number(days) }),
     };
@@ -460,6 +402,16 @@ function PlayScreenInner() {
                 />
                 Practice (unranked)
               </label>
+              <div className="text-sm">
+                <span className="mb-1 block text-muted-foreground">
+                  Seed (optional)
+                </span>
+                <Input
+                  aria-label="Seed"
+                  value={seed}
+                  onChange={(event) => setSeed(event.target.value)}
+                />
+              </div>
               <label className="flex items-center gap-2 pt-6 text-sm">
                 <input
                   type="checkbox"

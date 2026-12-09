@@ -4,6 +4,7 @@ import {
   buildGameActions,
   defaultChoice,
   gameActionsByVerb,
+  partitionActionGroups,
   planGameAction,
 } from '../src/game/action-catalog.ts';
 import { explainCode, toolCategory } from '../src/game/language.ts';
@@ -35,6 +36,7 @@ function context(overrides: Partial<TurnContext> = {}): TurnContext {
       seedVisible: false,
       day: 3,
       yearIndex: 0,
+      horizonDays: 365,
       phase: 'morning',
       roundsLeft: 4,
       cashCents: 100_000,
@@ -61,6 +63,8 @@ function context(overrides: Partial<TurnContext> = {}): TurnContext {
       { cropId: 'wheat', name: 'Wheat' },
     ],
     products: [{ productId: 'corn-seed', name: 'Corn seed' }],
+    records: [],
+    marketPrices: [],
     finance: {
       cashCents: 100_000,
       debtCents: 0,
@@ -138,6 +142,40 @@ describe('guided farm action catalog', () => {
     const plant = actions.find((action) => action.id === 'plant');
     expect(plant?.available).toBe(false);
     expect(plant?.reason).toBe('Not available yet');
+  });
+
+  test('partitions available and unavailable groups', () => {
+    const groups = gameActionsByVerb(buildGameActions(context()));
+    const partitioned = partitionActionGroups(groups);
+    expect(partitioned.visible.length).toBeGreaterThan(0);
+    expect(
+      partitioned.visible.every((group) =>
+        group.actions.some((action) => action.available),
+      ),
+    ).toBe(true);
+    expect(
+      partitioned.hidden.every((group) =>
+        group.actions.every((action) => !action.available),
+      ),
+    ).toBe(true);
+  });
+
+  test('adds a specialist fallback for uncovered tools', () => {
+    const actions = buildGameActions(
+      context({ tools: [tool({ name: 'custom_widget' })] }),
+    );
+    const specialist = actions.find(
+      (action) => action.id === 'tool:custom_widget',
+    );
+    expect(specialist?.verb).toBe('specialist');
+    expect(specialist?.available).toBe(true);
+  });
+
+  test('does not duplicate covered tools as specialists', () => {
+    const actions = buildGameActions(context());
+    expect(actions.some((action) => action.id === 'tool:plant_field')).toBe(
+      false,
+    );
   });
 
   test('groups actions by verb', () => {

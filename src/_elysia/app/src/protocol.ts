@@ -565,6 +565,7 @@ export interface SessionView {
   readonly seed?: string;
   readonly day: number;
   readonly yearIndex: number;
+  readonly horizonDays: number;
   readonly phase: Phase;
   readonly roundsLeft: number;
   readonly cashCents: number;
@@ -611,6 +612,20 @@ export interface FinanceView {
   readonly navCents?: number;
 }
 
+export interface EntityRecordView {
+  readonly kind: string;
+  readonly id: string;
+  readonly label?: string;
+  readonly detail?: string;
+  readonly fields?: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface MarketPriceView {
+  readonly productId: string;
+  readonly priceCents: number;
+  readonly changeCents?: number;
+}
+
 export interface WeatherDayView {
   readonly offset: number;
   readonly day: number;
@@ -653,6 +668,8 @@ export interface TurnContext {
   readonly inventory: readonly unknown[];
   readonly crops: readonly unknown[];
   readonly products: readonly unknown[];
+  readonly records: readonly EntityRecordView[];
+  readonly marketPrices: readonly MarketPriceView[];
   readonly finance: FinanceView;
   readonly tools: readonly ToolView[];
   readonly roundBudget: {

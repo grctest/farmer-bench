@@ -1,0 +1,50 @@
+import type { GameActionView } from './types';
+
+const ACTION_HINTS: Readonly<Record<string, string>> = {
+  plant:
+    'Seed must be in inventory and the field needs a seedbed. Till first if the field is bare.',
+  till: 'Tillage creates the seedbed. Check the tillage strategy and ground conditions before working wet soil.',
+  fertilize:
+    'Soil test first so you apply the right nutrient. Excess nutrients can run off.',
+  spray:
+    'Check the label, wind and the harvest interval before spraying. A bad window wastes the pass.',
+  scout:
+    'Scouting is cheap and reveals pests, weeds and disease before they cost a harvest.',
+  harvest:
+    'Harvest is gated by maturity, moisture and machine capacity. Have storage or a buyer ready.',
+  irrigate:
+    'Water needs a working source and right. Frozen or broken water infrastructure blocks the pass.',
+  'buy-livestock':
+    'Check housing headroom, starter feed and cash before buying. The purchase reserves three days of feed and water.',
+  feed: 'Feed comes from inventory. Order more in the Shop if the herd is short.',
+  water:
+    'Water needs a working source. Thaw frozen waterers before the herd drinks.',
+  treat:
+    'Treatment creates a withdrawal window that blocks sales. Check the sale block before treating.',
+  collect: 'Collect eggs or milk into inventory, then sell or process them.',
+  sell: 'Pick the product and quantity. The preview shows the haircut and net settlement.',
+  'hire-worker':
+    'Hiring costs cash and a new worker ramps up for 14 days. Check the wage band first.',
+  quarantine:
+    'Quarantine blocks every sale outlet until the window passes. It is for bought-in herds.',
+  'manage-workforce':
+    'Duties, specialties, roster gaps and certification exams live here. Check fatigue before adding duties.',
+};
+
+export function actionHint(action: {
+  readonly id: string;
+  readonly toolName: string;
+}): string | undefined {
+  const direct = ACTION_HINTS[action.id];
+  if (direct !== undefined) return direct;
+  const byTool = ACTION_HINTS[action.toolName];
+  if (byTool !== undefined) return byTool;
+  if (/^get_|^list_|^inspect_|^view_|^read_/.test(action.toolName)) {
+    return 'This is a read-only check. It will not change the farm.';
+  }
+  return undefined;
+}
+
+export function hintCount(actions: readonly GameActionView[]): number {
+  return actions.filter((action) => actionHint(action) !== undefined).length;
+}

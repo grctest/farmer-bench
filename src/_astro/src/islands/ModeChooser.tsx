@@ -1,25 +1,13 @@
-import { $catalog, $runs, $seasons } from '@/api/queries';
 import { withErrorBoundary } from '@/components/common/error-boundary';
+import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { useStore } from '@/hooks/use-store';
 import { type LaunchMode, lastModeStore } from '@/state/ui-state';
 
 const EXPLORE_LINKS = [
-  { href: '/overview', label: 'Overview' },
   { href: '/runs', label: 'Runs' },
-  { href: '/seasons', label: 'Seasons' },
-  { href: '/jobs', label: 'Jobs' },
   { href: '/compare', label: 'Compare' },
   { href: '/settings', label: 'Settings' },
 ] as const;
-
-function Stat({ label, value }: { label: string; value: number | undefined }) {
-  return (
-    <span>
-      {label}{' '}
-      <span className="tabular-nums text-foreground">{value ?? '…'}</span>
-    </span>
-  );
-}
 
 function ModeLink({
   href,
@@ -88,9 +76,6 @@ function ModeLink({
 
 function ModeChooserInner() {
   const last = useStore(lastModeStore);
-  const runs = useStore($runs);
-  const seasons = useStore($seasons);
-  const catalog = useStore($catalog);
 
   return (
     <div className="space-y-5">
@@ -121,17 +106,12 @@ function ModeChooserInner() {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <Stat label="runs" value={runs.data?.total} />
-        <Stat label="seasons" value={seasons.data?.items.length} />
-        <Stat label="tools" value={catalog.data?.counts.tools} />
-        {last === 'none' ? null : (
-          <span className="ml-auto">
-            Last choice:{' '}
-            <span className="capitalize text-foreground">{last}</span>
-          </span>
-        )}
-      </div>
+      {last === 'none' ? null : (
+        <p className="text-xs text-muted-foreground">
+          Last choice:{' '}
+          <span className="capitalize text-foreground">{last}</span>
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground">Explore</span>
@@ -144,6 +124,7 @@ function ModeChooserInner() {
             {link.label}
           </a>
         ))}
+        <ThemeToggle />
       </div>
     </div>
   );

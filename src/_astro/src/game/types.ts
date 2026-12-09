@@ -1,6 +1,12 @@
 import type { BatchCall, ToolView, TurnContext } from '@/api/types.ts';
 
-export type GameVerb = 'crops' | 'animals' | 'market' | 'advance';
+export type GameVerb =
+  | 'crops'
+  | 'animals'
+  | 'people'
+  | 'market'
+  | 'advance'
+  | 'specialist';
 
 export interface GameContext {
   readonly turn: TurnContext;
@@ -32,6 +38,7 @@ export interface GameInput {
   readonly step?: number;
   readonly defaultValue?: string | number | boolean;
   readonly allowEmpty?: boolean;
+  readonly optional?: boolean;
 }
 
 export interface GameActionDefinition {
@@ -49,6 +56,8 @@ export interface GameActionDefinition {
 
 export interface GameActionView extends GameActionDefinition {
   readonly available: boolean;
+  readonly domain?: string;
+  readonly propertyKeys: readonly string[];
   readonly suggestedValues: Record<string, unknown>;
   readonly reason?: string;
   readonly targets: readonly GameTarget[];

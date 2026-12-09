@@ -23,6 +23,12 @@ Guided Farm is the intent-level human mode: the player picks chores from a game 
 - Tabbed journal for turns, inbox, alerts, and deadlines.
 - Acre-scaled ASCII field tiles inside a farmstead layout.
 - Pure `plan`, `suggestions`, `format`, and journal modules with unit tests.
+- `GameScreen` split into `Hud`/`Objectives`, `ActionDialog`, `JournalPanel`, `PlanTray`, `SuggestionsPanel` and `SelectedEntity`.
+- Phase-tinted HUD banner and a developer catalog-coverage report.
+- Crop-toned farm tiles and a happy-dom component test.
+- Primary sidebar navigation, brand-only header, and theme control in the splash and settings.
+- Acre-weighted SVG farmstead treemap with crop-toned plots.
+- Isometric farmstead splash scene.
 
 ## Remaining goals
 

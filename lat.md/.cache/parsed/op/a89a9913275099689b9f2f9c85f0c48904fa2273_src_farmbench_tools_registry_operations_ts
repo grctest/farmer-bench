@@ -1,2 +1,2 @@
-v6:d37e73e640c925ee97d1143baee180f1032f04b9
-{"path":"src/farmbench/tools/registry/operations.ts","symbols":[{"name":"operationsToolEntries","kind":"const","startLine":63,"endLine":894,"signature":"const operationsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.3648000000002867,"hashMs":0.051599999999780266,"cacheReadMs":0.3940999999995256,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":7.0974999999998545}}
+v6:56c0bdecb0c529b750115eacaecf7aa9322c3c0b
+{"path":"src/farmbench/tools/registry/operations.ts","symbols":[{"name":"operationsToolEntries","kind":"const","startLine":63,"endLine":898,"signature":"const operationsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.8649879999939003,"hashMs":0.059174000001803506,"cacheReadMs":2.123126999998931,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.138435000000754}}

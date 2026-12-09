@@ -375,7 +375,6 @@ function Field({
     />
   );
   const hasEntities = entities !== undefined && entities.length > 0;
-  if (isEntityKey(name) && !hasEntities && !required) return null;
 
   const variants = Array.isArray(schema['oneOf'])
     ? schema['oneOf']

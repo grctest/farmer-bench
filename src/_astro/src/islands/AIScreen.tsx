@@ -45,6 +45,26 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+interface TimelineEntry {
+  readonly id: number;
+  readonly at: string;
+  readonly text: string;
+  readonly tone: 'info' | 'ok' | 'error';
+}
+
+function describeProgress(progress: JobProgressView): string {
+  const parts: string[] = [];
+  if (progress.attemptsDone !== undefined) {
+    parts.push(
+      `attempts ${progress.attemptsDone}/${progress.attemptsTotal ?? '?'}`,
+    );
+  }
+  if (progress.currentDay !== undefined)
+    parts.push(`day ${progress.currentDay}`);
+  if (progress.currentPhase !== undefined) parts.push(progress.currentPhase);
+  return parts.join(' · ') || 'update';
+}
+
 function AIScreenInner() {
   const jobs = useStore($jobs);
   const runs = useStore($runs);
@@ -77,6 +97,14 @@ function AIScreenInner() {
   const [logStream, setLogStream] = useState<'all' | 'stdout' | 'stderr'>(
     'all',
   );
+  const [outputView, setOutputView] = useState<'log' | 'timeline'>('log');
+  const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
+  const timelineSeq = useRef(0);
+  const pushTimeline = (entry: Omit<TimelineEntry, 'id'>): void => {
+    timelineSeq.current += 1;
+    const id = timelineSeq.current;
+    setTimeline((current) => [...current.slice(-199), { ...entry, id }]);
+  };
   const [startError, setStartError] = useState<unknown>(undefined);
 
   useEffect(() => {
@@ -110,6 +138,8 @@ function AIScreenInner() {
     let live = true;
     setLogs([]);
     setProgress(undefined);
+    setTimeline([]);
+    timelineSeq.current = 0;
     api
       .getJob(selectedJobId)
       .then((detail) => {
@@ -135,6 +165,9 @@ function AIScreenInner() {
     onEvent: (_event, data) => {
       const entry = data as JobEvent;
       switch (entry.kind) {
+        case 'job_started':
+          pushTimeline({ at: entry.at, text: 'Job started', tone: 'info' });
+          break;
         case 'log':
           setLogs((current) => [
             ...current,
@@ -145,9 +178,25 @@ function AIScreenInner() {
               at: entry.at,
             },
           ]);
+          if (
+            /(error|fail|complete|start|attempt|season|phase|cancel|day)/i.test(
+              entry.line,
+            )
+          ) {
+            pushTimeline({
+              at: entry.at,
+              text: `${entry.stream}: ${entry.line.slice(0, 180)}`,
+              tone: /error|fail/i.test(entry.line) ? 'error' : 'info',
+            });
+          }
           break;
         case 'progress':
           setProgress(entry.progress);
+          pushTimeline({
+            at: entry.at,
+            text: `Progress: ${describeProgress(entry.progress)}`,
+            tone: 'info',
+          });
           break;
         case 'job_finished':
           setJob((current) =>
@@ -155,6 +204,13 @@ function AIScreenInner() {
               ? current
               : { ...current, status: entry.status },
           );
+          pushTimeline({
+            at: entry.at,
+            text: `Job ${entry.status}${
+              entry.exitCode === undefined ? '' : ` (exit ${entry.exitCode})`
+            }`,
+            tone: entry.status === 'completed' ? 'ok' : 'error',
+          });
           $jobs.revalidate();
           $runs.revalidate();
           break;
@@ -613,6 +669,17 @@ function AIScreenInner() {
               </div>
             )}
             <div className="flex items-center gap-2">
+              <select
+                aria-label="Output view"
+                className="rounded border bg-background px-2 py-1 text-sm"
+                value={outputView}
+                onChange={(event) =>
+                  setOutputView(event.target.value as 'log' | 'timeline')
+                }
+              >
+                <option value="log">Log</option>
+                <option value="timeline">Timeline</option>
+              </select>
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -654,21 +721,51 @@ function AIScreenInner() {
                 Clear view
               </Button>
             </div>
-            <pre
-              ref={logRef}
-              role="log"
-              aria-label="AI job output"
-              className="max-h-[480px] min-h-48 overflow-auto rounded bg-muted p-3 text-xs"
-            >
-              {visibleLogs.length === 0
-                ? 'Waiting for output…'
-                : visibleLogs
-                    .map(
-                      (log) =>
-                        `${log.stream === 'stderr' ? '! ' : '  '}${log.line}`,
-                    )
-                    .join('\n')}
-            </pre>
+            {outputView === 'log' ? (
+              <pre
+                ref={logRef}
+                role="log"
+                aria-label="AI job output"
+                className="max-h-[480px] min-h-48 overflow-auto rounded bg-muted p-3 text-xs"
+              >
+                {visibleLogs.length === 0
+                  ? 'Waiting for output…'
+                  : visibleLogs
+                      .map(
+                        (log) =>
+                          `${log.stream === 'stderr' ? '! ' : '  '}${log.line}`,
+                      )
+                      .join('\n')}
+              </pre>
+            ) : (
+              <ol
+                aria-label="AI job timeline"
+                className="max-h-[480px] min-h-48 space-y-1 overflow-auto rounded bg-muted p-3 text-xs"
+              >
+                {timeline.length === 0 ? (
+                  <li className="text-muted-foreground">Waiting for events…</li>
+                ) : (
+                  timeline.map((entry) => (
+                    <li key={entry.id} className="flex gap-2">
+                      <span className="w-16 shrink-0 text-muted-foreground">
+                        {new Date(entry.at).toLocaleTimeString()}
+                      </span>
+                      <span
+                        className={
+                          entry.tone === 'error'
+                            ? 'text-destructive'
+                            : entry.tone === 'ok'
+                              ? 'text-success'
+                              : ''
+                        }
+                      >
+                        {entry.text}
+                      </span>
+                    </li>
+                  ))
+                )}
+              </ol>
+            )}
             <ErrorState error={error} />
           </CardContent>
         </Card>

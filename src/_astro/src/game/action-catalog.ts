@@ -1,4 +1,5 @@
 import type { BatchCall, ToolView, TurnContext } from '@/api/types.ts';
+import { buildEntityOptions } from './entity-options.ts';
 import type {
   GameActionDefinition,
   GameActionPlan,
@@ -48,6 +49,16 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetArg: 'field_id',
     targetEntity: 'field',
     extraInputs: ['machine_id', 'operator'],
+  },
+  {
+    id: 'till',
+    verb: 'crops',
+    label: 'Prep a field (till)',
+    description: 'Create a seedbed before planting.',
+    toolName: 'start_work_order',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { operation: 'till' },
   },
   {
     id: 'fertilize',
@@ -262,6 +273,41 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'create_housing',
   },
   {
+    id: 'buy-machine',
+    verb: 'market',
+    label: 'Buy equipment',
+    description: 'Purchase machinery from the dealer.',
+    toolName: 'buy_machine',
+  },
+  {
+    id: 'order-input',
+    verb: 'market',
+    label: 'Order supplies',
+    description: 'Buy seed, feed, or other inputs.',
+    toolName: 'order_input',
+  },
+  {
+    id: 'hire-worker',
+    verb: 'people',
+    label: 'Hire a worker',
+    description: 'Add a hand to the crew.',
+    toolName: 'hire_worker',
+  },
+  {
+    id: 'manage-workforce',
+    verb: 'people',
+    label: 'Manage the crew',
+    description: 'Duties, specialties, roster gaps, and exams.',
+    toolName: 'manage_workforce',
+  },
+  {
+    id: 'train-worker',
+    verb: 'people',
+    label: 'Train a worker',
+    description: 'Pay for a certification exam.',
+    toolName: 'train_worker',
+  },
+  {
     id: 'sell',
     verb: 'market',
     label: 'Sell product',
@@ -341,59 +387,26 @@ function targetsFor(
   return [];
 }
 
-function entityItems(
-  context: TurnContext,
-  key: string,
-): readonly unknown[] | undefined {
-  const camel = camelCase(key);
-  switch (camel) {
-    case 'fieldId':
-      return context.fields;
-    case 'herdId':
-      return context.herds;
-    case 'machineId':
-      return context.machines;
-    case 'workerId':
-      return context.workers;
-    case 'housingId':
-      return context.housings;
-    case 'productId':
-      return context.products;
-    case 'cropId':
-    case 'crop':
-      return context.crops;
-    default:
-      return undefined;
-  }
-}
+const entityOptionsCache = new WeakMap<
+  TurnContext,
+  Record<string, readonly { readonly value: string; readonly label: string }[]>
+>();
 
 function entityOptions(
   context: TurnContext,
   key: string,
 ): GameOption[] | undefined {
-  const items = entityItems(context, key);
-  if (items === undefined) return undefined;
-  const camel = camelCase(key);
-  return items.map((item, index) => {
-    const record = asRecord(item);
-    const id =
-      pickString(record, [
-        key,
-        camel,
-        'id',
-        'fieldId',
-        'herdId',
-        'machineId',
-        'workerId',
-        'housingId',
-        'productId',
-        'cropId',
-      ]) ?? `${key}-${index + 1}`;
-    const label = pickString(record, ['name', 'label', 'role', 'kind']) ?? id;
-    const category = record['category'];
-    const suffix = typeof category === 'string' ? ` · ${category}` : '';
-    return { value: id, label: `${label}${suffix} (${id})` };
-  });
+  let all = entityOptionsCache.get(context);
+  if (all === undefined) {
+    all = buildEntityOptions(context);
+    entityOptionsCache.set(context, all);
+  }
+  const options = all[key];
+  if (options === undefined || options.length === 0) return undefined;
+  return options.map((option) => ({
+    value: option.value,
+    label: option.label,
+  }));
 }
 
 function resolveTargetArg(tool: ToolView, preferred: string): string {
@@ -533,6 +546,7 @@ function deriveInputs(
   provided: ReadonlySet<string>,
   context: TurnContext,
   extraInputs: readonly string[] = [],
+  includeOptional = false,
 ): GameInput[] {
   const properties = asRecord(tool.inputSchema['properties']);
   const missing = missingRequiredKeys(tool.inputSchema, provided);
@@ -542,9 +556,20 @@ function deriveInputs(
       !provided.has(key) &&
       !missing.includes(key),
   );
-  return [...missing, ...extras].map((key) =>
-    inputForArg(context, key, asRecord(properties[key])),
-  );
+  const optional = includeOptional
+    ? Object.keys(properties).filter(
+        (key) =>
+          key !== 'dry_run' &&
+          !provided.has(key) &&
+          !missing.includes(key) &&
+          !extras.includes(key),
+      )
+    : [];
+  const optionalSet = new Set(optional);
+  return [...missing, ...extras, ...optional].slice(0, 24).map((key) => ({
+    ...inputForArg(context, key, asRecord(properties[key])),
+    ...(optionalSet.has(key) ? { optional: true } : {}),
+  }));
 }
 
 export function buildGameActions(
@@ -552,7 +577,7 @@ export function buildGameActions(
 ): GameActionView[] {
   if (context === undefined) return [];
   const tools = new Map(context.tools.map((tool) => [tool.name, tool]));
-  return DEFINITIONS.map((definition) => {
+  const mapped = DEFINITIONS.map((definition) => {
     const tool = tools.get(definition.toolName);
     const targets = targetsFor(definition.targetEntity, context);
     const targetArg =
@@ -566,6 +591,7 @@ export function buildGameActions(
         fixedArgs,
         ...(targetArg === undefined ? {} : { targetArg }),
         available: false,
+        propertyKeys: [],
         suggestedValues: {},
         reason: 'Not available yet',
         targets,
@@ -591,6 +617,8 @@ export function buildGameActions(
       fixedArgs,
       ...(targetArg === undefined ? {} : { targetArg }),
       available,
+      domain: tool.domain,
+      propertyKeys: Object.keys(asRecord(tool.inputSchema['properties'])),
       suggestedValues,
       ...(available
         ? {}
@@ -605,6 +633,23 @@ export function buildGameActions(
       inputs,
     };
   });
+  const covered = new Set(DEFINITIONS.map((definition) => definition.toolName));
+  const specialist: GameActionView[] = context.tools
+    .filter((tool) => tool.available && !covered.has(tool.name))
+    .map((tool) => ({
+      id: `tool:${tool.name}`,
+      verb: 'specialist',
+      label: humanize(tool.name),
+      description: tool.description,
+      toolName: tool.name,
+      domain: tool.domain,
+      propertyKeys: Object.keys(asRecord(tool.inputSchema['properties'])),
+      available: true,
+      suggestedValues: {},
+      targets: [],
+      inputs: deriveInputs(tool, new Set<string>(), context, [], true),
+    }));
+  return [...mapped, ...specialist];
 }
 
 export function defaultChoice(action: GameActionView): GameChoice {
@@ -634,9 +679,17 @@ export function planGameAction(
   action: GameActionView,
   choice: GameChoice,
 ): GameActionPlan {
+  const raw = choice.values['__raw'];
+  const rawArgs =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const values = { ...choice.values };
+  delete values['__raw'];
   const args: Record<string, unknown> = {
+    ...rawArgs,
     ...action.fixedArgs,
-    ...choice.values,
+    ...values,
   };
   for (const [key, value] of Object.entries(args)) {
     if (value === '') delete args[key];
@@ -698,9 +751,14 @@ export function suggestedInputValue(input: {
   return Math.round(acres * rate * 100) / 100;
 }
 
+export interface GameActionGroup {
+  readonly verb: string;
+  readonly actions: readonly GameActionView[];
+}
+
 export function gameActionsByVerb(
   actions: readonly GameActionView[],
-): { verb: string; actions: GameActionView[] }[] {
+): GameActionGroup[] {
   const groups = new Map<string, GameActionView[]>();
   for (const action of actions) {
     const list = groups.get(action.verb) ?? [];
@@ -711,4 +769,17 @@ export function gameActionsByVerb(
     verb,
     actions: entries,
   }));
+}
+
+export function partitionActionGroups(groups: readonly GameActionGroup[]): {
+  readonly visible: GameActionGroup[];
+  readonly hidden: GameActionGroup[];
+} {
+  const visible: GameActionGroup[] = [];
+  const hidden: GameActionGroup[] = [];
+  for (const group of groups) {
+    if (group.actions.some((action) => action.available)) visible.push(group);
+    else hidden.push(group);
+  }
+  return { visible, hidden };
 }

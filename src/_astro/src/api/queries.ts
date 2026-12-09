@@ -8,8 +8,6 @@ import type {
   ReplayPage,
   RunDetail,
   RunsPage,
-  SeasonDetail,
-  SeasonListItem,
 } from './types.ts';
 
 const [createFetcherStore] = nanoquery();
@@ -76,52 +74,12 @@ export const $replay = createFetcherStore<ReplayPage>(
   },
 );
 
-export const $seasons = createFetcherStore<{ items: SeasonListItem[] }>(
-  ['seasons'],
-  { fetcher: () => api.listSeasons() },
-);
-
-export const selectedSeasonId = atom<string | undefined>(undefined);
-
-export const $seasonDetail = createFetcherStore<SeasonDetail>(
-  ['season', selectedSeasonId],
-  { fetcher: (_key, seasonId) => api.getSeason(String(seasonId)) },
-);
-
-export const jobStatusFilter = atom('');
-
-export const $jobs = createFetcherStore<{ jobs: JobView[] }>(
-  ['jobs', jobStatusFilter],
-  {
-    fetcher: (_key, status) =>
-      api.listJobs(String(status) === '' ? undefined : String(status)),
-  },
-);
-
-export const selectedJobId = atom<string | undefined>(undefined);
-
-export const $jobDetail = createFetcherStore<{
-  job: JobView;
-  logs: {
-    seq: number;
-    stream: 'stdout' | 'stderr';
-    line: string;
-    at: string;
-  }[];
-}>(['job', selectedJobId], {
-  fetcher: (_key, jobId) => api.getJob(String(jobId)),
+export const $jobs = createFetcherStore<{ jobs: JobView[] }>(['jobs'], {
+  fetcher: () => api.listJobs(),
 });
 
 export function invalidateAll(): void {
-  for (const store of [
-    $config,
-    $catalog,
-    $runs,
-    $seasons,
-    $jobs,
-    $runDetail,
-    $seasonDetail,
-  ]) {
+  for (const store of [$config, $catalog, $runs, $jobs, $runDetail]) {
     store.revalidate();
   }
 }

@@ -53,6 +53,7 @@ export interface BuildingTile {
 export interface FarmView {
   readonly day: number;
   readonly yearIndex: number;
+  readonly horizonDays: number;
   readonly phase: string;
   readonly roundsLeft: number;
   readonly cashCents: number;
@@ -126,6 +127,7 @@ export function buildFarmView(
   return {
     day: context.session.day,
     yearIndex: context.session.yearIndex,
+    horizonDays: context.session.horizonDays,
     phase: context.session.phase,
     roundsLeft: context.session.roundsLeft,
     cashCents: context.finance.cashCents,

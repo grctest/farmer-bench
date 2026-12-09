@@ -1,0 +1,208 @@
+import type { FarmState } from '../benchmark.ts';
+
+export interface EntityRecord {
+  readonly kind: string;
+  readonly id: string;
+  readonly label?: string;
+  readonly detail?: string;
+  readonly fields?: Readonly<Record<string, string | number | boolean>>;
+}
+
+const MAX_RECORDS = 800;
+const MAX_DEPTH = 8;
+const MAX_ARRAY = 200;
+const MAX_NODES = 20_000;
+
+const SKIP_KEYS: ReadonlySet<string> = new Set([
+  'ledger',
+  'events',
+  'notices',
+  'scheduled',
+  'memory',
+  'evidence',
+  'reputation',
+  'climate',
+  'runConfig',
+  'clock',
+  'market',
+  'configId',
+  'schemaVersion',
+]);
+
+const LABEL_KEYS = [
+  'name',
+  'label',
+  'title',
+  'kind',
+  'role',
+  'speciesId',
+  'productId',
+  'cropId',
+  'status',
+  'fieldId',
+  'herdId',
+] as const;
+
+const DETAIL_KEYS = [
+  'status',
+  'condition',
+  'head',
+  'acres',
+  'cropId',
+  'quantity',
+  'unit',
+  'balanceCents',
+  'capacityHead',
+  'skill',
+  'severity',
+  'phase',
+  'day',
+  'dueDay',
+  'daysUntil',
+] as const;
+
+const KIND_ALIASES: Readonly<Record<string, string>> = {
+  livestock: 'herd',
+  inventory: 'lot',
+  labour: 'worker',
+  machinery: 'machine',
+  leases: 'lease',
+  contracts: 'contract',
+  applications: 'application',
+  positions: 'position',
+  tickets: 'ticket',
+  settlements: 'settlement',
+  listings: 'listing',
+};
+
+function kindFor(key: string): string {
+  const direct = KIND_ALIASES[key];
+  if (direct !== undefined) return direct;
+  const singularKey = singular(key);
+  return KIND_ALIASES[singularKey] ?? singularKey;
+}
+
+function singular(key: string): string {
+  if (key.endsWith('ies')) return `${key.slice(0, -3)}y`;
+  if (key.endsWith('ses')) return key.slice(0, -2);
+  if (key.endsWith('s')) return key.slice(0, -1);
+  return key;
+}
+
+function camel(kind: string): string {
+  return kind
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+}
+
+function idOf(
+  record: Record<string, unknown>,
+  kind: string,
+): string | undefined {
+  const direct = record['id'];
+  if (typeof direct === 'string' && direct.length > 0) return direct;
+  for (const key of [`${kind}Id`, `${camel(kind)}Id`, `${kind}_id`]) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (/id$/i.test(key) && typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function labelOf(record: Record<string, unknown>): string | undefined {
+  for (const key of LABEL_KEYS) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+const MAX_FIELDS = 14;
+
+function fieldsOf(
+  record: Record<string, unknown>,
+): Record<string, string | number | boolean> | undefined {
+  const fields: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (Object.keys(fields).length >= MAX_FIELDS) break;
+    if (typeof value === 'string') {
+      if (value.length === 0 || value.length > 120) continue;
+      fields[key] = value;
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      fields[key] = value;
+    } else if (typeof value === 'boolean') {
+      fields[key] = value;
+    }
+  }
+  return Object.keys(fields).length === 0 ? undefined : fields;
+}
+
+function detailOf(record: Record<string, unknown>): string | undefined {
+  const parts: string[] = [];
+  for (const key of DETAIL_KEYS) {
+    const value = record[key];
+    if (typeof value === 'string' || typeof value === 'number') {
+      parts.push(`${key}=${String(value)}`);
+    }
+  }
+  return parts.length === 0 ? undefined : parts.slice(0, 4).join(' · ');
+}
+
+export function collectEntityRecords(state: FarmState): EntityRecord[] {
+  const out: EntityRecord[] = [];
+  const seenIds = new Set<string>();
+  const seenObjects = new WeakSet<object>();
+  let nodes = 0;
+
+  const walk = (value: unknown, kind: string, depth: number): void => {
+    if (nodes > MAX_NODES || out.length >= MAX_RECORDS || depth > MAX_DEPTH) {
+      return;
+    }
+    nodes += 1;
+    if (Array.isArray(value)) {
+      for (const item of value.slice(0, MAX_ARRAY)) {
+        walk(item, kind, depth + 1);
+      }
+      return;
+    }
+    if (typeof value !== 'object' || value === null) return;
+    if (seenObjects.has(value)) return;
+    seenObjects.add(value);
+    const record = value as Record<string, unknown>;
+    const id = idOf(record, kind);
+    if (id !== undefined) {
+      const key = `${kind}:${id}`;
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        const label = labelOf(record);
+        const detail = detailOf(record);
+        const fields = fieldsOf(record);
+        out.push({
+          kind,
+          id,
+          ...(label === undefined ? {} : { label }),
+          ...(detail === undefined ? {} : { detail }),
+          ...(fields === undefined ? {} : { fields }),
+        });
+      }
+    }
+    for (const [key, entry] of Object.entries(record)) {
+      if (SKIP_KEYS.has(key)) continue;
+      if (entry === null || entry === undefined) continue;
+      if (typeof entry !== 'object') continue;
+      walk(entry, kindFor(key), depth + 1);
+    }
+  };
+
+  walk(state, 'farm', 0);
+  return out.sort((left, right) =>
+    left.kind === right.kind
+      ? left.id.localeCompare(right.id)
+      : left.kind.localeCompare(right.kind),
+  );
+}

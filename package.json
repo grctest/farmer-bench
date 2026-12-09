@@ -61,7 +61,8 @@
     "web:check": "bun run web:types && bun run web:lint && bun run web:build",
     "serve:types": "bun run --cwd src/_elysia/app typecheck",
     "serve:test": "bun run --cwd src/_elysia/app test",
-    "serve:lint": "biome check src/_elysia"
+    "serve:lint": "biome check src/_elysia",
+    "web:test": "bun run --cwd src/_astro test"
   },
   "dependencies": {
     "@elysia/jwt": "^1.4.2",
@@ -69,6 +70,7 @@
     "@noble/hashes": "^2.4.0",
     "@openrouter/sdk": "^1.5.34",
     "@sinclair/typebox": "^0.34.52",
+    "@testing-library/react": "^16.3.3",
     "ajv": "^8.20.0",
     "expect-type": "^1.4.0",
     "happy-dom": "^21.0.4",

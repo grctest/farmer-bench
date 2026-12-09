@@ -536,6 +536,7 @@ export class HumanSession {
       ...(visibleSeed === undefined ? {} : { seed: visibleSeed }),
       day: clock?.day ?? 0,
       yearIndex: clock?.yearIndex ?? 0,
+      horizonDays: this.days,
       phase,
       roundsLeft: Math.max(0, max - used),
       cashCents: state?.finance.cashCents ?? this.restored?.cashCents ?? 0,

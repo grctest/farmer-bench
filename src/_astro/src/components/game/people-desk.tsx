@@ -1,0 +1,295 @@
+import { useState } from 'react';
+import type { EntityRecordView } from '@/api/types.ts';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { asRecord } from '@/game/format.ts';
+import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
+import { money, titleCase } from '@/lib/format';
+import type { DeskProps } from './desk-types';
+
+const PEOPLE_KIND = /worker|assignment|audit|delegation|duty|labour|labor/i;
+const PEOPLE_TOOL =
+  /worker|workforce|hire|train|labor|labour|delegat|task|foreman|payroll|duty/i;
+const HINT = /^(role|skill|wage|certif|time.?off|injur|ill|fatigue|morale)/i;
+const MAX_ACTIONS = 14;
+const HEADING =
+  'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+const ROW = 'text-right tabular-nums';
+function formatValue(key: string, value: string | number | boolean): string {
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value === 'number') {
+    return /cents/i.test(key) ? money(value) : String(value);
+  }
+  return value;
+}
+function prefillFor(
+  action: DeskProps['actions'][number],
+  record: EntityRecordView | undefined,
+): Record<string, unknown> {
+  if (record === undefined) return {};
+  const base = record.kind.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+  const candidates = [`${base}_id`, `${base}Id`, 'worker_id', 'workerId'];
+  const key = action.propertyKeys.find((entry) => candidates.includes(entry));
+  return key === undefined ? {} : { [key]: record.id };
+}
+function mentions(record: EntityRecordView, id: string): boolean {
+  const needle = id.toLowerCase();
+  return [record.id, ...Object.values(record.fields ?? {})].some(
+    (value) =>
+      typeof value === 'string' && value.toLowerCase().includes(needle),
+  );
+}
+function FieldList({
+  title,
+  entries,
+  empty,
+}: {
+  title?: string;
+  entries: readonly RecordMetric[];
+  empty?: string;
+}) {
+  if (entries.length === 0 && title === undefined) return null;
+  return (
+    <div>
+      {title === undefined ? null : <h4 className={HEADING}>{title}</h4>}
+      {entries.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{empty}</p>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+          {entries.map((entry) => (
+            <div key={entry.label} className="contents">
+              <dt className="text-muted-foreground">
+                {titleCase(entry.label.replace(/([a-z])([A-Z])/g, '$1 $2'))}
+              </dt>
+              <dd className={ROW}>{formatValue(entry.label, entry.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+function StatChip({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded border px-3 py-1.5">
+      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="text-lg font-semibold tabular-nums">{value}</p>
+    </div>
+  );
+}
+function hintsFor(
+  worker: Record<string, unknown> | undefined,
+  fields: EntityRecordView['fields'],
+  duties: number,
+  tasks: number,
+): RecordMetric[] {
+  const merged: Record<string, string | number | boolean> = { ...fields };
+  for (const [key, value] of Object.entries(worker ?? {})) {
+    if (Array.isArray(value)) merged[key] = value.join(', ');
+    else if (typeof value === 'string' || typeof value === 'number') {
+      merged[key] = value;
+    } else if (typeof value === 'boolean') {
+      merged[key] = value;
+    }
+  }
+  const hints = Object.entries(merged)
+    .filter(([key]) => HINT.test(key))
+    .slice(0, 9)
+    .map(([label, value]) => ({ label, value }));
+  if (duties > 0) hints.push({ label: 'Standing duties', value: duties });
+  if (tasks > 0) hints.push({ label: 'Assigned tasks', value: tasks });
+  return hints;
+}
+export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<EntityRecordView>();
+  const workers = context.workers.map(asRecord);
+  const payroll = workers.reduce(
+    (total, entry) => total + Number(entry['wageCentsPerHour'] ?? 0),
+    0,
+  );
+  const unwell = workers.filter(
+    (entry) => entry['injured'] === true || entry['ill'] === true,
+  ).length;
+  const certified = workers.filter(
+    (entry) => (entry['certifications'] as unknown[] | undefined)?.length,
+  ).length;
+  const needle = query.trim().toLowerCase();
+  const grouped = new Map<string, EntityRecordView[]>();
+  for (const record of context.records) {
+    if (!PEOPLE_KIND.test(record.kind)) continue;
+    if (
+      needle !== '' &&
+      ![record.id, record.kind, record.label ?? ''].some((text) =>
+        text.toLowerCase().includes(needle),
+      )
+    ) {
+      continue;
+    }
+    grouped.set(record.kind, [...(grouped.get(record.kind) ?? []), record]);
+  }
+  const liveMetrics =
+    selected === undefined ? [] : liveMetricsFor(selected, context);
+  const selectedWorker = workers.find((entry) =>
+    Object.values(entry).includes(selected?.id),
+  );
+  const related =
+    selected === undefined
+      ? []
+      : context.records.filter((record) => mentions(record, selected.id));
+  const duties = related.filter((record) => /duty/i.test(record.kind));
+  const tasks = related.filter((record) =>
+    /task|assignment/i.test(record.kind),
+  );
+  const hints =
+    selected === undefined
+      ? []
+      : hintsFor(selectedWorker, selected.fields, duties.length, tasks.length);
+  const copyId = (): void => {
+    void navigator.clipboard?.writeText(selected?.id ?? '');
+  };
+  const quickActions = actions
+    .filter((action) =>
+      PEOPLE_TOOL.test(`${action.toolName} ${action.description}`),
+    )
+    .sort(
+      (left, right) =>
+        Number(right.available) - Number(left.available) ||
+        left.label.localeCompare(right.label),
+    )
+    .slice(0, MAX_ACTIONS);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <StatChip label="Employed" value={workers.length} />
+        <StatChip label="Hourly payroll" value={money(payroll)} />
+        <StatChip label="Injured / ill" value={unwell} />
+        <StatChip label="Certified" value={certified} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Crew records</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Input
+              aria-label="Search worker, assignment, and duty records"
+              placeholder="Search workers, tasks, duties…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {grouped.size === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">
+                No people records match.
+              </p>
+            ) : (
+              <div className="max-h-96 space-y-3 overflow-auto">
+                {[...grouped.entries()].map(([kind, entries]) => (
+                  <div key={kind}>
+                    <h3 className={HEADING}>
+                      {titleCase(kind)} ({entries.length})
+                    </h3>
+                    <ul className="space-y-0.5">
+                      {entries.map((record) => (
+                        <li key={`${record.kind}:${record.id}`}>
+                          <button
+                            type="button"
+                            aria-pressed={
+                              selected?.kind === record.kind &&
+                              selected.id === record.id
+                            }
+                            onClick={() => setSelected(record)}
+                            className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
+                          >
+                            <span className="font-mono">{record.id}</span>
+                            {record.label === undefined ? null : (
+                              <span className="text-muted-foreground">
+                                {record.label}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Record details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {selected === undefined ? (
+              <p className="text-sm text-muted-foreground">
+                Select a worker, assignment, or duty on the left to see its
+                details.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">{selected.kind}</Badge>
+                  <span className="font-mono text-sm">{selected.id}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    aria-label="Copy record id"
+                    onClick={copyId}
+                  >
+                    Copy id
+                  </Button>
+                </div>
+                {selected.detail === undefined ? null : (
+                  <p className="text-xs text-muted-foreground">
+                    {selected.detail}
+                  </p>
+                )}
+                <FieldList
+                  entries={Object.entries(selected.fields ?? {}).map(
+                    ([label, value]) => ({ label, value }),
+                  )}
+                />
+                {liveMetrics.length === 0 ? null : (
+                  <FieldList title="Live status" entries={liveMetrics} />
+                )}
+                <FieldList
+                  title="People hints"
+                  entries={hints}
+                  empty="No people attributes were recorded for this entry."
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick actions</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-1.5">
+          {quickActions.map((action) => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant="outline"
+              disabled={!action.available}
+              title={action.reason ?? action.description}
+              onClick={() =>
+                onOpenAction(action.id, prefillFor(action, selected))
+              }
+            >
+              {action.label}
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

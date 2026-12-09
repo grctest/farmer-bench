@@ -1,0 +1,48 @@
+import { describe, expect, test } from 'bun:test';
+import type { TurnContext } from '../src/api/types.ts';
+import { buildEntityOptions } from '../src/game/entity-options.ts';
+
+function context(overrides: Record<string, unknown> = {}): TurnContext {
+  return {
+    fields: [{ fieldId: 'F-001' }],
+    herds: [{ herdId: 'H-001' }],
+    records: [
+      { kind: 'contract', id: 'C-001', label: 'Lease' },
+      { kind: 'lot', id: 'LOT-001', label: 'Corn' },
+    ],
+    ...overrides,
+  } as unknown as TurnContext;
+}
+
+describe('entity options', () => {
+  test('maps core entities to both key spellings', () => {
+    const options = buildEntityOptions(context());
+    expect(options['fieldId']?.map((entry) => entry.value)).toEqual(['F-001']);
+    expect(options['field_id']?.map((entry) => entry.value)).toEqual(['F-001']);
+    expect(options['herdId']?.map((entry) => entry.value)).toEqual(['H-001']);
+  });
+
+  test('maps record kinds to id keys', () => {
+    const options = buildEntityOptions(context());
+    expect(options['contractId']?.map((entry) => entry.value)).toEqual([
+      'C-001',
+    ]);
+    expect(options['contract_id']?.map((entry) => entry.value)).toEqual([
+      'C-001',
+    ]);
+  });
+
+  test('maps compound lot keys', () => {
+    const options = buildEntityOptions(context());
+    expect(options['inventoryLotId']?.map((entry) => entry.value)).toEqual([
+      'LOT-001',
+    ]);
+    expect(options['sourceLotId']?.map((entry) => entry.value)).toEqual([
+      'LOT-001',
+    ]);
+  });
+
+  test('returns an empty map without a context', () => {
+    expect(buildEntityOptions(undefined)).toEqual({});
+  });
+});

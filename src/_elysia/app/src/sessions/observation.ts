@@ -14,6 +14,7 @@ import type {
   WeatherDayView,
   WeatherView,
 } from '../protocol.ts';
+import { collectEntityRecords } from './records.ts';
 import { listToolViews } from './tools.ts';
 
 const MAX_DEPTH = 12;
@@ -95,11 +96,34 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     .map((worker) => ({
       workerId: worker.id,
       name: `${worker.role} (${worker.id})`,
+      role: worker.role,
       skill: worker.skill,
+      wageCentsPerHour: worker.hourlyWageCents,
+      fatigue: worker.fatigue,
+      ...(worker.morale === undefined ? {} : { morale: worker.morale }),
+      certifications: [...(worker.certifications ?? [])],
+      ...(worker.timeOffDays === undefined
+        ? {}
+        : { timeOffDays: worker.timeOffDays }),
       ...(worker.injury === undefined ? {} : { injured: true }),
       ...(worker.illness === undefined ? {} : { ill: true }),
     }))
     .sort((left, right) => left.name.localeCompare(right.name));
+  const records = collectEntityRecords(state);
+  const basePrices = state.market?.basePricesCents ?? {};
+  const marketPrices = Object.entries(state.market?.pricesCents ?? {})
+    .map(([productId, priceCents]) => {
+      const base = basePrices[productId];
+      return {
+        productId,
+        priceCents,
+        ...(base === undefined || base === priceCents
+          ? {}
+          : { changeCents: priceCents - base }),
+      };
+    })
+    .sort((left, right) => left.productId.localeCompare(right.productId))
+    .slice(0, 300);
   const inventoryByProduct = new Map<
     string,
     {
@@ -205,6 +229,8 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     inventory,
     crops,
     products,
+    records,
+    marketPrices,
     weather,
     finance,
     tools,
