@@ -1,6 +1,6 @@
 # <Asset or feature> - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/<source path>` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/<source path>` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
@@ -32,6 +32,33 @@ Supported / Partially supported / Not supported / Needs core work, plus one sent
 ## Accessibility
 
 - Keyboard path, focus, contrast, reduced motion and readable numbers/units.
+
+## Player mental model and learnability
+
+- **Prerequisites:** ...
+- **Likely misconception:** ...
+- **First success:** ...
+- **Teaching order:** ...
+- **Safe practice:** ...
+
+## Usability risks
+
+- **<specific mistake>** - prevention: ...; recovery: ...
+
+## Emotional experience and pacing
+
+- **Before:** ...
+- **During:** ...
+- **After:** ...
+- **Peak and ending:** ...
+
+## Juice and feedback moments
+
+- **<moment>** (level N): ...; reduced motion: ...; sound: ...
+
+## Open questions
+
+- ...
 
 ## Acceptance criteria
 

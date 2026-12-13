@@ -1,82 +1,126 @@
 # Field zones - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/land-07-field-zones.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/land-07-field-zones.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - zone-scoped field work is possible through generic forms (`zoneId`/`zones` arguments on `plant_field`, `spray_field`, `harvest_field`), and `get_management_zones`/`get_zone_detail` are available tools, but there is no zone board, editor, map overlay, briefing or heterogeneous rollup.
+Partially supported - the engine has a complete 1-6 zone model with deterministic ids, an atomic writer, per-zone detail, alerts and zone-scoped planting/spraying/harvesting tools, but the dashboard has no zone board, zone editor, zone overlay or zone-aware work-order preview.
 
 ## What the prompt asks for
 
-- Zones visible everywhere: map, field card and work orders.
-- Create zones from soil samples or draw them by hand, bounded to 1-6 zones whose acres add up to the field.
-- Each zone's soil and yield potential in a readable band, not a raw number.
-- Zone-scoped planting, spraying and harvesting that never silently becomes a whole-field order.
-- An honest rollup that names the lagging zone instead of averaging it away.
-- Plain-language reasons for blocked zone work (spray interval, re-entry, plant-back, buffer).
-- Zones, zone soil and zone history persist across seasons.
-- Guided Farm Zones tab, map overlay, inbox briefing and field-card chips; Manual zone form with field and zone pickers; AI zone briefing.
+- Zones visible everywhere: on the map, the field card and work orders.
+- Create zones from soil samples or draw them by hand, bounded to 1-6 whose acres add up to the field.
+- Show each zone's soil and yield potential as a readable band, not a raw number.
+- Allow zone-scoped planting, spraying and harvesting without silently becoming a whole-field order.
+- Keep a heterogeneous field honest: the rollup exposes the lagging zone instead of averaging it away.
+- Explain blocked zone work in plain language (spray interval, re-entry, plant-back, buffer).
+- Persist zones, zone soil and zone history across seasons.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| See zones on the map | no | no | no | Map tiles draw one rectangle per field with crop/stage/acres only (`farm-board.tsx:93-159`, `farm-map.tsx:56-120`) |
-| Field card zone chips | no | no | no | Selected entity is a one-line summary (`selected-entity.tsx:13-42`) |
-| Zone table with soil, yield potential, crop | no | partial | no | `get_management_zones`/`get_zone_detail` are generic tool entries (`PlayScreen.tsx:667-792`) rendered as a tool result, not a board |
-| Create/edit zones from samples or shapes | partial | partial | no | Tools exist; form fields are raw text/number inputs via `SchemaForm` (`schema-form.tsx`) |
-| Zone-scoped plant/spray/harvest | partial | partial | no | Field-work tools accept `zoneId`/`zones` (`src/farmbench/tools/registry/field-work.ts:224-281`); the Guided dialog shows them as text inputs, not a zone picker (`action-dialog.tsx:181-284`) |
-| Prevent silent whole-field fallback | no | no | no | No UI distinction; omitting the zone arg is the documented whole-field path |
-| Name the lagging zone in the rollup | no | no | no | No rollup view; field tiles show a single crop/stage |
-| Blocked zone reason and next date | partial | partial | no | Tool error code/message only (`language.ts:32-38`) |
-| Zone history across seasons | no | no | no | Observation carries zones but the frontend discards them (`view-model.ts:72-88`) |
+| See zones on the field card | no | no | no | Field desk hints cover crop, moisture, nutrients, pests only (`field-desk.tsx:80-229`); the map draws one rect per field (`farm-board.tsx:167-234`) |
+| Create zones from samples or a plan | no | partial | no | `define_management_zones` validates 1-6 zones, deterministic ids, acres tolerance, yield 0-200 (`advanced-systems.ts:2474-2580`); it is reachable only through the tool index (`tool-index-dialog.tsx:7-70`) |
+| Edit zones by hand | no | no | no | No zone editor or map overlay; the only plan input is a raw JSON/array form field (`advanced-systems.ts:2490-2530`) |
+| Show soil and yield potential as a band | no | partial | no | `get_management_zones` returns `yieldPotentialPct`, `soilClass`, share and prescriptions (`advanced-systems.ts:2582-2690`); no band words exist in the UI |
+| Zone-scoped plant/spray/harvest | no | partial | no | Tools accept zone scope (`field-work.ts:645-678`); the target picker only knows field and herd (`action-dialog.tsx:153-185`), and no zone options exist (`entity-options.ts:46-140`) |
+| Never silently widen to whole field | no | partial | no | The engine refuses mismatch (`field-work.ts:645-652`); the UI preview does not show zone chips or total acres, only generic detail rows (`action-dialog.tsx:249-330`) |
+| Heterogeneous rollup names the lagging zone | no | no | no | Field conditions show a single stress-chip row per field (`crop-desk.tsx:975-1065`); `get_zone_alerts` exists server-side (`observability.ts:1528-1570`) but is not in any desk |
+| Blocked zone reason in plain language | no | partial | no | Engine refusal text can surface through `OutcomeBanner` (`outcome-banner.tsx:190-260`); no next-valid-date or alternative-zone suggestion is rendered |
+| Persist zone history across seasons | no | no | no | Zone history exists in state (`crop-zone-commit.ts:200-240`); no history view exists in the dashboard |
+
+Legend: yes = supported end to end; partial = reachable but unshaped; no = not represented.
 
 ## Gaps
 
-- The observation already includes per-zone id, acres, stage, GDD and status (`src/farmbench/engine/observe.ts` field projection), but `view-model.ts` keeps only id, crop, stage and acres - the zone data is thrown away in the UI layer.
-- No zone board, editor, yield-potential control or acre reconciliation counter.
-- The action dialog treats `zoneId`/`zones` as free text; there is no zone picker tied to the selected field, so a typo becomes a refusal or, worse, an omitted zone and a whole-field order.
-- No briefing card, no alert-to-zone link, no per-zone journal lines, no zone history.
-- Records lists the field once; zones are not expandable rows (`records-dialog.tsx:76-105`).
+- Zones never reach `TurnContext`. The field observation is built by `projectFieldBlocks` (`observe-views.ts:2732-2870`) and carries no zones; zone data only exists inside tool results (`get_field_status`, `get_management_zones`, `get_zone_detail`).
+- No zone board. Nothing renders zone name, acres, texture, yield band, crop, stage, moisture, trafficability or an alert chip in one place.
+- No zone editor. The 1-6 count and acre-total validation is engine-side only (`advanced-systems.ts:2280-2400`); the player types a plan array into a generic form and learns about the gap from a refusal code.
+- No map overlay or zone chips; zones cannot be selected, compared or inspected from the farm map.
+- Zone-scoped work is recall-based: the player must type a zone id into a tool form. The 14-field target picker in `action-dialog.tsx:153-185` has no zone option, and `deriveInputs` falls back to a plain text input.
+- The work-order preview does not show zone chips, per-zone acres, seed or product, cost, or a blocked zone with its reason.
+- The rollup is averaged away: a lagging zone is not named anywhere, and `ZONE_STRESS_ALERT` cause chains (`observability.ts:1528-1570`) are never surfaced.
+- No per-zone journal lines; a batch result is one envelope per tool call (`language.ts:66-76`).
 
 ## Proposed UX
 
-- **Zones tab** on the field detail drawer: a real table with one row per zone - name, acres, soil texture, yield-potential bar with band word, crop and stage, moisture/trafficability chip and alert chip.
-- **Zone editor**: the field map with draggable shapes plus a keyboard-editable table underneath; a live "38.4 of 40.0 ac" counter, zone count against 1-6, a yield-potential slider with numeric field, and "Reset to samples".
-- **Zone picker in work dialogs**: when a field with zones is chosen, show zone checkboxes with acres and a running acre/seed/cost total; an explicit "Whole field" option that must be chosen, never a default.
-- **Heterogeneous rollup** on the field card: "Field average 82% - but Zone 3 is at 41%. Inspect Zone 3" with a link, and a per-zone journal breakdown after each action.
-- **Zone briefing** in the inbox when a zone diverges, with the next enabling action.
-- Primary flow: zone alert -> zone board -> select zones -> preview acres/seed/cost/blocks -> commit -> per-zone journal -> rollup.
+- **Zones tab** on every field detail, with a zone board as a real table (caption, headers, one row per zone) and a compact card view on narrow widths.
+- **Zone row**: zone name, acres, soil texture, a yield-potential bar with a band word (Excellent / Good / Fair / Poor), current crop and stage, moisture and trafficability, last scouted, and an alert chip that is text plus icon.
+- **Rollup banner** above the table: "Field average 82% - but Zone 3 is at 41%. Inspect Zone 3." The outlier is always named; the average never hides it.
+- **Zone editor**: the field outline with draggable zone shapes and a table underneath; a live acre counter against the field total; a zone-count chip against 1-6; a yield slider per zone; "Reset to samples".
+- **Sample import**: paste or pick sample points, preview the derived zones, then commit. The preview names the source (samples vs plan) and the deterministic ids.
+- **Zone-scoped work**: a "Work zones" entry point on the board that opens the existing action dialog with zone chips preselected, a total acres line, seed/product and estimated cost per zone, and any blocked zone with its reason and next valid date.
+- **Zone briefing** in the inbox when a zone diverges: stage, next action, weather and the next enabling tool.
+- **Empty state**: "This field has no zones yet. Create them from a soil sample or draw them by hand."
+- Primary flow: notice an alert -> open the zone board -> compare zones -> select one or more -> preview -> commit -> read per-zone journal lines -> next season.
+- **Map overlay** toggled from the field card, with a pattern-plus-label encoding and a keyboard table alternative.
 
 ## Data and server needs
 
-- Extend `TurnContext` with a typed `FieldZoneView` (id, name, acres, soil, yield potential, stage, GDD, moisture, trafficability, alerts, history) instead of discarding the observation's zone projection.
-- Protocol additions: `FieldZoneView`, `ZoneBriefingView`, `ZoneWorkPreviewView` in `protocol.ts`; route `GET /api/sessions/:id/fields/:fieldId/zones`.
-- Work previews should return per-zone blocked reasons and the next valid date; today `PreviewResult` only has `changedSections` and `message` (`protocol.ts:690-698`).
-- `redactSeeds` strips keys containing "seed" (`observation.ts:22-36`), which currently removes seed-lot identity from zone planting previews - a safe zone seed summary is needed.
-- `records.ts` is a generic walker (`records.ts:135-185`); zone history is not exposed there, so it must come from the observation projection.
+- A `FieldZoneView` projection on `TurnContext`: zone id, name, acres, soil class/texture, yield potential, crop, stage, moisture, trafficability, alerts, last scouted, prescriptions. Today it only exists in tool payloads (`advanced-systems.ts:2650-2690`).
+- A `ZoneAlertView` built from `buildZoneAlerts` (`observability.ts:1528-1570`) delivered to the inbox and the board.
+- Zone-scoped target options (`zoneIds`) in `entity-options.ts`, and `zoneId` targets in the action dialog.
+- Preview support that returns per-zone acres, cost, seed/product and block reasons for `plant_field`, `spray_field` and `harvest_field` (`field-work.ts:645-678`).
+- Per-zone journal entries linking to a zone id, so the field rollup can reconcile.
+- Zone history rows (past crops, yields, prescriptions) across seasons, sourced from the persisted zone state (`crop-zone-commit.ts:200-240`).
 
 ## Accessibility
 
-- Zone map overlay has a keyboard-editable table alternative; dragging is never required.
-- Zones use labels and patterns as well as color.
-- Yield potential is announced as a number with a band word.
-- The zone board is a table with headers and a caption.
-- Reduced motion removes hover animation; focus moves from field card to zone board and back.
+- Zones use labels and hatch patterns as well as colour; the overlay is optional and never the only representation.
+- The board is a semantic table with headers and a caption; dragging is never required - the editor table supports numeric acre edits.
+- Yield potential is announced as a number with its band word; acre totals announce the gap to the field total.
+- Keyboard path: field card -> Zones tab -> zone row -> action dialog; focus returns to the row.
+- Reduced motion removes hover and overlay animation; the briefing updates statically.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a field can vary across its acres and that ordinary orders apply to the whole field.
+- **Likely misconception:** zones are a cosmetic overlay. The board must show that a zone-scoped order changes acres, seed, cost and blocks, and the rollup must name the lagging zone.
+- **First success:** create zones from samples, plant one zone, and see a per-zone journal line with the field total beneath it.
+- **Teaching order:** view a sample-based zone set, edit one boundary, plant one zone, harvest one zone, read the rollup.
+- **Safe practice:** the editor validates count and acre total before saving, and a refused zone order leaves every zone unchanged with the reason shown.
+
+## Usability risks
+
+- **Saving zones whose acres do not match the field** - prevention: a live acre counter against the field total and a 1-6 count chip; recovery: the counter highlights the gap and the draft stays open.
+- **A zone order silently becoming whole-field** - prevention: the preview shows zone chips and total acres; recovery: the review requires an explicit whole-field choice.
+- **A blocked zone spray with no reason** - prevention: the blocked zone names the interval, re-entry, plant-back or buffer; recovery: the preview shows the next valid date or another product.
+- **Trusting the field average** - prevention: the rollup always names the divergent zone; recovery: one click opens that zone's history.
+
+## Emotional experience and pacing
+
+- **Before:** the field looks flat and simple.
+- **During:** discovery and precision - reshaping the field into a neighbourhood.
+- **After:** a sense of control when each zone gets what it needs.
+- **Peak and ending:** the first per-zone harvest is the peak; the honest rollup that names the outlier is the ending.
+
+## Juice and feedback moments
+
+- **Zone created** (level 2): the zone rows appear with acres and a band label, and the acre counter settles to the field total; reduced motion: instant rows; sound: none.
+- **Zone order committed** (level 2): per-zone journal lines post with the field total below; reduced motion: instant lines; sound: none.
+- **Rollup flags a lagging zone** (level 1): the summary names Zone 3 and links to it, in plain words rather than an alarm; reduced motion: same; sound: none.
+
+## Open questions
+
+- Should yield potential be player-set, sample-derived, or both, and which wins when they disagree?
+- How many zones are useful before management becomes fiddly - is six too many?
+- Should a zone with no soil record block planting, or only warn?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Zone count and acre total are validated before saving.
+- [ ] A student can create, edit and use zones without reading JSON or a tool name.
+- [ ] The zone count and acre total are validated before the plan is saved.
+- [ ] Each zone shows its soil, yield potential and current state.
 - [ ] A zone-scoped order never becomes a whole-field order without an explicit choice.
 - [ ] A blocked zone spray names the reason and the next valid date or zone.
 - [ ] The field rollup names any lagging zone instead of hiding it in an average.
-- [ ] Zone histories survive into the next season and the board is keyboard/screen-reader readable.
+- [ ] Zone histories survive into the next season.
+- [ ] Zones are readable by keyboard and screen reader.
+- [ ] The AI trace shows the model's zone choices and zone-scoped calls as separate events.
 
 ## Core dependencies (out of scope)
 
-- Soil sampling, zone soil derivation, yield-potential effect on harvest and zone NAV are engine models.
+- Soil sampling, zone soil derivation, yield-potential effect on harvest and zone NAV are engine models (`crop-zones.ts`, `field-zones.ts`).
 - Spatial realism gating (`realism_v1`) and the bit-identical `standard` path are engine rules.
 - Per-zone weather and microclimate come from the weather system; the UI displays them.

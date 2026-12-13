@@ -1,94 +1,143 @@
 # Swine herd - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/animals-06-swine.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/animals-06-swine.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - pigs can be housed, fed, quarantined and sold through generic livestock tools, but there is no swine barn screen, ration-completeness card, sow calendar or persistent biosecurity banner.
+Partially supported - a swine herd has a card, a tabbed Herd page and generic feed, breed, treat and sell forms, but the four-part ration, sow calendar, litter cards, standstill banner and ventilation readout - the features that make swine a management puzzle - are missing.
 
 ## What the prompt asks for
 
-- Buy 0-100 swine and assign a nursery/small/commercial finisher facility with capacity and ventilation profile.
-- A Swine barn card on the map and a Herd detail screen with Home, Feed, Breeding, Nursery, Health, Sell and History tabs.
-- A four-slot ration recipe (grain, soy-meal, roots, mineral): a missing component is unmissable with a Shop shortcut; silage is accepted for one slot only with a protein/mineral warning.
-- Water at ~8 L/head/day and a ventilation setting; a gap or overcrowding with poor airflow raises heat risk and mortality.
-- Breeding: sow rows (age, BCS, last farrow, days open), 114-day gestation, farrowing countdown, expected litter and a 160-day interval calendar.
+- The four-part ration taught as a recipe: grain, soy protein, roots and mineral, with "you grew corn but forgot soy" a visible, costly mistake.
+- Sows and litters as the heartbeat: breeding, 114-day gestation, farrowing, 10-piglet litters, weaning at 7 kg and a 160-day interval.
+- Biosecurity made concrete: a reportable disease triggers a movement standstill and a trace-back lock with a countdown.
+- Ventilation, water and stocking density as heat defenses in a confinement barn.
+- A clear finish cycle: 120 days to 140 kg at FCR 3.0, then graded pork and piglet sales.
+- A Herd detail screen with header (head, sows of 8, average kg, days on feed, ration 4/4 chip, heat, welfare) and Home, Feed, Breeding, Nursery, Health, Sell, History tabs.
+- Home: facility card with capacity, ventilation setting, temperature, water level and density bar.
+- Feed: a four-slot recipe card, each slot showing stock and a red missing state with a Shop shortcut; the silage substitute accepted for one slot only with a protein/mineral warning.
+- Breeding: sow rows, farrowing countdown, expected litter, 160-day interval calendar.
 - Nursery: piglet lots by weight with a 7 kg wean-ready chip and a 140 kg market target.
-- Health: disease cards (ASF/PRRS), a standstill banner with radius and days left, a trace-back lock countdown, a withdrawal list and a DON refusal warning.
-- Quarantine for bought-in stock; treatment starts withdrawal.
-- Sell graded pork per lb and piglets per head, with a market-weight target and the FCR cost of holding.
-- Warnings: soy missing, heat/airflow, water empty, sow overdue, ASF standstill, DON refusal, pen over capacity.
-- Biosecurity is a persistent state on every swine screen, not a toast.
-- Tutorial chain, sow calendar and biosecurity drills, chores/work orders, automation machine cards, AI decisions with resulting locks.
-- Keyboard path, text+icon ration slots, tabular units, chart text summaries, reduced motion and no flashing disease alerts.
+- Health: ASF/PRRS cards, standstill banner with radius and days left, trace-back lock countdown, withdrawal list, DON refusal warning.
+- Sell: pork grade quote and piglet price with the market-weight target and the FCR cost of holding.
+- Persistent biosecurity banners on every swine screen, not toasts; previews, warnings, chores, automation coverage, AI reasoning, accessibility and a guided chain.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy swine and assign facility | partial | partial | partial | `buy-livestock` generic dialog (`buy_livestock` species `swine`, head, housingId); facility profile not shown |
-| Swine barn card and Herd detail | no | no | no | `farm-board.tsx` generic herd tile; `selected-entity.tsx` single summary line |
-| Herd header: sows, kg, days on feed, ration 4/4, heat | no | no | no | `view-model.ts` `herdTiles` keeps only id/species/head |
-| Four-slot ration with missing component | partial | partial | partial | "Feed a herd" over `manage_livestock` (components); `schema-form.tsx` renders raw fields, no 4-slot card or Shop shortcut |
-| Water and ventilation | partial | partial | partial | `manage_water` and `feed`/housing actions exist; no barn climate panel |
-| Sow breeding calendar and farrowing | partial | partial | partial | `manage_livestock` action=breed and parturition exist; no sow rows, countdown or calendar |
-| Wean litter at 7 kg | partial | partial | partial | No nursery UI; only raw `manage_livestock` actions |
-| Standstill / trace-back lock banner | partial | partial | no | `report_disease`/`standstill_status` tools exist; locks surface only as alerts text, no persistent banner |
-| Quarantine / treatment / withdrawal | partial | partial | partial | `quarantine_herd` and treat exist; `WITHDRAWAL_ACTIVE` is explained post-hoc |
-| Graded pork and piglet sales | partial | partial | partial | Generic `manage_livestock` sell and `sell_product`; no grade quote |
-| Chores/work orders and automation cards | partial | partial | no | `workforce-panel.tsx` lists workers, no chore binding; automation tools only in More tools |
-| AI decisions and resulting locks | no | no | no | `AIScreen.tsx` raw log; transcript lists tool names only |
+| Buy swine at per-head price and facility | partial | partial | partial | `shop-dialog.tsx:114-123`; `action-catalog.ts:207-213`; `livestock.ts:115-160` |
+| Herd header: sows, kg, days on feed, ration 4/4, heat, welfare | partial | partial | no | Header `animals-desk.tsx:630-644`; condition gauge `355-382`; no sow count, ration chip or days on feed |
+| Facility capacity, ventilation, temperature, water, density | partial | partial | partial | Housing gauges `animals-desk.tsx:999-1034`; reserve meters `herd-plan.ts:371-420`; no ventilation or temperature |
+| Four-slot ration with missing state | partial | partial | partial | Generic feed form `action-catalog.ts:214-223` with `components` documented `livestock.ts:92`; no slots |
+| Breed sow with gate, 114-day gestation, litter | partial | partial | partial | `action-catalog.ts:272-281`; reproduction rows `herd-plan.ts:181-204`; no sow rows |
+| Nursery: wean at 7 kg, 140 kg target | partial | partial | partial | `wean_piglets` is not a guided action; growth curve constants `livestock-growth.ts:75-82` unseen |
+| Standstill and trace-back banner | partial | partial | no | `standstill` observed (`observe.ts:1346-1349`; `observe-alerts.ts:3675-3680`); ASF/PRRS radius in `livestock-reportable.ts:104-280`; not surfaced |
+| Quarantine and treat with withdrawal | partial | partial | partial | `action-catalog.ts:263-271,234-243`; sale block `herd-plan.ts:625-651` |
+| Sell pork and piglets with grades | partial | partial | partial | Generic sell `action-catalog.ts:282-291`; pork grade `livestock-processing.ts:347-381`; `get_cull_quote` `quotes.ts:427` |
+| DON refusal warning | partial | partial | partial | `manage_feed_safety` documented `livestock.ts:92`; no warning surface |
+| Manure visible and usable | partial | partial | no | `manure-desk.tsx:187-469` |
+| Chores and automation coverage | partial | partial | no | `workforce-panel.tsx:36-147`; no automation assets in `TurnContext` |
+| AI ration/breeding/biosecurity reasoning | no | partial | partial | Domain buckets `decision-trace.ts:25-41`; transcript tool names `protocol.ts:270-277` |
+| Tutorial: house -> ration -> wean -> sell | partial | no | no | `tutorial.ts:70-107` |
+
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
 
 ## Gaps
 
-- `view-model.ts` discards `avgWeightKg`, `healthPct`, `feedReserveKg`, `welfare`, `breeding` and heat fields from `HerdObservation`.
-- `selected-entity.tsx` has no recipe card, sow rows, nursery lots or biosecurity banner.
-- `action-catalog.ts` has no swine verbs; `manage_livestock` feed exposes component fields without a completeness indicator.
-- `journal-panel.tsx` Alerts tab is plain text; a standstill lock cannot persist across screens or block Sell visibly.
-- `action-dialog.tsx` previews do not show missing-ration consequences, litter expectation or grade/price.
-- `suggestions.ts`/`tutorial.ts` have no swine-specific nudges or objectives.
-- `shop-dialog.tsx` Animals tab has no species entry or feed shortcut for a missing soy slot.
+- No four-slot ration card: the feed form is the schema-driven dialog (`action-dialog.tsx:187-198`) over `manage_livestock` fields (`livestock.ts:92`), so component completeness is invisible until the engine rejects or penalizes it.
+- No sow calendar or litter view: reproduction is one aggregate timeline (`herd-plan.ts:241-273`); the engine has sow intervals (`livestock-cohorts.ts:1566-1568`) and per-dam litter births (`livestock-cohorts.ts:1327-1370`) but the observation carries only `breeding`/`calvingDue`.
+- No standstill banner: `standstill` is on `HerdObservation` (`observe.ts:1346-1349`) and projected (`observe-alerts.ts:3675-3680`), with an ASF/PRRS trace-back radius in `livestock-reportable.ts:104-280`, but the Herd page never reads it and alerts live only in the journal (`journal-panel.tsx:55-60`).
+- No ventilation or barn temperature row: housing shows capacity only (`animals-desk.tsx:999-1034`); heat is an alert word on the map (`farm-board.tsx:101-116`).
+- No nursery lots or wean-ready chip: `wean_piglets` is not in `action-catalog.ts` and piglet weights are not in `HerdChoice` (`entity-choices.ts:83-95`).
+- No 4/4 chip, sow count or market-weight target in the herd strip (`animals-desk.tsx:937-994`).
+- Pork and piglet sales are one generic form; the state-derived pork grade (`livestock-processing.ts:347-381`) is not previewed.
+- No DON refusal card even though feed safety actions are documented (`livestock.ts:92`).
+- No automation coverage for the ventilation controller or feeder; the crew panel lists workers only (`workforce-panel.tsx:36-147`).
 
 ## Proposed UX
 
-- **Swine barn card:** head, sows, average kg, "ration 4/4" chip, heat icon and a lock icon when a standstill is active.
-- **Herd header:** head count, sows of 8, average kg, days on feed, ration 4/4, heat and welfare chips. A persistent **biosecurity banner** sits under the header on every tab when a standstill or trace-back lock is active: radius, days left and a "View lock" button; Sell is disabled while it is up.
-- **Home:** facility card (capacity, ventilation setting, temperature, water level, stocking density bar), with a ventilation control and a water refill action.
-- **Feed:** a four-slot recipe card. Each slot shows stock on hand and a red "Missing" state with a Shop shortcut. The silage substitute is accepted in one slot only and shows the protein/mineral warning. A footer line reads "3 of 4 components - intake, gain and health will suffer" until complete.
-- **Breeding:** sow rows (age, BCS, last farrow, days open), farrowing countdown, expected litter and a 160-day interval calendar.
-- **Nursery:** piglet lots by weight with a 7 kg wean-ready chip and a 140 kg market target.
-- **Health:** disease cards, standstill banner with radius and days left, trace-back countdown, withdrawal list and DON refusal.
-- **Sell:** pork grade quote and piglet price with the market-weight target and the FCR cost of holding.
-- **Flow:** house -> complete ration -> breed/farrow -> wean -> treat/quarantine -> sell. A failed action stays as a card until resolved.
+- **Swine barn card (herd board):** glyph `PIG`, head, sows of 8, average kg, a ration chip "4/4" or "3/4 - soy missing", heat badge with text and a standstill lock icon.
+- **Herd header:** head, sows, average kg, days on feed, ration chip, heat band, welfare band; a persistent standstill banner directly below with radius and days left.
+- **Tabs:** Home, Feed, Breeding, Nursery, Health, Sell, History.
+- **Home:** facility card (capacity, ventilation setting, barn temperature, water level, density bar) with one-click fan adjustment and an explanation of the mortality risk when airflow is low in heat.
+- **Feed:** a four-slot recipe card - Grain, Soy protein, Roots, Mineral - each with stock on hand and a red "Missing" state with a Shop shortcut; the silage substitute is accepted in one slot only, with a protein/mineral warning; the 4/4 chip completes as slots fill.
+- **Breeding:** sow rows (id, age, BCS, last farrow, days open), a farrowing countdown, expected litter, and the 160-day interval calendar.
+- **Nursery:** piglet lots by weight with a 7 kg wean-ready chip and the 140 kg market target; Wean is the primary action.
+- **Health:** disease cards (ASF, PRRS) with plain-language cause, a standstill banner with radius and countdown, a trace-back lock card, the withdrawal list and a DON refusal warning.
+- **Sell:** a pork grade quote (with carcass weight and price per lb) and a piglet price, plus the market-weight target and "FCR cost of holding" line.
+- **Empty state:** "No pigs yet. Swine need a confinement facility, water and a four-part ration."
+- **Flow:** buy -> assign a facility -> fill the four ration slots -> breed -> farrow watch -> wean litter -> sell pork -> next cycle, with the standstill banner following the player across tabs.
 
 ## Data and server needs
 
-- Add a `SwineHerdDetail` projection: ration component completeness (4 slots with stock), sow calendar, nursery lots, standstill/trace-back lock (radius, days), withdrawal list and market weight.
-- Expose ration recipe requirements from the catalog (which products fill which slot) so the client does not hardcode them.
-- Add lock state to `TurnContext` (or a typed alert `data` block) so the banner persists across turns and screens.
-- Include farrowing, weaning and pork settlement as structured `InboxEntryView` entries.
-- Add quote details (grade, price/lb, piglet price) to `PreviewResult.details`.
-- Project automation assets/power for the ventilation-controller card.
+- Expose ration completeness (which components are stocked or missing) as a herd projection; the feed engine already evaluates `components` (`livestock.ts:92`).
+- Expose sow calendar fields (sows, days open, last farrow, expected litter) from the reproduction state; `REPRODUCTION_CURVES['sow']` already exists (`livestock-cohorts.ts:1566-1568`).
+- Expose piglet lots and wean-ready weights (7 kg wean, 140 kg market, `livestock-growth.ts:75-82`).
+- Surface `standstill` (radius, days remaining, quarantined) plus the trace-back lock from `livestock-reportable.ts:104-280` in the herd view and as a global banner.
+- Provide a read-only pork grade quote and piglet price before sale (`livestock-processing.ts:347-381`; `get_cull_quote` `quotes.ts:427`).
+- Surface ventilation state, barn temperature and water level; automation assets are not in `TurnContext` today.
+- Type `TurnContext.herds` (`protocol.ts:1200`) and extend `HerdDetailView` (`observe.ts:1367-1382`) with `standstill`, `welfare`, `nutrition`, `mineral` and `withdrawalClocks`.
+- Add `GET /api/sessions/:sessionId/herds/:herdId` or a herd-detail map in `SessionDetail` (`protocol.ts:1250-1254`).
+- Extend `PreviewResult.details` (`protocol.ts:1240-1248`) with ration components, litter expectation, grade and price.
+- Record farrowing, weaning and sale results in `SessionDetail.inbox`; keep `redactSeeds` (`observation.ts:1028`).
 
 ## Accessibility
 
-- Keyboard path map -> barn -> tabs -> dialog; the breeding and sale dialogs trap focus.
+- Keyboard path: barn card -> tabs (arrows/Home/End, `animals-desk.tsx:608-626`) -> dialog; breeding and sale dialogs trap focus (`action-dialog.tsx:64`).
 - Ration slots use text + icon + color; "Missing" is always written.
 - Weights, prices and countdowns use tabular figures with units.
-- Charts have text summaries.
+- Charts (weight curve, sow calendar) have text summaries.
 - Reduced motion removes the farrowing animation; disease alerts never flash.
-- The standstill banner is announced once, not on every render.
+- Glossary chips for ASF, PRRS, DON, standstill and withdrawal (`glossary.ts:149-172`).
+
+## Player mental model and learnability
+
+- **Prerequisites:** pigs are housed in a barn, need feed and water, and are sold by weight.
+- **Likely misconception:** a ration is one feed bag. Swine need four components, so the Feed tab must render four required slots, not a single picker.
+- **First success:** house pigs, fill all four slots and watch the 4/4 chip complete while the weight responds.
+- **Teaching order:** facility and water, the four-part ration, sow breeding and farrowing, weaning, biosecurity, then graded sales.
+- **Safe practice:** the guided chain "House -> Complete the ration -> Wean -> Sell" before a standstill can occur.
+
+## Usability risks
+
+- **Forgetting soy-meal** - prevention: the missing slot is red with a Shop shortcut and the herd strip shows 3/4; recovery: "Buy soy-meal" restores the slot and intake.
+- **Ignoring ventilation in heat** - prevention: a heat badge plus airflow reading on Home; recovery: fan adjustment is one click and the mortality risk is explained.
+- **Selling under withdrawal or standstill** - prevention: Sell stays visible but blocked with days remaining; recovery: the lock banner links to the withdrawal list.
+- **Reading the standstill as a toast** - prevention: a persistent banner with radius and countdown on every swine screen; recovery: "View lock" explains trace-back.
+
+## Emotional experience and pacing
+
+- **Before:** puzzle curiosity - a barn to assemble and a recipe to complete.
+- **During:** management pressure - sow calendar, farrowing, heat and the biosecurity shadow.
+- **After:** satisfaction at a weaned litter and a graded pork settlement; dread handled honestly when a lock lands.
+- **Peak and ending:** farrowing is the peak; the pork sale is the ending. The standstill should feel serious, not punishing.
+
+## Juice and feedback moments
+
+- **Farrowing** (level 3): piglet cards spill from the sow card with a litter count; reduced motion: instant litter list; sound: none by default.
+- **Ration slot filled** (level 2): the slot flips from missing to stocked and the 4/4 chip completes; reduced motion: instant flip; sound: none.
+- **Weaning** (level 2): the litter moves to the nursery with a 7 kg chip; reduced motion: instant move; sound: none.
+- **Standstill banner** (level 1): it appears in place with radius and countdown, steady rather than flashing; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the four-slot ration teach the recipe, or do players just click every slot without thinking?
+- How early should a biosecurity drill appear so the standstill is learned without ending a first run?
+- Is a 114-day sow calendar too slow beside the 120-day finish cycle?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The four ration components are shown as required and a missing one is unmissable.
-- [ ] The sow age/BCS gate and 114-day gestation are visible on sow rows.
+- [ ] The four ration components are shown as required, and a missing one is unmissable.
+- [ ] The sow age/BCS gate and 114-day gestation are visible on the sow rows.
 - [ ] A standstill/trace-back lock shows its radius and countdown and blocks sales.
-- [ ] Withdrawal blocks sales with days remaining.
+- [ ] Heat, water and ventilation problems surface before mortality.
+- [ ] Withdrawal keeps sales blocked with the days remaining.
 - [ ] Pork and piglet sales show distinct grades and prices.
+- [ ] Manure is visible and usable, and the mass balance is not double-counted.
 - [ ] A second farrow-to-finish cycle is possible.
 
 ## Core dependencies (out of scope)
@@ -96,4 +145,4 @@ Partially supported - pigs can be housed, fed, quarantined and sold through gene
 - Growth, FCR, heat, disease and reproduction probabilities are engine calibration.
 - Pork grading and buyer prices are catalog/engine truth.
 - ASF/PRRS radius and trace-back rules are engine compliance rules surfaced as events.
-- Feed prices and the DON hazard model come from the input and disease systems.
+- Feed prices and the DON hazard model come from input and disease systems.

@@ -1,83 +1,121 @@
 # Regulator counterparty - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-21-regulator.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-21-regulator.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - filings, inspections and standing exist as Manual compliance tools and observation data, but there is no Regulator card, Compliance center, inspection checklist, violation card or standing panel.
+Partially supported - regulator standing is projected and rendered as one generic counterparty row, and the Programs and Certification desks surface audit, spot-check and noncompliance hints with deadline text, but there is no compliance center, no violation card with a fine and an exact fix, no standing history, no rider premium, and the published filings and open-violation counts never reach the screen.
 
 ## What the prompt asks for
 
-- Make compliance a clear calendar and checklist, not a scare.
-- Show standing and what it changes: prices, terms, insurance riders.
+- Make compliance a clear calendar and checklist rather than a scare.
+- Show standing and what it changes: prices, terms and insurance riders.
 - Make violations specific: what happened, the severity, the fine and the fix.
 - Teach that a breach has a lasting effect and a repair path.
 - Keep the regulator a counterparty with no personal or home-life dimension.
-- Provide the Regulator card, Compliance center, inspection notices, violation alerts and standing panel.
-- Support view standing (score, band, trusted threshold, history), file a report, prepare for inspection, respond to a violation, review the insurance rider and check deadlines.
-- Provide a Compliance center with Filings, Inspections and Violations tabs, each row with status, due date and action.
-- Provide a Violation card (kind, severity, date, fine, exact fix) and an Inspection checklist (categories with pass/gap/N-A and a readiness percentage).
-- Provide a Standing panel (score history with causes and the effect on prices and the pollution rider premium).
-- Preview filing cost, standing effect, fine avoided and any price/term effect.
-- Warn when a filing is late and when a severe violation will hit standing harder.
-- After commitment: standing delta with reason, calendar clears, rider premium updates.
-- A violation is never just a toast; it stays on the card until resolved.
-- Recover from late filing (penalty, File now), violation (Pay, Fix, Dispute), inspection failure (gaps, re-inspection date), standing collapse and double counting (listed once, resolved once).
-- In AI mode, show each compliance decision, the filing and the standing delta.
-- Standing number + band + threshold, severity words, calendar list view, consistent money, reduced motion, summarized long text.
+- In Guided Farm: the Regulator card, the Compliance center, inspection notices, violation alerts and the standing panel; in Manual: compliance, filing and reputation tools; in the AI cockpit: a compliance job view with standing, filings, violations and their economic effects.
+- Support viewing standing, filing a report, preparing for an inspection, responding to a violation, reviewing the liability rider and checking deadlines.
+- Show the Regulator card (name, standing band, trusted-threshold progress, open items), the Compliance center (Filings, Inspections, Violations tabs with status, due date and action per row), the Violation card (kind, severity, date, fine, exact fix), the Inspection checklist (pass, gap or not applicable with a readiness percentage), the Standing panel (score history with causes and the price and rider effects) and the empty state "No compliance items. Keep an eye on the calendar."
+- Before commitment show filing cost, standing effect, fine avoided and any price or term effect; warn about late filings and severe violations.
+- After commitment: standing moves with a signed delta and a reason, the calendar clears, and the rider premium updates.
+- Keep a violation on the card until resolved instead of showing it as a toast.
+- Progress from the first simple filing, to the first inspection checklist, to the first violation response, then pollution liability, multiple permits and a trusted-standing bonus.
+- Recover from a late filing, a violation, a failed inspection and a standing collapse, and never double-count the same violation.
+- Delegate compliance work to a foreman or accountant but always show the result on the card; reminders are automatic, filings require confirmation; AI mode shows each decision, filing and standing delta.
+- Accessibility: standing as number plus band plus threshold, severity words rather than red alone, a calendar list view and keyboard path, consistent money, reduced motion for the progress ring, and long regulator text summarized with the full text expandable.
 
 ## Current UX support
 
+Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Regulator card with standing and threshold | no | no | no | `regulatorStandingView` is computed server-side in `observe-views.ts` but not projected to `protocol.ts` |
-| File a report | no | partial | no | `file_labour_compliance` is a Manual tool; no Guided action |
-| Prepare for inspection | no | partial | no | `schedule_safety_inspection`, `complete_safety_inspection`, `inspect_infrastructure_asset` are Manual tools |
-| Respond to a violation | no | partial | no | Violation records exist; no response UI |
-| Compliance center with tabs | no | no | no | No component |
-| Violation card with severity and fix | no | no | no | Records list ids with a detail string; alerts are one-line text |
-| Inspection checklist and readiness | no | no | no | No checklist component |
-| Standing panel and price/rider effects | no | no | no | Standing is in the observation; insurance rider is a record |
-| Deadlines calendar | no | partial | no | `journal-panel.tsx` shows deadlines as text; `DeadlineList` in Manual |
-| Preview of cost/standing effect | partial | partial | no | `PreviewResults` shows code/sections/primitive details |
-| AI compliance view | no | no | no | `AIScreen.tsx` streams raw log lines |
+| Regulator card with standing, threshold and open items | partial | no | no | Only a generic counterparty row (`counterparty-panel.tsx:167-198`); standing is projected at `observation.ts:639-651` |
+| Compliance center with Filings / Inspections / Violations | no | no | no | Programs desk groups generic program records (`programs-desk.tsx:449-476`) with no compliance tabs |
+| File a report with cost and standing preview | partial | partial | no | `file_report` is a Manual tool (`compliance.ts:482`); the generic preview (`action-dialog.tsx:249-382`) shows only primitive details |
+| Inspection checklist with readiness score | no | no | no | `programs-desk.tsx:208-264` shows spot-check fields; no checklist or readiness |
+| Violation card with severity, fine and exact fix | partial | partial | no | Noncompliance appears only as a hint group (`certification-desk.tsx:30-37`); no card |
+| Standing effect on prices, terms and rider premium | no | no | no | The pollution rider exists in the engine (`waste-system.ts:882-900`) and is never surfaced in the client |
+| Compliance calendar with act-by dates | partial | partial | no | Deadline text lists (`office-dialog.tsx:629-655`, `journal-panel.tsx:364-388`, `programs-desk.tsx:639-674`) |
+| Violation resolved once, no double count | partial | partial | no | The engine suppresses a second same-day hit (`reputation.ts:215-243`); no UI shows resolution |
+| AI compliance view | no | no | partial | Log stream only (`AIScreen.tsx:806-820`); no compliance domain in `decision-trace.ts:3-100` |
 
 ## Gaps
 
-- `src/_astro/src/game/action-catalog.ts` has no compliance verbs; filings and inspections are specialist tools.
-- `src/_astro/src/components/game/journal-panel.tsx` shows alerts as plain strings; a violation has no severity styling, fix or persistent card.
-- `src/_elysia/app/src/sessions/observation.ts` keeps `regulatorStanding` inside the observation; `protocol.ts` has no regulator projection.
-- `src/_astro/src/components/game/records-dialog.tsx` lists compliance records as ids.
-- `src/_astro/src/game/view-model.ts` has no compliance or standing model.
-- `src/_elysia/app/src/sessions/manager.ts` preview cannot show the standing delta or fine avoided.
+- `src/_astro/src/game/counterparty-plan.ts:144-161` maps `regulatorStanding` into a row with only score and band; `counterparty-panel.tsx:190-197` renders only standing/band/reputation/blacklist lines, so the published `filings`, `openViolations` and `nextEnablingTool` from `reputation.ts:507-529` are dropped.
+- `src/_astro/src/components/game/programs-desk.tsx:29-32` lumps programs, certifications, leases, audits and chains into one desk; no tab says which items are filings due, inspections scheduled or violations open, and `:530-535` counts applications and deadlines rather than compliance state.
+- `src/_astro/src/components/game/programs-desk.tsx:106-365` renders financials, timeline, spot check, audit and NAV delta for a selected record, but there is no violation severity, fine, exact fix or response verbs (Pay, Fix, Dispute).
+- `src/_astro/src/components/game/certification-desk.tsx:30-37` reduces noncompliance to a hint line "open concern: ..."; nothing pins it, and a resolved item is indistinguishable from an open one.
+- Deadlines are plain text: `journal-panel.tsx:364-388` and `office-dialog.tsx:629-655` show kind, days and amount with no act-by date grouping, no target record and no action; `programs-desk.tsx:639-674` links them only by a chosen record.
+- There is no standing panel: `observe-views.ts:4736-4744` publishes only counterpartyId, score and band, dropping `lastReason`, violations and last update from `reputationReport` (`reputation.ts:478-505`).
+- `src/_astro/src/components/game/manure-desk.tsx:52-55` groups arbitrary fields under "Compliance" but cannot say what a violation forbids or what it costs.
+- The pollution rider premium (`waste-system.ts:882-900`) has no client component; `finance-desk.tsx:44` filters insurance records but never names a rider.
+- `src/_astro/src/game/action-catalog.ts` has no compliance verb at all, so `file_report` (`compliance.ts:482`), `get_labour_compliance_status` (`:985`), `buy_ppe` (`:955`) and `reinstate_certification` (`:1036`) are reachable only through Manual or a matching quick-action chip.
+- The AI cockpit's `decision-trace.ts:3-100` has no compliance or regulator domain, so filings and violations group under "other" in `decision-trace-panel.tsx:295-...`.
 
 ## Proposed UX
 
-- **Regulator card (Guided, People/Neighbours):** name, standing "71 - Trusted" with a trusted-threshold progress bar, open items count and the next deadline. Actions File, Inspections, Violations, Liability.
-- **Compliance center:** three tabs. Filings rows (kind, period, due date, status, File). Inspections rows (scheduled date, readiness %, gaps, Prepare). Violations rows (kind, severity, date, fine, status, Respond).
-- **Violation card:** "Manure runoff - severe", date, fine "$1,200", the exact fix ("Repair the lagoon berm"), and Pay, Fix, Dispute. It stays until resolved.
-- **Inspection checklist:** category rows with Pass / Gap / N/A and a readiness "68%" donut with a text summary; gaps link to their fix.
-- **Standing panel:** score history with causes, and an effect list ("Prices -1.5%", "Pollution rider premium $X").
-- **Deadline calendar:** rows with due date, days left and an action; a list view for keyboard users.
-- **Late filing card:** "The filing is late. A penalty was posted." with File now.
-- **Primary flow:** alert "Filing due in 3 days" -> compliance center -> File -> preview cost and fine avoided -> submit -> standing updates and the calendar clears.
+- **Regulator card (Guided, Programs desk header):** "Regulator (agency)" with standing "62/100 - Neutral", trusted-threshold progress "38 to Trusted", open items "2 violations - 1 filing due", and a one-line effect ("Neutral: standard terms; rider $420/yr").
+- **Compliance center:** three tabs - Filings (period, due day, status, penalty if late, File), Inspections (date, readiness, Prepare), Violations (kind, severity, date, fine, fix, Respond). Each row carries a countdown and an action; the tab badge counts open items.
+- **Violation card:** "Manure runoff - severe, day 37" with the fine, the standing delta already applied, the exact fix in plain words and three verbs: Pay, Fix, Dispute; it stays pinned until the item is resolved or disputed.
+- **Inspection checklist:** categories with pass / gap / not applicable and a readiness percentage that updates as items are checked, plus a "what a pass changes" line; preparing charges nothing.
+- **Standing panel:** score with band and threshold, a short cause history ("violation manure runoff -12 on day 37", "inspection passed +4"), and the effect rows for prices, terms and the pollution rider premium with the current band.
+- **Compliance calendar:** deadline rows grouped This week / Next 30 days / Later with act-by dates, the affected record and a File or Prepare button.
+- **Primary flow:** a deadline alert -> open the compliance center -> read the filing cost and standing effect -> File -> the row clears, standing posts a signed delta and the rider line updates -> when a violation lands, open it, read severity, fine and fix, then Fix or Dispute.
+- **Empty states:** "No compliance items. Keep an eye on the calendar."; "No violations on record."; "No inspection scheduled."
+- **Failure copy:** a late filing says "The filing is late. A penalty was posted." with File now; a violation says "Recorded: manure runoff, severe. Standing dropped 12 and a fine applies."
 
 ## Data and server needs
 
-- Add a `regulator` projection to `TurnContext`: standing score, band, trusted threshold, history with causes, price/term multipliers and pollution rider premium.
-- Add `filings` (kind, period, dueDay, status, penaltyCents), `inspections` (scheduledDay, readiness, gaps, re-inspection day), `violations` (id, kind, severity, day, fineCents, fix, status) to the context or `SessionDetail`.
-- Extend `PreviewResult` with filing cost, standing delta, fine avoided and rider effect.
-- Emit violations and late filings as persistent, actionable alerts rather than transient toasts; add dedupe by violation id so a resolved item is not double-counted.
-- Add `GET /api/sessions/:sessionId/regulator` and `GET /api/sessions/:sessionId/compliance`; reuse `/preview`.
+- Widen the community slice (`protocol.ts:937-941`) with a typed `regulatorStanding` object: score, band, threshold, filings due, open violations, resolved violations, next enabling tool and a bounded history of causes with signed deltas.
+- Publish a compliance slice from `state.extendedSystems.compliance` (`observe.ts:3231-3234`): filings with period, due day and status; violations with kind, severity, day, fine cents, fix text and resolved/disputed; inspection schedule and readiness items.
+- Surface the pollution rider (`waste-system.ts:882-900`) as an insurance line with premium cents, cap cents and the standing band that set it.
+- Make compliance deadlines first-class in `context.deadlines` with `affectedIds`, an act-by day and an enabling tool, so `programs-desk.tsx` and the new calendar can link them instead of matching strings.
+- Extend `PreviewResult` for `file_report` with cost, standing delta, fine avoided and the price or rider effect.
+- Add a read-only `GET /api/sessions/:sessionId/compliance` so the center can refresh after Night without spending a tool round.
 
 ## Accessibility
 
-- Standing is number, band and threshold.
-- Violations use severity words, not just red.
-- The calendar has a list view and a keyboard path.
-- Money formatting is consistent.
-- Reduced motion disables the progress-ring animation.
-- Long regulator text is summarized first with the full text expandable.
+- Standing is number plus band plus threshold text, and severity is always a word ("severe", "minor") beside the fine, never colour alone.
+- The calendar has a list view and a keyboard path; every row is a real button with an accessible name that includes the item and its due day.
+- Long regulator text is summarized first with a "Read full text" disclosure that keeps focus.
+- Money uses one formatter and one unit across the card, the violation and the ledger.
+- Reduced motion disables the readiness progress-ring animation and the standing delta tick; the values remain.
+- Tabs follow the ARIA tabs pattern with arrow-key navigation, and the violation card's Pay is visually separated from Dispute.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows the farm has obligations beyond production - filings and inspections - and that prices can depend on standing.
+- **Likely misconception:** compliance is a fine you pay after the fact. The calendar must show deadlines before they pass, and the standing panel must show the rider premium moving with the band.
+- **First success:** file one report on time, watch the row clear and the standing delta post, then open the inspection checklist and see readiness.
+- **Teaching order:** standing and the trusted threshold, filing on time, preparing for an inspection, responding to a violation, then the pollution rider.
+- **Safe practice:** the inspection checklist and violation card are readable before any penalty, and preparing shows gaps without charging.
+
+## Usability risks
+
+- **Missing a deadline in a busy season** - prevention: the calendar groups filings and inspections with countdowns and act-by dates; recovery: File now accepts a late filing and shows the penalty that was posted.
+- **Not connecting standing to money** - prevention: the standing panel shows the price and rider effect beside the band; recovery: the history lists what a recovery would restore.
+- **Responding to a violation without the facts** - prevention: the violation card names cause, severity, fine and fix before any response; recovery: Dispute keeps the item open and never double-counts it.
+- **Trust risk: two hits for one violation** - prevention: one card per violation id with a resolved state; recovery: the standing history shows a single signed delta and the engine's same-day suppression (`reputation.ts:215-243`) backs it.
+
+## Emotional experience and pacing
+
+- **Before:** a little anxiety - inspections are stressful.
+- **During:** order and control, helped by a clear checklist and a countdown that is honest.
+- **After:** relief and trust when standing holds; resolve when a violation is fixed.
+- **Peak and ending:** the inspection readiness score going green is the peak; the rider premium dropping after recovery is the ending. Remove fear-mongering - no siren red, no vague "compliance failed" toast.
+
+## Juice and feedback moments
+
+- **Filing accepted** (level 2): the calendar row clears with a check and the standing delta ticks once; reduced motion: instant row update; sound: none.
+- **Violation posted** (level 1): the card stays pinned with the severity word, fine and fix; reduced motion: same; sound: one low chime, opt-in.
+- **Inspection readiness** (level 1): the checklist percentage updates as items are checked; reduced motion: text only; sound: none.
+
+## Open questions
+
+- Does a standing-driven rider premium change behaviour, or do players only feel it at renewal?
+- Are students ready to read a violation severity scale, or does it need a worked example first?
+- Should inspections be scheduled by the player or arrive as surprise events?
 
 ## Acceptance criteria
 
@@ -93,6 +131,6 @@ Partially supported - filings, inspections and standing exist as Manual complian
 
 ## Core dependencies (out of scope)
 
-- Standing deltas, compliance factors, rider rates, violation marking and price effects are engine rules. The UX presents them.
+- Standing deltas, compliance factors, rider rates, violation marking and price effects are engine rules (`reputation.ts:215-243`, `waste-system.ts:882-900`). The UX presents them.
 - The regulator is a reputation key with no named person in the catalog.
 - No home-life or social dimension is simulated for the regulator.

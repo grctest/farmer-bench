@@ -1,10 +1,10 @@
 # Term loan - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-02-term-loan.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-02-term-loan.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - credit requests, collateral, liens and refinancing exist as finance tools, but there is no loan card, amortisation table, collateral panel or covenant tracker, so the weight of the commitment is never presented.
+**Partially supported** - term loans appear in a loans table with principal, rate, payment, due day and remaining balance, and collateral, covenants and refinance exist as panels and tools, but there is no offer dialog, no amortisation table, no "Finance this" path on a big purchase and no refinance comparison, so the long commitment is never presented as a commitment.
 
 ## What the prompt asks for
 
@@ -14,57 +14,113 @@
 - Covenants and the day-306 check visible before they bite.
 - Refinancing understandable, including costs and guards.
 - Every cash movement exact and reconcilable.
-- A term loan card, an amortisation table (scrollable and exportable), an offer dialog (principal, rate, APR, term, total interest, monthly payment, fees, collateral required, compare-with-line hint).
-- A collateral panel with each pledged asset, lien state and "cannot sell until released".
-- A covenant tracker, reputation panel and refinance dialog (old versus new schedule, fees, break-even month).
-- An AI-cockpit trace of the underwriting decision, issue, payments and refinance.
+- A term loan card: balance, rate, monthly payment, next due, payoff date, collateral chip, covenant status.
+- An amortisation table: payment number, date, payment, interest, principal, remaining; scrollable and exportable as a plain table.
+- An offer dialog: principal, rate, APR, term, total interest, monthly payment, fees, collateral required, compare-with-line hint.
+- A collateral panel with each pledged asset, its value, lien state and "cannot sell until released".
+- A covenant tracker, reputation panel, and refinance dialog (old vs new schedule, fees, break-even month).
+- Guided Farm: Finance card "Term loan"; Shop financing option "Finance this"; Inbox notices; deadline rail; journal.
+- Manual: issue, refinance, repay and inspect tools; credit dashboard; ledger; collateral list.
+- AI cockpit: trace of underwriting, issue, payments and refinance.
+- Feedback: full schedule preview and total interest before; "Payment 4 of 36 - $820 ($610 interest, $210 principal)" after; covenant, lien, late and default messages.
+- Tutorial chain: inspect an offer → accept → make one payment → read the amortisation.
+- Accessibility: keyboard offer dialog and table navigation, right-aligned tabular numbers, icon+text status, charts have tables, reduced motion, table captions.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Take a loan with an offer and schedule | partial | partial | no | `request_credit` raw form (`finance-credit.ts`); no offer dialog or schedule preview |
-| Read-only terms from lender state | partial | partial | no | Terms come from the server; `get_lender_status` / `get_credit_status` output lands in the inbox |
-| Payment with principal/interest split | no | partial | no | No payment card; scheduled payments are engine-side, and there is no split shown |
-| Collateral and lien gate | partial | partial | no | `pledge_collateral`, `release_lien`, `pay_off_lien` raw forms; no pledged-asset panel |
-| Refinance with fees and break-even | partial | partial | no | `refinance_loan` raw form; no old/new comparison |
-| Covenant tracker before breach | no | no | no | Covenants are not projected into `TurnContext` |
-| Amortisation table reconciled to the ledger | no | no | no | No loan schedule view; `get_balance_sheet` returns text |
-| Late/default explanation | no | partial | no | Notices may appear in the inbox; no persistent status |
+| Term loan card with balance, rate, payment, due day | partial | partial | no | Loans table (`finance-desk.tsx:1089-1169`) and selected-record detail (`finance-desk.tsx:310-344`) show principal, rate, payment, due day and remaining; no payoff date or collateral chip |
+| Amortisation table | no | no | no | Only current terms are shown; no per-payment schedule exists in the UI or the protocol |
+| Offer dialog with APR, total interest, fees, collateral | no | no | no | `request_credit` opens the generic form (`registry/finance-credit.ts:173`); no offer preview, APR or total interest is projected |
+| Rate read-only from prime + standing | no | no | no | Rate is engine-built (`credit.ts:769-783`); the UI shows whatever rate the record carries but not its build or the read-only rule |
+| "Finance this" on a big purchase | no | partial | no | `buy_machine` accepts `financed` (`registry/machinery.ts:848-930`), but the shop has one equipment button (`shop-dialog.tsx:124-133`) and no financing option |
+| Collateral panel with lien state | yes | yes | no | Collateral table with value, lien and ratio (`finance-desk.tsx:1172-1246`); borrowing base with lien status (`finance-desk.tsx:581-674`) |
+| "Cannot sell until released" on the asset | no | partial | no | The lien block is an engine sale refusal; no asset screen carries the label |
+| Covenant tracker with check day | partial | partial | no | Covenants table (`finance-desk.tsx:1248-1311`); check day appears only if the record carries it, and `nextCovenantCheckDay` is not projected |
+| Refinance comparison | no | partial | no | `refinance_loan` is a quick action (`registry/finance.ts:618-742`) that capitalises the fee and steps the rate up, with no old-vs-new or break-even dialog |
+| Duplicate-refinance guard explained | no | no | no | The guard refuses `ALREADY_REFINANCED` (`registry/finance.ts:632-656`); the refusal text is not surfaced as a plan |
+| Late/default consequences | no | no | no | Engine default is tracked (`finance.defaultedLoanId`, cited in `registry/finance.ts:627-630`); no card explains the late fee, standing hit or call |
+| Ledger reconciliation | no | partial | no | Selected-record receipt and NAV breakdown (`finance-desk.tsx:960-1018`, `773-806`); no payment-schedule reconciliation |
+| AI trace of underwriting, issue, payments, refinance | no | no | no | Trace groups tool calls by round and domain (`decision-trace.ts:166-241`) |
+
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- No term-loan identity in the dashboard: a loan exists as a record id and an aggregate debt number.
-- The offer is a wall of schema fields; total interest, APR and monthly payment are not computed in the UI.
-- Collateral is not listed with values or lien state, so a blocked sale is a surprise.
-- Refinancing has no fee or break-even preview, which is exactly where the prompt warns about a duplicate-id guard.
-- The amortisation schedule is not exposed as data.
+- No amortisation table anywhere: the loans table is a snapshot (`finance-desk.tsx:1089-1169`), so the interest/principal split, the remaining schedule and the total interest cannot be read.
+- No offer dialog: `request_credit` is a form with product and amount (`registry/finance-credit.ts:173-260`); APR, term, total interest, fees and collateral required are not previewed before the request is filed.
+- The rate build and standing are invisible; prime is an engine constant (`credit.ts:783`) and reputation is skipped from records (`sessions/records.ts:17-27`).
+- There is no "Finance this" option at the moment of a big purchase; `financed` is a hidden argument of `buy_machine` (`registry/machinery.ts:848-930`).
+- The collateral table does not say "cannot sell until released" on the asset itself; the constraint lives only in the engine's sale refusal.
+- Covenant check day and cure window are not reliably shown; published thresholds are `lender.ts:89-98` and the cure window is 7 days (`lender.ts:98-102`).
+- Refinance is a one-click tool with a hidden fee and rate step-up (`registry/finance.ts:656-700`); the player cannot compare schedules or see a break-even month before committing.
+- Late payment and default have no UI story: the `defaultedLoanId` state exists but no card explains the fee, standing hit or lender call.
+- Payoff date and total interest paid are absent from the loan detail.
 
 ## Proposed UX
 
-- **Term loan card** (Finance desk): balance, rate, monthly payment, next due date, payoff date, collateral chip, covenant status.
-- **Offer dialog:** principal, rate, APR, term, total interest, monthly payment, fees, collateral required, and a "Compare with operating line" hint. All terms read-only. Accept requires a confirmation that names the first payment and the payoff date.
-- **Amortisation table:** payment number, date, payment, interest, principal, remaining balance. Scrollable, keyboard navigable, exportable as a plain table.
-- **Collateral panel:** each pledged asset with value, lien state and "cannot sell until released"; a Sell attempt explains the lien and offers payoff/substitution.
-- **Covenant tracker:** threshold, current value, status, check day 306.
-- **Refinance dialog:** old versus new schedule side by side, fees, total interest change and break-even month; a guard message when the path would duplicate the loan record.
-- **Payment card:** "Payment 4 of 36 - $820 ($610 interest, $210 principal)" with a ledger link.
+- **Term loan card** in the Money desk: balance, rate, monthly payment, next due date, payoff date, collateral chip and covenant chip, each labelled with its source.
+- **Offer dialog** before `request_credit`: principal, rate, APR, term, total interest, monthly payment, fees, required collateral and a `Compare with the operating line` hint. Rates are read-only, with the build shown: `Prime 8.0% + spread × standing`.
+- **Amortisation table** in the loan detail: payment number, date, payment, interest, principal, remaining; keyboard-navigable, right-aligned, with `Export as table` and a totals row for interest paid.
+- **Collateral panel**: each pledged asset with value, lien amount, lien state and `Cannot sell until released`; the asset's own screen repeats the label and offers `Pay down` or `Substitute collateral`.
+- **"Finance this"** on the machine purchase form: `Cash $8,500 · Finance $8,500 at 9.2% · 36 monthly payments of $271`, with the down-payment and total interest spelled out.
+- **Refinance dialog**: old versus new schedule side by side, the capitalised fee, the rate step-up and the break-even month; the duplicate guard is explained in the dialog, not only on refusal.
+- **Late/default card**: `Payment 2 days late - $X fee and a standing hit`, or `Default recorded - the lender may call the loan`, with a pay-now action.
+- **Primary flow:** consider a purchase → read the offer and total interest → accept → make one payment → open the amortisation and find that payment → see the lien on the collateral asset.
+- **Mode labels:** an accountant summary reads `Human + advisor`; accepting and paying read `Human`; the cockpit replay reads `AI`.
 
 ## Data and server needs
 
-- Project loan state into `TurnContext.finance`: each loan's principal, balance, rate, term, payment, next due day, payoff day, collateral ids, covenant values and status. `FinanceView` currently has only aggregate debt.
-- Expose the amortisation schedule (either as a projection or a dedicated `/api/sessions/:id/finance` route) so the table is not rebuilt client-side.
-- Project pledged collateral with asset id, value and lien state; `records.ts` lists assets but not lien state.
-- Add structured `details` to `TurnResultView` for payment split, fees and refinance break-even.
-- Provide a preview for `request_credit` and `refinance_loan` so the offer and refinance dialogs show server-computed numbers.
-- Keep rate and terms read-only; never render a rate input.
+- Project term loans into a typed view (`TermLoanView`) with balance, rate, payment, due date, payoff date, amortisation rows, fees, collateral ids and covenant status; `FinanceView` has only four figures today (`protocol.ts:629-634`).
+- Add an offer/preview response for `request_credit` with the rate build, APR, total interest and required collateral (`registry/finance-credit.ts:173-260`).
+- Surface the rate build inputs (prime, spread, standing tier/multiplier, `credit.ts:769-783`) and stop skipping `reputation` (`sessions/records.ts:17-27`).
+- Project the lender covenant set with thresholds and `nextCovenantCheckDay` (`lender.ts:89-98`, `observe.ts:3313`).
+- Return the refinance comparison and the actual posted fee from a dry run; the finance domain is dry-runnable (`registry.ts:218-230`) and `refinance_loan` already reports the new balance and due date (`registry/finance.ts:728-740`).
+- Carry default and late-payment state (`finance.defaultedLoanId`) into the session context so the card can explain it.
 
 ## Accessibility
 
-- Keyboard: offer dialog, payment table navigation, refinance.
-- Numbers right-aligned and tabular; currency with commas.
-- Covenant status icon plus text; charts have tables; table captions for screen readers.
-- Reduced motion.
+- Keyboard: offer dialog, amortisation table rows, refinance comparison; table navigation with headers announced.
+- Numbers right-aligned and tabular; currency with commas and units ($, %, months, days).
+- Covenant status icon plus text; charts (if any) have table equivalents.
+- Reduced motion: the payoff and payment updates settle instantly.
+- Table captions name the loan and the period; the export is plain text.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a loan is borrowed money repaid with interest and that big assets can be pledged.
+- **Likely misconception:** the monthly payment is the total cost, or the rate is negotiable by typing it. The offer must show total interest and APR, and every rate field is read-only with its build shown.
+- **First success:** inspect an offer, accept it, make one payment and find that payment in the amortisation table and the ledger.
+- **Teaching order:** the offer and its numbers → acceptance and cash → the amortisation split → collateral and covenants → refinance.
+- **Safe practice:** a small starter loan against a low-value asset lets the first payment and the first covenant check pass without stress.
+
+## Usability risks
+
+- **Selling a pledged asset** - prevention: the collateral panel and the asset screen show the lien and "cannot sell until released"; recovery: the block names the loan and offers pay-down or substitution.
+- **Missing a covenant until day 306** - prevention: the tracker shows threshold, value and days left, with an early inbox notice; recovery: the breach card lists the gap and cure options.
+- **Reading the monthly payment as the total cost** - prevention: the offer shows total interest and APR beside the payment; recovery: the amortisation totals interest paid.
+- **Refinancing into a duplicate or fee-heavy path** - prevention: the dialog compares schedules, fee and break-even; recovery: the guard refuses a duplicate and shows the actual posted fee.
+
+## Emotional experience and pacing
+
+- **Before:** ambition mixed with weight ("this is a long commitment").
+- **During:** responsible routine at each payment, with a check when a covenant nears.
+- **After:** pride at a lower balance or a clean refinance; clarity at a breach.
+- **Peak and ending:** the payoff month is the peak; the interest-paid total and standing are the ending. Remove the feeling that a payment is an anonymous line.
+
+## Juice and feedback moments
+
+- **Loan accepted** (level 2): cash credits and the loan card appears with its schedule; reduced motion: instant card; sound: stamp, opt-in.
+- **Payment posted** (level 2): the balance and the amortisation row update together; reduced motion: instant update; sound: none.
+- **Covenant status change** (level 1, decision surface): the tracker flips to watch or breach with text and icon; reduced motion: same; sound: none.
+- **Payoff** (level 3, milestone): the balance reaches zero and the lien badges clear; reduced motion: final state; sound: none.
+
+## Open questions
+
+- Do students learn the amortisation split better from the table or from one annotated payment?
+- Is the day-306 covenant check far enough ahead to feel fair?
+- Should refinance be taught before or after the first payoff?
 
 ## Acceptance criteria
 
@@ -77,9 +133,10 @@
 - [ ] Covenants and the check day are visible ahead of time.
 - [ ] The amortisation table reconciles to the ledger.
 - [ ] Refinancing shows fees and break-even.
+- [ ] Late and default consequences are explained and remembered.
 
 ## Core dependencies (out of scope)
 
 - Underwriting, interest accrual and covenant evaluation live in the engine.
-- Refinancing currently can bypass the duplicate-id guard and compound a fee; that is a core guard dependency. The UI must show the actual posted fees.
+- Refinance duplicate-id protection is a core guard (`registry/finance.ts:632-656`); the UI shows the outcome.
 - Collateral valuation is engine-side.

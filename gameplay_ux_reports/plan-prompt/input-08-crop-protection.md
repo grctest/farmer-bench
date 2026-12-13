@@ -1,10 +1,10 @@
 # Crop protection products - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/input-08-crop-protection.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/input-08-crop-protection.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - scouting and spraying are Guided chores and the sprayer and stop-status tools exist, but there is no label card, conditions checklist, buffer map, resistance meter, residue badge or PHI countdown.
+**Partially supported** - the engine has a full label system (rate, PHI, REI, buffer, wind, rainfastness, resistance, plant-back, pollinator risk) and the dashboard already shows thresholds, resistance history and a triage wizard, but there is no labelled product shelf, no pass/caution/fail checklist before commit, no rate cap in the form, no buffer map and no residue consequence in the sale dialog.
 
 ## What the prompt asks for
 
@@ -12,71 +12,121 @@ Partially supported - scouting and spraying are Guided chores and the sprayer an
 - Enforce safe conditions visibly: rate, pre-harvest interval, re-entry interval, buffer, wind and resistance rotation.
 - Make drift a real neighbour and pollinator risk, not an invisible number.
 - Show residue and the plant-back consequence for the next crop.
-- Make certification mode understandable: standard vs strict, and what changes.
-- Record everything for an inspection.
-- Guided Farm: pest alert on the crop card, `Spray planner` in the field drawer, `Wind window` chip, buffer ring on the farm map, residue badge on the harvest lot, certification checklist.
-- Manual: `More tools` -> `Crop protection` -> `Plan spray` / `Spray`, product shelf with label cards, spray form, residue and history panel.
+- Make certification mode understandable: standard versus strict, and what changes.
+- Record every spray for an inspection and allow it to be reviewed later.
+- Guided Farm: pest alert on the crop card, `Spray planner` in the field drawer, `Wind window` chip, buffer ring on the map, residue badge on the lot, certification checklist.
+- Manual: `More tools` -> `Crop protection` -> `Plan spray` / `Spray`, product shelf with label cards, schema spray form, residue and history panel.
 - AI cockpit: a spray trace with product, rate, conditions, resistance group and the model's reason.
-- Conditions checklist with pass/caution/fail, spray map, resistance meter, carryover card, application log, warnings and specific failure copy.
+- Warnings: rate above label maximum (blocked), wind above limit, inside re-entry, third Group 11 spray.
+- Refusals leave the plan, inventory and cash unchanged and name the next valid action.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Scout a pest and see pressure | partial | partial | partial | Guided chore `Scout a field` -> `scout_field` (`field-work.ts`); results are inbox text; pest epidemiology is in `FieldObservation` but not projected |
-| Choose a product and read its label | partial | partial | no | `spray_field` is a Guided chore; `shop-dialog.tsx` lists products by name/category/id with no rate range, PHI, REI or buffer; no label card exists |
-| Check wind, rain, buffer and resistance before spraying | no | partial | no | Weather days (including `windMs`) are in `TurnContext.weather.days`; `get_spray_stop_status` and `set_field_setbacks` exist as tools, but the spray dialog shows no checklist |
-| Rate capped at the label maximum | partial | partial | partial | The engine enforces the label; the form shows a raw rate input with no maximum, so the cap is discovered only on failure |
-| PHI / REI countdown and sale gate | partial | partial | no | Engine codes such as `WITHDRAWAL_ACTIVE` are explained after the fact in `language.ts`; no countdown or field badge exists |
-| Residue badge and plant-back card | no | no | no | No residue projection in the UI; the harvest lot is a generic inventory row |
-| Certification checklist and mode | partial | partial | no | Certification tools exist in the catalog, but no checklist or mode banner is rendered |
-| Application log for inspection | partial | partial | partial | The local journal stores tool results (`language.ts`), not a structured spray record; inbox entries hold raw text |
-| AI spray trace | no | no | no | `AIScreen.tsx` logs only; `RunDetail.tsx` transcript lists tool names and codes |
+| Pest threshold noticed and scouted | partial | partial | no | Pest desk pressure/threshold meter (`pest-desk.tsx:759-812`), pressure outlook (`120-134`), pest suggestions from alerts (`suggestions.ts:156-173`) |
+| Labelled product shelf and label card | partial | partial | no | Labels exist per product (`application-constraints.ts:696-770`); the crop desk lists PHI/REI/buffer rows (`crop-desk.tsx:507-563`); the product select offers every product, not labelled ones (`entity-options.ts:61`) |
+| Conditions checklist before commit | partial | partial | no | Triage shows wind and bloom notes (`pest-triage-wizard.tsx:127-135, 185-207`); engine checks wind, temperature, inversion, rainfast, buffer, pollinator, stage, rate (`work-order-label-checks.ts:85-200`; `application-constraints.ts:521-695`) |
+| Rate capped at label maximum | no | partial | no | `rate_l_ac` is a required number input (`action-dialog.tsx:501-534`); max-rate is a post-submit violation (`application-constraints.ts:122-142`) |
+| Buffer ring on the map | no | no | no | Nearest sensitive neighbour and bearing are computed (`work-order-label-checks.ts:145-190`); no buffer surface in the dashboard |
+| Pollinator and hive risk visible | partial | partial | no | Bloom/hive note in triage (`pest-triage-wizard.tsx:185-207`); engine hive risk (`work-order-label-checks.ts:18-25`) |
+| Resistance meter and rotation advice | partial | partial | no | History, bands and advice (`pest-plan.ts:337-413`; `pest-desk.tsx:859-930`); a spray can be refused for extreme same-mode resistance (`field-work.ts:374`) |
+| PHI countdown and residue at harvest | partial | partial | no | Lot PHI marker at market (`market-depth.tsx:123-124`) and quality line (`lot-quality.ts:172-178`); no field countdown, no sale-dialog certification consequence |
+| Plant-back carryover shown | partial | partial | no | Pest desk plant-back chip (`pest-desk.tsx:958-987`); planting refuses with `PLANT_BACK_RESIDUE` (`field-work.ts:320-360`) |
+| Standard versus strict certification mode | no | partial | no | `strict` / `strictLabelMode` are accepted arguments (`input-schema-fallbacks.ts:243`; `field-work.ts:374`); no UI states which mode is active |
+| Spray window timing | partial | partial | no | Manual weather card shows spray/harvest/outdoor status (`weather-card.tsx:137-160`); Guided Farm shows only high/low/rain (`GameScreen.tsx:83-87`) |
+| Spray application log, reviewable | partial | partial | no | Journal lines and records; no dedicated application log or export |
+| AI spray trace with reason | no | no | no | Trace groups tool names by domain (`decision-trace.ts:187-210`) |
+
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- `src/_astro/src/game/action-catalog.ts` has `spray` and `scout` chores but no spray planner, no label card and no condition gate.
-- `src/_astro/src/components/game/action-dialog.tsx` renders the spray schema flat: product, rate, machine and operator, with no plain-language label, no pass/caution/fail rows and no pollinator warning.
-- `src/_astro/src/components/game/farm-board.tsx` has no buffer ring, neighbour fields, pollinator habitat or wind arrow; the map is a treemap, not a geographic field map.
-- `src/_astro/src/game/view-model.ts` and `selected-entity.tsx` do not show pest pressure, PHI, REI or residue on the crop card.
-- `src/_astro/src/components/game/shop-dialog.tsx` has no crop-protection shelf; products carry no label data.
-- Certification mode is not stated anywhere in the session UI.
-- There is no application log export and no AI spray trace.
+- The guided spray form is a generic schema form: field, product (all products) and rate are the only inputs (`action-catalog.ts:106-114`; `action-dialog.tsx:71-83`). `strict`, `nozzleId`, `pressurePsi`, `boomHeightM`, `waterVolumeLPerAc`, `tankMixIds`, `bufferM`, `mapRef`, `stopRule`, `rateCardId` and `readBack` are unreachable outside Manual and the Expert JSON editor (`field-work.ts:374`).
+- The rate input has no maximum from the label; the engine's max-rate check fires after submission (`application-constraints.ts:122-142`), so a student learns the cap from a refusal.
+- There is no pass/caution/fail checklist. The engine computes each reason (`WIND_SPEED`, `RAINFAST`, `BUFFER`, `POLLINATOR`, `STAGE_CUTOFF`, `PLANT_BACK`, `MAX_RATE`, `ANNUAL_RATE`, `INVERSION`, `TEMPERATURE`, `RUP_UNCERTIFIED`) at `application-constraints.ts:110-176`, but the UI shows at most a static label row.
+- Refusals arrive as codes: `LABEL_VIOLATION` and the spray codes are not in the dashboard's plain-language map (`language.ts:3-30`).
+- The buffer is geometry the player never sees: bearing and distance are computed for drift (`work-order-label-checks.ts:145-190`) while the farm board is a treemap (`farm-board.tsx`).
+- The spray window is Manual-only (`weather-card.tsx:137-160`); Guided Farm has no wind-window chip even though `context.weather.today` carries wind.
+- No pollinator habitat or hive view exists; the triage note is a sentence with no place attached.
+- PHI is only a marker on a stored lot after harvest. Nothing counts down on the field, and the sale dialog does not state a certification consequence.
+- Standard versus strict mode is invisible, and the certification desk does not mention it (`certification-desk.tsx`).
+- The resistance meter is good, but the form does not show the group being used or the meter before/after; the engine refuses only the extreme case.
+- There is no application log surface with date, product, rate, wind, temperature, acres and operator that can be reviewed or exported.
+- The AI cockpit cannot show the product, rate, conditions checked or the model's reason.
 
 ## Proposed UX
 
-- **Pest alert (crop card):** `Aphids above threshold - Field 2` with pressure level and a `Plan spray` button.
-- **Spray planner (field drawer, Protection tab):** product list filtered to the target and crop label; each product card shows rate range, PHI, REI, buffer and `View label`.
-- **Label card:** a plain-language summary (`Do not spray within 30 m of the creek`, `Wait 21 days before harvest`, `Do not re-enter for 12 hours`) followed by the exact numbers.
-- **Conditions checklist:** one row per rule with pass/caution/fail, the current value, the limit and a fix suggestion (`Wait until wind drops below 15 km/h`). Wind comes from the forecast hour; buffer from field geography; resistance from this season's group counts.
-- **Spray map:** the field with a buffer ring, neighbouring fields, pollinator habitat and a wind arrow, plus a list equivalent (`creek 22 m, neighbour 90 m, pollinator habitat 40 m`).
-- **Resistance meter:** groups used this season with counts and a `rotate` hint.
-- **Carryover card:** `Next crop: soybeans - plant back after Day 280` with the reason.
-- **Review before confirm:** total product and cost, wind at the planned hour, buffer check, PHI harvest date, pollinator warning and resistance status.
-- **After spray:** pest pressure drops on the crop card, a residue badge appears on the lot, the PHI countdown shows on the field card, and a work-order card appears in the plan queue.
-- **Application log:** date, product, rate, wind, temperature, acres and operator, exportable for inspection.
-- **Certification banner:** `Certification mode: strict` with a checklist of what changes (buffer distances, record requirements, prohibited products).
-- **Failure copy:** `Rate above the label maximum` with the maximum shown and `Use maximum`; `Wind too high` with the next hour; `Within the re-entry interval` with the end time; `No stock` with the shop; `Plant-back: soybeans cannot follow for 14 months` with a different crop.
-- **AI cockpit:** a spray trace with product, rate, conditions checked, resistance group and the model's reason.
+- **Pest alert chip on the crop/field card**: `Aphids above threshold · Field 2 · pressure 1.4 / 1.0` with `Scout` and `Plan a spray`.
+- **Spray planner dialog** opened from the field drawer or the pest desk:
+  1. Product shelf filtered to the pest and crop label, each card showing target chips, `Rate 0.25-0.75 L/ac`, `PHI 21 d`, `REI 12 h`, `Buffer 20 m`, and `View label`.
+  2. Label card in plain language first (`Wait 21 days before harvest`, `Do not re-enter for 12 hours`, `Keep 20 m from the creek`) with the exact numbers below.
+  3. Rate slider plus number input hard-capped at the label maximum, with `under-rate trains resistance` and `use maximum` hints.
+  4. Conditions checklist, one row per rule with pass/caution/fail, value, limit and a fix: `Wind 3.2 m/s · limit 4.5 · pass`, `Rain in 6 h · rainfast 6 h · caution`, `Buffer 20 m · creek at 22 m · pass`, `Group 4A used twice · rotate`.
+  5. Buffer mini-map or list (`creek 22 m`, `neighbour 90 m`, `pollinator habitat 40 m`) with the wind arrow and the hive count.
+  6. Review: total product, cost, `Earliest harvest Day 200 (PHI)`, pollinator warning, resistance group, and a `Strict label mode` banner when certification is strict.
+- **Confirm** reads `Spray · 0.5 L/ac · $310` and the result posts a work-order card plus a journal line with conditions.
+- **After**: pest pressure chip drops, `PHI 21 days` counts down on the field, and a residue badge appears on the harvest lot.
+- **Sale dialog**: `Residue: detected · certification consequence: premium withheld` or `Residue test: clean`.
+- **Application log** in the pest desk: date, product, rate, wind, temperature, acres, operator, result, with `Export for inspection`.
+- **Primary flow**: threshold alert -> scout -> plan -> label -> rate -> conditions -> review -> spray -> watch PHI -> sale gate.
 
 ## Data and server needs
 
-- Product label data (rate range, PHI, REI, buffer, target pests, resistance group) in `TurnContext.products` or a `productLabels` block; today products are id/name/category only (`observation.ts`).
-- Field-level pest pressure, PHI/REI remaining, residue and plant-back date in a typed field projection (`protocol.ts`).
-- Spray preview details: cost, harvest date after PHI, buffer result, pollinator warning, resistance status.
-- A buffer/geometry source for the map (field location, watercourses, neighbours, habitat). If the engine has it in `FieldObservation.locationM` or spatial data, project it.
-- Certification mode and the active certification checklist in `SessionView` or a new block.
-- Structured application log entries (server-side) rather than only inbox text, if inspection export must be trustworthy.
-- `suggestions.ts` rule: pest threshold reached, spray window opens.
+- Project labelled products with their full label (max rate, PHI, REI, buffer, rainfast, stage cutoff, plant-back, annual max, crops) into `TurnContext`, or expose `CROP_PROTECTION_LABELS` through a desk (`application-constraints.ts:696-785`).
+- Surface the spray dry-run `details` (violation reasons, mode of action, PHI date, buffer needed, pollinator flags, resistance group) in a typed preview: `spray_field` is dry-runnable in the field_work domain (`registry.ts:790-840`).
+- Project the spray work window (`workWindow.spray.status/code`, tomorrow's band) into the Guided Farm weather surface (`observe-views.ts:1837, 3122-3144`); it is already in `WeatherView` for Manual (`weather-card.tsx:137-160`).
+- Expose nearest sensitive neighbour distance and bearing per field for the buffer list (`work-order-label-checks.ts:145-190`).
+- Carry `phiViolated`, residue test results and grade/certification consequences into `SaleableLotView` and the sale dialog (`protocol.ts:650-688`; `observe.ts:2207-2208`).
+- Expose the active certification mode and what strict changes (`certification` records), so the form can state it.
+- Surface the operator's spray certifications and the sprayer residue state before submit (`work-order-label-checks.ts:143-152`; `sprayer-hygiene.ts:259-289`).
+- For the AI trace, expose the spray arguments and a one-line summary (`decision-trace.ts:97-138`).
 
 ## Accessibility
 
-- The checklist uses text plus icon for pass, caution and fail, not colour alone.
-- Units follow the setting: rates in product units, wind in km/h or mph, distances in metres or feet.
-- The buffer map has a list equivalent.
-- The wizard is keyboard-complete; a blocked condition links directly to the failing field.
-- Reduced motion removes the wind animation and keeps the arrow static.
-- Tables (resistance, log) have headers and keyboard navigation.
+- The checklist uses text plus icon for pass, caution and fail, never colour alone.
+- Units follow the setting: rates in L/ac, wind in km/h or m/s, distances in metres or feet.
+- The buffer map has a list equivalent with distances and bearings.
+- The wizard is keyboard complete; a blocked row links directly to the failing field or the next valid hour.
+- Reduced motion removes wind animation and keeps the arrow static (`global.css:216-230`).
+- The rate cap is announced as `maximum 0.75 L/acre` on the input, not only by a disabled state.
+- Tables (application log, product shelf) have captions and headers.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a pest can damage a crop and that spraying has rules beyond killing the bug.
+- **Likely misconception:** a spray that kills the pest is a good spray; the checklist must make wind, buffer, PHI and re-entry part of the decision rather than fine print.
+- **First success:** plan one spray where every condition passes, confirm it, and see the pressure drop with the PHI countdown on the field.
+- **Teaching order:** read a label -> check conditions -> plan a clean spray -> handle a blocked condition -> read residues at harvest.
+- **Safe practice:** the label card and checklist update before anything is queued, so a blocked plan costs nothing.
+
+## Usability risks
+
+- **Spraying past the label rate** - prevention: the input hard-caps at the label maximum with `Use maximum`; recovery: the block explains the cap and keeps the rest of the plan.
+- **Ignoring the wind or buffer row** - prevention: each row is pass/caution/fail with a value and a limit; recovery: the blocked row links to the next valid hour on that field.
+- **Forgetting residues at harvest** - prevention: a residue badge on the lot and a PHI countdown on the field; recovery: the sale dialog shows residue and certification consequences before the sale.
+- **Trust risk: the pollinator warning is a number nobody sees** - prevention: the hive count, habitat distance and bloom state sit beside the rate; recovery: the post-spray journal line records the conditions that were accepted.
+
+## Emotional experience and pacing
+
+- **Before:** urgency from a pest crossing threshold, bounded by a calm planner.
+- **During:** professional focus - label, rate, wind, buffer, resistance group.
+- **After:** satisfaction at a clean pass, or a fair warning when the residue gate bites.
+- **Peak and ending:** confirming a fully compliant spray is the peak; the harvest sale gate is the ending where the record matters. Remove the feeling that rules are hidden fine print.
+
+## Juice and feedback moments
+
+- **Conditions checklist all pass** (level 1, decision surface): rows settle to pass with values and limits; reduced motion: same; sound: none.
+- **Spray confirmed** (level 2): the work-order card posts and the pressure chip drops; reduced motion: instant chip; sound: none.
+- **Buffer violation** (level 1): the buffer ring or list highlights the sensitive neighbour with the distance; reduced motion: list only; sound: none.
+- **Residue badge at harvest** (level 2): the badge appears on the lot with its PHI history; reduced motion: static badge; sound: none.
+
+## Open questions
+
+- Can a student learn a label from the plain-language card alone, or is the exact number needed beside every sentence?
+- Should a caution condition block the spray or only price it?
+- How visible should the resistance meter be before it changes a recommendation?
+- Does a certification checklist belong in the spray planner or in the certification desk?
 
 ## Acceptance criteria
 
@@ -88,11 +138,12 @@ Partially supported - scouting and spraying are Guided chores and the sprayer an
 - [ ] The rate can never exceed the label maximum through the UI.
 - [ ] Wind, buffer and pollinator risks are visible before the spray is committed.
 - [ ] Residues and the plant-back date are visible after spraying and at harvest.
-- [ ] Inventory and cash move exactly once, and every spray is recorded with conditions and can be reviewed later.
+- [ ] Inventory and cash move exactly once.
+- [ ] Every spray is recorded with conditions and can be reviewed later.
 
 ## Core dependencies (out of scope)
 
-- Label rules, PHI/REI/buffer enforcement, resistance factor, carryover dates and drift tolerance are engine-owned.
-- Residue settlement and certification consequences are engine and scoring rules.
-- Which products exist and their label data are catalog data.
-- Standard vs strict mode behaviour is an engine rule; the UI must state which mode is active and what it changes.
+- The label rules, PHI/REI/buffer enforcement, resistance factor, carryover dates and drift tolerance are engine-owned (`application-constraints.ts:110-176, 521-695`; `work-order-label-checks.ts:85-200`).
+- Residue settlement and certification consequences are engine and scoring rules (`lot-quality.ts:172-178`; `sprayer-hygiene.ts:360-410`).
+- Which products exist and their label data are catalog data (`application-constraints.ts:696-770`).
+- Standard versus strict mode behaviour is an engine rule; the UI must state which mode is active and what it changes (`field-work.ts:374`).

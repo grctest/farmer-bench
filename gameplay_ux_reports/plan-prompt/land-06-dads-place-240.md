@@ -1,84 +1,129 @@
 # Dad's place 240 - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/land-06-dads-place-240.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/land-06-dads-place-240.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - `get_land_auctions`, `bid_on_land_auction`, `buy_land`, `create_lease` and `sell_land` exist as tools and land entities appear as generic Records rows, but there is no listing card, deal sheet, auction sheet or rent-vs-own comparison.
+Partially supported - the parcel is in the catalog at 240 acres, B+ soil and $7,900/ac, and `buy_land`, `bid_on_land_auction`, `sell_land` and lease tools are reachable with real previews, but there is no listing card, deal sheet, rent-vs-own comparison, auction sheet, max bid or year-end portfolio review.
 
 ## What the prompt asks for
 
-- Make the largest purchase in the game legible at a glance: total price, closing costs, down payment, loan and monthly payment.
+- Make the largest purchase in the game legible at a glance: $1,896,000 total, 2% closing costs, down payment, loan and monthly payment.
 - Teach own versus lease: owned land adds market value to NAV; leased land books contracted rent.
 - Show why B+ soil earns a premium and which improvements pay.
-- Let the player run the deal first and walk away without shame.
-- A real auction: reserve, neighbour bidders and a personal maximum.
-- Honest failure: not enough cash, loan limits, active lien, missed payment.
-- Guided Farm parcel card, deal sheet, auction sheet, Holdings card and year-end portfolio review.
-- Manual land tools, Parcels records and parcel/lender pickers.
-- AI cockpit decisions for bid, financing and improvements with resulting cash, debt and NAV.
+- Let the player run the deal before committing and walk away without shame.
+- Make the auction a real contest with a reserve, neighbour bidders and a personal maximum.
+- Keep failure honest: not enough cash, loan limits, an active lien, a missed payment.
+- Guided surfaces: a large parcel card, a deal sheet, an auction sheet, a Holdings card and a year-end portfolio review.
+- Manual surfaces: Land tools (offer, bid, close, mortgage, improve, lease, sell) with parcel and lender pickers.
+- An AI trace of the bid, financing and improvement decisions with the resulting cash, debt and NAV.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Notice the listing with price and soil | no | partial | no | Parcels surface only as Records rows (`records-dialog.tsx:76-105`); map has no parcel layer (`farm-board.tsx:44-68`) |
-| Deal preview (down payment, monthly, NAV after) | no | no | no | Generic form plus `PreviewResult` summary (`action-dialog.tsx:130-175`, `protocol.ts:690-698`); no computed deal projection |
-| Rent vs own comparison | no | no | no | No comparison surface; `create_lease` and `buy_land` are separate tools |
-| Mortgage application/approval | partial | partial | no | `buy_land`/finance tools are reachable through More tools (`action-catalog.ts:624-640`); schema form only (`schema-form.tsx`) |
-| Bid at auction with reserve and rival bids | partial | partial | no | `get_land_auctions` and `bid_on_land_auction` are specialist tools; results read as inbox text, no live bid feed |
-| Close purchase with ledger and NAV post | partial | partial | no | Tool result lands in journal (`journal-panel.tsx:116-196`); NAV is one HUD figure (`view-model.ts:156-163`) |
-| Improve (drainage, lime) | partial | partial | no | Field amendment tools (`apply_lime`, `apply_soil_amendment`) are in the chore grid (`action-catalog.ts:138-155`) |
-| Lease out or sell with lien handling | partial | partial | no | `create_lease`, `sell_land`, `release_lien` tools; no lien status card |
-| Year-end portfolio review | no | no | no | No portfolio view; only session NAV badge (`PlayScreen.tsx:463-465`) |
+| Notice the listing | no | partial | no | No parcel tile on the map (`farm-board.tsx:153-313`); parcels appear only when held, in the Land desk table (`land-desk.tsx:366-442`) |
+| See total price, closing and financing | no | partial | no | `buy_land` computes price, closing costs, down payment, LTV floor and mortgage (`leases.ts:829-940`); the Review ticket can show those dry-run details (`action-dialog.tsx:249-330`) but there is no deal sheet or slider |
+| Compare rent vs own | no | no | no | No comparison surface; the lease renewal wizard only renews an existing lease (`lease-renewal-wizard.tsx:29-209`) |
+| Choose a parcel to buy | no | partial | no | `buy_land` is a specialist action with no catalog chore (`action-catalog.ts:1250-1264`); no parcel options exist for unheld catalog parcels in `entity-options.ts:46-140` |
+| Bid at auction with reserve and rivals | no | partial | no | Land desk auction table shows lot/parcel/status/opening bid/reserve (`land-desk.tsx:563-624`); `bid_on_land_auction` settles neighbour bids (`land-auctions.ts:306-470`) but no max bid or win-at price |
+| Set and honour a max bid | no | no | no | No max-bid field or warning; the bid is a single call argument (`land-auctions.ts:400-430`) |
+| Close and post cash, mortgage, NAV once | no | partial | no | `buy_land` posts the ledger and mortgage (`leases.ts:940-1035`); NAV is one HUD figure (`view-model.ts:248-291`) |
+| Sell or refinance with lien awareness | no | partial | no | `sell_land` blocks on lien (`leases.ts:1199-1215`); no refinance surface |
+| Inspect soil, drainage, zones, history on one card | no | partial | no | Field desk hints cover soil/moisture (`field-desk.tsx:80-229`); zones and history live in separate desks (`crop-desk.tsx:975-1065`) |
+| Year-end portfolio review | no | partial | no | Finance desk shows NAV buckets from records (`finance-desk.tsx:240-320`); no land portfolio card |
+| AI trace of bid, finance, improvements | no | no | partial | Trace groups tool names and error codes per round only (`decision-trace-panel.tsx:60-120`) |
+
+Legend: yes = supported end to end; partial = reachable but unshaped; no = not represented.
 
 ## Gaps
 
-- The parcel is invisible as an entity: no listing card, no deal sheet, no auction sheet, no portfolio card.
-- Down payment, closing costs, monthly payment and NAV delta are never computed or shown together; the schema form exposes only raw tool inputs.
-- The auction is a single tool call; there is no reserve display, bid history or maximum-bid guard.
-- Own-versus-lease teaching is absent: NAV and rent are separate numbers with no side-by-side.
-- No lien status, payment schedule or missed-payment recovery card.
-- Improvement effects (drainage days, soil quality) are not summarized on any parcel surface.
+- Dad's place is invisible until bought: no listing card, no "largest parcel on the market" ribbon, no price tag on the map. The catalog entry (240 ac, B+, $7,900/ac) never reaches a Guided surface.
+- There is no deal sheet. The down-payment math lives inside `buy_land` (`leases.ts:860-940`) and only leaks out as unlabeled detail rows after the player has already filled a raw form.
+- No rent-vs-own table, no five-year cash/equity comparison, no break-even crop margin, no verdict sentence.
+- The auction is a table, not a contest: no auction sheet, no rival feed, no "You'd win at $X", no walk-away button, and no max bid. Reserve is displayed (`land-desk.tsx:588-616`) but a below-reserve refusal returns a code and suggested bid (`land-auctions.ts:430-455`).
+- No cash-cushion warning before the purchase; the confirm dialog does not show the all-in cash in large type or the first payment date.
+- No Land section in Holdings and no portfolio review; a mortgage appears only as a generic finance record.
+- Parcel and lender pickers are missing for unheld parcels: `entity-options.ts:73-90` only seeds kinds that already exist in `context.records`.
+- The four improvement actions (drainage, lime, lease out, refinance) are scattered across Field, Crop and Land desks with no parcel-scoped home.
 
 ## Proposed UX
 
-- **Land market card** on the farm map/board: "Dad's place - 240 ac - B+ - $7,900/ac" with a "largest listing" ribbon and a leaf/soil chip.
-- **Deal sheet drawer** with a down-payment slider paired to a numeric input, term and rate; a sticky summary showing total price, closing costs, loan, monthly payment, cash left and NAV after.
-- **Rent vs own tab**: five-year table (rent paid, equity, appreciation, flexibility) and a plain sentence generated from the numbers - no recommendation.
-- **Auction sheet**: reserve chip, rival-bid feed as a polite list, "your maximum" input, "You'd win at $X" and a Walk away button of equal weight to Bid.
-- **Confirmation dialog**: all-in cash in large type, first payment date, and a cash-cushion warning.
-- **Holdings -> Land** section: equity, mortgage balance, soil, drainage, zones preview and field history, with Sell / Refinance / Lease out actions.
-- Primary flow: notice listing -> run deal -> compare rent vs own -> set max -> bid/offer -> close -> improve or lease -> year-end review.
+- **Listing card** on the map edge and in a Land section of Holdings: "Dad's place · 240 ac · B+ soil · $7,900/ac · $1,896,000" with a warm "largest parcel on the market" ribbon and a "Run the deal" primary.
+- **Deal sheet** as a two-column dialog: left the numbers (price, closing costs, down-payment slider paired with a numeric input, term, rate, monthly payment, cash left, NAV after, break-even crop margin), right the story (soil premium explanation, improvement chips), all updating together.
+- **Rent vs own tab**: a five-year table (rent paid, equity built, appreciation, flexibility) plus a one-sentence verdict written from the player's own numbers and the assumptions labelled.
+- **Auction sheet**: reserve line, a polite rival-bid feed, your maximum, "You'd win at $X", and a Walk away button styled as prominently as Bid. Setting a max is a first-class step that warns when a bid would exceed it.
+- **Confirmation dialog**: all-in cash in large type, first payment date, mortgage line, and a cushion warning when the purchase leaves less than one phase of payroll.
+- **Holdings Land card**: equity, mortgage balance, soil, drainage status, a zones preview and history link - one card, four facts, deep links.
+- **Year-end portfolio review**: equity and NAV on one card, with avoided rent as a separately labelled line.
+- **Parcel picker** for every land tool, sourced from the catalog listing rather than from already-held records.
+- Primary flow: notice -> deal sheet -> rent vs own -> lender limit -> max bid -> bid -> close -> improve or lease -> year-end review.
+- Failure states are cards with the next step: "$120,000 short of the down payment" -> "View loan options" / "Lower your bid"; "Below reserve - the listing returns next season".
 
 ## Data and server needs
 
-- `TurnContext` needs `LandParcelView` (acres, soil class, price, appraisal, NAV, mortgage balance, lien, drainage, improvements), `LandListingView` (reserve, bids, your max) and `MortgageView` (rate, term, payment, due date).
-- Protocol additions in `protocol.ts` plus routes `GET /api/sessions/:id/land`, `GET /api/sessions/:id/land/:parcelId/auction`; deal math can stay server-side and be returned by `POST /api/sessions/:id/preview`.
-- `records.ts` skips `market` and `evidence` (`records.ts:15-29`), so listing prices and bid state cannot be reconstructed from Records; they need explicit projections.
-- `redactSeeds` (`observation.ts:22-36`) is not an issue here, but the `TurnResultView` needs per-call data so a closing can show ledger and NAV deltas (`protocol.ts:681-688`).
+- `TurnContext` needs a market-listing projection: catalog parcels with acres, soil class, price per acre, features, auction window, opening bid and reserve, plus held/leased status.
+- `buy_land` preview must be guaranteed dry-run clean and its details typed (`priceCents`, `closingCostsCents`, `totalCents`, `downPaymentCents`, `minimumDownPaymentCents`, `maxLtvPct`, `mortgageCents`) rather than flattened generically (`manager.ts:697-750`, `preview-details.ts:1-60`).
+- A lender limit projection and mortgage terms (rate, monthly payment, due day) for the deal sheet; the engine already stores term loans (`leases.ts:960-1005`).
+- Auction rival bids and the win price must be exposed before the bid, not only after settlement (`land-auctions.ts:466-520`).
+- Parcel-scoped records with links so the office and journal can deep-link a parcel; the generic collector truncates to 14 fields (`records.ts:130-150`).
+- NAV buckets for land, mortgage and avoided rent in the protocol, not only in the finance desk's regex-driven table (`finance-plan.ts:441-490`).
 
 ## Accessibility
 
-- Slider has a numeric input and visible value; both keyboard-operable.
-- Money, acres and rates in tabular figures with units.
-- Auction feed uses polite announcements and never steals focus; reduced motion stops the ticker.
-- Rent-vs-own table has a text summary; focus returns to the listing card after any dialog.
-- Warnings use text plus icon, not color alone.
+- The down-payment slider is keyboard-operable and paired with a numeric input; arrow keys step by a labelled amount.
+- Money, acres and rates use tabular figures with units; the rent-vs-own table has a text summary and real headers.
+- Auction rival bids announce politely and never steal focus; the feed is a live region with a bounded rate.
+- Reduced motion stops the auction ticker and any count-up; values appear final.
+- Focus returns to the listing card after every dialog closes; the deal sheet is reachable without the map.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student has seen a lease and a smaller purchase and knows NAV exists.
+- **Likely misconception:** the price is the cost. The deal sheet leads with closing costs, down payment, monthly payment and cash left, not only $7,900/ac.
+- **First success:** run the deal preview at an affordable down payment and see cash after, monthly payment and NAV after together, then close or walk away deliberately.
+- **Teaching order:** run the deal, compare rent vs own, get a lender limit, set a max bid, bid, close, review at year end.
+- **Safe practice:** the deal sheet and rent-vs-own table are free to explore, and Walk away is as prominent as Bid.
+
+## Usability risks
+
+- **Bidding past a survivable maximum** - prevention: a max bid set once, with a warning on any bid above it; recovery: the rival feed and "You'd win at $X" let the player stop or lower.
+- **Buying with no cash cushion** - prevention: the confirmation warns when the purchase leaves less than one phase of payroll; recovery: the slider can lower the down payment or the player can pass.
+- **Believing the rent-vs-own verdict** - prevention: the verdict is written from the player's numbers and the assumptions are labelled; recovery: changing the term recomputes before closing.
+- **Typing the wrong parcel id** - prevention: a searchable parcel picker with acres and soil class; recovery: the preview names the parcel and its price before any commit.
+
+## Emotional experience and pacing
+
+- **Before:** ambition and fear in equal measure - the biggest purchase in the game.
+- **During:** negotiation, mortgage limits and rival bids - a real contest with calm forms.
+- **After:** either ownership with a first payment date, or the disciplined pride of walking away.
+- **Peak and ending:** the closing confirmation with the all-in cash figure is the peak; the year-end equity and NAV card is the ending.
+
+## Juice and feedback moments
+
+- **Bid entered** (level 1): the auction sheet updates the maximum and the win price with tabular numbers; reduced motion: same; sound: none.
+- **Closing completes** (level 3, milestone): the ownership badge appears on the parcel card and cash, mortgage and NAV post once; reduced motion: instant values; sound: a single warm stamp, opt-in.
+- **Rival bid arrives** (level 1): the polite feed announces it without stealing focus; reduced motion: same; sound: none.
+
+## Open questions
+
+- Is $1,896,000 motivating or discouraging as the first sight of the listing?
+- Should the max-bid tool auto-bid, or only warn?
+- Which rent-vs-own assumptions deserve to be player-editable?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Total price, closing costs, down payment and monthly payment are visible before commitment.
+- [ ] A student can compare, finance and buy Dad's place without reading JSON or a tool name.
+- [ ] Total price, closing costs, down payment and monthly payment are visible before any commitment.
 - [ ] The rent-versus-own comparison is understandable without doing math.
 - [ ] The auction shows the reserve and rival bids, and walking away is a first-class choice.
 - [ ] A purchase posts cash, mortgage and NAV once and appears in the journal.
-- [ ] A lien-blocked sale and an under-reserve bid each show a clear next step.
+- [ ] A lien-blocked sale and an under-reserve bid each have a clear next step.
+- [ ] The parcel's soil, drainage, zones and history are inspectable from the same card.
+- [ ] The AI trace separates the bid, the financing choice and the improvement plan.
 
 ## Core dependencies (out of scope)
 
-- Mortgage terms, LTV limits, auction competitor bids, commodity cycles and rent multipliers are engine rules.
+- Mortgage terms, LTV limits, auction competitor bids, commodity cycles and rent multipliers are engine rules (`land-auctions.ts:1-120`, `lease-engine.ts`).
 - Soil-quality NAV adjustment and bounded capital gain are server-side scoring.
 - Neighbour bidders and parcel-level profit are engine behaviour; the UI reports them, it does not invent them.

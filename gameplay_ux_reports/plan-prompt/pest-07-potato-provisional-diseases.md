@@ -1,84 +1,124 @@
 # Potato PVY and blackleg (provisional) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/pest-07-potato-provisional-diseases.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/pest-07-potato-provisional-diseases.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Not supported - there is no pest encyclopedia, no provisional marking, and no entry for PVY or blackleg; the only potato disease surface is free-text Inbox output from `scout_field`/`get_disease_risk`.
+**Partially supported** - PVY and blackleg exist as two distinct provisional profiles and reach the Pests desk chips and the scout advisory, but "provisional" is one muted word with no ribbon, explanation, no-settlement statement or encyclopedia card, and scouting can still price a treatment for a disease whose loss will never settle.
 
 ## What the prompt asks for
 
-- Present PVY and blackleg as two separate entries, each with its own profile, never collapsed.
-- Mark them clearly as provisional / research in progress wherever they appear.
-- Explain the relationship with late blight: late blight is the active problem when potato fields resolve; PVY and blackleg are informational until implemented.
-- Never invent a loss, a treatment charge or a resistance penalty for a provisional disease.
-- If a loss is claimed, it must be real and settled; otherwise say "not yet simulated".
+- Present PVY and blackleg as two separate entries, each with its own profile, never collapsed into one.
+- Mark both clearly as provisional / research in progress wherever they appear.
+- Explain the late-blight relationship: late blight is the active potato problem; PVY and blackleg are informational.
+- Never invent a loss, treatment charge or resistance penalty for a provisional disease; if a loss is claimed it must be real and settled, otherwise say "not yet simulated".
 - Keep scouting able to surface each entry honestly.
-- Provide two encyclopedia cards with reference-only cost/efficacy/max-loss, a provisional notice block, a quieter field-card list, an AI trace and an empty state.
+- Show reference-only figures ($38/acre PVY, $32/acre blackleg, 55% / 50% efficacy, 30% / 28% maximum loss) labelled as not charged.
+- Provide watch and feedback entry points, an empty state, and a promotion note if a disease later becomes active.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two distinct PVY and blackleg entries | no | no | no | The pest profiles exist in the engine (`pests.ts`) but are not entities and appear nowhere in the dashboard |
-| Provisional ribbon/notice | no | no | no | No component renders provisional status; `ToolView` and `EntityRecordView` have no such field (`protocol.ts:600-627`) |
-| Pest encyclopedia | no | no | no | Records is a flat id list (`records-dialog.tsx:20-30`); pest profiles are catalog constants, not farm state |
-| Late-blight precedence explained | no | no | no | First-match is engine-internal (`pestProfileForCrop`); no UI explains it |
-| No phantom loss/charge | yes | yes | no | Nothing is charged for provisional profiles today, but this is invisible rather than affirmed |
-| Scout surfaces each entry honestly | partial | partial | no | `scout_field` returns one resolved profile; provisional entries are excluded unless explicitly requested (`pests.ts`), and the result is prose in the Inbox |
-| Reference numbers marked "not charged" | no | no | no | No UI shows the reference cost, efficacy or maximum loss |
-| Feedback/report action | no | no | no | No pest feedback control exists |
-| Empty state | no | no | no | No provisional-disease surface at all |
+| Two distinct PVY and blackleg entries | partial | partial | no | Profiles are separate objects (`pests.ts:437-472`) and both appear as chips on a potato field row (`pest-desk.tsx:540-566`); the AI trace groups only by domain `pest` (`decision-trace.ts:14-17`) with no disease list |
+| Provisional marking on each entry | partial | partial | no | Muted lowercase word appended to the chip (`pest-desk.tsx:560-562`); protocol carries a boolean (`protocol.ts:1127-1134`; `observation.ts:840-876`) but the UI has no ribbon, icon, pattern or legend |
+| Late blight explained as the active problem | no | no | no | The desk lists every applicable profile side by side (`pest-desk.tsx:540-566`); `profileForCropState` keeps late blight first for settlement (`pests.ts:510-553`) but nothing states this to the player |
+| No invented loss / charge / resistance | partial | partial | no | Settlement excludes provisional profiles (`pests.ts:540-545`), but the scout advisory includes them and returns a costed `treatment` block (`field-work-advisory.ts:97-113, 250-300`) with only `advisoryOnly: true` |
+| Reference figures labelled not charged | no | no | no | $38/acre, $32/acre, 55% and 50% live only in the profile (`pests.ts:449-450, 466-467`); the chip tooltip shows threshold and max loss only (`pest-desk.tsx:551-557`) |
+| Scout surfaces each entry honestly | partial | partial | no | Scout's epidemiology block can name a provisional profile (`field-work-advisory.ts:256-260`); forecast alerts can name one with a `[provisional-advisory...]` suffix (`observe-alerts.ts:2059-2099`) |
+| Watch and feedback entry points | no | no | no | No bell/watch affordance exists; records only copy ids (`records-dialog.tsx:94-103`); `game/feedback.ts` is a farm-delta helper, not a report channel |
+| Pest encyclopedia card | no | no | no | "Records" is a flat id list with a kind filter (`records-dialog.tsx:20-110`); the glossary has no PVY or blackleg term (`glossary.ts:18-433`) |
+| Empty state "No provisional disease events this season" | no | no | no | No provisional-specific empty state anywhere; the desk empty text is generic (`pest-desk.tsx:284-287`) |
+| Promotion note if a disease becomes active | no | no | no | No changelog or journal path for promotion; the season recap has no such note (`season-recap.tsx`) |
+
+Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- No pest encyclopedia or detail page, so the two profiles cannot be shown separately or marked provisional.
-- No "provisional" concept in the protocol or components; nothing can display the ribbon consistently.
-- No explanation of late-blight first-match precedence; a student seeing potato pressure has no way to learn why late blight is the active one.
-- No honest "not yet simulated" statement anywhere; absence of phantom loss is accidental, not communicated.
-- No feedback action to report a problem with a provisional entry.
-- No empty state.
+- "Provisional" is typography, not status: it is a muted word after the name (`pest-desk.tsx:560-562`) with no explanation of what provisional means and no distinction from a settled disease.
+- The chip tooltip publishes the action threshold and maximum yield loss (`pest-desk.tsx:551-557`) without saying that the loss is not simulated and will not be charged - the exact number the prompt warns about.
+- Scouting is not honest about provisional status: `pestProfileForCrop` explicitly passes `includeProvisional: true` (`field-work-advisory.ts:97-113`) and the returned block (threshold, economic threshold, treatment cost) carries no provisional flag (`field-work-advisory.ts:256-300`).
+- The Inbox behaves inconsistently: `pestForecastAlerts` loops over every profile including provisional ones (`observe-alerts.ts:2059-2086`) and labels them (`2093`), while `pestObservationAlerts` can never fire for them because `profileForCropState` excludes provisional by default (`pests.ts:540-545, 689-724`).
+- No late-blight precedence sentence appears on any card, drawer or trace; the priority exists only in insertion order (`pests.ts:437-472, 510-553`).
+- There is no no-settlement badge anywhere; the closest surfaces are the GDD advisory box's "Advisory forecast - not a loss estimate" (`pest-desk.tsx:377-394`) and alert text.
+- No field-card secondary risk line: the farm-map selection summary is crop, stage and acres only (`selected-entity.tsx:12-24`).
+- No dedicated pest encyclopedia: profiles are not entity records, so they are absent from Records and the glossary; the only place they render is the field-profile card (`pest-desk.tsx:533-570`).
+- No "set watch" or feedback controls; the only verbs on the desk are generic quick actions (`pest-desk.tsx:731-754`).
 
 ## Proposed UX
 
-- **Records → Pests** becomes a real detail directory with two cards: "Potato virus Y (PVY)" and "Blackleg", each with host, conditions, reference control cost ($38/acre, $32/acre), efficacy (55%, 50%), maximum loss (30%, 28%) and a prominent **Provisional** ribbon. Every figure is labelled "reference only - not charged".
-- **Provisional notice block** on each card: "This disease is modeled provisionally. It may not yet affect your crop. We will never show you a loss we did not simulate."
-- **Field card secondary line** on potato fields: "Other potato risks: PVY (provisional), Blackleg (provisional)" in a quieter style than the active late-blight card.
-- **AI trace panel** in the run detail: "Active: late blight. Informational: PVY, blackleg. No settlement applied."
-- **Feedback action** on each card ("Report a problem") that records a note and confirms "Thanks - your note was recorded."
-- **Empty state**: "No provisional disease events this season."
-- Primary flow: open potato field → see active problem plus provisional list → open each card → read reference numbers and the provisional notice → scout → observe no extra charge → harvest and sell with no phantom loss.
+- **Field card secondary line** under the active potato summary: `Other potato risks: PVY (provisional) · Blackleg (provisional)` in muted text with a small hatch-pattern tag, visually quieter than the late-blight row above it.
+- **Late-blight card first**: `Potato late blight - active this week` with pressure meter and spray verb; then the two provisional rows folded under a `Research in progress (2)` disclosure.
+- **Provisional entry drawer** (opens from either chip or the field card): name, host (`Potato`), conditions (`Cool, wet leaf canopy; aphid spread for PVY`), a ribbed **Provisional** banner, and the notice: "This disease is modelled provisionally. It may not yet affect your crop. We will never show you a loss we did not simulate."
+- **Reference figures block**, visually de-emphasized and labelled: `Reference cost $38.00/ac - not charged`, `Efficacy 55% (reference)`, `Max loss 30% (reference) - not yet simulated`, each with a `not charged` badge rather than a bare number.
+- **No-settlement line** at the foot of the drawer: `Settlement: none - late blight settles on potatoes this season.`
+- **Scout result** for a potato field splits into `Active problem` (late blight, with threshold) and `Informational (2)` rows listing PVY and blackleg with `no loss applied`; the treatment comparison should not offer a Spray row for either.
+- **Promotion path**: if a profile ever loses `provisional`, a journal entry `PVY is now an active potato disease - new alerts and spray windows are enabled` appears and the ribbon changes to `Active`.
+- **Empty state** in the drawer list: `No provisional disease events this season.`
+- **Primary flow**: open the potato field card -> see late blight active -> expand Research in progress -> open PVY -> read the provisional notice and reference-only figures -> scout -> see informational rows and no charge -> close with the no-settlement line.
 
 ## Data and server needs
 
-- A `PestProfileView` projection from the server's pest profiles, including `provisional: true`, reference cost/efficacy/max-loss and a plain-language status.
-- `FieldPestView` must name both the active resolved problem and the informational provisional list, with an explicit `chargeCents: 0` / `settlement: 'none'` marker.
-- Protocol: `PestProfileView`, `ProvisionalNoticeView`, and a `ProblemResolutionView` for the AI trace.
-- Routes: `GET /api/sessions/:id/pests/profiles`; optional `POST /api/sessions/:id/pests/profiles/:id/feedback` if feedback is stored server-side (a local note is acceptable first).
-- Redactions: Records skips `evidence` and `market` (`records.ts:15-29`); the profiles are catalog data, so they must be served deliberately rather than reconstructed from farm state. `redactSeeds` (`observation.ts:22-36`) does not affect this data.
+- Extend `FieldPestView` (`protocol.ts:1127-1134`) with a disclosure such as `settles: false`, `referenceCostCentsPerAcre`, `referenceEfficacy` and `referenceMaxLossPct`, projected from `PEST_PROFILES` in `pestDeskView` (`observation.ts:840-876`).
+- Publish the active profile id per field so the UI can order late blight first without duplicating the engine's choice (`pests.ts:510-553`).
+- Stop pricing treatment for provisional profiles in `pestEpidemiologyAdvice` (`field-work-advisory.ts:250-300`) or attach `provisional: true` and `settles: false` to the block so the UI can suppress it.
+- Align the two Inbox producers: either exclude provisional profiles from `pestForecastAlerts` (`observe-alerts.ts:2059-2086`) or give the threshold path the same advisory label.
+- Expose a bounded profile registry through `DeskViews` (or a records kind) so an encyclopedia can render without inventing values in the frontend.
 
 ## Accessibility
 
-- Provisional status is text + icon + pattern, never colour alone.
-- Keyboard path into each encyclopedia card; the ribbon is included in the accessible name ("PVY, provisional").
-- Numbers read as words with units; screen-reader labels say "reference only, not charged".
-- No motion is required anywhere in this flow.
+- Provisional status must be text + icon + hatch pattern, never colour alone; the current muted grey word fails that.
+- Keyboard path: field card -> Research in progress disclosure -> PVY -> back -> Blackleg, with the drawer trapping focus and returning it to the chip.
+- Screen-reader labels read "Provisional, reference only, not charged" before the figures, and read money as "thirty-eight dollars per acre".
+- The no-settlement badge needs an accessible name; a struck-through or ghosted number alone is not enough.
+- No motion is required anywhere; the hatch ribbon is static and survives reduced motion.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student grows potatoes and has already seen late blight presented as the active potato problem with a pressure meter and a spray verb.
+- **Likely misconception:** a listed disease with a cost and a yield-loss number is a disease that will charge them; the provisional notice and the reference-only labels must break that assumption before the numbers appear.
+- **First success:** opening PVY and then blackleg and seeing two different profiles, each ribbed Provisional, with different reference costs and efficacies.
+- **Teaching order:** late blight as active, the two provisional entries, what provisional means, the reference figures as uncharged, then what a future promotion would change.
+- **Safe practice:** scouting a potato field surfaces both rows as informational with no cost and no loss, so experimenting costs nothing.
+
+## Usability risks
+
+- **Reading reference figures as real losses** - prevention: every figure carries `reference only - not charged`; recovery: the drawer's no-settlement line and the ghosted figure style.
+- **Expecting a spray to be booked for PVY** - prevention: no Spray row for provisional entries and the line `No treatment is available for a provisional disease`; recovery: the drawer links to the active late-blight card.
+- **Assuming the two entries are one disease** - prevention: separate chips, names, numbers and drawers; recovery: reopening from the potato row shows both.
+- **Trusting a forecast Inbox alert as a settled event** - prevention: keep the `[provisional-advisory]` label and add `no settlement`; recovery: the alert links back to the provisional drawer, never to a ledger line.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity about two diseases the player has heard of, tempered by "will this cost me?".
+- **During:** trust-building - clear labels, distinct entries, no fake numbers, no hidden charge.
+- **After:** confidence that the game is honest about what it does not simulate.
+- **Peak and ending:** opening the second distinct entry is the peak; checking back for a promotion note is the ending.
+
+## Juice and feedback moments
+
+- **Provisional ribbon** (level 0): static hatch pattern plus the word Provisional on each drawer; reduced motion: identical; sound: none.
+- **No-settlement badge** (level 0): a quiet `No settlement applied` chip in the drawer and scout result; reduced motion: identical; sound: none.
+- **Promotion note** (level 1): a single journal rise when a profile becomes active, with the old and new status in words; reduced motion: static note; sound: none.
+
+## Open questions
+
+- Do students read "provisional" as "not real" or as "still being researched", and does the notice wording change that?
+- Should reference costs be shown at all if they are never charged, or only after the player asks "what would this cost if real?"?
+- How should a future promotion be announced so players who saw the provisional card are not confused?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation (nothing here is chargeable, and the UI says so).
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student sees PVY and blackleg as two distinct entries with distinct profiles.
-- [ ] Each is clearly marked provisional wherever it appears.
-- [ ] Late blight is the active potato problem and is never shadowed.
-- [ ] No phantom loss, charge or resistance is applied for a provisional disease.
-- [ ] The UI explains the difference between documented and simulated risk.
-- [ ] Any future promotion of a disease is announced and explained.
-- [ ] Rejections and no-ops are specific and non-destructive.
+- [ ] Each entry carries a text-and-pattern Provisional marker wherever it appears.
+- [ ] Late blight is shown as the active potato problem and is never shadowed.
+- [ ] No phantom loss, charge or resistance is shown for a provisional disease.
+- [ ] Reference figures are labelled `not charged` and never styled as settled values.
+- [ ] Scouting a potato field lists the provisional entries as informational only.
+- [ ] A future promotion would be announced and explained.
 
 ## Core dependencies (out of scope)
 
-- Whether PVY and blackleg get live pressure, treatment and settlement paths.
+- Whether PVY and blackleg ever get live pressure, treatment and settlement paths.
 - First-match ordering among potato diseases.
 - Degree-day bands, thresholds and resistance constants for each profile.

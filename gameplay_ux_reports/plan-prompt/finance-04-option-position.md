@@ -1,86 +1,124 @@
 # Option position - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-04-option-position.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-04-option-position.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported.** The option tools, an expiry deadline and position ids exist in Manual mode, but there is no option book, terms sheet or exercise-versus-expire decision surface anywhere in the dashboard.
+**Partially supported** - options can be opened and settled through `open_option`/`settle_option` and are listed in the Market desk's position book, but there is no option detail or decide sheet, no expiry countdown on the row, no exercise-versus-expire comparison, and the options domain has no dry-run preview.
 
 ## What the prompt asks for
 
-- A `Money desk` → `Market positions` option row with crop, put/call, size, strike, expiry countdown, premium, mark and status.
-- A detail sheet that explains strike, premium, break-even and current value in one sentence each, with every number sourced from the game.
-- A `Decide` sheet comparing `Exercise now` and `Let it expire` side by side, with cash needed, net after premium and a three-scenario strip.
-- Exercise, let-expire and reminder actions, with exactly one settlement and a receipt.
-- An expiry countdown/reminder that lands in the Inbox and on the Deadline wall, without duplicate notices.
-- Plain warnings when exercise cash is short, collateral is pledged, or a covenant is near its test, each with a next action.
-- A `Records > Options` table with filters, totals and a `Why this number?` drawer.
-- An AI cockpit `Option book` panel and per-position timeline that replays a model's decision without changing terms.
-- Teaching that premium is spent regardless of outcome and that exercise is a market decision, never a typed price.
+- An option legible at a glance: what it is, premium paid, what it protects and the one date that matters.
+- A side-by-side comparison of `Exercise` against `Let it expire` with honest numbers before choosing.
+- Waiting has a cost and a missed decision has a consequence, shown without ambushing the player.
+- The option connected to the rest of the farm: cash needed to exercise, collateral, buyer standing and the NAV line.
+- Teaching that the premium is spent whether or not the option pays off, and that exercise is a market decision, never a free price.
+- A row with crop icon, Put/Call pill, size, strike, expiry countdown, premium, current value and status.
+- A detail sheet with a plain summary, glossary tooltips and the source of every market number.
+- A decide sheet with two large cards, a scenario strip, and Exercise disabled with a reason when cash is short.
+- Deadline wall item, Inbox receipt, Records > Options table with a `Why this number?` drawer, and an empty state.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Option row with terms, countdown and status | no | no | no | No `Money desk`; `FarmBoard`/`SelectedEntity` only map fields, herds, buildings. Position data exists in the raw observation `marketPositions.options` but is not projected |
-| Read terms / current mark | no | partial | no | `get_options` is a Manual tool; output lands as inbox text (`HumanSession.captureBatchResult`) |
-| Exercise vs expire preview | no | partial | no | `ActionDialog` has a generic dry-run `Preview`; no side-by-side decision, no net-after-premium copy |
-| One settlement + receipt | no | partial | no | `settle_option` exists; result appears in the last-turn card and the local journal only |
-| Expiry reminder / deadline | partial | partial | no | Engine adds `option_expiry:<id>` with enabling tool `settle_option` (`finance.ts:273`); Manual `DeadlineList` shows the chip, Guided `JournalPanel` shows kind/days/amount without the tool |
-| Cash-short / lien / covenant warnings | no | partial | no | Generic error text via `explainCode`; no structured reason card or release path |
-| Records > Options | no | partial | no | `RecordsDialog` lists `position` ids with status detail; no filters by crop/expiry, no totals, no `Why?` |
-| AI option book / replay | no | no | partial | `AIScreen` is a job launcher + log; `RunDetail` transcript lists tool names only |
-| Premium-spent lesson | no | no | no | No expiry receipt or lesson line |
+| Option appears as an inspectable row | partial | partial | no | `PositionBook` lists open options with id, crop, side/kind, quantity @ strike, status, premium per unit and mark (`market-depth.tsx:716-746`); options also appear as generic records |
+| Expiry countdown and one date that matters | no | no | no | `OptionPositionView` has no expiry (`protocol.ts:694-704`); `option:expiry` exists only as a deadline line (`observe-alerts.ts:593-604`, `finance-desk.tsx:1020-1045`) |
+| Premium paid, break-even, current value | partial | partial | no | premium per unit and mark value are shown; no total premium, intrinsic value or break-even is rendered, though `get_options` returns intrinsic/mark (`advanced-systems.ts:220-258`) |
+| Exercise vs expire comparison | no | no | no | `settle_option` exercises by moneyness and ignores a caller `exercise` (`advanced-systems.ts:1194-1205`); no decide UI exists |
+| Decide action discoverable | no | partial | no | Only `open-option` is curated (`action-catalog.ts:617-623`); `settle_option` appears solely as a humanized specialist tool in All farm tools (`action-catalog.ts:1252-1268`) |
+| Preview before commit | no | no | no | options is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so Review returns `DRY_RUN_UNSUPPORTED` (`manager.ts:719-731`) |
+| Cash needed / shortfall | no | no | no | Not projected; `INSUFFICIENT_FUNDS` is only known after dispatch (`advanced-systems.ts:1000-1010`) |
+| Receipt in journal/inbox | partial | partial | no | Generic `OutcomeBanner` with code and flattened details (`outcome-banner.tsx:197-239`); no premium/net receipt |
+| AI-cockpit replay of the option call | no | no | no | Decision trace lives only on the run detail page (`RunDetail.tsx:553`), not beside the farm |
+
+Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
 
 ## Gaps
 
-- `GameScreen` has no Money desk and no market-positions card; `action-catalog.ts` has no option verbs, so options only appear as a generic `specialist` action in `More chores` or `ToolIndexDialog`.
-- `ActionDialog` shows no position summary, no premium/mark/break-even, no cash-needed-to-exercise and no scenario comparison before `Do it`.
-- `TurnContext` (`protocol.ts:647`) projects only `finance.cashCents/debtCents/operatingLineCents/navCents`; `marketPositions`, option terms and the mark are in the raw observation but unrendered.
-- `JournalPanel`'s deadline tab drops `enablingTool`, so the expiry deadline is not actionable from the Guided Farm.
-- `RecordsDialog` is a flat id list with copy-only rows; it cannot carry status filters, totals or a per-row explanation.
-- `AIScreen` has no structured decision panel; a model's option call can only be read as a log line or transcript entry.
+- `OptionPositionView` (`protocol.ts:694-704`) carries no expiry, premium total, break-even or cash-to-exercise, so no screen can show the date or the decision honestly.
+- `PositionBook` prints the raw status string and a per-unit premium with no countdown, value bar, or decide affordance (`market-depth.tsx:716-746`).
+- `settle_option` has no curated action: the player must find "Settle option" in All farm tools, a tool-name surface the acceptance criteria forbid (`action-catalog.ts:1252-1268`, `tool-index-dialog.tsx:40-46`).
+- The options domain is excluded from dry-run (`registry.ts:218-230`), so the ActionDialog Review step can only fail for both `open_option` and `settle_option` (`manager.ts:719-731`).
+- Exercise is decided by the engine from moneyness (`advanced-systems.ts:1194-1205`); the UI never explains that the player is not choosing, which contradicts the prompt's Decide fantasy.
+- The `option:expiry` deadline is a bare text line with the enabling tool name appended (`finance-desk.tsx:73-81`), not a card with amount at stake and an open link.
+- No option-specific empty state, no `Records > Options` filters, no `Why this number?` drawer; Records groups raw records by kind (`records-dialog.tsx`).
+- No AI-cockpit option book: the market desk has no read-only positions timeline and the trace panel is not mounted in the game screen.
 
 ## Proposed UX
 
-- **Money desk card** on the Guided Farm right rail, above the journal: a `Market positions` section with one row per open option. Row: crop icon/name, `Put`/`Call` pill, `1 contract · 1,000 bu`, strike, `expires in 3 days`, premium paid, current value, status pill. Row actions: `Open`, `Remind`, `Decide`.
-- **Option detail dialog** (reuse `ActionDialog` shell): header sentence (`You paid $420 for the right to sell 1,000 bu of corn at $4.80. Today's market is $4.55.`), then a definition list `What you paid`, `What it protects`, `Break-even`, `Expires`, with glossary tooltips. Footer: `Decide`, `Set reminder`, `Close`.
-- **Decide sheet**: two large selectable cards, `Exercise now` and `Let it expire`, each with plain outcome and net number; a `Scenario` table with `market rises / flat / falls`; `Exercise` disabled with a visible reason when cash is short and inline links `Let it expire`, `Sell grain`, `Deposit margin`.
-- **Deadline wall item**: `Option expires · 3 days · $420 at stake` with `Open option`; in the journal, the deadline row becomes a button that opens the option.
-- **Receipt**: after either choice, a card in the journal naming the position, gross, premium already paid, net and the next deadline.
-- **Primary flow**: (1) notice the `Expires in 3 days` row; (2) open the detail sheet and read the four terms; (3) choose `Decide`; (4) compare the two previews and the scenario table; (5) confirm; (6) read the receipt and the updated row/status.
+- **Money desk > Market positions:** option rows sorted by expiry, each with crop glyph, `Put`/`Call` pill, size, strike, `Expires in Nd` chip, total premium, engine mark, a value bar with a text alternative, and a status pill (`Open`, `Expiring`, `Exercised`, `Expired`).
+- **Option detail sheet:** one plain sentence built from real numbers ("You paid $420 for the right to sell 1,000 bu of corn at $4.80. Today's market is $4.55."), then `What you paid`, `What it protects`, `What happens next`, break-even, and glossary chips for strike, premium and break-even. Every market number carries `engine mark, not a sale price`.
+- **Decide sheet:** two large cards. `Exercise now` shows gross, premium already paid, fee and net; `Let it expire` shows `Premium $420 lost · no further cost`. A three-scenario strip (`If the market rises / stays flat / falls`) reads from the engine mark. When cash is short the Exercise card is disabled with `Cash needed $X; you have $Y` and buttons `Sell grain` and `Let it expire`.
+- **Confirm:** one sentence restating the choice (`Exercise OPT-1-40-1: 1,000 bu at $4.80, net $4,380 after the $420 premium`), then the receipt with gross, premium, fee, net and cash after.
+- **Deadline chip:** `Option expires · 3d · $420 at stake` in the Obligations panel with an `Open option` link; one Inbox reminder at 7 days and one at 1 day, deduplicated rather than nightly.
+- **Expiry receipt:** "Option expired. Premium $420 was not recovered." plus a one-line lesson comparing against the market at expiry.
+- **Records > Options:** filter by status and crop, totals, and a `Why this number?` drawer per row that only echoes engine fields.
+- **Empty state:** "You have no options. An option is a way to lock a price without being forced to trade. See how it works."
 
 ## Data and server needs
 
-- Add a `marketPositions` projection to `TurnContext` (`protocol.ts`) carrying options: id, crop, kind, side, quantity, strike, premium, mark price/value, expiry day/year, status, and an `enablingTool`.
-- Add a per-position preview/dry-run route or extend `PreviewResult.details` so exercise net-after-premium and cash-after are server-computed, not browser arithmetic.
-- Include `enablingTool` in the deadline objects already sent to the client (engine provides it) and render it in `JournalPanel`.
-- Expose a read-only `records` filter/group by kind with structured fields so `RecordsDialog` can show terms rather than a bare id.
-- Redaction: keep premium/mark visible; keep seed and hidden risk inputs out.
+- Extend `OptionPositionView` (`protocol.ts:694-704`) with `expiresDay`, `expiresYearIndex`, `daysRemaining`, `premiumCents`, `markPriceCents`, `intrinsicValueCents`, `breakEvenCentsPerUnit`, `cashToExerciseCents`, `maintenanceRequiredCents`, `marginCallCents` and `enablingTool`, all already computed or computable from `get_options` (`advanced-systems.ts:206-279`).
+- Enable dry-run preview for the options domain (`registry.ts:218-230`) or add a dedicated read-only decide preview; `settle_option` already reports `settlementCashDeltaCents`, `marginReleasedCents`, `feeCents` and `realizedCents` (`advanced-systems.ts:1270-1305`).
+- Project a per-position timeline into the run transcript for the AI cockpit: opened (strike, expiry, premium), nightly mark, settled (reason, cash).
+- Keep premium, exercise rule and settlement engine-owned; no route may accept a caller price (`advanced-systems.ts:1186-1198`).
 
 ## Accessibility
 
-- Keyboard path: row → detail → decide → confirm, with the focus trapped in each dialog (`useFocusTrap` already exists) and returned to the row on close.
-- Status is text plus icon, never colour alone; `Put`/`Call` and `open`/`expiring` are written labels.
-- The value bar has a text alternative (`current value $120 of $420 premium`); all money uses separators and a currency symbol via `money()`.
-- Deadlines are phase/day based, not real-time; `prefers-reduced-motion` removes the receipt rise animation but keeps the status change.
-- The decide sheet is a real table with headers, readable in a narrow layout.
+- Keyboard path row -> detail -> Decide -> card choice -> confirm; focus is trapped in the sheet and returns to the row.
+- Put/Call and status are text plus shape, never colour alone; the value bar has a text alternative ("current value $120 of $420 premium").
+- Countdown is phase-based (`Nd`), not a live timer, so a student can pause; money uses `$`, thousands separators and `bu`.
+- The scenario strip is a real table with headers; reduced motion removes the card rise but keeps every number.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a price can move and that a contract commits them; an option is a right, not an obligation.
+- **Likely misconception:** the premium is refundable if the option is not exercised. The detail must say "the premium was paid on day N and is spent either way", and `Let it expire` must read as premium lost, no further cost.
+- **First success:** buy one small put on an already-harvested crop, read the summary, and see both decide cards before choosing.
+- **Teaching order:** what an option is, premium and break-even, the expiry countdown, exercise versus expire, then cash, collateral and standing effects.
+- **Safe practice:** one small contract in practice mode with a reminder set, where letting it expire is a legitimate, non-punished outcome.
+
+## Usability risks
+
+- **Exercising without enough cash** - prevention: the Exercise card is disabled with the shortfall and cash on hand; recovery: `Let it expire`, `Sell grain` or `Deposit margin` buttons.
+- **Missing the expiry** - prevention: row countdown, `Expiring` group, one Inbox reminder and the deadline chip; recovery: the automatic outcome appears with a receipt and a lesson line.
+- **Reading the mark as a guaranteed sale price** - prevention: `engine mark, not a sale price` on the detail and the three-scenario strip; recovery: break-even is shown beside the mark.
+- **Trust risk: double-settling** - prevention: a settled row is read-only and links to its receipt; recovery: `ALREADY_SETTLED` is explained in plain words (`language.ts:6-25`) and the existing receipt is one click away.
+
+## Emotional experience and pacing
+
+- **Before:** curiosity with a little market tension.
+- **During:** weighing two honest cards, with the cash constraint visible rather than discovered.
+- **After:** satisfaction at a good call or calm acceptance of a spent premium.
+- **Peak and ending:** the Decide confirm is the peak; the net-after-premium receipt is the ending.
+
+## Juice and feedback moments
+
+- **Option opened** (level 1): the row rises in with premium and countdown; reduced motion: instant row; sound: none.
+- **Decide sheet** (level 1): the two net outcomes settle side by side; reduced motion: same; sound: none.
+- **Exercise settled** (level 3, milestone only): receipt lines count up to the settled net; reduced motion: final receipt; sound: none.
+- **Expiry** (level 1): the row closes with a quiet "premium spent" note; reduced motion: same; sound: none.
+
+## Open questions
+
+- Does the automatic exercise-by-moneyness rule teach the decision better than an explicit player choice, or does it hide the decision the prompt wants the player to make?
+- Is one put on a harvested crop enough for "right, not obligation" to stick, or does it need one deliberate expiry first?
+- Should a missed expiry be allowed once on purpose as a safe lesson, or should reminders always intervene?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] After one option, a student can explain premium, strike, break-even and expiry.
-- [ ] The decide sheet shows cash needed, net after premium and what happens if the player does nothing.
-- [ ] A missed expiry produces a receipt, not a silent loss.
-- [ ] A pledged-asset or covenant block names the reason and the release path.
-- [ ] The player can never type a price; terms and marks come from the game.
-- [ ] The AI cockpit can replay a model's option decision without changing the farm.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The option row shows premium, strike, size and `expires in Nd`.
+- [ ] The Decide sheet shows the exercise net, the expire outcome and the cash needed.
+- [ ] The option's market value is labelled as the engine mark, never as a sale price.
+- [ ] A missed expiry produces a clear receipt, never a silent loss or a crash.
+- [ ] The AI cockpit can replay the option decision without changing the farm.
 
 ## Core dependencies (out of scope)
 
-- The premium curve, exercise rule and settlement amounts are engine-owned; the UI can only present and preview them.
-- Nightly expiry and settlement notices must reach the Inbox and Deadline wall.
-- Margin, standing and lien gates must be exposed as structured reasons with an enabling tool.
-- A dry-run exercise preview that does not mutate state is an engine/route dependency.
+- The premium curve, exercise rule and settlement amounts are engine-owned (`options.ts`).
+- Nightly expiry and margin-call notices must reach the Inbox and the deadline list.
+- Standing-based premium and margin gates need structured reasons with an enabling tool.
+- A dry-run preview for the options domain is required before the Decide sheet can promise numbers.

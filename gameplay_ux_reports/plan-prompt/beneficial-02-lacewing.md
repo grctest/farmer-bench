@@ -1,73 +1,130 @@
 # Lacewing release - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/beneficial-02-lacewing.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/beneficial-02-lacewing.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported: a player can release lacewings through the specialist tool form and read releases back from field status, but the two-target value, coverage matrix, countdown and spray comparison that define this prompt have no UI at all.
+Partially supported - the engine knows lacewing as a two-target, 2,200¢/acre, 35-day release against soybean aphid and corn rootworm, but the dashboard has no coverage matrix, no target chips and no target filter; a release appears only as a generic record row after the fact.
 
 ## What the prompt asks for
 
-- Present lacewing as a two-target beneficial: soybean aphid and corn rootworm, 2,200¢/acre, 35 days, provisional 0.3 efficacy.
-- Make multi-target value legible: both target chips, which are present in the field, and that one release covers both.
-- Keep the lifecycle visible: active badge, days remaining, suppression band, expiry and the six-release cap.
-- Preview per-acre × acres and compare with the cheapest spray covering the same targets.
-- Link the release to later scouting and harvest quality.
-- Prevent silent mistakes: wrong field, no matching pest, duplicate same-day release, no cash, cap reached.
-- Support batching several fields through the plan queue.
+- Lacewing presented as a two-target beneficial: soybean aphid and corn rootworm, 2,200¢/acre, 35 days, provisional 0.3 efficacy.
+- Multi-target value legible: both target chips, which targets are actually present, and that one release covers both.
+- Lifecycle visible: active badge, days remaining, suppression band, expiry and the six-release cap.
+- Cost preview as per-acre × acres, compared with the cheapest spray covering the same targets.
+- Release linked to later scouting and harvest quality.
+- Protection from silent mistakes: wrong field, no matching pest, duplicate, no cash, cap.
+- Guided card "Two pests in Field 5", planner highlighting lacewing when both targets are present, countdown card, expiry reminder.
+- Manual: shop beneficials, Pests tab history, More Tools entries, plan-queue batching.
+- AI cockpit: scouting data, chosen species, two-target rationale, cost and follow-up scouting.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Scout and see both pests | partial | partial | partial | `scout` action exists; pest detail is only free text in the journal/inbox, not per-target rows |
-| Two-target coverage matrix | no | no | no | No comparison component; `action-dialog.tsx` renders only the release tool's own schema fields |
-| Release with per-acre total | partial | partial | no | `release_beneficials` via `tool-index-dialog.tsx`; total not computed in the form |
-| Target filter in picker | no | no | no | No beneficial picker exists |
-| Active release card with both targets | partial | partial | no | `get_field_status` output in `InboxCard` only; `SelectedEntity` has no Pests tab |
-| Batch release through plan queue | yes | partial | no | `PlanTray` batches up to 12 calls and previews them; no per-field totals in the preview |
-| Expiry reminder / history | no | no | no | No reminder or release-history component |
+| Two-target species metadata | no | no | no | `targetPestIds: ['soybean_aphid','corn_rootworm']` only in engine (`beneficials.ts:33-40`); absent from `DeskViews` (`protocol.ts:931-962`) |
+| Coverage matrix | no | no | no | no beneficial view model; pest desk groups unrelated records (`pest-desk.tsx:675-699`) |
+| Target filter in the picker | no | no | no | no picker exists; release is a specialist form (`field-work.ts:1720-1798`) |
+| Target presence in the field | partial | partial | no | pest profiles per field (`observation.ts:841-882`); no link to a beneficial |
+| Both target chips on the active card | no | no | no | record row joins `targets` as text (`pest-desk.tsx:604-606`, `pest-plan.ts:429-448`) |
+| Days remaining and expiry date | partial | partial | no | stored `untilDay` (`beneficials.ts:196-201`); shown only if a record field matches (`pest-plan.ts:479-488`) |
+| Suppression band, provisional | partial | partial | no | parsed from free text (`pest-plan.ts:483-486`); no provenance line |
+| Six-release cap | no | no | no | enforced in `beneficials.ts:151-154`; no count in UI |
+| Duplicate same-day guard | no | no | no | `field-work.ts:1744-1758`; no copy in `language.ts:5-31` |
+| Per-acre × acres total | partial | partial | partial | post-hoc parsing (`pest-plan.ts:451-501`); no pre-commit preview |
+| Spray comparison on same targets | no | partial | no | triage rows (`pest-triage-wizard.tsx:276-282`); no duration or target breadth |
+| Batch release across fields | no | partial | partial | plan queue exists; `release_beneficials` is a specialist action (`action-catalog.ts:1248-1266`) |
+| Post-release scouting link | no | no | no | scout returns active releases (`field-work.ts:993`); no UI link |
+| Harvest-quality link | no | no | no | harvest attribution has no release reference (`harvest-attribution.ts`) |
+| Guided suggestion / reminder | no | no | no | only a pest-scout suggestion (`suggestions.ts:158-170`) |
+
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- No beneficial catalog or per-field target set is projected into `TurnContext`, so a coverage matrix cannot be built.
-- `ActionDialog` does not show target chips or which targets a species covers; it shows raw schema fields such as `beneficialId` and `fieldId`.
-- The plan tray preview (`PreviewResults`) returns tool codes and changed sections, not per-field costs or caps.
-- No field-level release badge or expiry chip exists on `FarmBoard` or `SelectedEntity`.
-- AI mode shows the release call only in the job log; there is no link from the call to the later scouting result.
+- The two-target story cannot be told. The client never receives `targetPestIds` or species names (`protocol.ts:1191-1219`), and no component renders target chips for a beneficial.
+- No coverage matrix exists, so a player comparing lacewing with a single-target species or a spray has no target-breadth column; the triage wizard only lists existing release records (`pest-triage-wizard.tsx:161-174`).
+- There is no target filter or "scouting is stale" state; the release form accepts any `beneficialId` string and only the engine rejects an incompatible crop after submit (`beneficials.ts:141-143`, `field-work.ts:1732-1738`).
+- The active card loses the two-target meaning: `beneficialRelease` keeps a deduplicated `targets` array from any `target|pest|species` field (`pest-plan.ts:429-448`) and the row prints it as one comma line (`pest-desk.tsx:604-606`).
+- Expiry is ambiguous at year end: `untilDay` is `min(365, day + persistenceDays)` (`beneficials.ts:198-201`), so a late-season 35-day release is shorter and winter-kills; the UI has no copy for that.
+- Cap, duplicate and incompatibility rejections are raw codes with no plain-language mapping (`language.ts:5-31`).
+- No batch preview exists: each field's cost and cap would have to be shown separately before one submitted round, and the plan queue does not group releases by field.
+- Post-release scouting is not annotated: `scout_field` reports `beneficialReleases` in its result (`field-work.ts:993`), but the desk record keeps only one pressure value (`field-work.ts:917-957`).
 
 ## Proposed UX
 
-In the **Treatment planner**, render a **Coverage matrix**: rows are beneficials and sprays, columns are the pests found in the field, and cells are text check marks ("covers" / "—"). Lacewing's row shows two checks when both are present, plus price, duration and "best when" hints. The release dialog restates "Covers 2 of 2 pests found here", shows acres × 2,200¢, the cap meter, the 35-day window with an exact expiry date, and a note that suppression applies only while the targets remain. After release, an **Active release card** lists species, both target chips, released/expires dates, days remaining, provisional suppression and a "Scout to check" button. A **Release history** table keeps expired rows with cost and any post-expiry scouting outcome. When only one target is present, show the lacewing card with a note: "Covers both, but only soybean aphid is present; a single-target option may be cheaper."
+- **Coverage matrix (planner):** rows `Lacewing`, `Lady beetles`, `Parasitic wasp`, `Spray - aphicide`, `Spray - soil insecticide`; columns `Soybean aphid`, `Corn rootworm`; text checks `covered` / `-`; then `¢/acre`, `days`, `band (provisional)`. Lacewing shows two checks when both pests are present, one check plus `not present here` otherwise.
+- **Planner header sentence:** "Lacewing covers 2 of the 2 pests found in Field 5 - one release, 35 days."
+- **Release dialog:** field and acres, `2,200¢/ac x 38 ac = 83,600¢`, cap meter `1 of 6`, `Active until day 219 (35 days)`, and the note "Suppression applies to each covered target while the field still has it."
+- **Active card:** `Lacewing - soybean aphid + corn rootworm - 21 of 35 days - band 0.30 (provisional) - active`, with `Scout to check`.
+- **Target filter chips** above the picker: selecting `Corn rootworm` keeps only species covering it; non-covering rows say why in one line.
+- **Batch preview:** a table of fields with `acres`, `total`, `cap before -> after`, and a grand total before one submit.
+- **History table:** species, both targets, released/expires dates, cost paid, observed pressure change after expiry.
+- **Empty state:** "No releases on this field. Lacewings cover soybean aphid and corn rootworm for 35 days."
+- **Primary flow:** scout -> two-pest card -> matrix -> dialog with cap -> confirm -> both chips -> rescout before expiry -> re-release or rotate.
 
 ## Data and server needs
 
-- `TurnContext` needs `beneficials[]` with `targetPests[]`, `centsPerAcre`, `activeDays`, `efficacyBand` and `provisional`, plus `fields[].pests[]` and `fields[].beneficialReleases[]` (targets array, dates, band, status).
-- A coverage helper could live in the frontend over those projections; no new tool is required.
-- If batching should show per-field totals, extend the preview payload (`PreviewResult.details`) in `manager.ts#preview` to include `totalCents` and `capUsed`, or add a `GET /api/sessions/:id/plan/preview` route.
-- No redaction change needed beyond existing seed stripping.
+- Add a `beneficials` block to `DeskViews` (`protocol.ts:931-962`) with species rows (name, target pest ids and display names, efficacy, provenance id, cents/acre, persistence) and per-field releases (id, targets, days remaining, suppression, status, expiry day) from `BENEFICIAL_PROFILES` and `activeBeneficialReleaseView` (`beneficials.ts:24-57,250-280`).
+- Expose field pest presence by guild so the matrix can distinguish `covered` from `not present`; `pestDeskView` already lists crop profiles per field (`observation.ts:841-882`) but not pest ids or pressure.
+- Include cap count and nearest expiry per field (`beneficials.ts:63,151-154`).
+- Return preview fields from `release_beneficials`: acres, cents/acre, total, expiry date, cap before/after, suppression per covered target (`field-work.ts:1770-1794`).
+- Keep `weeds`, `insects`, `disease` and `expectedLossPct` in the scout record so the follow-up can show which target fell (`field-work.ts:969-1005` vs the collapsed entry at `:917-957`).
+- Map `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED` and `DUPLICATE_RELEASE` in `language.ts:5-31`.
 
 ## Accessibility
 
-- The matrix is a real table with text headers and text check marks, keyboard navigable, not colour-coded.
-- Prices always carry units and show per-acre and total together.
+- The matrix is a real table with `<th>` headers and text check marks ("covered" / "not present"), not colour or icon alone, and is keyboard navigable.
+- Prices always carry units and show `¢/acre` and total together; numbers are tabular.
 - Target chips use full pest names at AA contrast.
-- The countdown is expressed as an expiry date plus days remaining, not only a ring.
-- Reduced motion disables the badge pulse and pressure-bar tween.
+- The countdown is both an expiry date and days remaining, readable by a screen reader.
+- Reduced motion disables the badge pulse and pressure-bar tween; nothing is lost.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student can scout a field and read a pest list with severity.
+- **Likely misconception:** one beneficial per pest. The matrix must show two checks for lacewing when both pests are present.
+- **First success:** scout a field with both pests, release lacewing once, and see both target chips on the active card.
+- **Teaching order:** scouting both pests, the matrix, the per-acre total, then the 35-day window and cap.
+- **Safe practice:** the two-target framing appears only after both pests have been seen, so the first release stays simple.
+
+## Usability risks
+
+- **Releasing where targets are stale** - prevention: the planner disables lacewing with "scouting is stale" and a `Scout again` button; recovery: fresh scouting re-enables it.
+- **Missing the cap or a duplicate** - prevention: the meter and today's releases show before confirm; recovery: the error lists releases and the nearest expiry with no charge.
+- **Assuming both targets are always covered** - prevention: the dialog says coverage applies to targets the field still has; recovery: the active card shows both chips and the band.
+- **Confusing a two-target release with double suppression** - prevention: the band is shown per target, not summed; recovery: post-release scouting shows each pressure separately.
+
+## Emotional experience and pacing
+
+- **Before:** the puzzle of two problems in one field.
+- **During:** the satisfaction of one choice covering both.
+- **After:** patience - 35 days is long enough to doubt, so reminders matter.
+- **Peak and ending:** the first scouting with both pressures down is the peak; the expiry decision (re-release or rotate) is the ending.
+
+## Juice and feedback moments
+
+- **Coverage matrix reveal** (level 1): two check marks settle on the lacewing row; reduced motion: instant checks; sound: none.
+- **Release confirm** (level 2): the active card slides in with `35 days`; reduced motion: instant card; sound: none.
+- **Post-release scouting** (level 2): both pest bars update beside the release that was active; reduced motion: instant bars; sound: none.
+
+## Open questions
+
+- Does the two-target message land better as a matrix or as one sentence?
+- Do students scout again before expiry, or forget the release entirely?
+- Is a 0.3 provisional band discouraging enough that students never choose lacewing over a spray?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can identify which two pests lacewing covers and whether both are present.
-- [ ] Total cost is shown before confirmation with the per-acre basis.
+- [ ] The total cost is shown before confirmation with the per-acre basis.
 - [ ] Active releases list both targets, days remaining and suppression.
 - [ ] The cap and duplicate rules are explained and non-destructive.
+- [ ] Expiry is visible and expired releases stay in history.
 - [ ] The spray comparison covers cost, duration and target breadth.
 - [ ] The post-release scouting result is linked to the release in the journal.
 
 ## Core dependencies (out of scope)
 
-- Suppression math, pest-pressure modelling and harvest settlement live in the core; the UI presents the provisional band and observed outcomes.
-- Beneficial product rows do not exist in the catalog, so purchasing is cash-only; a lot picker should appear only if real lots exist.
+- Suppression math, pest-pressure modelling and harvest settlement are core-owned (`beneficials.ts:335-383`); the UI presents the provisional band and observed outcomes.
+- Beneficial product rows do not exist in the catalog, so purchasing is cash-only until real lots exist (`beneficials.ts:68-74`).

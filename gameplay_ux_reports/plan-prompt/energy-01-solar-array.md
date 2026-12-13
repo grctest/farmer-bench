@@ -1,73 +1,122 @@
 # Solar array - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/energy-01-solar-array.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/energy-01-solar-array.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - a student can convert an empty field and settle the contract through generic tool forms, but the energy site card, generation breakdown and separately labelled export cheque the prompt builds around do not exist.
+**Partially supported** - a student can convert an empty field to solar, settle the annual contract and sell the export through generic tool forms, but the shop card, eligibility chip, site card, generation breakdown and separately labelled export cheque the prompt is built around have no dashboard representation.
 
 ## What the prompt asks for
 
-- Convert an eligible field into a solar site deliberately, knowing capital and the decommission obligation.
-- Explain generation as capacity x performance ratio x daily solar radiation.
-- Keep the annual contracted settlement and grid export as two separate, traceable income streams.
-- Show weather regimes changing a season's output.
+- Convert an eligible field into a solar site deliberately, knowing the capital and the decommission obligation.
+- Understand generation: capacity, performance ratio and daily solar radiation.
+- See the two income streams separately: the annual contracted settlement and the grid export.
+- Learn why weather regimes change a season's output.
 - Keep the site healthy through storms and condition loss.
-- Explain ineligible fields, site caps, insufficient cash and duplicate settlement with a next action.
-- Keep site NAV, cash and meter durable across save and year boundary.
+- Provide a Shop energy card, a farm-map energy overlay, a site card with Settle and Sell export, a build preview with payback, a generation breakdown, an export meter and a settlement receipt.
+- Refuse ineligible fields, the site cap, insufficient cash and duplicate settlement with a friendly sentence and a fix.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Convert a field to solar | partial | partial | partial | `convert_field_to_energy` specialist form with a technology enum (`src/farmbench/tools/registry/diversification.ts:191`) |
-| Eligibility chip and field naming | no | no | no | Field select in `action-dialog.tsx`; ineligibility only returns a server code |
-| Build preview (capital, decommission, payback) | partial | partial | no | `PreviewResults` shows changed sections and primitive details only |
-| Energy site card (capacity, condition, meter) | no | no | no | No holdings card; sites appear only as ids in `records-dialog.tsx` |
-| Generation breakdown with weather regime | no | no | no | `energyExport` is observed (`observe-views.ts:1267-1277`) but not projected; `WeatherView.days` carries `solarMj` |
-| Settle annual contract | yes | yes | partial | `settle_energy_contracts` specialist tool |
-| Sell export separately | yes | yes | partial | `sell_power_export` / `settle_power_export` tools |
-| Settlement receipt / duplicate refusal | no | partial | no | Inbox text only; duplicate returns an explained code |
-| Storm damage and repair path | partial | partial | no | Structure condition is in the observation, repair tools are generic |
+| Convert a field to solar | partial | partial | partial | "Convert a field to energy" is a market-verb action with a field target (`src/_astro/src/game/action-catalog.ts:843-849`); the technology enum and dry-run come from the hand-written schema (`src/farmbench/tools/registry/diversification.ts:190-250`). |
+| Shop energy card | no | no | no | `shop-dialog.tsx:1-195` lists catalog products only; energy conversion is not a product and has no card, price or "what this unlocks" text. |
+| Eligibility chip and field state | no | no | no | The field's `energyUse` is never projected into the field observation; a converted field still appears as a fallow tile (`view-model.ts:129-148`). Refusals come only from the work-order choke (`registry-work-orders.ts:528-529`, `FIELD_IS_ENERGY_SITE`) and are humanized by `language.ts` fallback. |
+| Map overlay and site marker | no | no | no | `farm-board.tsx` draws fields, herds and buildings only; energy sites are a count in one infrastructure view (`observe.ts:3891`). |
+| Site card with capacity, condition, kWh | no | no | no | `get_enterprise_status` already returns per-site condition, capacityKw, performanceRatio, conditionFactor, floor share, export share, settlement due, last settled year, wind multiplier and decommission (`diversification.ts:469-515`), but none of it is in `TurnContext`. |
+| Build preview with payback and decommission | partial | partial | no | The generic action preview returns primitive details (`action-dialog.tsx:55-160`, `protocol.ts:1240-1248`); the conversion quote has capital, annual revenue and affordability (`diversified-enterprises.ts:168-230`) but no payback or decommission line in the form. |
+| Daily generation meter | no | no | no | `WeatherView.days` carries `solarMj` (`protocol.ts:1160`, `observation.ts:1132`), but the site's meter and today's kWh are not projected. |
+| Settle annual contract | yes | yes | partial | `settle_energy_contracts` tool (`diversification.ts:261-300`); no receipt card. |
+| Sell export separately | partial | partial | partial | `sell_power_export` (`diversification.ts:301-324`) settles the state meter once at the engine tariff; the `energyExport` slice is dumped as unlabeled facts in the Market desk (`market-desk.tsx:730`, `market-depth.tsx:614-640`, `observe-views.ts:1348-1359`). |
+| Generation breakdown | no | no | no | Formula exists (`energyKwhForDay`, `diversified-enterprises.ts:110-121`) but is never rendered. |
+| Storm damage and repair | partial | partial | no | Structure condition derates output (`diversified-enterprises.ts:123-127,901`); generic structure repair tools exist, but no site warning or inspect action names the energy site. |
+| Duplicate settlement refusal | partial | partial | no | Engine returns `ALREADY_SETTLED` with a once-key (`diversified-enterprises.ts:862-880`); `language.ts` has no sentence for it, so the student sees a humanized code. |
+
+Legend: yes = the surface supports the requirement end to end; partial = some projection or control exists but the decision is incomplete; no = absent.
 
 ## Gaps
 
-- No Energy card in `shop-dialog.tsx`: the equipment tab opens `buy_machine` only, so a solar conversion is discoverable only by searching the More Tools index.
-- `farm-board.tsx` has no energy overlay and no eligibility state; a converted field simply disappears from cropping without a visible site.
-- `selected-entity.tsx` has no site summary: capacity, condition, performance ratio, today's solar radiation, season kWh or settlement due date.
-- Generation is never explained. The `energyExport` slice and `WeatherView.days.solarMj` exist but `view-model.ts` ignores them.
-- Settlement and export are two raw tools with no relationship shown; the receipt and the "already settled" state live only in inbox text.
-- Storm damage is only visible indirectly through structure records; no alert or inspect action is offered in the game surfaces.
+- No place to even see the offer: the Shop has no energy section, so a student meets the conversion only by browsing "market" actions or the tool index.
+- The decision is blind: the form shows a technology select and acres, but not the $9,000/acre capital, $1,200/acre expected annual revenue, 10% decommission liability, 12 kW/acre capacity, 0.8 performance ratio or a payback estimate (`diversified-enterprises.ts:86-105,270`).
+- Converted land disappears into a fallow-looking tile: there is no eligibility chip, no "already an energy site" state and no map marker.
+- The two income streams are not separated in the UI: `settle_energy_contracts` and `sell_power_export` are unrelated forms, and the export meter numbers sit in a generic fact list with no quote, button or receipt.
+- The weather story is absent: solar radiation is in the forecast but never connected to a site's season kWh or to the contracted floor ("your output was below the floor, so you were paid the floor", `diversified-enterprises.ts:912-930`).
+- Condition loss is invisible: the site's condition factor can silently cut output to zero, and no alert or inspect action names the site.
+- The site cap (20, `diversified-enterprises.ts:259`) and duplicate settlement are codes, not sentences with a fix.
+- The export slice is typed `unknown` (`protocol.ts:814`), so `EngineSlice` can only print `exportMeterKwh`, `tariffCentsPerKwh` and `creditCents` as raw keys.
 
 ## Proposed UX
 
-- **Shop > Energy tab** with a Solar card: icon, "12 kW/acre", capital, expected annual revenue, "requires an empty field" and a decommission note.
-- **Eligibility chips** on fields in the farm map: green "Eligible - empty", amber "Has a standing crop", amber "Already an energy site", each linking to the fix.
-- **Build preview dialog**: capital, decommission estimate, expected annual kWh band, payback in years, and a plain note that the site replaces crop land.
-- **Energy site card** in a holdings rail: condition gauge with text value, capacity, performance ratio, today's solar (MJ/m2), season kWh, settlement due date and export meter balance, with Settle and Sell export buttons.
-- **Generation breakdown popover**: "12 kW/ac x 0.8 x 14.2 MJ = X kWh today" plus the named weather regime.
-- **Settlement receipt** in the inbox: metered kWh, floor applied or not (with plain words), payment, and an "already settled" state.
-- Primary flow: notice an empty field -> Energy tab -> compare -> convert (preview + confirm naming the field) -> site card appears -> daily generation -> settle -> export -> receipts.
+- **Energy card** in the Shop (or a "Put land to work" card on the farm board): solar icon, "12 kW/ac · $9,000/ac capital · about $1,200/ac a year", "requires an empty field" and "10% decommission liability", with a Compare link to wind.
+- **Field eligibility chip** on the field card and map: green "Eligible - empty", amber "Has a standing crop - harvest or terminate first", amber "Already an energy site"; each links to the fix.
+- **Build preview dialog**: field named, acres, capital, decommission estimate, expected annual kWh band, payback in years, and a plain note that the site replaces crop land. Confirm is a deliberate two-step.
+- **Site card** in Holdings → Energy: condition gauge, capacity kW, performance ratio, today's solar (MJ/m²) with a sparkline, season-to-date kWh, settlement due date with "already settled" state, export meter balance, and the verbs Settle, Sell export, Inspect.
+- **Generation breakdown popover**: "12 kW/ac × 0.8 × 14.2 MJ = X kWh today", with the weather regime named and a text summary.
+- **Export meter card**: metered kWh, "50% exported", "$0.08/kWh", a read-only quote in dollars and a Sell button disabled with the reason ("Grid is down", "Nothing metered yet").
+- **Settlement receipt**: metered kWh, contracted floor applied or not in plain words, payment, and the ledger line.
+- **Storm alert**: condition drop with the cause and a Repair or Inspect action.
+- Primary flow: Energy card → eligibility → build preview → confirm → site on the map → daily meter → annual settle → export → receipt → storm response.
 
 ## Data and server needs
 
-- Project energy sites (field/site id, technology, acres, capacity kW, condition, settledYear, meterKwh) from `state.extendedSystems?.diversified` and structures into `TurnContext`; add an `EnergySiteView` to `src/_elysia/app/src/protocol.ts`.
-- Project the existing `energyExport` slice (`exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`) and the power seam (`gridUp`, cause, outage days) so the meter and outage states are honest.
-- `WeatherView.days` already carries `solarMj`; reuse it for the sparkline and breakdown.
-- Expose `get_power_status` as a card/record rather than a raw tool, and add named preview details for `convert_field_to_energy`.
-- No new route is required: `GET /api/sessions/:sessionId` already returns the context; keep seed redaction in `observation.ts#redactSeeds`.
+- Project energy sites into `TurnContext` as an `EnergySiteView` (id, fieldId, technology, acres, capacityKw, performanceRatio, condition, conditionFactor, annualRevenueCents, decommissionLiabilityCents, lastSettledYearIndex, meterKwh) from the same data `get_enterprise_status` returns (`diversification.ts:469-515`).
+- Project `energyExport` (`exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`) as a typed `PowerView` in `protocol.ts` instead of `unknown`.
+- Add `energyUse` (or an `isEnergySite` flag) to the field projection so eligibility and map markers are honest.
+- Expose the conversion quote (capital, annual revenue, payback, decommission) through `PreviewResult.details`; `energyConversionQuote` already computes most of it.
+- Derive the export quote from `powerExportQuoteCents` (`power-system.ts:596-616`), never recomputed in React; keep the tool as the only writer.
+- Add named sentences for `ALREADY_SETTLED`, `NO_ENERGY_SITES`, `FIELD_IS_ENERGY_SITE`, `RECORD_CAP_EXCEEDED` and `GRID_DOWN` to `language.ts`.
 
 ## Accessibility
 
-- Generation is announced with units and the regime name; charts have a data table and text summary.
-- Keyboard path from map to site card to settlement; condition and eligibility use text plus icon, not color alone.
-- Reduced motion keeps the sparkline static; numbers are tabular.
+- The generation number is announced with units and the regime name; the sparkline has a data table and a text summary.
+- Keyboard path from map to site card to settlement; the export Sell confirm returns focus to the meter.
+- Colour is not the only signal for condition or eligibility (text chip + icon); reduced motion keeps the sparkline static.
+- Units (kW, kWh, MJ/m², $/kWh, $) are tabular and explicit; the quote is read as "Your exported power is worth $X".
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns a spare empty field, has seen the Energy card, and can read a Holdings row.
+- **Likely misconception:** the panels pay whatever the weather gives, or the meter is a building you buy. The site card must separate contracted settlement from export and show capacity × performance × radiation.
+- **First success:** convert one field, see the structure on the map, and collect a first annual settlement receipt.
+- **Teaching order:** eligible field, capital and decommission liability, generation breakdown, the two income streams, weather regimes, condition and storms.
+- **Safe practice:** the build preview shows payback and the decommission estimate before confirmation, and wind can be compared in the same shop.
+
+## Usability risks
+
+- **Converting without seeing the decommission liability** - prevention: the preview lists it beside capital; recovery: the receipt and enterprise record keep it visible.
+- **Reading the meter as profit** - prevention: the export card labels metered kWh, the 50% share and $0.08/kWh; recovery: the settlement receipt reconciles what was paid.
+- **Expecting a settlement twice** - prevention: the site card shows the due date and "already settled"; recovery: the duplicate attempt opens the receipt with a friendly message.
+- **Ignoring storm damage** - prevention: a condition warning and alert appear after a storm; recovery: a repair or inspect action restores the path, and the site never pays full output meanwhile.
+- **Treating expected revenue as settled income** - prevention: the shop card labels revenue as an estimate with a kWh band, distinct from the settled receipt; recovery: the receipt prints metered kWh, floor applied and payment with units.
+
+## Emotional experience and pacing
+
+- **Before:** quiet ambition - a marginal field becoming a money-maker.
+- **During:** calm monitoring; the daily meter is the small heartbeat.
+- **After:** satisfaction at a traceable cheque - sunshine to cash.
+- **Peak and ending:** the annual settlement receipt is the peak; the export sale is the ending. Remove the feeling that the site is passive income with nothing to watch.
+
+## Juice and feedback moments
+
+- **Conversion completes** (Guided Farm level 3 on the first site, level 2 after): the field flips to a panel array on the map and the NAV line updates; reduced motion: map marker and cash update; sound: opt-in construction clunk.
+- **Daily generation meter** (Guided Farm level 1, Manual level 1): the meter advances with today's MJ/m² and a "why" tooltip; reduced motion: static number with the regime name; sound: none.
+- **Settlement receipt** (Guided Farm level 2): metered kWh and the applied floor resolve into the payment, ending exactly on the settled value; reduced motion: final numbers; sound: opt-in register chime.
+
+## Open questions
+
+- Is a 12 kW/acre site small enough that the first one feels affordable after the tutorial?
+- Does the contracted-floor explanation land when the student sees it only once a year?
+- Should the decommission liability be shown as a number, as a future task, or both?
 
 ## Acceptance criteria
 
+- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can convert a field and see the site on the map without reading JSON.
 - [ ] The build preview shows capital, decommission liability and expected revenue before confirmation.
-- [ ] Generation is explained as capacity x performance x weather, with today's value visible.
+- [ ] Generation is explained as capacity × performance × weather, with today's value visible.
 - [ ] Contract settlement and export are separate, labelled actions with receipts.
 - [ ] Ineligible fields explain why and link to the fix.
 - [ ] Duplicate settlement is refused with a friendly message, not a code.
@@ -75,7 +124,7 @@
 
 ## Core dependencies (out of scope)
 
-- Solar radiation, weather regimes and the clear-sky curve must be exposed by the server.
-- The contracted floor and buy price are server constants; the UI can only display the receipt.
-- Site condition loss, storm damage and decommission discharge are engine-side.
+- Solar radiation, weather regimes and the clear-sky curve must be exposed by the server (`regimeWeatherForDay`, `energySeasonSolarMjTotal`).
+- The contracted floor and buy price are server constants; the UI can only display the resulting receipt.
+- Site condition loss, storm damage and decommission discharge are engine-side (`diversified-enterprises.ts:123-127,270`).
 - Whether the optional power-continuity NAV bucket has a producer is a core question the UI cannot settle.

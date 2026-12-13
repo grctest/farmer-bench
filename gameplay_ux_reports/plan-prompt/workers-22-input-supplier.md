@@ -1,107 +1,144 @@
 # Input supplier counterparty - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-22-input-supplier.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-22-input-supplier.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already has the core verbs (`order_input`, `cancel_input_order`, `get_input_market`) and a priced supplier-standing model, but the dashboard shows none of it: there is no supplier card, quote, delivery tracker or standing, and the Guided Farm order dialog exposes no quantity field at all.
+Partially supported - the Shop's Inputs tab lists catalog products and hands off to the generic `order_input` form with its preview, and the supplier can appear as one generic counterparty row, but there is no supplier card, itemized quote, delivery tracker, standing drawer or guided cancel, and the product projection cannot even show a price.
 
 ## What the prompt asks for
 
-- A named supplier relationship: a supplier card with name, monogram or portrait, standing band as word + icon + value, a "why this matters" sentence, an availability meter, the service fee, an active-shock banner and recent history.
-- Quote and compare before buying: an itemized quote (unit price, base price, market-index line, shock line, standing line, bulk-discount line, total), quantity cap, on hand and in transit, earliest delivery day, and a note that a seeded price or strike outcome can still change the order.
-- An honest confirmation: cash due, cash after purchase, delivery day, partial-fill possibility, and what cancelling would do to standing.
-- A delivery tracker: ordered -> in transit -> arriving today -> delivered, with a partial fill showing filled versus unavailable units.
-- A standing drawer: the band scale, recent events ("order settled +1", "order cancelled -1"), what raises or lowers standing, and recovery tips.
-- Legible consequences: shortage/rationing with substitutes, supplier strike, price shock, partial fill, low standing, no cash and stale quote - every rejection names the next valid action.
-- Exactly-once money: one ledger line per order and one refund per cancellation; cancelling twice cannot mint cash.
-- Inbox and Journal lines after settlement, a delivery chip that clears, and standing changes announced in a sentence, never silently.
-- The supplier lives in a Relationships view, not the crew roster; "repeat last order" still requires a fresh quote and confirmation; AI-mode reorders appear in the trace and the Journal.
-- Progression from the first seed or feed purchase through bulk tiers, rebuilding standing after a cancellation, reading a shortage, picking substitutes, pre-buying before a seasonal peak and comparing suppliers.
-- Accessibility: word + icon + number standing, `$` and units everywhere, a readable quote table, a full keyboard path with focus trapped in the order dialog, Escape cancels, live-region announcements, reduced motion, and a plain-language explanation of "service fee".
+- Make the supplier a named relationship the player can see and reason about, not hidden state.
+- Let the player quote, compare and order inputs with the full price story before committing.
+- Show plainly how standing changes availability, price and terms, and what moves standing up or down.
+- Make prepayment, delivery timing, partial fills, supply shocks and substitutes legible.
+- Keep every order cancellable, recoverable and posted exactly once.
+- Teach the economics: bulk tier versus cash on hand versus trust.
+- In Guided Farm: Shop -> Inputs, supplier card, order dialog, delivery chip, Inbox, Journal and a Relationships section in Holdings; in Manual: the `order_input` form with quote readout, cancel-order action, supplier standing record and the prepaid-expense ledger line; in the AI cockpit: a trace of quote -> order -> partial fill or strike -> delivery -> settlement -> standing change.
+- Support browsing inputs, requesting a quote, adjusting quantity, placing an order, tracking delivery, cancelling an order, viewing standing and reading a shock.
+- Show the supplier card (name, monogram, standing as word + icon + value, "why this matters", availability meter, service fee, shock banner, history), the quote panel (unit, base, market index, shock, standing, bulk-discount and total lines, quantity cap, on hand and in transit, earliest delivery), the order confirmation (cash due, cash after, delivery day, partial-fill risk, cancel effect on standing), the delivery tracker (ordered, in transit, arriving today, delivered, with filled versus unavailable units), the standing drawer and the empty states.
+- Before commitment: itemized quote, delivery ETA, cash after purchase, partial-fill risk and the standing consequence of cancelling; after: an Inbox line, a Journal line and the delivery chip clearing.
+- Announce a band change in a sentence, never silently; explain rationing, strikes and price shocks on the affected line.
+- One ledger line per order and one refund per cancellation; cancelling twice must not mint cash.
+- Recover from no cash, stock out, partial fill, strike, a cancelled order, low standing, planting before delivery and a stale quote - every rejection non-destructive, naming the next valid action.
+- Keep the supplier a counterparty in a Relationships view, not a hireable worker; a repeat order still needs a fresh quote; auto-reorder stays out of scope unless the engine supports it; AI mode traces every irreversible purchase.
+- Accessibility: standing as word + icon + number, money with `$` and quantities with units, quote lines as a readable table or definition list, a full keyboard path with trapped focus and Escape to cancel, live-region announcements, reduced motion for truck animation, and plain-language explanation of the service fee.
 
 ## Current UX support
 
+Legend: yes = the surface does the job today; partial = some raw or adjacent support exists but the player-facing job is not done; no = nothing in the dashboard does it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Supplier card: name, standing band, service fee, availability, shock banner, history | no | no | no | No supplier view exists. `shop-dialog.tsx` Inputs tab is a flat product list; `records.ts` skips the market section; `holdings-card.tsx` has no Relationships section. |
-| Itemized quote before ordering | no | partial | no | `get_input_market` is only an uncovered specialist action (no definition in `action-catalog.ts`); its output renders as generic details in `preview-results.tsx` or raw inbox text. |
-| Quantity stepper, cap and bulk tier | no | partial | no | The `order-input` definition declares no extra inputs, so `action-dialog.tsx` renders zero fields even when the Shop prefills a product; only Manual's `schema-form.tsx` exposes the raw `quantity`/`qty` properties. |
-| Confirm with cash due, cash after, delivery day, partial-fill risk, standing note | no | partial | no | `ActionDialog` shows only code and changed sections; `recordTurnResult` (`GameScreen.tsx:346`) keeps name/code/message and drops `costCents`, `fulfilledQuantity`, `dueDay` and `supplierStandingDelta`. |
-| Track delivery: ordered -> in transit -> arriving -> delivered, partial fill | no | partial | no | `pendingInputs` exists in the observation (`observe-views.ts:2906`) but `view-model.ts` never projects it; no delivery chip; `inbox-card.tsx` shows only read-only tool text. |
-| Cancel an order: refund, fee, standing change | no | partial | no | `cancel_input_order` is an uncovered specialist with no fields; `scheduled` is skipped by `records.ts`, so the order id is not even discoverable. |
-| Shortage, strike, substitutes and price shock explained | no | partial | no | `get_input_market` returns `rationingPct`, `substitutes`, `strikeExpected` and `priceShockApplied` (`market-input-quote.ts`), but no banner or plain sentence renders them. |
-| Standing drawer, history, what moves standing | no | no | no | `getInputSupplierReputationScore` / `recordInputSupplierStanding` are engine-only; nothing in `protocol.ts` carries them to the UI. |
-| Inbox/Journal settlement line, delivery chip clears | partial | partial | partial | `journal-panel.tsx` records each submitted action with code and message; order settlements are write results, so `manager.ts:842` never puts them in the inbox. |
-| Repeat last order / auto-reorder | no | no | no | No such control exists. |
-| AI trace of quote -> order -> fill -> delivery -> settlement -> standing | no | no | no | `AIScreen.tsx` streams raw log lines; `RunDetail.tsx` transcript lists tool names only. |
-| Empty states ("New supplier", "No active shortage", "No orders yet") | no | no | no | The Shop's only empty state is "No matching products." |
-| Accessibility: standing not by color, units, keyboard, live region, reduced motion, plain language | partial | partial | partial | `use-focus-trap` plus Escape in the action dialog; `money()` formats cents; no standing or delivery live region and no plain-language supplier mode. |
+| Supplier card with standing, availability and fee | no | no | no | Only a generic counterparty row (`counterparty-panel.tsx:167-198`); the supplier score is used engine-side (`market-input-quote.ts:76-81`) |
+| Browse inputs with price and stock | partial | no | no | `shop-dialog.tsx:150-191` lists name, category and id; the product projection omits price and supplier (`observation.ts:1168-1176`) |
+| Itemized quote before ordering | partial | partial | no | The generic form preview (`action-dialog.tsx:249-382`) shows primitive details; quote math is engine-side (`market-input-quote.ts:68-220`) |
+| Bulk tier and quantity stepper | no | partial | no | A plain number input (`action-dialog.tsx:501-534`); bulk discounts exist at `market-input-quote.ts:158-...` |
+| Order confirmation with delivery and risk | partial | partial | no | `order_input` warns about next-morning delivery in its description (`inputs.ts:163-166`); no partial fill or standing note |
+| Delivery tracking chip | no | no | no | No input-order delivery UI; only equipment has a delivery window (`equipment-desk.tsx:901-916`) |
+| Cancel with restocking fee preview | no | partial | no | `cancel_input_order` is a Manual tool (`inputs.ts:492-500`); the Shop offers no cancel |
+| Standing drawer with history and recovery | no | no | no | `counterparty-plan.ts:287-305` lists linked records, not standing events |
+| Shortage, strike and price-shock explanation | no | no | no | Shocks are computed at `market-input-quote.ts:97-121`; no banner or line names them |
+| Seed-before-planting guard | partial | partial | no | The tool description says not to plant before `dueDay` (`inputs.ts:163-166`); no screen checks the delivery day |
+| Seed lots, spray labels and nutrient context | partial | partial | no | Crop desk reads `seedLots` and `labelChecks` (`crop-desk.tsx:21-26`, `:271-275`) |
+| AI quote-to-delivery trace | no | no | partial | Log stream only (`AIScreen.tsx:806-820`) |
 
 ## Gaps
 
-- `shop-dialog.tsx` Inputs tab shows only `name · category · id` with an Order button; it has no price, stock, supplier, quote or ETA - just the static line "orders arrive next morning".
-- `action-catalog.ts` defines `order-input` without `extraInputs`, so the Guided Farm order dialog has no quantity, supplier or variety control; an order opened from the Shop sends no quantity and fails with a validation error.
-- `cancel_input_order`, `get_input_market`, `manage_shop` and the other supplier verbs are not in `DEFINITIONS`; they surface as raw-name specialist actions in "More chores" or `tool-index-dialog.tsx`, which prints `action.toolName`.
-- `GameScreen.tsx` `recordTurnResult` throws away the rich order result (unit price, discount, deposit, requested vs fulfilled quantity, ETA, standing delta), so the Journal says only "Partially filled." or "Done."
-- `view-model.ts` ignores `pendingInputs` and the inventory aggregation; there is no delivery chip or outstanding-order list anywhere.
-- `records.ts` deliberately skips `scheduled`, so open input orders never appear in `records-dialog.tsx` and the player cannot copy an order id to cancel it.
-- `journal-panel.tsx` inbox only shows read-only tool output (`manager.ts` `isInformationalResult`); there is no structured order card, and standing changes are never announced.
-- No Relationships view exists in any screen; the only counterparty-ish panel is the crew panel (`workforce-panel.tsx`), which the prompt explicitly says the supplier should not be in.
-- No live region for delivery or standing; the toaster is the only announcement and carries a single code sentence.
-- The prepaid-expense ledger line the prompt asks for has no UI at all - the dashboard has no ledger view.
+- `src/_astro/src/components/game/shop-dialog.tsx:159-183` renders each product as name, category and id with one Order button; no price, unit, stock or supplier appears, because `src/_elysia/app/src/sessions/observation.ts:1168-1176` projects only `productId`, `name` and `category`.
+- `src/_astro/src/components/game/shop-dialog.tsx:170-180` prefills only the product key and opens the generic `order_input` form; there is no quantity choice, no quote step and no comparison.
+- `src/_astro/src/game/counterparty-plan.ts:9` admits supplier kinds and `:337-343` derives a band, but `counterparty-panel.tsx:190-197` shows only standing/band/reputation lines - no availability share, service fee, shock banner or standing history.
+- `src/farmbench/tools/registry/market-input-quote.ts:68-220` already computes the supplier standing multiplier, availability share, bulk tier, strike exposure and price-shock events, yet none of those named lines reach the client.
+- There is no delivery chip or order view: the engine returns `dueDay`, `dueYearIndex` and `etaTick` (`inputs.ts:163-166`), and the Inbox only shows informational tool results (`inbox-card.tsx:21-...`), so a pending order is invisible until goods arrive.
+- Cancelling exists only as a Manual tool (`inputs.ts:492-500`); the restocking fee and refund live in its description, with no preview or confirmation in the game surface.
+- No supplier standing drawer exists; the only history is `counterparty-plan.ts:287-305`, which greps records for the id rather than replaying standing events.
+- The prepaid-expense ledger line is not projected for input orders; `observe-views.ts:5026` carries tax prepaid only.
+- `src/_astro/src/game/input-plan.ts:455-549` builds seed lots and `:610-677` a fuel price ladder, but both are consumed only by the Crop desk (`crop-desk.tsx:271-275`), never by the Shop that sells them.
+- `src/_astro/src/components/game/market-desk.tsx:99-186` shows input prices for matching products, so the Market desk knows prices the Shop cannot show.
 
 ## Proposed UX
 
-- **Shop -> Inputs** becomes a two-pane input market. Top: a **supplier card** for the selected product's supplier - monogram, name, standing band as word + icon + number ("Trusted - 72/100"), one "why this matters" sentence, an availability meter ("about 80 of 100 units allocatable"), the service fee ("+3% service fee") and a shock banner ("Fertilizer is rationed this week"). Below: the product list with unit, unit price, on hand, in transit and an availability badge.
-- **Quote panel** (inline expansion or right drawer): quantity stepper, unit price, base price, market-index line, shock line, standing line, bulk-discount line with the next tier ("Order 20 more for 8% off"), total, quantity cap, on hand/in transit, earliest delivery day, and a caution that a seeded price or strike can still change the final order. Buttons: "Order" and "Compare suppliers".
-- **Order confirmation dialog:** cash due, cash after purchase (with a warning band when it falls below the payroll reserve), delivery day, partial-fill risk ("Stock is tight - you may receive 60 of 100"), and a standing note ("Settling raises standing; cancelling docks it once"). Confirm is disabled with a reason when cash is short, while the quantity slider stays live.
-- **Delivery chip** in the Guided Farm header ("2 deliveries - next tomorrow"): opens a tracker with ordered -> in transit -> arriving today -> delivered rows, filled versus unavailable units on a partial fill, and a Cancel button per order.
-- **Cancel confirmation:** refund, restocking fee, cash after and standing change; after confirming, the Journal shows one line and the chip updates.
-- **Standing drawer** from the supplier card: band scale (Cold / Neutral / Trusted / Preferred), recent events with day stamps, what raises or lowers standing, and recovery tips.
-- **Inbox/Journal cards:** a settlement card ("120 bags of seed arrived - $480 posted") with expandable numbers, and a standing sentence ("Input supplier standing rose to Trusted - orders settle +1, cancellations -1").
-- **Empty states:** "New supplier - neutral terms", "No active shortage", "No orders yet - browse inputs to start one".
-- **Manual:** a Supplier section beside Holdings with the same card, an open-orders table (id, product, units, ETA, prepaid, refund if cancelled) and per-row Cancel/Reorder; the order form keeps the quote readout above the raw schema fields.
-- **Primary flow:** notice low seed in inventory -> Shop -> Inputs -> pick product -> read quote -> adjust quantity -> Order -> confirm -> delivery chip -> seed arrives -> plant -> standing updates on the next quote.
+- **Supplier card (Guided, Shop -> Inputs header):** name and monogram, standing "72/100 - Good" with a one-sentence "why this matters" ("Good standing: standard availability and a small service fee"), an availability meter ("about 80 of 100 units allocatable"), service fee, an active-shock banner when rationing or a strike applies, and the last three events.
+- **Product list:** category chips and a row per product with name, unit, current price per unit, on hand and in transit, and a "Get quote" button; the empty state is "New supplier - neutral terms".
+- **Quote panel:** definition-list lines for unit price, base price, market index, shock, standing adjustment and bulk discount, then the total, quantity cap, on-hand and in-transit counts, and the earliest delivery day; a note marks which prices are seeded and may still move.
+- **Order confirmation:** cash due, cash after purchase, delivery day, partial-fill possibility ("60 of 100 may ship") and what cancelling would do to standing, with Order separated from Cancel.
+- **Delivery chip (HUD beside the day stamp):** ordered -> in transit -> arriving today -> delivered, with a partial fill shown as "60 of 100 delivered" and a Cancel button that previews the refund, fee and standing dock.
+- **Standing drawer:** the band scale, recent events with signed deltas ("order settled +1", "order cancelled -1"), what raises or lowers standing, and recovery tips.
+- **Failure copy:** "You need $X more. Sell grain or reduce the quantity." with the slider still live; "No stock today. Next delivery day N. Substitutes: ..."; "Only 60 of 100 units are available; 60 ship now."; "Prices changed. Review the new quote."
+- **Primary flow:** plan a field -> Shop -> Inputs -> supplier card -> quote seed -> adjust quantity and read the bulk tier -> order -> the delivery chip counts down -> plant is refused until the goods arrive -> delivered in the Inbox -> the next quote shows the changed standing.
+- **Empty states:** "No orders yet."; "No active shortage."
 
 ## Data and server needs
 
-- `TurnContext` additions in `protocol.ts`: `suppliers` (id, name, standingScore, standingBand, serviceFeeMultiplier, availabilityPct, activeShock), `inputOrders` (orderId, productId, quantity, fulfilledQuantity, dueDay/dueYearIndex, prepaidCents, refundIfCancelledCents, status) and an `inputMarket` block (active shocks, substitutes, on-hand/in-transit by product).
-- Project `pendingInputs` from the observation into `TurnContext` and include order ids (today it carries only productId, quantity and due dates); alternatively add a dedicated `GET /api/sessions/:id/input-orders` route.
-- Publish a quote read model: extend `inputMarketQuote` to include the supplier standing score, a band label and the availability share (it returns only the price multiplier today), and render it as a first-class panel; or add `POST /api/sessions/:id/input-quote` reusing the same function so the UI never estimates.
-- Add `inputs` to `DRY_RUN_DOMAINS` (or rely on the quote endpoint) so Preview works for `order_input`; the domain is not dry-run capable today and `PreviewResults` shows `DRY_RUN_UNSUPPORTED`.
-- Write explicit `InboxEntryView` rows for input deliveries, standing changes and cancellations instead of relying on the read-only filter in `manager.ts`.
-- Surface the prepaid-expense ledger line and the refund line through a small finance/cash-flow projection or an inbox details record; there is no ledger view in the dashboard.
-- Keep blind-seed redaction: the quote must not reveal the seeded strike or price-shock draw in a blind session (the read tool currently derives `strikeExpected` / `priceShockApplied` from the seed).
+- Extend the product projection (`observation.ts:1168-1176`) with `priceCents`, `unit` and `supplierId` so the Shop can show a price at all.
+- Add a typed `supplier` slice to `DeskViews` (`protocol.ts:931-962`): supplier id and name, reputation score and band, availability share, service-fee multiplier, active shock (kind, affected products, substitutes), bulk tiers and standing history.
+- Project pending input orders: order id, product, quantity, prepaid cents, order day, delivery day, filled versus unavailable units, status and cancellation terms.
+- Reuse the quote computation (`market-input-quote.ts:68-220`) behind a read-only quote route so the quote panel shows the same numbers the order will use, with each line labeled as settled or seeded.
+- Extend `PreviewResult` for `order_input` and `cancel_input_order` with cash due, delivery day, partial-fill risk, refund, restocking fee and standing delta.
+- Emit order, strike, shortage and price-shock events into the Inbox with a structured card rather than a plain sentence, and add a delivery deadline to `context.deadlines`.
 
 ## Accessibility
 
-- Keyboard path: Shop button -> tab list -> product list -> quote stepper -> Order -> dialog. `useFocusTrap` already traps the Shop and Action dialogs and `GameScreen` closes the action dialog on Escape; add Escape to the Shop dialog.
-- Standing is always word + icon + number, never color alone; the availability meter has a text value.
-- Money always carries `$` via `money()`; quantities carry the catalog unit (bags, gallons, tons).
-- The quote is a definition list or table with a text total, not a chart; numbers use tabular figures.
-- Delivery and standing changes are announced in an `aria-live="polite"` region; the toaster is the only live region today.
-- Reduced motion removes any truck/route animation; the ETA text remains.
-- A plain-language toggle explains "service fee" as "a small charge based on how much the supplier trusts you".
+- Standing always reads as word + icon + number, never colour alone.
+- Money carries `$` and quantities carry their units (bags, gallons, tons) on every quote line and in the HUD chip.
+- Quote lines are a definition list or a table with a caption, never a chart; the total is text.
+- The full keyboard path runs Shop -> product -> quote -> confirm; focus is trapped in the order dialog and Escape cancels without losing the quantity.
+- Delivery and standing changes are announced in a polite live region.
+- Reduced motion removes truck animation; the ETA text and chip state remain.
+- Plain-language mode explains "service fee" as "a small charge based on how much the supplier trusts you".
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student has ordered an input before and knows seed must arrive before planting.
+- **Likely misconception:** the quoted price is the final price and the order ships whole. The quote must itemize every line and the confirmation must flag partial-fill risk, so the total and the short shipment are no surprise.
+- **First success:** quote seed, read the bulk-tier line, order, track the delivery chip to delivered, then plant the field.
+- **Teaching order:** browse, quote, read the price lines, order and track delivery, read standing, then handle a shortage or a cancellation.
+- **Safe practice:** quotes move no cash, and a cancelled order previews the restocking fee and standing effect before the player confirms.
+
+## Usability risks
+
+- **Planting before the seed arrives** - prevention: the plant action checks delivery and says "Seed arrives on day N"; recovery: the field plan stays editable while the order is in transit.
+- **Cancelling and expecting a full refund** - prevention: the cancel dialog shows the restocking fee and the standing dock; recovery: the receipt shows one refund, and a second cancel cannot mint cash.
+- **Treating a partial fill as a full delivery** - prevention: the tracker shows "60 of 100 shipped" with the unavailable units named; recovery: accept the fill, reduce the order or wait for the rest.
+- **Trust risk: a price that moves between quote and order** - prevention: seeded lines are labeled and a stale quote asks to be refreshed; recovery: re-quote shows the new total before any cash moves.
+
+## Emotional experience and pacing
+
+- **Before:** a practical need - the field needs seed.
+- **During:** trust-building, with each quote line legible and no surprise at cash.
+- **After:** reliability when the order lands, and a fair deal even when it is short.
+- **Peak and ending:** the delivery arriving before planting day is the peak; the next quote showing better terms from standing is the ending. Remove the feeling that the supplier is a vending machine that sometimes eats the money.
+
+## Juice and feedback moments
+
+- **Quote refreshes** (level 1): price lines update with the bulk tier and the total; reduced motion: same; sound: none.
+- **Delivery arrives** (level 2): the delivery chip turns delivered and the Inbox line posts; reduced motion: static chip; sound: truck horn, opt-in.
+- **Shortage banner** (level 1): the shock line attaches to the affected product with substitutes listed; reduced motion: same; sound: none.
+
+## Open questions
+
+- Do students understand prepayment - cash leaves before the goods arrive - without a worked example?
+- Is standing best taught by one cancellation penalty, or by a positive first-order bonus?
+- How much partial-fill risk is fair before a student feels cheated?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The supplier card shows standing as word + icon + number and explains what moves it.
-- [ ] The quote shows every price line and the bulk tier before purchase.
-- [ ] Delivery is trackable and a partial fill shows filled versus unavailable units.
-- [ ] Cancelling shows the refund, the fee and the standing change, and posts once.
-- [ ] Stock-out, strike, partial fill and no-cash each name a next valid action.
-- [ ] Seed cannot be planted before delivery and the UI says why.
+- [ ] A student can find the supplier, quote, order, track delivery and read standing without JSON or a tool name.
+- [ ] The quote shows every player-relevant price line before purchase.
+- [ ] Standing changes are visible, explained and never silent.
+- [ ] A cancelled order refunds once, shows the fee and docks standing once.
+- [ ] Stock-out, strike, partial fill and no-cash each offer a next valid action.
+- [ ] Seed cannot be planted before its delivery, and the UI says why.
 - [ ] Delivery and price-shock events land in the Inbox and stay inspectable.
-- [ ] The flow works keyboard-only, with reduced motion and color-independent standing.
+- [ ] The flow works keyboard-only, with reduced motion and colour-independent standing.
 
 ## Core dependencies (out of scope)
 
-- Supplier standing math, availability share and the service-fee multiplier are engine-owned (`input-market.ts`, `reputation.ts`); the UI must read them, never estimate them.
-- Seeded price shocks, strikes, rationing and substitute lists are engine draws (`supply-shocks.ts`); the UI can explain an outcome but cannot promise a price.
-- Delivery scheduling, prepayment, partial-fill and refund/restocking-fee math are engine rules (`input-market.ts`).
-- Bulk-discount tiers, stock caps and the product/supplier catalog rows come from the catalog.
-- If standing is not published as a read model, the card must show a generic supplier and say so honestly.
+- Supplier standing, availability share and the service-fee multiplier are engine-owned (`market-input-quote.ts:68-220`); the UI must read them, never estimate them.
+- Seeded price shocks, strikes, rationing and substitute lists are engine draws; the UI can explain an outcome but cannot promise a price.
+- Delivery scheduling, prepayment and refund/restocking-fee math live in the engine (`inputs.ts:158-560`).
+- Bulk-discount tiers and stock caps come from the catalog.
+- If standing is not published as a read model, the card can only show a generic supplier and must say so honestly.

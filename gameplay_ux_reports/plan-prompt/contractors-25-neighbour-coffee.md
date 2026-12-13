@@ -1,82 +1,128 @@
 # Neighbour coffee - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-25-neighbour-coffee.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-25-neighbour-coffee.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the advice request is reachable as a generic tool and the note lands in the inbox, but the owner-hour cost, one-day wait, reliability band, source comparison and outcome journal that give the neighbour meaning are absent.
+Partially supported - the neighbour exists as a published advice source and a generic advice request whose read lands in the Info desk, but the owner-hour cost, the one-day wait, the reliability band, the compare tray and the advice journal that give the visit meaning are absent.
 
 ## What the prompt asks for
 
-- Make visible that "free" advice costs 0.25 owner-hours and a one-day wait.
-- Show a low-accuracy, mildly biased source without making it useless or comical.
-- State honestly that the neighbour is not selling anything (no conflict).
-- Encourage comparing sources and treating a rumour as a hypothesis.
-- Split fact from opinion in the note ("He says the elevator is paying well - check the board").
-- Record reads and outcomes in an advice journal, including ignored advice and wrong advice as a learning moment.
-- Handle no owner-hours, duplicate reads (no second charge), stale advice and an unknown topic.
+- A kitchen-table advisor card that states "free in cash, 0.25 owner-hours, answer tomorrow" before the ask.
+- A low-accuracy, mildly biased but useful source, with conflict status shown honestly ("not selling anything").
+- A conversational note that separates fact from opinion and carries a confidence hint.
+- A compare tray that puts the same question to the neighbour, the extension bulletin and a paid source.
+- An owner-hours bar that shows the coffee visit as a duty like any other.
+- An advice journal recording topic, source, advice, decision and outcome.
+- Empty states, duplicate-read protection, stale-advice handling and an "unknown topic" fallback.
+- Automation: a scheduled morning visit, a foreman duty to collect local wisdom, and an AI-cockpit "should I trust this" job.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Ask the neighbour for advice | partial | partial | no | `get_advice` appears as a "More tools" specialist (`action-catalog.ts:624-640`) and in the Manual tool browser; source is a form field (`schema-form.tsx`) |
-| Owner-hour cost and one-day wait shown before asking | no | no | no | Owner-hours are absent from `SessionView` and `TurnContext` (`protocol.ts:551-578`, `647-671`); observe is not dry-runnable (`registry.ts:218-230`) |
-| Read the note tomorrow | partial | partial | no | Delivered signals are captured into the inbox (`manager.ts:828-861`) and shown by `InboxCard` as text, details and raw JSON |
-| Reliability band ("hit or miss") and bias | no | no | no | Advice source metadata in `src/farmbench/engine/info-network.ts` is not projected to any view |
-| No-conflict badge | no | no | no | No advisor card exists |
-| Compare neighbour with bulletin and paid sources | no | no | no | No comparison tray |
-| Act on the note with a pre-filled task | no | no | no | Inbox entries have no action link back into the tool form |
-| Ignore or dismiss | no | partial | no | `InboxCard` supports local dismissal (`inbox-card.tsx:61-64`); Guided Farm journal does not |
-| Advice journal with outcomes | no | no | no | Journal is a localStorage turn log (`language.ts:66-153`), with no advice or outcome correlation |
+| Neighbour card with cost and lag | no | no | no | No advisor card; the source exists only in the engine table (`info-network.ts:54-64`) |
+| Ask for advice | no | partial | no | `request-advice` maps to `get_advice` in one generic action (`action-catalog.ts:597-602`); the form is schema-driven (`action-dialog.tsx`) |
+| Owner-hour cost shown | no | no | no | Owner hours are charged (`info-advice.ts:682-692`) but never displayed in the client |
+| One-day wait visible | no | no | no | Lag is applied by `advisedLagDays` (`info-advice.ts:538-543`); no countdown surface |
+| Note reader with fact/opinion split | no | partial | no | Advice reads show source, topic, value ± band, expiry and conflict (`info-desk.tsx:646-689`); no note text or footer |
+| Reliability band | no | no | no | Accuracy 0.55 / bias 0.08 are published (`info-network.ts:55-64`) but never rendered |
+| Compare tray | no | no | no | No cross-source comparison; sources are only a fallback list in an error (`info-advice.ts:441-443`) |
+| Owner-hours bar | no | partial | no | Crew workload panel exists (`workforce-panel.tsx`); no owner-hours duty view |
+| Advice journal with outcomes | no | no | no | Journal is per action (`journal-panel.tsx`); no source/outcome correlation |
+| Empty state and duplicate protection | no | partial | no | Engine returns `DUPLICATE_ADVICE_REQUEST` (`info-advice.ts:480-486`); `explainCode` has no mapping for it (`language.ts:3-38`) |
+| Neighbour flavour in the world | partial | partial | no | Neighbours desk standings (`neighbours-desk.tsx:398-430`); seeded briefing rumours (`info-network.ts:349-396`) |
+
+Legend: `yes` = the surface exists and is usable; `partial` = some evidence or only a generic form; `no` = not represented in that surface.
 
 ## Gaps
 
-- No advisor tray card, so the neighbour has no name, no accuracy band and no owner-hour line.
-- Owner-hours are not modeled anywhere in the web protocol; the cost that defines this prompt cannot be displayed.
-- The note is an unstructured inbox blob: no fact/opinion footer, no confidence hint and no "compare with another source" button.
-- There is no pending-request card with an "answer tomorrow" countdown, and duplicate reads are only deduped silently by the engine.
-- No compare tray, no reliability history and no outcome journal.
-- Guided Farm cannot dismiss inbox entries or link them to an action.
+- The neighbour is a row in a source table, not a character: no name, no visit, no voice (`info-network.ts:54-64`).
+- The cost that makes the visit interesting - 0.25 owner-hours and a one-day wait - is charged but invisible (`info-advice.ts:538-543`, `682-692`).
+- The note arrives as `value ± errorBand`, which reads like an instrument, not a kitchen-table opinion.
+- No fact/opinion split, though the prompt's whole lesson is "he says the elevator is paying well - check the board".
+- The reliability band and the "no conflict" status are never shown, so the student cannot learn which source to trust for which question.
+- No compare tray, no journal outcome line, and no empty state.
+- Rumours already exist in the morning briefing with per-tag reliability (`info-network.ts:172-190`, `349-396`), but the client gives them no dedicated card.
+- A duplicate or unknown-topic request produces an engine code with no plain sentence (`language.ts:3-38`).
 
 ## Proposed UX
 
-- **Advisor tray** card: neighbour's name, "free in cash", "0.25 owner-hours", "answer tomorrow" and a reliability meter labeled "hit or miss", with a no-conflict line.
-- **Confirm step** before asking: "This is free in cash. It uses 0.25 owner-hours and the answer arrives tomorrow." Buttons: Ask / Pick a different source.
-- **Pending card** with a one-day countdown and a cancel before delivery.
-- **Kitchen-table note** reader: short friendly paragraphs, a confidence hint, and a footer that separates fact from opinion. Buttons: **Compare sources**, **Open task** (pre-filled action), **Dismiss**, **Ask again** when stale.
-- **Compare tray**: the same topic answered by neighbour, bulletin and paid sources in a stable order with cost and confidence.
-- **Advice journal**: topic, source, note, decision and outcome after the fact, including "ignored" and "wrong, but no penalty".
-- Primary flow: open question → Advisors → neighbour card → confirm cost/wait → note tomorrow → compare → act, ignore or wait → journal.
+- Add one "Advisors" section to the Info desk rather than a new screen: a warm neighbour card ("Coffee with the neighbour - free in cash, 0.25 owner-hours, answer tomorrow"), beside the bulletin and paid cards, each with accuracy in words and conflict status.
+- Ask flow: pick a topic (planting, spraying, selling, equipment), a confirm sentence that repeats the cash and time cost, and a disabled state when owner-hours are spent, with "queue it for tomorrow".
+- Note reader: short conversational paragraphs, a confidence hint ("he sounds sure, but he is hit or miss"), and a footer that splits "What he says" from "Check this", linking the fact to the relevant desk (Market, Weather, Equipment).
+- Compare tray: one question, three columns (neighbour, bulletin, paid), sorted by cost then confidence, with lag and accuracy words.
+- Owner-hours bar: the visit appears as a duty with its 0.25 h alongside crew work.
+- Journal: each note with topic, source, what the student did and what happened; a check or shrug glyph, never a buzzer.
+- Empty state: "No notes yet - the neighbour answers tomorrow morning".
+- Duplicate: opening the pending note instead of charging again; unknown topic: "He does not know about that; he can talk about planting or selling".
 
 ## Data and server needs
 
-- Owner-hours budget and usage on `SessionView` or `TurnContext`.
-- `AdviceSourceView` (accuracy band, bias band, costCents, lagDays, ownerHours, conflictOfInterest) and `AdviceSignalView` (content, confidence, deliveredAt, expiresAt, decisionUsable) in `protocol.ts`.
-- A pending-request view with `dueAt`, and a journal query that joins advice with the later decision and result.
-- Routes: `GET /api/sessions/:id/advisors`, `GET /api/sessions/:id/advice`, `GET /api/sessions/:id/advice/journal`; asking can stay on the turn route.
-- Redactions: `records.ts` skips `market` and `reputation` (`records.ts:15-29`); the note's raw payload is already exposed through the inbox, so a curated note view should replace raw JSON as the primary display.
+- `DeskViews.information` is `unknown` (`protocol.ts:944`); promote a bounded advice slice with `sourceId`, `kind`, `topic`, `value`, `errorBand`, `accuracy`, `bias`, `lagDays`, `ownerHours`, `costCents`, `expiresAt` and `conflictOfInterest` from `AdviceRead` (`info-advice.ts:614-626`) and `PUBLISHED_ADVICE_SOURCES` (`info-network.ts:54-135`).
+- Owner-hours today already exists in the engine (`adviceOwnerHoursToday`, `info-advice.ts:39-41`, `498-508`); expose it as a read-only number.
+- A `sourceLabel` and a one-line `sourceCharacter` per source so the UI never invents personality.
+- Journal correlation needs the decision record and the realized outcome; the advice read's `observedAt` and expiry (`info-advice.ts:611-613`) are the join key.
+- Rumour cards can reuse `RumourItem` (`info-network.ts:192-217`) with its `calibratedReliability` and `stale` flag.
+- Redaction: never publish the noise draw or hidden truth, only the coarse band (`info-network.ts:406-484`).
 
 ## Accessibility
 
-- The note supports a plain-text mode and screen readers, with the fact/opinion split as text, not color.
-- The reliability meter is described in words ("hit or miss"), not just a bar.
-- The compare tray reads each source in a stable order with cost and confidence.
-- Owner-hour cost uses the same units and formatting everywhere; keyboard focus stays trapped in the tray and note dialogs.
+- The note supports a plain-text mode and screen readers; the fact/opinion split is in text, not layout alone.
+- The reliability meter is described in words ("hit or miss"), not only a bar.
+- The compare tray reads each source in a stable order with cost, lag and confidence.
+- Owner-hour cost uses the same units and formatting everywhere (0.25 h).
+- Reduced motion: the neighbour card fades in place; no mug animation required.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student knows a day has owner-hours, that advice arrives later, and where the Info desk lives.
+- **Likely misconception:** free advice costs nothing. The card states "free in cash, 0.25 owner-hours, answer tomorrow" before the ask.
+- **First success:** ask one low-stakes question on day one, read the note tomorrow, and compare it with the bulletin.
+- **Teaching order:** who the neighbour is, cash versus time, the one-day wait, the reliability hint, the compare tray, the journal.
+- **Safe practice:** the first question is low-stakes, and ignoring the note costs nothing beyond the morning already spent.
+
+## Usability risks
+
+- **Asking with no owner-hours left** - prevention: the card shows the cost and disables the ask when the crew is spent; recovery: it offers to queue the question for tomorrow.
+- **Treating a rumour as fact** - prevention: the note footer splits fact from opinion; recovery: the compare tray opens the same question across sources.
+- **Judging the source from one note** - prevention: the meter says "hit or miss"; recovery: the journal shows outcomes over three reads.
+- **Double-charging a repeated ask** - prevention: the pending note is opened instead of a new request; recovery: the duplicate message names the existing note (`info-advice.ts:480-486`).
+
+## Emotional experience and pacing
+
+- **Before:** warm, low-stakes curiosity - the kitchen-table visit.
+- **During:** a short, human read; the student should smile but stay skeptical.
+- **After:** amusement plus a check - "was he right?" - answered by the journal.
+- **Peak and ending:** the neighbour's surprise visit is the peak; the journal verdict after the season is the ending. Remove any feeling that asking was stupid.
+
+## Juice and feedback moments
+
+- **Neighbour drops by** (level 2): his card slides into the tray with a coffee-cup glyph; reduced motion: the card fades in place; sound: opt-in mug clink.
+- **Note delivered** (level 1): the inbox line shows the topic and a confidence hint; reduced motion: same; sound: none.
+- **Journal verdict** (level 2, Guided only): right and wrong notes get a check or shrug glyph, never a buzzer; reduced motion: the text label; sound: none.
+
+## Open questions
+
+- Does 0.25 owner-hours feel like a real morning cost, or too cheap to matter?
+- Should the neighbour ever be right about something the paid sources miss, so students weigh sources instead of ranking them?
+- Is a friendly voice enough to keep a wrong note from feeling like wasted time?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The player sees that coffee advice is free in cash but costs owner-hours and a day.
+- [ ] A student can see that the coffee advice is free in cash but costs owner-hours and a day.
 - [ ] The advice is clearly informal and carries a reliability hint.
-- [ ] The compare tray weighs it against other sources.
-- [ ] Duplicate reads never charge twice, and the journal records which sources were right.
+- [ ] The compare tray lets the student weigh it against other sources.
+- [ ] The journal records the outcome and shows which sources were right.
+- [ ] A wrong note is treated as a learning moment, not a bug.
+- [ ] Duplicate reads never charge twice.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal or inbox and inspectable.
 
 ## Core dependencies (out of scope)
 
-- The seeded noisy advice generation and its accuracy/bias draw.
-- Owner-hours accounting and one-day lag delivery.
+- The seeded noisy advice generation and its accuracy/bias draw (`info-network.ts`).
+- Owner-hours accounting and the one-day lag delivery (`info-advice.ts`, `market-advice.ts`).
 - The advice journal's outcome correlation.
-- Reliability-band data for the source.
+- Reliability-band data for each source.

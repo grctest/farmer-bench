@@ -1,91 +1,137 @@
 # River surface right - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/water-02-river-surface-right.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/water-02-river-surface-right.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported.** The river right can be bought and a field can be irrigated through the Guided chore, but there is no river gauge, source comparison, drought cutoff state, right card or acreage explanation anywhere in the dashboard.
+Partially supported - river records appear as source rows and in the source comparison table, but there is no river gauge, no drought-cutoff state, no acreage check before the order and no plain-language reliability, so the river reads as just another row until a pass is refused.
 
 ## What the prompt asks for
 
-- Present the river right as bigger but less reliable than the well: high flow and annual limit, lower reliability, cheaper energy.
-- Make the drought cutoff tangible with a gauge, a drought band and a plain "the river is low" state before committing.
-- Teach the acreage gate: a right covers acres and a larger field is refused.
-- Show surface-water setbacks and the penalty for over-application near the bank.
+- Present the river as bigger but less reliable than the well: high flow and annual limit, lower reliability, cheaper energy.
+- Make the drought cutoff tangible: a gauge, the season, and a clear "the river is low" state before the player commits.
+- Teach the acreage gate: a right covers acres, and a field larger than the right is refused.
+- Show surface-water setbacks and how over-application near the bank is penalised.
 - Keep the `WR-<field>` right's expiry, remaining volume and energy tariff in view.
-- Carry the cold-season duties: winterisation and burst repair.
-- Offer source comparison in the irrigation dialog and a `River` row on the Water card.
-- Suggest "the river is running high - irrigate the north field cheaply" and explain a refused pass.
+- Carry the same cold-season duties: winterisation and burst repair.
+- Guided: a Water card with a River row, a River detail screen, field water chips, suggestion cards, journal and inbox receipts.
+- Manual: the Water tools with an entity picker for the river right and fields.
+- AI cockpit: a Water job view showing the model's source choice under drought with litres, kWh, cents and any refusal.
+- Accessibility and learnability: keyboard path, text+icon drought bands, units, tabular figures, a text summary of the comparison, reduced motion, and "usually delivers about three years in four" instead of only 75%.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| River header: flow, limit, reliability, tariff, condition, status | no | partial | no | `get_water_status` returns source rows with `reliabilityPct`, `availabilityFactor`, `reliableFlowLpm`, `costCentsPerMl` (`src/farmbench/tools/registry/water.ts:112`); no header renders it |
-| River gauge and drought band | no | no | no | `droughtSeverityForState` is used in the observation (`src/farmbench/engine/observe-alerts.ts:2960-3015`), but no gauge or band is projected to the client |
-| Right card `WR-<field>` with expiry and remaining ML | no | partial | no | Right is a record id only (`src/_elysia/app/src/sessions/records.ts:45-62`); `buy_water_right` can renew (`water.ts:256`) |
-| Source comparison (river vs well) | no | partial | no | `irrigate_field` has no `source` input; the engine resolves rights (`src/farmbench/engine/crop-operations.ts` irrigation path); the observation's `sources` list is not rendered |
-| Acreage gate with a clear refusal | no | partial | no | `buy_water_right` validates `acres > field.acres` (`water.ts:337-344`); the reason appears only in a tool result line |
-| Drought cutoff explanation | no | partial | no | `waterSourceDroughtAvailability` returns 0 above the cutoff (`src/farmbench/catalog/water.ts:60-90`); surfaced only as an alert or inbox text |
-| Setback map | no | partial | no | `set_field_setbacks` (`water.ts:531`); no map or distance readout |
-| Winterisation / burst state | no | partial | no | `get_winterisation_status` (`src/farmbench/tools/registry/infrastructure.ts:540`), `repair_burst_pipe` (`600`); alerts only |
-| Energy cost before a pass | no | partial | no | Energy tariff is catalog data; the generic dialog preview cannot price `water`-domain calls (`src/farmbench/tools/registry.ts:218-230`) |
-| Journal/inbox receipt naming the source | partial | partial | partial | Local journal lines (`src/_astro/src/game/language.ts:132-153`); inbox only takes informational results (`src/_elysia/app/src/sessions/manager.ts:830-880`) |
+| River header: flow, limit, reliability, tariff, condition, status pill | partial | partial | no | `water-desk.tsx:565-608` source rows via `waterSources` (`water-plan.ts:100-171`); reliability gauge `590-602`; status is a raw record field, no `Flowing`/`Unavailable` vocabulary |
+| River gauge with drought band and cutoff sentence | partial | partial | no | One farm-wide `droughtBand` gauge (`water-desk.tsx:546-556`; `water-plan.ts:819-846`) derived from field `droughtSeverity`, not from river level; no cutoff state |
+| Right card `WR-<field>`: field, acres, expiry, remaining, Renew | partial | partial | no | Rights list `water-desk.tsx:694-827`; renewals table `733-825`; ids come from `permitId` (`water-rights.ts:225-250`); no renew action |
+| Source comparison with cost and reliability | partial | partial | no | `water-desk.tsx:612-692`: flow, reliability, tariff, limit, `Lowest tariff`/`Most reliable` badges; no deliverable mm today, no cents for the pass |
+| Acreage gate shown before refusal | no | partial | no | Engine `WATER_RIGHT_ACREAGE_EXCEEDED` (`water-rights.ts:643-780`, `736-753`); wizard `rightText` lists only ML left (`irrigation-pass-wizard.tsx:197-201`) |
+| Surface-water setback | no | no | no | `fieldWaterSetbackCheck` (`water-rights.ts:1393`) is called only in the order gate (`field-work-irrigation-gates.ts:85-110`) |
+| Irrigation dialog with shared preview | partial | partial | no | `irrigation-pass-wizard.tsx:275-349`; confirm opens the generic form (`226-241`, `372`) |
+| Winterisation and burst on the river line | partial | partial | no | Shared card `water-desk.tsx:890-1011`; burst banner `466-482`; `repair_burst_pipe` (`infrastructure.ts:626`) |
+| Journal/inbox receipt naming the source | partial | partial | partial | Journal in localStorage (`language.ts:78-152`); inbox `SessionDetail.inbox` (`protocol.ts:1250-1254`); no source-specific line |
+| Rejection with next valid action | partial | partial | no | `WATER_REJECTION_SENTENCES` (`observe-alerts.ts:3097-3114`), enabling tool `3116-3127`; client shows a generic banner |
+| Forecast of drought worsening | no | no | no | `TurnContext.weather.days` has 7 days (`observation.ts:1131-1153`) but the desk reads only tonight's minimum (`water-desk.tsx:357-359`) |
+| AI view of the source switch and cents saved | no | no | partial | `decision-trace.ts:20-83` groups `irrigate_`/`manage_water`/`drain_` under water; raw transcript at `RunDetail.tsx:553` |
+| Empty state | partial | - | - | `water-desk.tsx:568-571` "No well, river or pivot sources reported." |
 
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
 
 ## Gaps
 
-- **No river entity in Guided Farm.** `FarmBoard` has field, herd and building tiles only (`src/_astro/src/components/game/farm-board.tsx:44-216`); there is no River row, gauge or drought chip.
-- **The drought cutoff is invisible until it bites.** The catalog returns zero availability above the cutoff (`src/farmbench/catalog/water.ts:60-90`), but the player cannot see the band or the remaining deliverable water before opening a tool.
-- **No source choice in the pass.** `Irrigate a field` (`src/_astro/src/game/action-catalog.ts:92-100`) derives only `mm`, `machine_id` and `operator`; there is no well-vs-river selector, so the "clever source switch" the prompt wants cannot be expressed.
-- **Acreage refusal is a code, not a lesson.** `buy_water_right` rejects over-acreage (`water.ts:337-344`), but the refusal arrives as a one-line tool envelope in the journal with no acreage comparison or fix button.
-- **The right is invisible in Records.** The generic record list shows the id, not acres, expiry or remaining volume (`records-dialog.tsx:76-105`).
-- **No 7-day water outlook.** The weather card shows temperature and rain only (`src/_astro/src/components/play/weather-card.tsx`), so "the river is running high today" has no forecast context.
-- **Burst and winterisation are tool names.** Both are reachable only through More tools in Guided Farm.
+- No gauge: the only drought display is a farm-wide percentage derived from `droughtSeverity` (`water-plan.ts:819-846`), so the river's own level, band and cutoff are invisible.
+- The engine cuts surface supply to zero at `0.35 + (1 - reliability) * 0.5` drought severity (`catalog/water.ts:66-85`), but the UI neither explains that threshold nor greys the river when it binds; `waterSources` status comes only from record fields (`water-plan.ts:144-148`).
+- The client re-reads flow, limit and tariff from record fields (`water-plan.ts:124-143`) instead of the engine's drought-adjusted source rows published in `waterBudget.sources` (`observe-alerts.ts:3296-3352`), so the comparison never shows the drought cut.
+- Acreage: the wizard knows `field.acres` and the right's acres (`right.acres` in `water-rights.ts:643-780`) but shows only remaining ML, so the first acreage refusal is a surprise (`irrigation-pass-wizard.tsx:197-201`).
+- Reliability is a bare `75%` in the comparison table (`water-desk.tsx:666-668`); the prompt's "about three years in four" phrasing is absent (same for every source).
+- Surface-water setback is enforced silently at order time; the ditch/bank distance and the runoff routing consequence are never shown (`water-rights.ts:1393-1425`).
+- No `WR-<field>` dossier: the rights list shows id, remaining, acres, expiry, limit and used (`water-desk.tsx:703-731`) but not the field, the source kind, or a renewal action.
+- Winterisation rows are heuristic record matches (`water-plan.ts:366-434`), not the engine's per-line list, so the river line is not distinguishable from the well.
+- No suggestion card or forecast line for "the river is running high - irrigate the north field cheaply"; `suggestions.ts` has no water suggestions.
+- AI cockpit groups the calls by domain but never shows the chosen source or the cents saved or lost (`decision-trace.ts:20-83`).
 
 ## Proposed UX
 
-- **River row on the Water card:** `River right · 420 LPM · 80 ML/yr · 75% reliable · 11¢/kWh`, a status pill (`Flowing`, `Drought-limited`, `Unavailable`, `Winterised`, `Burst`) and a compact gauge: a horizontal scale with a marker plus a text band (`normal`, `low`, `critically low`) and `Today's available share: 62%`.
-- **River detail dialog:** header, gauge card with one plain sentence ("Dry spell: the river is at 62% of normal flow and will be cut off if the drought deepens"), right card, and the same `Irrigate`, `Winterise`, `Repairs`, `Setbacks` tabs as the well.
-- **Source comparison in the irrigation dialog:** two columns, `River` and `Well`, each with reliability in words ("usually delivers about three years in four"), tariff, deliverable mm today and estimated cents. The cheaper column is labelled `Cheaper today` in words, not just colour. A footer line names the binding limit (`annual limit`, `daily capacity`, `drought cutoff`, `burst`).
-- **Acreage mismatch drawer:** on refusal, show `This right covers 40 acres - Field 5 is 55 acres` with `Increase the right` (slider capped at field size) and `Choose another field`.
-- **Setback panel:** a simple field diagram with river, ditch and field outline and the minimum distance in metres; an application-rate warning appears when the rate exceeds the bank limit.
-- **Primary flow:** (1) the Water card shows the river band and `12.6 ML left`; (2) the player opens it and chooses `Irrigate`; (3) the dialog compares sources and previews mm, litres, kWh, cents and the annual limit after; (4) confirm; (5) the gauge and right card update and the journal names the source; (6) the next dry week the suggestion card offers the cheaper source.
+- **River card (Water desk, Sources section):** a gauge strip with band words `normal`, `low`, `critically low` plus an icon, today's available share, and one sentence: "Dry spell: the river is delivering about 60% of normal today; it shuts off entirely in a severe drought." When below cutoff the card says so and offers `Use the well` or `Wait for the gauge to rise`.
+- **Source comparison, one row per source:** deliverable mm today, reliability as words + %, tariff, and estimated cents for the current pass; the cheaper row is named "Cheaper today" in text, not only colour.
+- **Irrigation dialog:** source buttons carry the same three numbers; a disabled source states its reason inline; a note names which limits bind (annual, daily, drought, burst).
+- **Right card `WR-<field>`:** field chip, "40 of 55 acres covered" with a red excess when the field is bigger, expiry as year and days, remaining ML, and `Renew`.
+- **Setback strip:** distance to the river/ditch and the rule in words ("within 10 m of surface water: keep the pass under 20 mm or runoff routes to the ditch"), with the efficiency penalty stated.
+- **Field chip:** droplet with "10 mm · 1.2 ML left" or "No river right".
+- **Winterisation:** the shared panel gains a per-line row for the river intake and pivot so the season close-out is visible per line.
+- Primary flow: Water card -> River row -> gauge -> `Irrigate` -> wizard (field, mm, source) -> comparison -> preview -> confirm -> journal line naming the source.
 
 ## Data and server needs
 
-- Add the typed `water` projection described for the well card: per-source catalog values, drought band/severity, rights with `acres`, `expiryYearIndex`, `remainingLitres`, per-field `waterBudget` and `sources`.
-- Include the river gauge inputs (`availabilityFactor`, `deliverableLpm`, cutoff) so the UI can explain the cutoff rather than showing a bare number.
-- Add a `source` argument to `irrigate_field` (or expose the engine's source resolution result) so the comparison is honest; if the engine cannot choose per pass, say so in the UI.
-- Return typed refusal data for `buy_water_right` (`fieldAcres`, `rightAcres`, `requiredCents`, `cashCents`) and render it as a fixable checklist row.
-- Post write-action receipts to the inbox, not only informational tool results.
+- Surface `waterBudget.sources` (`observe-alerts.ts:3296-3352`) in the typed desk so the gauge and comparison read the engine's `availabilityFactor`, `reliableFlowLpm` and `costCentsPerMl` instead of re-parsing records.
+- Read `waterService` per field (`observe-alerts.ts:3391-3440`) for `sourceId`, `reliabilityPct`, `nextRejectionCode` and `nextRejectionReason`.
+- Add a typed `water` block to `DeskViews` (`protocol.ts:931-962`); `TurnContext.fields` is still `unknown[]` (`protocol.ts:1199`).
+- Extend the irrigation preview details (`protocol.ts:1240-1248`) with source, deliverable mm, acres vs permitted acres, kWh and cents (`preview-details.ts:17-75` already flattens tool data).
+- Use the 7-day `weather.days` forecast (`observation.ts:1131-1153`) for a "river falling tomorrow" line, labelled advisory.
+- Keep `droughtSeverity` an advisory projection like `waterBudget.irrigationWindowAdvice` (`observe.ts:3529`).
 
 ## Accessibility
 
-- Keyboard path map -> Water card -> river -> dialog -> source column -> confirm, with focus trapped and returned.
-- Drought bands and source recommendation use text plus icon; the gauge has a numeric label.
-- Reliability is written in words as well as `%`; every number has a unit and tabular figures.
-- The comparison has a text summary above the two columns for screen readers.
-- Reduced motion: the gauge does not animate.
+- Keyboard: Water card -> river row -> source comparison -> wizard source buttons -> confirm; `fb-focus` rings and the dialog focus trap (`action-dialog.tsx:64`).
+- Drought bands always carry a word and an icon beside the gauge colour (`MetricGauge` label + value, `water-desk.tsx:546-556`).
+- The comparison has a one-line text summary ("River is cheaper by 120¢ today; the well is more reliable") for screen readers and colour-blind players.
+- Units and `tabular-nums` on every figure (comparison table `water-desk.tsx:621`).
+- Reduced motion: the gauge does not animate; band changes are instant text swaps.
+- Plain-language glosses for LPM, ML, kWh and "cutoff" in the glossary (`glossary.ts` has no water entries today).
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student learned the well basics in the first irrigation tutorial.
+- **Likely misconception:** a bigger flow means always available. The gauge card and "usually delivers about three years in four" must show the drought risk before the first river purchase.
+- **First success:** open the comparison and pick the river as the cheaper source for one small pass on a normal day.
+- **Teaching order:** the gauge, the comparison, the acreage gate, the drought cutoff, then the shared cold-season duties.
+- **Safe practice:** the comparison is read-only until confirm, and the first river pass is small (`mm` starts at 12, `irrigation-pass-wizard.tsx:117`).
+
+## Usability risks
+
+- **Choosing the river during a cutoff** - prevention: a `below cutoff` state on the gauge and the source button before commit; recovery: `Use the well` or wait, using the engine's own sentence.
+- **A field bigger than the right** - prevention: acres vs field size in the wizard and right card; recovery: increase acres or pick another field.
+- **Reading reliability as a guarantee** - prevention: words beside the percentage; recovery: the gauge explains today's flow.
+- **Forgetting the river line in winterisation** - prevention: the same countdown and per-line checklist; recovery: repair from the burst banner.
+
+## Emotional experience and pacing
+
+- **Before:** optimism about a big, cheap source.
+- **During:** reading the gauge, a little caution about the drought.
+- **After:** clever satisfaction from switching on the right day; honesty when the river is low.
+- **Peak and ending:** moving a field to the river just before a drought bites is the peak; the winterised river line is the ending. Remove regret from an unavailable source by explaining it first.
+
+## Juice and feedback moments
+
+- **Source comparison opens** (level 1): the two columns fill with tariff and reliability and the cheaper one is named in words; reduced motion: same; sound: none.
+- **River pass settles** (level 2): the gauge drops a notch and the energy receipt posts; reduced motion: instant values; sound: water, opt-in.
+- **Drought band worsens** (level 1): the band swaps with a plain sentence; reduced motion: same; sound: none.
+- **Winterisation done** (level 2): the season's river line row flips to done and the progress bar completes; reduced motion: instant; sound: none.
+
+## Open questions
+
+- After one pass, does the river feel meaningfully different from the well?
+- Is the drought forecast early enough to change a decision, given weather only projects 7 days?
+- How do we teach the acreage gate before the first refusal?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can buy a river right and irrigate a field without reading JSON or a tool name.
-- [ ] The river's size and reliability advantage over the well are shown before purchase.
-- [ ] The drought state and its effect on today's water are visible before confirming.
+- [ ] The river's size and reliability advantage over the well is shown before purchase.
+- [ ] The drought state and today's deliverable water are visible before confirming.
 - [ ] A field larger than the right's acres is refused with the acreage and the fix.
 - [ ] Energy cost in cents is shown before every pass.
-- [ ] The cheaper source is identified for the current day with a reason.
+- [ ] The cheaper source for the current day is identified with a reason.
 - [ ] A burst pipe blocks and can be repaired from the banner.
 - [ ] A rejected pass changes nothing.
 
 ## Core dependencies (out of scope)
 
-- River flow, reliability, drought cutoff and tariff are catalog and weather-engine values (`src/farmbench/catalog/data/water/water.json`, `src/farmbench/catalog/water.ts`).
-- Source-selection ordering (cost, reliability, id) is engine logic; the UI only explains the outcome.
-- Setback distances and burst events are engine rules.
+- River flow, reliability, drought cutoff and tariff are catalog and weather-engine values (`catalog/water.ts:66-116`).
+- Source ordering (cost, reliability, id) is engine logic (`catalog/water.ts:120-155`); the UI only explains the outcome.
+- Setback distances and burst events are engine rules (`water-rights.ts:951-1100`, `1393`).
 - Crop water-stress response is engine calibration.

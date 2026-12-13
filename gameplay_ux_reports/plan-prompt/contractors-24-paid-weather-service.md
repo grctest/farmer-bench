@@ -1,81 +1,131 @@
 # Paid weather service - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-24-paid-weather-service.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-24-paid-weather-service.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - today's weather, a seven-day outlook and spray/harvest/outdoor work-window badges already render in Manual, but the paid/free source comparison, subscription, freshness and forecast-accuracy journal do not exist.
+Partially supported - the weather strip, a seven-day outlook, work-window badges, the frost watch and the subscription list already exist, but the paid-versus-free source choice, the subscribe preview, the freshness chip and the forecast-accuracy journal do not.
 
 ## What the prompt asks for
 
-- Compare the paid service with the extension bulletin and neighbour coffee on cost, lag and accuracy.
-- Subscribe with the fee, zero wait, no owner-hours and the three-day freshness window shown.
-- Read a day-by-day forecast with temperature, rain, wind, heat/cold index and a work-window badge, each day expandable.
-- Plan work around it: a task table with green/amber/red windows, the reason, and a book-crew action.
-- Frost, storm, heat and cold alerts that name affected fields, recommend an action and can be dismissed or snoozed.
-- Honest quality: a forecast-versus-observed journal, stale forecasts visibly unusable, free sources still available.
-- Cancel terms, duplicate-subscription protection and no double charge.
+- A comparison of the paid service, the extension bulletin and neighbour coffee on cost, lag and accuracy.
+- A subscribe flow that shows the fee, zero wait, no owner-hours and the three-day useful window before purchase.
+- A forecast card with day-by-day temperature, rain, wind, heat/cold index and a work-window badge, each day expandable.
+- A work-window planner for plant, spray, irrigate and harvest with green/amber/red windows, the reason and a "book crew" action.
+- Frost, storm, heat and cold alert cards naming affected fields, a recommended action and dismiss/snooze.
+- A sensor-quality explainer as a simple meter, not a formula.
+- A freshness chip and a weather journal comparing forecast with observed weather.
+- Failure recovery for no cash, stale forecast, wrong forecast, an alert with no field and a duplicate subscription.
+- Automation for "alert me before a frost" and "only spray when the window is green", with a trigger preview.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Today's weather | yes | yes | no | Hud line in `farm-summary.tsx:63-69`; `WeatherCard` in `weather-card.tsx:71-114` |
-| Seven-day outlook | no | yes | no | `weather-card.tsx:116-134` renders `context.weather.days` |
-| Work-window status (spray, harvest, outdoor) | no | partial | no | Badge row with code tooltip in `weather-card.tsx:136-153`; no reasons or booking |
-| Compare paid/free weather sources | no | no | no | No source tray in either island |
-| Subscribe and cancel with terms | no | no | no | `paid_weather_service` exists in the advice engine (`src/farmbench/engine/info-network.ts:129-137`) but has no UI |
-| Frost/storm/heat/cold alerts | partial | partial | no | Guided Farm journal alerts tab shows a summary (`journal-panel.tsx:243-259`); Manual `AlertList` shows severity, category, enabling tool and message (`evidence-lists.tsx:143-239`) |
-| Affected fields and recommended action per alert | no | partial | no | `DeadlineList` shows `affectedIds` (`evidence-lists.tsx:342-346`); alerts do not |
-| Freshness chip and stale lock | no | no | no | No source/freshness fields in `WeatherView` (`protocol.ts:621-635`) |
-| Forecast-accuracy journal | no | no | no | No forecast-versus-observed record in `TurnContext` |
+| Compare paid, bulletin and coffee sources | no | no | no | No source tray; `subscribe` is an uncurated specialist tool, absent from `action-catalog.ts` |
+| Subscribe with fee and freshness preview | no | partial | no | Generic form for `subscribe` (`info-economy.ts:453-520`); catalog entry `weather_premium` at $180 (`info-subscriptions.ts:46-58`); no preview surface |
+| Forecast card with confidence and work windows | partial | yes | no | HUD strip shows high/low/rain today (`farm-summary.tsx:83-89`); Manual card shows 7 days and spray/harvest/outdoor statuses (`weather-card.tsx:71-150`); engine forecast has 80% bands (`observe.ts:496-612`) |
+| Work-window planner per task | no | partial | no | Work-window badges in the weather card (`weather-card.tsx:137-150`); field operations read trafficability and window gates (`field-desk.tsx:160-230`, `work-windows.ts:304`) but no planner table |
+| Alert cards for frost/storm/heat/cold | partial | partial | no | Suggestions turn alerts into "Protect the crop from frost/heat" cards (`suggestions.ts:154-195`); water desk frost watch (`water-desk.tsx:345-365`, `895-915`); no field list or snooze |
+| Sensor-quality explainer | no | no | no | Sensor coverage matrix exists (`info-desk.tsx:538-578`); no quality meter or explanation |
+| Freshness chip | no | no | no | Subscription expiry is text (`info-desk.tsx:579-644`); no forecast freshness state |
+| Forecast-accuracy journal | no | partial | no | Forecast-skill audit scores the student's own submitted forecasts (`info-desk.tsx:733-792`), not source reliability |
+| Failure recovery | no | partial | no | `explainCode` maps codes to sentences (`language.ts:3-38`); duplicate and no-cash paths exist only in the engine (`info-economy.ts:490-505`) |
+| Automation for frost/spray triggers | no | no | no | No weather automation in the client; `automation-plan.ts` covers farm automation records |
+
+Legend: `yes` = the surface exists and is usable; `partial` = some evidence or only a generic form; `no` = not represented in that surface.
 
 ## Gaps
 
-- The seven-day outlook is generated straight from the run seed in the projection (`observation.ts:149-166`), so it is the deterministic future weather rather than a source-specific forecast with fidelity; the UI cannot show paid versus free quality from it.
-- No subscription state, no ledger line and no cancel explanation.
-- The work-window row is a static badge list; there is no planner, no per-task reason and no crew booking.
-- Alerts show a message and enabling tool only: no affected fields, recommended task, dismiss or snooze. Guided Farm's alert tab is weaker than Manual's.
-- No weather journal, so the student never sees a forecast miss.
+- The paid service is a name in a generic tool list: `weather_premium` never appears in the client, and its $180 fee, noise multiplier and waived visit fees are invisible (`info-subscriptions.ts:46-58`).
+- `get_weather_forecast` already distinguishes coarse free bands from premium 80% bands (`observe.ts:496-612`), but the UI's weather card reads `context.weather.days`, which carries no confidence interval (`protocol.ts:1152-1166`).
+- Today's card never says a forecast is a probability; the band exists in the engine (`weather.ts:179-186`) and is discarded in the view.
+- Work windows appear as three badges, not as a planner with reasons; `assessWorkWindow` (`work-windows.ts:189`) has more detail than the card shows.
+- Frost handling is buried in the Water & Energy desk (`water-desk.tsx:880-915`) rather than an alert that names fields.
+- No paid-source freshness, no weather journal, and the existing skill audit judges the student's forecasts, not the service (`info-desk.tsx:733-792`).
+- No subscription comparison, so the student cannot see that the bulletin is free and slow or that coffee is free and noisy (`info-network.ts:54-134`).
+- No automation preview for frost or spray triggers.
 
 ## Proposed UX
 
-- **Weather strip** in the Guided Farm Hud: today plus three days, a source badge ("Paid forecast · fresh 3 days" / "Extension bulletin · 2 days old" / "Neighbour guess"), and **Compare sources** / **Subscribe** buttons.
-- **Sources tray**: three cards - Paid ($20, instant, usually right), Extension bulletin (free, 3-day lag, solid), Neighbour coffee (free, 1-day lag, hit or miss) - each with a "what you get" line and an accuracy band.
-- **Subscribe dialog**: $20 per period, zero wait, no owner-hours, three-day useful window, cash after purchase, cancel terms ("unused days are not refunded"), and confirm.
-- **Forecast reader**: day rows with date, temps, rain, wind, heat/cold index and a work-window badge; each row expands to a one-sentence reason ("spray: amber - wind 6 m/s and rain after noon").
-- **Work-window planner** on the Field card: task table (plant, spray, irrigate, harvest) with window color, reason and **Book crew**.
-- **Alert cards**: frost/storm/heat/cold, affected fields, recommended action, **Snooze** and **Dismiss**, linking to the planner.
-- **Weather journal**: forecast versus observed per day, including honest misses.
-- Primary flow: notice a window or alert → compare sources → subscribe → read forecast → plan work → check the journal afterwards.
+- Weather strip in the HUD stays one line, but gains a "Go pro?" chip when no weather subscription is active; clicking opens the Info desk.
+- Info desk gets a compact "Weather sources" tray of three cards in a stable order: Paid ($20/season, instant, usually right), Extension bulletin (free, three-day lag, solid), Neighbour coffee (free, one-day lag, hit or miss). Each card states cash, lag and accuracy in words, with a "not selling you anything but the forecast" note on the paid card.
+- Subscribe dialog: $20, zero wait, no owner-hours, useful for three days, what happens to remaining days on cancel, and a confirm sentence. Duplicate attempts open the active subscription with no charge.
+- Forecast card: a seven-day table with date, low/high with p10-p90 in words, rain, wind, heat/cold index and a window badge. Each row expands to a one-sentence reason ("too wet for spray", "lightning window").
+- Work-window planner table: task, day, window, reason and "book crew"; a red window cannot be booked, an amber one asks for approval.
+- Alert card for frost, storm, heat and cold: affected fields, recommended action, "plan work" and snooze. A missed frost is reported after the damage, honestly.
+- Sensor-quality meter: one bar with a sentence about how sensors tighten the band, never a formula.
+- Freshness chip: "Fresh - 3 days left", "Use today", "Stale - subscribe again".
+- Weather journal: per day, forecast band versus observed low/high/rain, with a plain note that one miss is not proof the source is bad.
+- Automation: a rule preview ("on frost alert, notify and open the frost card"), one-time confirmation.
 
 ## Data and server needs
 
-- `TurnContext.weather`: add source provenance and freshness (`sourceId`, issued day, expires day, accuracy band, fidelity), subscription state and forecast-versus-observed history; today only `today` and seven seed-derived days are projected (`protocol.ts:621-635`).
-- Protocol: `WeatherSourceView`, `ForecastDayView` with window reasons, `SubscriptionView`, `WeatherJournalEntryView`.
-- Routes: `GET /api/sessions/:id/weather` and a subscription endpoint (or a turn call); alerts already flow through `TurnContext.alerts`.
-- Redactions: `records.ts` skips `climate` (`records.ts:15-29`); the client should not derive forecast quality from the seed-derived `dailyWeather` helper, only from server-scoped source data.
+- `WeatherDayView` (`protocol.ts:1152-1161`) needs optional `tMinBand`, `tMaxBand`, `precipBand` and a `source` label; `WeatherView` (`1163-1166`) needs the active source and freshness.
+- Today's `workWindow` already exists as unknown on `weather.today` (`weather-card.tsx:75`) but should be a typed slice with per-task status, reason and enabling tool from `assessWorkWindow` (`work-windows.ts:189-230`).
+- A `WeatherSourceView` from `PUBLISHED_ADVICE_SOURCES` (`info-network.ts:54-135`) plus the active `weather_premium` record (`info-subscriptions.ts:46-58`).
+- The `AdviceRead.minTempC` field is already published for frost reads (`info-advice.ts:622-624`).
+- Journal reconciliation must be computed server-side from seeded weather and the issued forecast; never leak future weather before the day resolves.
+- Redaction: no hidden weather truth, no noise draw, only the published intervals.
 
 ## Accessibility
 
-- The forecast strip is a table for screen readers: date, temperature, rain, window.
+- The forecast strip is a real table for screen readers, each day read as date, temperature band, rain and window.
 - Alerts pair icon, text and color; color is never the only signal.
-- The work-window table sorts by task and day with labeled columns.
-- The weather animation stays static under reduced motion; temperatures always carry units.
+- The work-window table is sortable by task and day with labeled columns.
+- Reduced motion keeps weather glyphs static and readable; no full-screen weather effects.
+- All temperatures carry the unit and all money the grouped $ format.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student reads the weather strip, knows a work window gates planting, spraying, irrigation and harvest, and has seen a forecast miss.
+- **Likely misconception:** a forecast is the weather. Each day is marked as a probability and observed weather stays visually separate.
+- **First success:** compare the three sources, subscribe for $20, and plan one spray into a green window the same day.
+- **Teaching order:** the weather strip, source comparison, work windows, frost and storm alerts, heat and cold indices, the accuracy journal.
+- **Safe practice:** free sources stay available and a planned task can be rescheduled without penalty.
+
+## Usability risks
+
+- **Spraying on a stale forecast** - prevention: the freshness chip reads "Stale - subscribe again" and the planner refuses the window; recovery: renew in one click and re-plan.
+- **Reading a green window as no risk** - prevention: the row states its reason and remaining risk; recovery: the alert card links to the affected fields.
+- **Paying twice** - prevention: the subscribe button shows the active period; recovery: a duplicate attempt opens the existing subscription with no charge.
+- **Reading a probability as a promise** - prevention: the band is always in words beside the point value; recovery: the journal shows the miss without blame.
+
+## Emotional experience and pacing
+
+- **Before:** morning-ritual curiosity, a glance at the sky strip.
+- **During:** a calm, quick decision - is this window good enough to commit the crew?
+- **After:** confidence when the window holds; honest acceptance when the forecast misses.
+- **Peak and ending:** a frost alert resolving into a saved field is the peak; the weekly accuracy journal is the ending. Remove alarm fatigue from repeated alerts.
+
+## Juice and feedback moments
+
+- **Work window turns green** (level 2): the row fills with the task chip; reduced motion: color plus a text label; sound: none.
+- **Frost alert** (level 3, Guided milestone): the alert card pulses once and field tiles take a frost tint; reduced motion: static badge and field list; sound: opt-in bell.
+- **Forecast accuracy review** (level 1): predicted and observed temperatures line up; reduced motion: the same table values; sound: none.
+
+## Open questions
+
+- Is $20 per season low enough to subscribe without hesitating, yet high enough to feel real?
+- Do students read the heat/cold index, or only the work-window color?
+- Should a missed frost alert appear before or after the field damage is visible?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The three sources are comparable on cost, lag and accuracy.
-- [ ] The fee, zero lag and three-day freshness are shown before subscribing.
+- [ ] A student can compare the three weather sources on cost, lag and accuracy.
+- [ ] The subscription fee, zero lag and three-day freshness are shown before subscribing.
 - [ ] A frost or storm alert names the affected fields and a recommended action.
-- [ ] A stale forecast cannot be used as if fresh, and the journal shows forecast versus observed.
+- [ ] A stale forecast cannot be used as if it were fresh.
+- [ ] The work-window planner explains why a window is green, amber or red.
+- [ ] The journal shows forecast versus observed so reliability can be judged.
+- [ ] Free sources remain usable without the subscription.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] The result is visible in the journal or inbox and inspectable.
 
 ## Core dependencies (out of scope)
 
 - The weather simulation and the accuracy/bias draw.
-- The multiplier chain from sensor, subscription and advice quality; the UI can show a quality meter but not invent the numbers.
-- The work-window gating rules in the scheduler.
-- Subscription settlement and the freshness clock.
+- The multiplier chain from sensors, subscription and advice quality; the UI can show a meter but cannot invent the numbers (`info-sensors.ts`, `info-subscriptions.ts`).
+- The work-window gating rules in the scheduler (`work-windows.ts`).
+- The subscription settlement and freshness clock (`info-subscriptions.ts`).

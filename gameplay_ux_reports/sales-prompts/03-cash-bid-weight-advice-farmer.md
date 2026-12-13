@@ -1,89 +1,130 @@
 # Cash bid and weight advice - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/sales-prompts/03-cash-bid-weight-advice-farmer.md` against the current FarmBench dashboard.
+> Analyzed from `gameplay_ux_prompts/sales-prompts/03-cash-bid-weight-advice-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the engine can quote noisy cash bids, anchor them to a lot and advise by weight class, and the dashboard can reach those reads through `manage_markets` and sell livestock through the guided chores, but there is no bid board, weight card, buyer comparison or settlement ticket.
+**Partially supported** - the engine can quote a noisy cash bid anchored to a real lot and can assess cattle and hog live weight against target classes through `manage_markets`, and the herd page already shows average weight, but there is no bid board, no weight-class band or advice, no net-after-deductions buyer comparison and no working orders from a bid.
 
 ## What the prompt asks for
 
-- Noisy cash bids presented as quotes with a spread, a time and a source.
-- Weight classes in plain language: too light, still finishing, ready to go.
-- Sell-or-wait advice shown as an arguable recommendation with its reasoning, not an oracle.
-- Every bid anchored to a real lot (species, weight, grade, unit).
+- Noisy cash bids made readable: a quote with a spread, a time, a source and a buyer, not a magic number.
+- Weight classes in plain language: too light to sell, still finishing, ready to go.
+- "Sell or wait" advice as a visible, arguable recommendation with its reasoning, not an oracle.
+- Every bid anchored to a real lot so the player compares like with like (species, weight, grade, unit).
 - The gap between a bid and a final check: fees, hauling, shrink, grade.
-- One-step action from a signal to a sale or a working order.
-- A bid board, an animal weight card, a lot quote card, a buyer comparison table, a settlement ticket and an advice explainer.
-- Stale or mismatched bids that can never settle a sale.
-- Confirmation that the same seed produces the same bids and advice.
+- One-step action from a signal: bid to sale or to a working order.
+- A bid board, an animal weight card, a lot quote card, a buyer comparison, an itemized settlement ticket and an advice explainer.
+- Advice always labelled as advice, with thresholds stated, and stale bids that cannot settle.
+- Honest empty states: "No bids for sheep today" with a call-the-buyer action; "No animals ready to sell".
+- After the sale: the ticket, the cash entry and a "vs. last week" comparison.
 
 ## Current UX support
 
+Legend: **yes** = the mode shows or can do it today; **partial** = reachable but generic, incomplete or buried; **no** = absent. Modes: Guided Farm (`/game`), Manual (`/play`), AI cockpit (`/ai`).
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read cash bids with time and spread | no | partial | no | `manage_markets` `bid` returns bid, unit, spread and basis (`tools/registry/market-rhythm.ts`), but only as Inbox text. |
-| Anchor a bid to a lot | no | partial | no | `bid` accepts `lotId`; the form is a generic `SchemaForm` with an id field. |
-| Weight advice with reason | no | partial | no | `manage_markets` `weight` returns the assessment for cattle/hogs; the herd card shows species and head only (`components/game/selected-entity.tsx#summaryFor`). |
-| Compare buyers net of hauling/fees | no | no | no | No buyer table or net computation exists in the UI. |
-| Sell animals with preview | partial | partial | partial | Guided `sell-livestock` chore (`game/action-catalog.ts#DEFINITIONS`) and `send_to_processing` specialist; preview is `PreviewResults`, not a ticket. |
-| Working order on a lot | no | partial | partial | `place_limit_order` is a generic tool form (`tools/registry/markets.ts`). |
-| Alert on price or weight | no | no | no | `AlertList` is read-only. |
-| Bid history | no | no | no | No market history view; `RecordsDialog` shows entity ids only. |
+| Noisy bid list with spread, freshness, standing | no | partial | partial | `manage_markets` action `bid` returns `bidCents`, `spreadCentsPerUnit`, unit and basis (`tools/registry/market-rhythm.ts:166`); `BuyerBoard` lists counterparties and multipliers but no bids (`market-depth.tsx:252`). |
+| Anchor a bid to a lot | no | partial | partial | The `bid` action accepts `lotId`, validates the crop, and returns the lot quote plus spread (`registry/market-rhythm.ts:79`); no UI offers it. |
+| Weight card: class band, days on feed, gain, advice | partial | partial | no | Herd Production card shows only `Avg weight` (`animals-desk.tsx:586`); `weightClassAdvice` is tool-only (`farmbench/engine/market-rhythm.ts:294`, `registry/market-rhythm.ts:173`); `daysSinceBirth` and `nutrition.readyForMarket` exist in the observation (`observe.ts:1266`, `:1315`). |
+| Compare buyers on net after hauling, fees, shrink | no | no | no | `buyerComparison` is grain-lot only (`market-depth.tsx:261`); its note admits standing is the only modelled buyer difference (`:315`). |
+| Sell dialog previews weight × price, grade, shrink, hauling, net | partial | partial | no | `sell-livestock` opens the generic `ActionDialog` (`action-catalog.ts:283`); engine details are itemized when returned (`action-dialog.tsx:265`); no dedicated ticket. |
+| Advice labelled as a recommendation, thresholds in words | no | partial | partial | The `weight` action returns `cls`, `advice` and `targetKg` (`registry/market-rhythm.ts:249`); no screen renders it. |
+| Stale bid can never settle | no | no | no | Bids are computed fresh on each call (`cashBidCents`, `market-rhythm.ts:268`); nothing is persisted with an age. |
+| Alerts for target weight or price | no | no | no | `AlertsTab` is read-only (`journal-panel.tsx:346`); no alert action in the catalog. |
+| Units always shown ($/lb, $/cwt, $/head; kg/lb) | partial | partial | no | `marketPriceUnit` resolves a unit (`markets.ts:324`) but `MarketPriceView` carries none (`protocol.ts:1011`); the herd card prints raw kg (`animals-desk.tsx:586`). |
+| Working order with status | partial | partial | partial | `place_limit_order` exists and `parkedOrders` is projected (`market-desk.tsx:722`), but nothing creates one from a bid and the slice is engine-shaped. |
 
 ## Gaps
 
-- `TurnContext.herds` carries whatever the observation slice emits, and the UI reads only species and head; average weight, days on feed and daily gain are never shown.
-- `manage_markets` is a single generic tool form with an `action` enum; the player must know that `bid`/`weight` exist and type a lot id.
-- The Inbox entry for a bid is `describeData` text (key: value lines) with a raw JSON expander, not a quote card with freshness.
-- There is no link from a bid card to the lot it refers to, and no lot quote card that pins species, weight, grade and unit together.
-- The sale preview shows tool envelope data (code, changed sections, flat details), not head × weight × price with grade, shrink, hauling, commission and net.
-- Buyer comparison does not exist anywhere, and the engine's channel list is only visible as raw records.
-- No stale-bid guard is presented to the player; the engine may reject it, but the UI cannot explain before submission.
+- No bid board anywhere. The only bid read is a `manage_markets` form field reached through the "Market reports and bids" chore (`action-catalog.ts:542`); the output lands in the Inbox as text.
+- Bids have no identity, age or expiry: `cashBidCents` recomputes a ±2% noisy quote from the day's seed on every call (`market-rhythm.ts:268`). A "stale bid" badge or settlement refusal cannot be built honestly until bids are persisted.
+- The herd page shows average weight but not the class band, target, days to market or advice. `weightClassAdvice` and `WEIGHT_CLASSES` (`market-rhythm.ts:39`, `:294`) are reachable only through the tool, and only for cattle and hogs.
+- `cohortStatus` already computes `targetWeightKg`, `dailyGainKg`, `daysToMarket` and `readyForMarket` (`livestock-health.ts:305`) but the herd detail projects only `nutrition.readyForMarket` (`observe.ts:1315`).
+- The sell-livestock form is generic; there is no weight prefill from the herd, no unit line, no shrink or hauling preview, and no ticket that names each deduction.
+- Buyer comparison for livestock does not exist; the grain comparison scales one lot quote by standing only (`market-depth.tsx:315`).
+- The advice is never phrased as a recommendation with thresholds ("Heavy: over 145 kg; buyers discount"), so the "you can sell anyway" contract is absent.
+- No kg/lb preference, no per-species unit in the market board, and no bid history.
 
 ## Proposed UX
 
-- **Market desk → Bid board** (new tab in `MarketDeskDialog`, also a compact `BidBoardCard` in Guided Farm): rows per buyer with species, unit, bid, spread, freshness ("good 4h"), standing star, and a filter "Only bids I can settle". A row action `Use my lot` opens the lot picker.
-- **Lot quote card**: the exact lot (head, live weight, grade, unit, expected shrink), the settleable quote, the bid age and a primary `Sell` / `Place order` pair.
-- **Animal weight card** in Holdings (Animals section): average weight, weight-class band with light/target/heavy markers, days on feed, daily gain and the advice sentence with its one-line reason and a `Sell anyway` option.
-- **Buyer comparison**: small table with headline bid, hauling, fees, shrink, net, distance and reliability, sorted by net.
-- **Sell dialog**: preview lines head × weight × price, grade adjustment, shrink, hauling, commission, net; on confirm show a settlement ticket and journal entry.
-- **Advice explainer**: expandable "Why this advice?" with the numbers; confidence as a word ("strong", "mixed", "thin market").
-- Stale bid state: the card shows age and disables settlement with "This bid is 6 hours old and no longer valid" plus `Refresh`.
-
-Primary flow: notice a bid line → open bid board → anchor to a herd/lot → read advice and net comparison → preview sale → confirm → read ticket and updated herd card.
+- Two surfaces, no new screens: a **Marketing section** on the herd page (Home tab) and a **Bids card** in the Market desk. Everything else is a drawer opened from those.
+- **Weight ladder** on the herd page: a horizontal band with light / target / heavy zones and named markers ("Light < 450 kg · Target 620 kg · Heavy > 800 kg"), the herd marker, days on feed, average daily gain and one advice line: "Sell: at target weight and the bid is above the 30-day average." Under it: "This is a recommendation, not a guarantee. You can sell anyway." Buttons: "Sell animals" and "Watch this weight".
+- **Bid row** in the Bids card: buyer, species, unit, bid, spread, age ("quoted 2h ago"), standing star, and a `Use my lot` action. A filter "Only bids I can settle" is on by default.
+- **Lot quote card** (drawer): the exact lot the bid applies to - head, live weight, grade, unit, expected shrink, settleable quote - and never two lots mixed. If the bid's crop/species does not match, it refuses with the reason.
+- **Compare drawer:** two or three buyers side by side - headline bid, hauling, fees, shrink, net, distance, reliability. Net is the emphasized column; the headline bid is muted.
+- **Sell dialog:** weight × price, grade adjustment, shrink, hauling, commission, net; a quantity/head field locked to the chosen lot; a warning if animals fall into different weight classes, offering to split into groups.
+- **Ticket and after:** the settlement ticket with every line, the cash entry, and "vs. last week" - no second-guessing when the advice was ignored.
+- **Empty states:** "No bids for sheep today" with "Call the buyer" and "No animals are ready to sell - the heaviest herd is 14 days from target."
+- **Order path:** from a bid, "Work an order at this price" opens the limit-order form prefilled; the order card shows working / filled / cancelled with a plain reason.
 
 ## Data and server needs
 
-- Project per-herd marketing fields in `TurnContext.herds`: `avgWeightKg`, `daysOnFeed`, `dailyGainKg`, `speciesId`, `head`, `grade` if available.
-- Add `cashBids` to `TurnContext` (buyer, species, unit, bid cents, spread, quoted day/age, standing) sourced from `cashBidCents` and the market channels; or expose `manage_markets` bid results as structured data.
-- Add `buyerChannels` and hauling/fee inputs so the client can compute or display net comparisons.
-- Extend `PreviewResult` in `protocol.ts` with a typed settlement breakdown (`grossCents`, `gradeAdjustmentCents`, `shrinkCents`, `haulingCents`, `commissionCents`, `netCents`) for livestock sales.
-- Make `manage_markets` a first-class guided chore with sub-verbs (Read bids, Read weight advice) instead of an opaque enum form.
-- Add an alert creation route/tool if the engine supports it; otherwise keep the control hidden.
+- Persist cash bids with `buyerId`, `productId`/`speciesId`, `unit`, `bidCents`, `spreadCents`, `issuedTick`, `expiresTick` and `settleableLotId`, then project a bounded list; today `cashBidCents` is stateless (`market-rhythm.ts:268`). This is the prerequisite for age, stale refusal and history.
+- Project `weightClassAdvice` plus `WEIGHT_CLASSES` thresholds into the herd detail (`protocol.ts` `HerdDetailView`): class, advice, target, light/target/heavy kg, and a reason string built from the same numbers.
+- Project `cohortStatus.daysToMarket`, `dailyGainKg` and `targetWeightKg` (`livestock-health.ts:305`) into the herd card; they are already computed.
+- Add a unit to `MarketPriceView` (`protocol.ts:1011`) and a per-species sale unit to the herd marketing slice; persist a kg/lb preference in `ui-state.ts`.
+- The buyer comparison needs per-buyer net: hauling cost and distance, commission, shrink assumptions. If the engine only models standing, the UI must say "only standing is modelled" instead of inventing a freight table.
+- Add an alert entity and create/cancel tools for target weight and target price; project into `context.alerts`.
+- Expose the working-order status as a typed view rather than the bounded `parkedOrders` blob (`market-desk.tsx:722`).
 
 ## Accessibility
 
-- Weight classes are text labels plus a band, never colour alone; advice is a sentence, not an icon.
-- All prices show the unit ($/lb, $/cwt, $/head) and weights show kg or lb with a consistent setting.
-- The bid table is keyboard navigable with row actions reachable by Enter; the comparison table has headers and a card view on narrow screens.
-- Reduced motion turns the ticker into a static list.
-- Stale/fresh status is a word plus an age, not a colour.
+- Weight classes are text labels plus a band, never colour alone; the marker also carries the class name.
+- The advice is a full sentence, not an icon, and the reason names the numbers.
+- Every price shows its unit ($/lb, $/cwt, $/head) and every weight its kg or lb; a single unit toggle applies everywhere and is announced.
+- The bid table is keyboard navigable with Enter activating the row action; focus returns to the row after the drawer closes.
+- Reduced motion turns the ticker into a static list and disables band-marker tweens; the numbers update in place.
+
+## Player mental model and learnability
+
+- **Prerequisites:** the student owns livestock and can read a herd card with head, weight and days on feed.
+- **Likely misconception:** the headline bid is what the check pays. The comparison must put net after hauling, fees and shrink first, and the advice must be labelled a recommendation.
+- **First success:** anchor a bid to a lot, see the net after deductions, and sell one animal group at target weight with a ticket.
+- **Teaching order:** read a bid, anchor it to a lot, compare two buyers on net, sell, then read weight advice and set an alert.
+- **Safe practice:** bids and advice are read-only until the sale, and the sell dialog previews every deduction before confirmation.
+
+## Usability risks
+
+- **Selling on a stale bid** - prevention: each bid shows its age and a stale bid cannot settle; recovery: refresh the bid or pick another buyer.
+- **Comparing headline prices across units** - prevention: every bid shows species, unit and weight basis, and the comparison normalizes them; recovery: the lot quote card repeats the exact unit.
+- **Mixing two lots or weight classes in one sale** - prevention: the sell dialog locks to one lot and refuses a mixed class; recovery: grouping offers to split the animals.
+- **Reading advice as an oracle** - prevention: the advice sentence, its thresholds and "you can sell anyway"; recovery: the ticket and the "vs. last week" line carry the outcome without blame.
+
+## Emotional experience and pacing
+
+- **Before:** a barn-office feeling - the phone is ringing and the animals are still gaining.
+- **During:** concentration while comparing net, not headline, numbers.
+- **After:** confidence in the ticket, with no second-guessing when the advice was ignored.
+- **Peak and ending:** the settlement ticket with every line is the peak; the herd card updating head count and average weight is the ending.
+
+## Juice and feedback moments
+
+- **Bid ticker line** (level 1): the new bid enters with buyer, unit and age; reduced motion: static list; sound: none.
+- **Weight band marker** (level 1): the herd marker moves into target with the class named; reduced motion: the number updates; sound: none.
+- **Sale settled** (level 2): the ticket lines reveal and the herd count drops; reduced motion: final ticket; sound: one auction gavel, opt-in.
+
+## Open questions
+
+- Is advice more useful as a one-line reason or as a full explainer with thresholds?
+- Do students understand shrink before their first livestock sale, or is it a first-ticket lesson?
+- Should a stale bid be hidden entirely or shown greyed to teach market timing?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] A bid always shows its age, spread, unit and buyer before it can be used.
-- [ ] Weight advice states its thresholds and reason, and can be ignored.
-- [ ] Net after hauling, fees and shrink is shown before the sale.
+- [ ] Weight advice states its thresholds and its reason, and can be ignored.
+- [ ] The net after hauling, fees and shrink is shown before the sale.
 - [ ] A stale or mismatched bid can never settle a sale.
-- [ ] The same seed produces the same bids and advice for the same lots.
+- [ ] The same seed produces the same bids and the same advice for the same lots.
 
 ## Core dependencies (out of scope)
 
-- The seeded noisy bid generation and the weight-class advice engine (`engine/market-rhythm.ts`).
-- A real order executor that converts an accepted bid or working order into cash or a receivable; the UI can show intent and status but cannot settle.
+- The seeded noisy bid generation and the weight-class advice engine behind the recommendation (`market-rhythm.ts:268`, `:294`).
+- A real order executor that turns an accepted bid or working order into cash or a receivable; the UI can show intent and status but cannot settle.
 - Live animal weights and herd state that anchor the advice; the UI must read them rather than accept a typed weight.
 - Buyer standing data and its pricing effects.
