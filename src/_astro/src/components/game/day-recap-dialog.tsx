@@ -28,7 +28,7 @@ export function DayRecapDialog({
         role="dialog"
         aria-modal="true"
         aria-label={`Day ${day} recap`}
-        className="w-full max-w-lg rounded-xl border bg-background p-5 shadow-xl"
+        className="fb-rise w-full max-w-lg rounded-xl border bg-background p-5 shadow-xl"
       >
         <p className="text-xs uppercase tracking-wide text-muted-foreground">
           Day {day} complete

@@ -58,11 +58,12 @@
     "web:preview": "bun run --cwd src/_astro preview",
     "web:types": "bun run --cwd src/_astro astro check",
     "web:lint": "biome check src/_astro",
-    "web:check": "bun run web:types && bun run web:lint && bun run web:build",
+    "web:check": "bun run web:types && bun run web:lint && bun run web:test && bun run web:build",
     "serve:types": "bun run --cwd src/_elysia/app typecheck",
     "serve:test": "bun run --cwd src/_elysia/app test",
     "serve:lint": "biome check src/_elysia",
-    "web:test": "bun run --cwd src/_astro test"
+    "web:test": "bun run --cwd src/_astro test",
+    "enabling-tools": "bun run scripts/check-enabling-tools.ts"
   },
   "dependencies": {
     "@elysia/jwt": "^1.4.2",

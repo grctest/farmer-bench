@@ -1,0 +1,213 @@
+import {
+  type FieldChoice,
+  type HerdChoice,
+  type HousingChoice,
+  housingHeadroom,
+} from './entity-choices';
+import type { GameActionView } from './types';
+
+export type PlanTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
+
+export interface PlanLine {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: PlanTone;
+}
+
+export interface GuidedPlan {
+  readonly lines: readonly PlanLine[];
+  readonly warnings: readonly string[];
+  readonly nextStep?: string;
+}
+
+const PLANT = /plant/i;
+const HARVEST = /harvest/i;
+const TREAT = /treat/i;
+const QUARANTINE = /quarantin/i;
+const SELL = /sell/i;
+const BUY = /buy/i;
+
+export function cropPlan(
+  field: FieldChoice | undefined,
+  action: GameActionView | undefined,
+): GuidedPlan {
+  const lines: PlanLine[] = [];
+  if (field !== undefined) {
+    lines.push({ label: 'Field', value: field.id });
+    lines.push({ label: 'Acres', value: String(field.acres) });
+    if (field.crop !== undefined) {
+      lines.push({ label: 'Crop', value: field.crop });
+    }
+    if (field.stage !== undefined) {
+      lines.push({ label: 'Stage', value: field.stage });
+    }
+    if (field.soilTemperatureC !== undefined) {
+      lines.push({
+        label: 'Soil temp',
+        value: `${field.soilTemperatureC} °C`,
+        tone: field.soilTemperatureC < 10 ? 'warning' : 'info',
+      });
+    }
+    if (field.soilWaterMm !== undefined) {
+      lines.push({ label: 'Soil water', value: `${field.soilWaterMm} mm` });
+    }
+    if (field.gddFraction !== undefined) {
+      lines.push({
+        label: 'Season progress',
+        value: `${Math.round(field.gddFraction * 100)}%`,
+      });
+    }
+    if (field.trafficable === false) {
+      lines.push({ label: 'Trafficable', value: 'no', tone: 'danger' });
+    }
+  }
+  if (action !== undefined) {
+    lines.push({ label: 'Operation', value: action.label });
+  }
+
+  const warnings: string[] = [];
+  if (field !== undefined && action !== undefined) {
+    const tool = action.toolName;
+    if (PLANT.test(tool) && field.crop !== undefined) {
+      warnings.push(
+        `${field.id} already carries ${field.crop}; terminate it first.`,
+      );
+    }
+    if (HARVEST.test(tool) && field.crop === undefined) {
+      warnings.push('Nothing is growing to harvest.');
+    }
+    if (/(spray|fertil)/i.test(tool) && field.crop === undefined) {
+      warnings.push('Nothing is growing to treat.');
+    }
+    if (/(plant|till)/i.test(tool) && field.trafficable === false) {
+      warnings.push('Ground is not trafficable; wait for drier conditions.');
+    }
+    if (
+      PLANT.test(tool) &&
+      field.soilTemperatureC !== undefined &&
+      field.soilTemperatureC < 10
+    ) {
+      warnings.push(
+        `Soil is ${field.soilTemperatureC} °C, below the 10 °C planting gate.`,
+      );
+    }
+  }
+
+  const nextStep =
+    field === undefined
+      ? undefined
+      : field.crop === undefined
+        ? 'Till the seedbed, then plant.'
+        : /mature|ready|harvest/i.test(field.stage ?? '')
+          ? 'Harvest, then store or sell.'
+          : 'Scout, fertilize or spray as needed.';
+  return {
+    lines,
+    warnings,
+    ...(nextStep === undefined ? {} : { nextStep }),
+  };
+}
+
+export function animalPlan(
+  herd: HerdChoice | undefined,
+  action: GameActionView | undefined,
+  housings: readonly HousingChoice[],
+): GuidedPlan {
+  const lines: PlanLine[] = [];
+  if (herd !== undefined) {
+    lines.push({ label: 'Herd', value: herd.id });
+    if (herd.species !== undefined) {
+      lines.push({ label: 'Species', value: herd.species });
+    }
+    if (herd.head !== undefined) {
+      lines.push({ label: 'Head', value: String(herd.head) });
+    }
+    if (herd.healthPct !== undefined) {
+      lines.push({
+        label: 'Health',
+        value: `${herd.healthPct}%`,
+        tone:
+          herd.healthPct < 60
+            ? 'danger'
+            : herd.healthPct < 80
+              ? 'warning'
+              : 'success',
+      });
+    }
+    if (herd.feedReserveKg !== undefined) {
+      lines.push({ label: 'Feed reserve', value: `${herd.feedReserveKg} kg` });
+    }
+    if (herd.waterReserveL !== undefined) {
+      lines.push({ label: 'Water reserve', value: `${herd.waterReserveL} L` });
+    }
+    if (herd.withdrawalDays !== undefined) {
+      lines.push({
+        label: 'Withdrawal',
+        value: String(herd.withdrawalDays),
+        tone: 'warning',
+      });
+    }
+    const room = housingHeadroom(herd, housings);
+    if (room.capacity !== undefined) {
+      lines.push({
+        label: 'Housing',
+        value: `${room.used ?? 0}/${room.capacity} head · ${room.free} free`,
+        tone: (room.free ?? 0) <= 0 ? 'danger' : 'info',
+      });
+    }
+    if (herd.flags.length > 0) {
+      lines.push({
+        label: 'Flags',
+        value: herd.flags.join(', '),
+        tone: herd.flags.some((flag) => /quarantined|sick/.test(flag))
+          ? 'warning'
+          : 'info',
+      });
+    }
+  }
+  if (action !== undefined) {
+    lines.push({ label: 'Operation', value: action.label });
+  }
+
+  const warnings: string[] = [];
+  if (action !== undefined) {
+    const id = `${action.id} ${action.toolName}`;
+    if (TREAT.test(id)) {
+      warnings.push('Treatment starts a withdrawal window that blocks sales.');
+    }
+    if (QUARANTINE.test(id)) {
+      warnings.push(
+        'Quarantine blocks every sale outlet until the window passes.',
+      );
+    }
+    if (SELL.test(id)) {
+      warnings.push('Check withdrawal clocks and the sale quote first.');
+    }
+    if (BUY.test(id)) {
+      warnings.push('The purchase reserves three days of feed and water.');
+    }
+  }
+  if (herd?.healthPct !== undefined && herd.healthPct < 60) {
+    warnings.push('Health is low; treat or cull before it spreads.');
+  }
+  if (herd?.heatDanger === true) {
+    warnings.push('Heat danger: shade, water and avoid hauling.');
+  }
+  if (herd?.coldDanger === true) {
+    warnings.push('Cold danger: check shelter, bedding and unfrozen water.');
+  }
+
+  const nextStep =
+    herd === undefined
+      ? undefined
+      : (herd.withdrawalDays ?? 0) > 0
+        ? 'Wait out the withdrawal before selling.'
+        : (herd.healthPct ?? 100) < 60
+          ? 'Treat, then recheck health.'
+          : 'Feed, water and check the herd each morning.';
+  return {
+    lines,
+    warnings,
+    ...(nextStep === undefined ? {} : { nextStep }),
+  };
+}

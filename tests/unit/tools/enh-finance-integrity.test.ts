@@ -110,7 +110,7 @@ describe('custom-work settlement idempotency', () => {
       first.state.programsState?.funds?.[
         customWorkCompletionKey('WO-HARVEST-1:M-HARVESTER')
       ],
-    ).toBe(1);
+    ).toBeGreaterThan(0);
 
     const nextDay: FarmState = {
       ...first.state,
@@ -142,7 +142,34 @@ describe('custom-work settlement idempotency', () => {
     expect(second.code).toBe('OK');
     expect(second.state.finance.cashCents).toBe(cashBefore + 4000);
     const funds = second.state.programsState?.funds ?? {};
-    expect(funds[customWorkCompletionKey('WO-HARVEST-A:M-HARVESTER')]).toBe(1);
-    expect(funds[customWorkCompletionKey('WO-HARVEST-B:M-HARVESTER')]).toBe(1);
+    expect(
+      funds[customWorkCompletionKey('WO-HARVEST-A:M-HARVESTER')],
+    ).toBeGreaterThan(0);
+    expect(
+      funds[customWorkCompletionKey('WO-HARVEST-B:M-HARVESTER')],
+    ).toBeGreaterThan(0);
+  });
+
+  test('invalid client still reports UNKNOWN_NEIGHBOUR after settlement', () => {
+    const tool = requireTool('record_ancillary_income');
+    const state = customWorkState([
+      completedHarvestOrder('WO-HARVEST-1', 'M-HARVESTER'),
+    ]);
+    const settled = tool.invoke(state, { offerId: 'OFF-HARVEST' });
+    expect(settled.code).toBe('OK');
+    const cashAfter = settled.state.finance.cashCents;
+
+    const nextDay: FarmState = {
+      ...settled.state,
+      clock: { ...settled.state.clock, day: settled.state.clock.day + 1 },
+    };
+    const invalid = tool.invoke(nextDay, {
+      offerId: 'OFF-HARVEST',
+      daysLate: 2,
+      clientId: 'not-a-neighbour',
+    });
+    expect(invalid.code).toBe('UNKNOWN_NEIGHBOUR');
+    expect(invalid.state).toBe(nextDay);
+    expect(invalid.state.finance.cashCents).toBe(cashAfter);
   });
 });

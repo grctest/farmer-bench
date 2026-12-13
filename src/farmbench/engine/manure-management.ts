@@ -236,14 +236,16 @@ export function manureManagementStatus(
   const facilityCatalog = new Map(
     catalog.manure_facilities.map((facility) => [facility.id, facility]),
   );
-  const facilities = configuredFacilities.map((instance) => {
+  // A stale housing reference must not abort a status read: skip it and
+  // publish the warning so the caller can see which facility was not counted.
+  const facilityWarnings: string[] = [];
+  const facilities = configuredFacilities.flatMap((instance) => {
     const definition = facilityCatalog.get(instance.facilityId);
     if (definition === undefined) {
-      throw new TypeError(
-        `unknown manure facility ${instance.facilityId} on instance ${instance.instanceId}`,
-      );
+      facilityWarnings.push(`unknown_manure_facility:${instance.facilityId}`);
+      return [];
     }
-    return manureFacilityCapacity(instance, definition);
+    return [manureFacilityCapacity(instance, definition)];
   });
   const animalUnitCapacity =
     facilities.reduce((total, facility) => total + facility.contributingAu, 0) +
@@ -324,7 +326,8 @@ export function manureManagementStatus(
     soilTestYears: MMP_CALIBRATED_FRAMEWORK.soilTestYears,
     soilSampleAcres: MMP_CALIBRATED_FRAMEWORK.soilSampleAcres,
     recordRetentionYears: MMP_RECORD_RETENTION_YEARS,
-    syntheticNThresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
+    syntheticNThresholdEnforcement: syntheticNmpThresholdEnforcementStatus(),
+    facilityWarnings,
     constructionPermitEnforcement: mmpConstructionPermitRequired(
       effectiveAnimalUnits,
     )

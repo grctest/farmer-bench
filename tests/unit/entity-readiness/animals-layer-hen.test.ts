@@ -427,7 +427,7 @@ describe('LH-10/11 care tasks dedupe and water credit is one day', () => {
     const result = animalCare(withoutLots, { herdId: 'H-001', task: 'feed' });
     expect(result.code).toBe('PREREQUISITE');
     expect((result.data as { enablingTool: string }).enablingTool).toBe(
-      'buy_input',
+      'order_input',
     );
     expect(result.state).toBe(withoutLots);
   });

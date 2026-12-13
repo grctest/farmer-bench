@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
-import { loadSettings } from '../../src/farmbench/settings.ts';
+import { loadSettings, providerSecrets } from '../../src/farmbench/settings.ts';
 
 // @lat: [[unit#Unit test suite#settings]]
 describe('settings', () => {
@@ -12,9 +12,13 @@ describe('settings', () => {
     expect(settings.seedMode).toBe('fixed');
     expect(settings.logLevel).toBe('info');
     expect(settings.ollamaBaseUrl).toBe('http://localhost:11434');
+    expect(settings.opencodeBaseUrl).toBe(
+      'https://opencode.ai/inference/openai/v1',
+    );
     expect(settings.maxParallelRuns).toBe(1);
     expect(isAbsolute(settings.dataDir)).toBe(true);
     expect('openRouterApiKey' in settings).toBe(false);
+    expect('opencodeApiKey' in settings).toBe(false);
   });
 
   test('validates and normalizes configured values', () => {
@@ -23,6 +27,8 @@ describe('settings', () => {
       FARMBENCH_SEED_MODE: 'fixed',
       FARMBENCH_LOG_LEVEL: 'debug',
       OPENROUTER_API_KEY: 'secret-token',
+      OPENCODE_API_KEY: 'opencode-token',
+      FARMBENCH_OPENCODE_BASE_URL: 'https://opencode.example.test/v1/',
       FARMBENCH_OLLAMA_BASE_URL: 'https://localhost:11434/',
       FARMBENCH_MAX_PARALLEL_RUNS: '3',
     });
@@ -31,10 +37,24 @@ describe('settings', () => {
       seedMode: 'fixed',
       logLevel: 'debug',
       openRouterApiKey: 'secret-token',
+      opencodeApiKey: 'opencode-token',
+      opencodeBaseUrl: 'https://opencode.example.test/v1',
       ollamaBaseUrl: 'https://localhost:11434',
       maxParallelRuns: 3,
       validateAlways: false,
     });
+  });
+
+  test('collects configured provider secrets for redaction', () => {
+    expect(providerSecrets(loadSettings({}))).toEqual([]);
+    expect(
+      providerSecrets(
+        loadSettings({
+          OPENROUTER_API_KEY: 'or-key',
+          OPENCODE_API_KEY: 'oc-key',
+        }),
+      ),
+    ).toEqual(['or-key', 'oc-key']);
   });
 
   test('rejects invalid modes, unsafe concurrency, relative paths, and credential URLs', () => {
@@ -52,6 +72,16 @@ describe('settings', () => {
         FARMBENCH_OLLAMA_BASE_URL: 'http://user:password@localhost:11434',
       }),
     ).toThrow('without credentials');
+    expect(() =>
+      loadSettings({
+        OPENCODE_API_KEY: ' padded-token',
+      }),
+    ).toThrow('OPENCODE_API_KEY');
+    expect(() =>
+      loadSettings({
+        FARMBENCH_OPENCODE_BASE_URL: 'not-a-url',
+      }),
+    ).toThrow('FARMBENCH_OPENCODE_BASE_URL');
   });
 });
 

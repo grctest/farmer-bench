@@ -116,6 +116,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                 properties: {
                   action: { const: 'light' },
                   herdId: { type: 'string' },
+                  batchId: { type: 'string' },
                   hours: { type: 'number' },
                 },
                 required: ['action', 'herdId', 'hours'],
@@ -124,6 +125,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                 properties: {
                   action: { const: 'light' },
                   herd_id: { type: 'string' },
+                  batch_id: { type: 'string' },
                   hours: { type: 'number' },
                 },
                 required: ['action', 'herd_id', 'hours'],
@@ -132,6 +134,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                 properties: {
                   action: { const: 'molt' },
                   herdId: { type: 'string' },
+                  batchId: { type: 'string' },
                 },
                 required: ['action', 'herdId'],
               },
@@ -139,6 +142,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                 properties: {
                   action: { const: 'molt' },
                   herd_id: { type: 'string' },
+                  batch_id: { type: 'string' },
                 },
                 required: ['action', 'herd_id'],
               },
@@ -196,17 +200,23 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
           case 'light': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
             const hours = numberArg(input, 'hours', 12);
+            const batchId = stringArgAny(input, 'batchId', 'batch_id');
             const result = setLayerLightProgram(
               state,
               herdId,
               hours,
               state.clock,
+              batchId === '' ? undefined : batchId,
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id, hours },
+                  data: {
+                    id: result.data.id,
+                    hours,
+                    batchesUpdated: result.data.batchesUpdated ?? 1,
+                  },
                 }
               : {
                   state: result.state,
@@ -216,7 +226,13 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'molt': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
-            const result = startForcedMolt(state, herdId, state.clock);
+            const batchId = stringArgAny(input, 'batchId', 'batch_id');
+            const result = startForcedMolt(
+              state,
+              herdId,
+              state.clock,
+              batchId === '' ? undefined : batchId,
+            );
             return result.ok
               ? {
                   state: result.state,

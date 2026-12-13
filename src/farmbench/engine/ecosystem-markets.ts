@@ -175,6 +175,7 @@ export function ecosystemEnrollmentRecord(
     termYears: contractYears,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
     practice: input.practice,
+    creditUnit: input.program.credit_unit,
     status: 'enrolled',
     acres: requireAcres(input.acres),
     startedYearIndex: input.yearIndex,
@@ -245,7 +246,7 @@ export function ecosystemFieldPracticeEligible(
     readonly fieldId?: string;
     readonly acres: number;
     readonly practice: string;
-    readonly loggedActions: readonly string[];
+    readonly loggedActions?: readonly string[];
   },
 ): { readonly ok: boolean; readonly reasons: readonly string[] } {
   const reasons: string[] = [];
@@ -468,10 +469,12 @@ export function verifyEcosystemCreditsForYear(
   }
   const verified = verifyEcosystemCredits(input);
   if (verified.status !== 'verified') return verified;
-  const uncertainty =
+  const uncertainty = Math.max(
     input.measurementUncertaintyPct ??
-    input.record.measurementUncertaintyPct ??
-    (advisory ? 5 : 0);
+      input.record.measurementUncertaintyPct ??
+      0,
+    advisory ? 5 : 0,
+  );
   const creditsIssued = ecosystemCreditUnits(
     input.program,
     input.record.acres,
@@ -550,9 +553,7 @@ export function verifyEcosystemCreditsFromState(
     program,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
-    measurementUncertaintyPct:
-      record.measurementUncertaintyPct ??
-      (program.measurement === 'remote_sensing' ? 5 : 0),
+    measurementUncertaintyPct: record.measurementUncertaintyPct ?? 0,
     practiceVerified: true,
     state,
     ...(evidence === undefined ? {} : { evidence }),
@@ -822,8 +823,15 @@ export function ecosystemPermanenceClawback(input: {
   };
 }
 
-/** Whole permanence years held by a verified record on a given clock. */
-function ecosystemYearsHeld(
+/**
+ * Whole permanence years held by a verified record on a given clock.
+ * Purpose: one day-adjusted year count shared by the pending-clawback preview
+ * and the cancel handler, so a record held one day short of its anniversary is
+ * never treated as a full year by one path and not the other.
+ * Owner: engine/ecosystem-markets.ts. Sync: every clawback caller passes the
+ * same record and clock here instead of subtracting year indexes itself.
+ */
+export function ecosystemYearsHeld(
   record: EcosystemMarketRecordState,
   clock: { readonly yearIndex: number; readonly day: number },
 ): number {

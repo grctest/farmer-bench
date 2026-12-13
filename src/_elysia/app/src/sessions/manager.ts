@@ -57,6 +57,7 @@ import type {
   TurnView,
 } from '../protocol.ts';
 import { HumanProvider, type TurnSeam } from './human-provider.ts';
+import { previewDetails } from './preview-details.ts';
 import { TurnQueue } from './turn-queue.ts';
 
 const SESSION_META_FILE = 'session-meta.json';
@@ -163,6 +164,34 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * One inbox entry for a turn result. Every result is kept - read-only and
+ * write alike - so the outcome stays inspectable after the toast is gone;
+ * write results are prefixed with their outcome in plain language.
+ */
+export function inboxEntryForResult(input: {
+  readonly name: string;
+  readonly code: string;
+  readonly ok: boolean;
+  readonly data: unknown;
+  readonly informational: boolean;
+}): InboxEntryView {
+  const text = describeData(input.data);
+  const details = primitiveDetails(asRecord(input.data)['data'] ?? input.data);
+  return {
+    id: randomUUID(),
+    tool: input.name,
+    code: input.code,
+    ok: input.ok,
+    text: input.informational
+      ? text
+      : `${input.ok ? 'Done' : 'Refused'}: ${text}`,
+    at: new Date().toISOString(),
+    ...(details === undefined ? {} : { details }),
+    raw: JSON.stringify(input.data).slice(0, 8_000),
+  };
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
@@ -247,11 +276,9 @@ function primitiveDetails(
   const details: Record<string, string | number | boolean> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (Object.keys(details).length >= 20) break;
-    if (
-      typeof entry === 'string' ||
-      typeof entry === 'number' ||
-      typeof entry === 'boolean'
-    ) {
+    if (typeof entry === 'string') {
+      details[key] = entry.length > 200 ? `${entry.slice(0, 200)}…` : entry;
+    } else if (typeof entry === 'number' || typeof entry === 'boolean') {
       details[key] = entry;
     }
   }
@@ -712,13 +739,17 @@ export class HumanSession {
           typeof data['data'] === 'object' && data['data'] !== null
             ? data['data']
             : data;
-        const details = primitiveDetails(inner);
+        const details = previewDetails(inner);
+        const message = asRecord(inner)['message'];
         return {
           name: call.name,
           ok: result.code === 'OK',
           code: result.code,
           stateChanged: data['stateChanged'] === true,
           changedSections: changed,
+          ...(typeof message === 'string' && message.length > 0
+            ? { message }
+            : {}),
           ...(details === undefined ? {} : { details }),
         };
       } catch (error) {
@@ -840,20 +871,15 @@ export class HumanSession {
     let changed = false;
     for (const [index, result] of input.results.entries()) {
       const name = input.calls[index]?.name ?? 'unknown';
-      if (!isInformationalResult(toolsByName.get(name), name)) continue;
-      const text = describeData(result.data);
-      const details = primitiveDetails(
-        asRecord(result.data)['data'] ?? result.data,
+      this.inbox.unshift(
+        inboxEntryForResult({
+          name,
+          code: result.code,
+          ok: result.ok,
+          data: result.data,
+          informational: isInformationalResult(toolsByName.get(name), name),
+        }),
       );
-      this.inbox.unshift({
-        id: randomUUID(),
-        tool: name,
-        code: result.code,
-        text,
-        at: new Date().toISOString(),
-        ...(details === undefined ? {} : { details }),
-        raw: JSON.stringify(result.data).slice(0, 8_000),
-      });
       if (this.inbox.length > 50) this.inbox.pop();
       changed = true;
     }
@@ -866,17 +892,28 @@ export class HumanSession {
     readonly results: readonly {
       readonly ok: boolean;
       readonly code: string;
+      readonly data: unknown;
     }[];
   }): void {
     const pending = this.pendingTurnOutcome;
     if (pending === undefined) return;
     this.pendingTurnOutcome = undefined;
     const results: ToolEnvelopeSummary[] = input.results.map(
-      (result, index) => ({
-        ok: result.ok,
-        name: input.calls[index]?.name ?? 'unknown',
-        ...(result.ok ? {} : { code: result.code }),
-      }),
+      (result, index) => {
+        const envelope = asRecord(result.data);
+        const payload = asRecord(envelope['data'] ?? result.data);
+        const details = primitiveDetails(payload);
+        const reason = payload['reason'] ?? payload['message'];
+        return {
+          ok: result.ok,
+          name: input.calls[index]?.name ?? 'unknown',
+          ...(result.ok ? {} : { code: result.code }),
+          ...(typeof reason === 'string' && reason.length <= 200
+            ? { message: reason }
+            : {}),
+          ...(details === undefined ? {} : { details }),
+        };
+      },
     );
     const current = this.view();
     pending.resolve({

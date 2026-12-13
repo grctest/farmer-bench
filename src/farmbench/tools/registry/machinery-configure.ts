@@ -244,8 +244,9 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         powerUnitKind: boundEquip?.kind,
         subTask,
         actualLoadT,
-        ...(typeof (effectiveAttachmentRec?.ratedLoadT ??
-          boundEquip?.ratedLoadT) === 'number'
+        ...(typeof (
+          effectiveAttachmentRec?.ratedLoadT ?? boundEquip?.ratedLoadT
+        ) === 'number'
           ? {
               ratedLoadT: (effectiveAttachmentRec?.ratedLoadT ??
                 boundEquip?.ratedLoadT) as number,
@@ -376,7 +377,10 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         return {
           state,
           code: 'INSUFFICIENT_CASH',
-          data: { costCents: optionsAdjust.priceCents },
+          data: {
+            enablingTool: 'borrow_operating_line',
+            costCents: optionsAdjust.priceCents,
+          },
         };
       }
       const ballastRaw = input['ballastKg'] ?? input['ballast_kg'];

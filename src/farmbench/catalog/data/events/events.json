@@ -33,7 +33,7 @@
       "name": "Price spike",
       "trigger": "markets",
       "annual_probability": 0.2,
-      "duration_ticks": 1,
+      "duration_ticks": 4,
       "severity": "low",
       "affected_systems": ["markets"]
     },

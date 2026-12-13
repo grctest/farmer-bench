@@ -15,6 +15,10 @@ import {
   recordDisposalCareTask,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
+import {
+  type GrazingReserveView,
+  grazingReserveView,
+} from './housing-grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { WORKING_DOG_CAP } from './livestock-constants.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
@@ -22,15 +26,15 @@ import {
   guardianWalkReduction,
   withoutGuardianWalkStamp,
 } from './species-husbandry.ts';
-import {
-  deadStockConditionSeverity,
-  deadStockDeadlineHours,
-} from './waste-system.ts';
 import type {
   FarmState,
   HerdPredationState,
   HerdState,
 } from './state/types.ts';
+import {
+  deadStockConditionSeverity,
+  deadStockDeadlineHours,
+} from './waste-system.ts';
 
 /** Published predators with seasonal risk and legal status. */
 export const PREDATOR_PROFILES = {
@@ -433,11 +437,219 @@ export function predationRisk(
   };
 }
 
+/** Published band cutoffs, percent of one night's kill probability. */
+export const PREDATION_RISK_BAND_MEDIUM_PCT = 1;
+export const PREDATION_RISK_BAND_HIGH_PCT = 2;
+
+/** Agent-facing risk band. */
+export type PredationRiskBand = 'low' | 'medium' | 'high';
+
+/**
+ * Labels a nightly risk percent. Purpose: one band authority shared by the
+ * predation tool, the herd observation and tests, so a band can only move when
+ * the engine's `predationRisk` probability moves. Owner: predation domain;
+ * Sync: cutoffs are readout labels, never settlement inputs.
+ */
+export function predationRiskBand(nightlyRiskPct: number): PredationRiskBand {
+  if (nightlyRiskPct >= PREDATION_RISK_BAND_HIGH_PCT) return 'high';
+  if (nightlyRiskPct >= PREDATION_RISK_BAND_MEDIUM_PCT) return 'medium';
+  return 'low';
+}
+
+/** Protection in place and its measured before/after effect on the risk. */
+export interface PredationProtectionView {
+  readonly controlsEfficacyPct: number;
+  readonly guardianEfficacyPct: number;
+  readonly combinedEfficacyPct: number;
+  /** Engine risk with the herd's controls and guardians removed. */
+  readonly riskWithoutProtectionPct: number;
+  /** Engine risk exactly as `predationRisk` publishes it. */
+  readonly riskWithProtectionPct: number;
+  /** Measured drop from protection, percentage points of nightly risk. */
+  readonly avoidedRiskPct: number;
+}
+
+/**
+ * Measures installed protection instead of restating the formula.
+ *
+ * Purpose: the player sees the before/after band effect of controls and
+ * guardian dogs, while the numbers remain the engine's own `predationRisk`
+ * outputs. Both reads keep the herd's carcass attractant and barn hygiene, so
+ * only protection is isolated. Owner: predation domain; Sync: never settles,
+ * never changes the risk used by the Night draw.
+ */
+export function predationProtectionEffect(
+  state: FarmState,
+  herd: HerdState,
+  seed: string,
+): PredationProtectionView {
+  const withProtection = predationRisk(
+    seed,
+    herd,
+    state.clock,
+    state,
+  ).probability;
+  let controlReduction = 0;
+  for (const control of (herd.predation?.controls ?? []).filter(
+    (entry) => entry.controlId !== 'guardian_dog',
+  )) {
+    controlReduction =
+      1 - (1 - controlReduction) * (1 - controlEfficacy(control, state.clock));
+  }
+  const guardianReduction = Math.max(
+    0,
+    Math.min(1, assignedGuardianReduction(state, herd, state.clock)),
+  );
+  const unprotectedHerd: HerdState =
+    herd.predation === undefined
+      ? herd
+      : {
+          ...herd,
+          predation: {
+            ...herd.predation,
+            controls: [],
+            guardianHerdIds: [],
+          },
+        };
+  const withoutProtection = predationRisk(
+    seed,
+    unprotectedHerd,
+    state.clock,
+    state,
+  ).probability;
+  const withPct = Math.round(withProtection * 1000) / 10;
+  const withoutPct = Math.round(withoutProtection * 1000) / 10;
+  return {
+    controlsEfficacyPct: Math.round(controlReduction * 100),
+    guardianEfficacyPct: Math.round(guardianReduction * 100),
+    combinedEfficacyPct: Math.round(
+      (1 - (1 - controlReduction) * (1 - guardianReduction)) * 100,
+    ),
+    riskWithoutProtectionPct: withoutPct,
+    riskWithProtectionPct: withPct,
+    avoidedRiskPct: Math.max(0, Math.round((withoutPct - withPct) * 10) / 10),
+  };
+}
+
+/** One actionable step on the post-event recovery path. */
+export interface PredationRecoveryStep {
+  readonly code:
+    | 'dispose-carcasses'
+    | 'install-protection'
+    | 'assign-guardian'
+    | 'clean-barn'
+    | 'treat-injuries'
+    | 'restock'
+    | 'review-risk';
+  readonly label: string;
+  /** Registered tool that performs the step. */
+  readonly enablingTool: string;
+  readonly required: boolean;
+}
+
+/** Recovery path after a predation event: always a paid restock, never a mint. */
+export interface PredationRecoveryView {
+  readonly recoverable: true;
+  /** Recovery never adds head for free; restock is a paid `buy_livestock`. */
+  readonly freeRestock: false;
+  readonly herdEmpty: boolean;
+  readonly steps: readonly PredationRecoveryStep[];
+}
+
+/**
+ * Builds the recovery path from the herd's own persisted state.
+ *
+ * Purpose: a kill or injury leaves a next-action list instead of a dead end.
+ * Restocking is always the paid purchase tool, so the path cannot mint
+ * animals. Owner: predation domain; Sync: every `enablingTool` is a registered
+ * tool, and `freeRestock` stays the literal false.
+ */
+export function predationRecoveryPath(
+  state: FarmState,
+  herd: HerdState,
+  seed: string,
+): PredationRecoveryView {
+  const steps: PredationRecoveryStep[] = [];
+  const uncollected = uncollectedCarcassCount(herd);
+  if (uncollected > 0) {
+    steps.push({
+      code: 'dispose-carcasses',
+      label: `Dispose ${uncollected} carcass(es) before the dead-stock deadline`,
+      enablingTool: 'manage_predation',
+      required: true,
+    });
+  }
+  const protection = predationProtectionEffect(state, herd, seed);
+  if (protection.combinedEfficacyPct <= 0) {
+    steps.push({
+      code: 'install-protection',
+      label: 'Install a priced predator control',
+      enablingTool: 'manage_predation',
+      required: false,
+    });
+  }
+  if (protection.guardianEfficacyPct <= 0) {
+    steps.push({
+      code: 'assign-guardian',
+      label: 'Buy a guardian dog, walk it, then assign it to this herd',
+      enablingTool: 'manage_predation',
+      required: false,
+    });
+  }
+  if (
+    (herd.predation?.beddingConditionPct ?? 90) < 60 ||
+    (herd.predation?.pestCount ?? 0) >= 5
+  ) {
+    steps.push({
+      code: 'clean-barn',
+      label: 'Run a paid barn-hygiene round',
+      enablingTool: 'manage_predation',
+      required: false,
+    });
+  }
+  if (
+    (herd.predation?.events ?? [])
+      .slice(-3)
+      .some((event) => event.kind === 'injury')
+  ) {
+    steps.push({
+      code: 'treat-injuries',
+      label: 'Treat injured animals',
+      enablingTool: 'manage_livestock',
+      required: false,
+    });
+  }
+  if (
+    herd.head <= 0 ||
+    (herd.predation?.events ?? []).some((event) => event.kind === 'kill')
+  ) {
+    steps.push({
+      code: 'restock',
+      label: 'Restock by buying head at catalog price (no free restock)',
+      enablingTool: 'buy_livestock',
+      required: herd.head <= 0,
+    });
+  }
+  steps.push({
+    code: 'review-risk',
+    label: 'Re-read the risk band after each step',
+    enablingTool: 'manage_predation',
+    required: false,
+  });
+  return {
+    recoverable: true,
+    freeRestock: false,
+    herdEmpty: herd.head <= 0,
+    steps,
+  };
+}
+
 /** Agent-visible seasonal predation risk for one herd. */
 export interface PredationRiskView {
   readonly herdId: string;
   readonly predatorId: PredatorId;
   readonly nightlyRiskPct: number;
+  readonly riskBand: PredationRiskBand;
   readonly peakDay: number;
   readonly daysToPeak: number;
   readonly controls: readonly {
@@ -446,6 +658,10 @@ export interface PredationRiskView {
   }[];
   readonly guardianWalkEfficacyPct: number;
   readonly uncollectedCarcasses: number;
+  readonly protection: PredationProtectionView;
+  /** Pasture condition as the environment system publishes it. */
+  readonly pasture: GrazingReserveView;
+  readonly recovery: PredationRecoveryView;
 }
 
 /** Publishes the previously internal-only risk band to tools and observation. */
@@ -453,15 +669,18 @@ export function predationRiskView(
   state: FarmState,
   seed: string,
 ): readonly PredationRiskView[] {
+  const pasture = grazingReserveView(state);
   return state.livestock
     .filter((herd) => herd.predation !== undefined)
     .map((herd) => {
       const risk = predationRisk(seed, herd, state.clock, state);
       const profile = PREDATOR_PROFILES[risk.predatorId];
+      const nightlyRiskPct = Math.round(risk.probability * 1000) / 10;
       return {
         herdId: herd.id,
         predatorId: risk.predatorId,
-        nightlyRiskPct: Math.round(risk.probability * 1000) / 10,
+        nightlyRiskPct,
+        riskBand: predationRiskBand(nightlyRiskPct),
         peakDay: profile.peakDay,
         daysToPeak: profile.peakDay - state.clock.day,
         controls: (herd.predation?.controls ?? []).map((control) => ({
@@ -472,6 +691,10 @@ export function predationRiskView(
           assignedGuardianReduction(state, herd, state.clock) * 100,
         ),
         uncollectedCarcasses: uncollectedCarcassCount(herd),
+        protection: predationProtectionEffect(state, herd, seed),
+        // Read the environment's pasture reserve verbatim; never re-derive it.
+        pasture,
+        recovery: predationRecoveryPath(state, herd, seed),
       };
     });
 }
@@ -610,7 +833,10 @@ export function checkBarnHygiene(
  * `deadStockDeadlineHours`); this file only reads herd state and posts the
  * gate readout. Projections never settle here.
  */
-export function deadStockDisposalGate(herd: HerdState, clock: SimClock): {
+export function deadStockDisposalGate(
+  herd: HerdState,
+  clock: SimClock,
+): {
   readonly overdueHead: number;
   readonly deadlineHours: number;
   readonly oldestAgeHours: number;
@@ -809,7 +1035,10 @@ export function advancePredationNight(
       notices: [
         ...next.notices,
         {
-          id: uniqueNoticeId(`NOTICE-DEAD-STOCK-${herd.id}-${next.clock.day}`, next.notices),
+          id: uniqueNoticeId(
+            `NOTICE-DEAD-STOCK-${herd.id}-${next.clock.day}`,
+            next.notices,
+          ),
           day: next.clock.day,
           yearIndex: next.clock.yearIndex,
           phase: next.clock.phase,

@@ -19,6 +19,7 @@ import {
   CROP_STAGE_LADDER,
   protectionProductLabel,
 } from '../../engine/application-constraints.ts';
+import { chainAuditReport } from '../../engine/chain-audit.ts';
 import {
   apiarySaleBlocked,
   finishedGoodSaleBlock,
@@ -41,7 +42,6 @@ import {
   chainTimeCostMinutes,
   LIFECYCLE_CHAINS,
 } from '../../engine/lifecycle-chains.ts';
-import { chainAuditReport } from '../../engine/chain-audit.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   assessCopperPoisoning,
@@ -647,18 +647,18 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
                   record.chainId === chain.id && record.dutyId === duty.id,
               );
             return {
-            chainId: chain.id,
-            id: duty.id,
-            title: duty.title,
-            minutes: duty.timeCostMinutes,
-            tools: [...duty.toolNames],
-            consequence: duty.consequence,
-            status: auditRow?.status ?? 'not_audited',
-            dueDay: chain.seasonEndDay,
-            yearIndex: latestRecord?.yearIndex ?? null,
-            lastDay: latestRecord?.day ?? null,
-            enablingTool: duty.toolNames[0] ?? 'file_log_entry',
-          };
+              chainId: chain.id,
+              id: duty.id,
+              title: duty.title,
+              minutes: duty.timeCostMinutes,
+              tools: [...duty.toolNames],
+              consequence: duty.consequence,
+              status: auditRow?.status ?? 'not_audited',
+              dueDay: chain.seasonEndDay,
+              yearIndex: latestRecord?.yearIndex ?? null,
+              lastDay: latestRecord?.day ?? null,
+              enablingTool: duty.toolNames[0] ?? 'file_log_entry',
+            };
           }),
           enablingTool: 'file_log_entry',
         },

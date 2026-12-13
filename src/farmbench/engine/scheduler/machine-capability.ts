@@ -7,8 +7,8 @@ import {
   loaderTipHazardPct,
 } from '../application-constraints.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
-import { loaderOperatorSafetyGate } from '../labor.ts';
 import { headerMismatchOutcome } from '../harvest.ts';
+import { loaderOperatorSafetyGate } from '../labor.ts';
 import {
   coldStartFailureRisk,
   FUEL_TANK_RESERVE_L,
@@ -21,7 +21,7 @@ import {
 } from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
-import { truckDoubleBookingRefusal } from './capacity.ts';
+import { isTruckOperation, truckDoubleBookingRefusal } from './capacity.ts';
 import type { WorkOrderState } from './work-orders.ts';
 
 /** Catalog view required by the shared capability/header binding gate. */
@@ -127,9 +127,11 @@ export function machineCapabilityVerdict(
     };
   }
   // Second-truck double-booking is binding refusal, not single binding: an
-  // explicit bind of a truck that already hauls another live order fails
-  // closed here so two orders can never share one trailer on the road.
-  if (order.operation === 'haul' || order.operation === 'transport_machine') {
+  // explicit bind of a truck that already holds another live truck order
+  // (haul, machine transport or grain-tank unload) fails closed here so two
+  // orders can never share one trailer. The operation set is the same one the
+  // truck-slot counter uses, so the refusal and the slot cannot disagree.
+  if (isTruckOperation(order.operation)) {
     const refusal = truckDoubleBookingRefusal(
       state.workOrders,
       order.id,
@@ -263,7 +265,12 @@ export function machineCapabilityVerdict(
     typeof soilTemperatureC === 'number' && Number.isFinite(soilTemperatureC)
       ? soilTemperatureC
       : undefined;
+  // Cold-start refusal needs an onboard fuel seam: a tractor-fed implement
+  // without a tank cannot be winterised itself and freezes through the
+  // water-exposure path instead, so it must not be permanently refused in
+  // winter while its power unit carries the fuel decision.
   if (
+    machine.fuelTankL !== undefined &&
     machine.winterDiesel !== true &&
     coldStartFailureRisk(
       false,
@@ -437,7 +444,8 @@ export function machineCapabilityVerdict(
     const worker = state.labour?.workers.find(
       (candidate) => candidate.id === order.operatorId,
     );
-    const trained = worker?.certifications?.includes('loader_operation') === true;
+    const trained =
+      worker?.certifications?.includes('loader_operation') === true;
     const gate = constructAttachmentGate({
       attachmentId: loaderAttachmentId ?? machine.machineId,
       subTask: constructEffect.subTask,

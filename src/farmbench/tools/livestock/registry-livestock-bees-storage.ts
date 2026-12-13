@@ -86,7 +86,10 @@ export function manageBeesStorage(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: storageCostCents },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          requiredCents: storageCostCents,
+        },
       };
     }
     ledger = postLedgerEntry(

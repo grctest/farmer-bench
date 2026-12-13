@@ -746,6 +746,7 @@ const PRIVATE_ARTIFACT_KEYS = new Set([
   'apiKey',
   'api_key',
   'OPENROUTER_API_KEY',
+  'OPENCODE_API_KEY',
 ]);
 
 /** Deep-copies an artifact while removing keys that must stay operator-private. */

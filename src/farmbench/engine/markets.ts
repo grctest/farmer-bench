@@ -2,10 +2,11 @@
 import { ToolInputError } from '../core/errors.ts';
 import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
+import type { Phase } from './clock.ts';
 import { effectiveGradeForLot } from './drying.ts';
 import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
 import type { ForageState } from './forage.ts';
-import { postLedgerEntry } from './ledger.ts';
+import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
@@ -154,6 +155,65 @@ export const _CARRY_BPS_PER_DAY = FUTURES_CARRY_BPS_PER_DAY;
 export const _CONVERGENCE_DAYS = FUTURES_CONVERGENCE_DAYS;
 
 /**
+ * Provisional exchange, clearing and brokerage fee charged on each traded
+ * side of a futures or option position, in basis points of notional. The
+ * calibrated contract fee bands cover only forward-family contracts, so this
+ * is the published authority for the exchange-traded books. One basis point
+ * of a 5,000-bu corn contract near $5/bu is about $2.50 per side. Owner:
+ * markets. Sync: every open/close/roll/settle handler charges it through
+ * `postExchangeFee`, exactly once per side.
+ */
+export const EXCHANGE_FEE_BPS = 1;
+
+/** Smallest exchange fee per traded side, so a tiny position is not free. */
+export const EXCHANGE_FEE_MIN_CENTS = 1;
+
+/**
+ * Exchange fee for one traded side. Notional is the traded price times the
+ * quantity in the position's own unit; a non-positive notional is not charged
+ * because no contract changed hands.
+ */
+export function exchangeFeeCents(notionalCents: number): number {
+  if (!Number.isFinite(notionalCents) || notionalCents <= 0) return 0;
+  return Math.max(
+    EXCHANGE_FEE_MIN_CENTS,
+    Math.round((notionalCents * EXCHANGE_FEE_BPS) / 10_000),
+  );
+}
+
+/**
+ * Posts one exchange fee against cash and returns the ledger plus the amount
+ * actually charged. `onceKey` makes the posting idempotent: a replayed
+ * open/close cannot charge the same side twice, and the reported fee is zero
+ * when the key was already present. Owner: markets.
+ */
+export function postExchangeFee(
+  ledger: LedgerState,
+  clock: {
+    readonly day: number;
+    readonly phase: Phase;
+    readonly ticks: number;
+  },
+  memo: string,
+  onceKey: string,
+  notionalCents: number,
+): { readonly ledger: LedgerState; readonly feeCents: number } {
+  const feeCents = exchangeFeeCents(notionalCents);
+  if (feeCents <= 0) return { ledger, feeCents: 0 };
+  const next = postLedgerEntry(
+    ledger,
+    clock,
+    memo,
+    [
+      { accountId: 'marketing', direction: 'debit', amountCents: feeCents },
+      { accountId: 'cash', direction: 'credit', amountCents: feeCents },
+    ],
+    onceKey,
+  );
+  return { ledger: next, feeCents: next === ledger ? 0 : feeCents };
+}
+
+/**
  * Caller price aliases that are never accepted as an authoritative sale or
  * position mark. Sale tools derive their price from the engine quote and may
  * report whichever of these aliases a caller attempted in `ignoredArgs`.
@@ -165,6 +225,9 @@ export const IGNORED_SALE_PRICE_ARGS: readonly string[] = [
   'priceCentsPerUnit',
   'price_per_unit',
   'salePriceCents',
+  'valueCents',
+  'value_cents',
+  'lotValueCents',
   'premiumCents',
   'premiumCentsPerUnit',
   'underlyingPriceCents',
@@ -230,19 +293,6 @@ export interface ForwardMarketingContract {
 }
 
 /**
- * Documented fallback base prices. Live runs override these from the crop
- * catalog (which carries `provenance.economics`); these literals remain the
- * fallback for no-catalog and tool-fallback call paths.
- */
-export const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
-  corn: 500,
-  soybean: 1200,
-  wheat: 600,
-  oats: 350,
-  barley: 450,
-};
-
-/**
  * Default quote unit for references that do not publish one. Purpose: the
  * existing grain and livestock term structure is per bushel, so an omitted
  * unit must keep that meaning instead of becoming ambiguous. Owner:
@@ -252,13 +302,16 @@ export const DEFAULT_MARKET_PRICE_UNIT = 'bu';
 
 /**
  * Published quote-unit overrides by crop. Purpose: ornaments are count-based
- * and must never inherit the bushel unit of the grain profiles. Owner:
- * engine/markets.ts. Sync: flower ids mirror flower-contract's sale unit;
+ * and must never inherit the bushel unit of the grain profiles; oilseed
+ * sunflower is quoted per pound because its catalog price and harvested lot
+ * are both pounds. Owner: engine/markets.ts. Sync: flower ids mirror
+ * flower-contract's sale unit, sunflower mirrors the catalog `lb` base price;
  * a profile's explicit `unit` takes precedence over this map.
  */
 export const MARKET_PRICE_UNITS: Readonly<Record<string, string>> = {
   cut_flowers: FLOWER_SALE_UNIT,
   sunflower_flowers: FLOWER_SALE_UNIT,
+  sunflower: 'lb',
 };
 
 /**
@@ -291,27 +344,27 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
   Record<string, MarketPriceProfile>
 > = {
   corn: {
-    basePriceCents: BASE_PRICES_CENTS['corn'] ?? 500,
+    basePriceCents: 500,
     preHarvestPeakDay: 150,
     harvestPeakDay: 225,
   },
   soybean: {
-    basePriceCents: BASE_PRICES_CENTS['soybean'] ?? 1200,
+    basePriceCents: 1200,
     preHarvestPeakDay: 150,
     harvestPeakDay: 225,
   },
   wheat: {
-    basePriceCents: BASE_PRICES_CENTS['wheat'] ?? 600,
+    basePriceCents: 600,
     preHarvestPeakDay: 85,
     harvestPeakDay: 130,
   },
   oats: {
-    basePriceCents: BASE_PRICES_CENTS['oats'] ?? 350,
+    basePriceCents: 350,
     preHarvestPeakDay: 100,
     harvestPeakDay: 145,
   },
   barley: {
-    basePriceCents: BASE_PRICES_CENTS['barley'] ?? 450,
+    basePriceCents: 450,
     preHarvestPeakDay: 100,
     harvestPeakDay: 145,
   },
@@ -320,8 +373,11 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
     preHarvestPeakDay: 175,
     harvestPeakDay: 240,
   },
+  // Sunflower is a pound-quoted oilseed: the catalog base price is 25c/lb
+  // (about $7.50/bu at the 30 lb/bu test weight), so the fallback must use the
+  // same per-pound basis instead of a $20/bu literal that no outlet agrees on.
   sunflower: {
-    basePriceCents: 2_000,
+    basePriceCents: 25,
     preHarvestPeakDay: 175,
     harvestPeakDay: 240,
   },
@@ -397,6 +453,21 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
     unit: FLOWER_SALE_UNIT,
   },
 };
+
+/**
+ * Fallback base prices derived from the seasonal profiles. Purpose: one
+ * authority for the fallback table, so a new profile can never be missing
+ * from it. Live runs override these from the crop catalog (which carries
+ * `provenance.economics`); these values remain the fallback for no-catalog
+ * and tool-fallback call paths.
+ */
+export const BASE_PRICES_CENTS: Readonly<Record<string, number>> =
+  Object.fromEntries(
+    Object.entries(DEFAULT_PRICE_PROFILES).map(([crop, profile]) => [
+      crop,
+      profile.basePriceCents,
+    ]),
+  );
 
 /** Provenance for the code-literal fallback base prices. */
 export const MARKET_BASE_PRICE_FALLBACK_PROVENANCE: MarketPriceProvenance = {
@@ -616,7 +687,11 @@ export { bushelOnlyCropBlock, bushelOnlyLotBlock };
 /**
  * Term-structure quote for a deferred futures delivery day. The current spot
  * close is adjusted by the crop's seasonal path at expiry and a bounded daily
- * carry, so near and deferred contracts no longer share one price.
+ * carry, so near and deferred contracts no longer share one price. A delivery
+ * day already behind the as-of day in the as-of year is next year's contract:
+ * the buy and roll paths resolve that year from the day, and a reader that
+ * passes only the as-of year must price the same contract instead of a past
+ * one.
  */
 export function futuresQuoteCents(
   market: MarketState,
@@ -643,9 +718,13 @@ export function futuresQuoteCents(
   if (!(spot > 0)) return 0;
   const profiles = market.priceProfiles ?? DEFAULT_PRICE_PROFILES;
   const profile = profiles[marketCrop(crop)];
+  const deliveryYear =
+    deliveryYearIndex === asOfYearIndex && deliveryDay < asOfDay
+      ? asOfYearIndex + 1
+      : deliveryYearIndex;
   const daysToExpiry = Math.max(
     0,
-    (deliveryYearIndex - asOfYearIndex) * 365 + deliveryDay - asOfDay,
+    (deliveryYear - asOfYearIndex) * 365 + deliveryDay - asOfDay,
   );
   const expirySeason =
     profile === undefined
@@ -741,6 +820,11 @@ export function sellSpot(
     dryingFeeCents,
     paidQuantity,
     postingMemo,
+    'cash',
+    false,
+    // sellSpot's price is an engine-authored quote from its caller, not an
+    // agent attestation; keep the legacy engine API's explicit quote.
+    true,
   );
 }
 
@@ -867,10 +951,10 @@ export function sellSpotLot(
   allowOrnamental = false,
   /**
    * True only when `priceCentsPerUnit` was derived by the engine from
-   * persisted state (a locked contract price, a settlement ticket) rather
-   * than accepted from an agent. It lifts the 2x-spot anti-mint cap so a
-   * locked forward is not truncated to double a collapsed spot; every
-   * caller-supplied price keeps the cap.
+   * persisted state (a locked contract price, a settlement ticket, or a
+   * price already resolved by the canonical lot reader). Without it a
+   * caller-supplied price never settles: the canonical lot quote is used
+   * instead, so no agent mark can set a sale price.
    */
   priceIsStateDerived = false,
   /**
@@ -944,12 +1028,12 @@ export function sellSpotLot(
       `UNPRICED_CROP: ${crop} has no authoritative quote; caller price cannot settle a sale`,
     );
   }
-  const maxSettlementPriceCents = authoritativePriceCents * 2;
-  // A mycotoxin-suspect lot cannot be upgraded by a caller price: every outlet
-  // settles it at the engine's sample-grade quote.
+  // A caller-supplied price never settles, at any magnitude: only a price the
+  // engine derived from persisted state may differ from the canonical quote.
+  // A mycotoxin-suspect lot cannot be upgraded even by a state-derived price:
+  // every outlet settles it at the engine's sample-grade quote.
   const settlementPriceCents =
-    effectiveGradeForLot(lot) === 'sample' ||
-    (!priceIsStateDerived && priceCentsPerUnit > maxSettlementPriceCents)
+    effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived
       ? authoritativePriceCents
       : priceCentsPerUnit;
   const grossRevenueCents = Math.round(paidQuantity * settlementPriceCents);

@@ -87,6 +87,9 @@ export const DEFAULT_ENERGY_KWH_PER_ML = 1.8;
 /** Provisional electricity price fallback (cents per kWh). */
 export const DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12;
 
+/** Default pump efficiency share when a well carries no tested value. */
+export const DEFAULT_PUMP_EFFICIENCY = 0.65;
+
 /** Maximum bounded irrigation-event history retained on the farm. */
 const MAX_IRRIGATION_EVENTS = 400;
 
@@ -156,7 +159,7 @@ function defaultWell(field: FieldState, rightId: string): WellCapacityState {
     id: wellId(field.id),
     waterRightId: rightId,
     capacityLpm: DEFAULT_WELL_FLOW_LPM,
-    pumpEfficiency: 0.65,
+    pumpEfficiency: DEFAULT_PUMP_EFFICIENCY,
     energyKwhPerMl: DEFAULT_ENERGY_KWH_PER_ML,
     condition: 100,
   };
@@ -252,7 +255,7 @@ export function acquireWaterRight(
     id: wellId(field.id),
     waterRightId: right.id,
     capacityLpm: capacityLpm ?? source.maxFlowLpm,
-    pumpEfficiency: 0.65,
+    pumpEfficiency: DEFAULT_PUMP_EFFICIENCY,
     energyKwhPerMl: source.energyKwhPerMl,
     condition: 100,
   };
@@ -756,6 +759,11 @@ export function checkIrrigationFeasibility(
         wellId: well.id,
         remainingCapacityMm: Math.max(0, capacityMm),
         requestedMm: input.mm,
+        suggestedMm: Math.max(0, Math.floor(capacityMm * 100) / 100),
+        enablingTool: 'irrigate_field',
+        remedies: ['reduce_mm', 'split_across_days', 'end_drought'],
+        reason:
+          'well cannot deliver the requested depth today; reduce the pass, split it across days, or wait out the drought cut',
       },
     };
   }
@@ -788,7 +796,11 @@ export function irrigationEnergyKwh(input: {
   readonly well?: Pick<WellCapacityState, 'pumpEfficiency' | 'energyKwhPerMl'>;
 }): number {
   const litres = irrigationVolumeLitres(input.mm, input.acres);
-  const efficiency = clamp(input.well?.pumpEfficiency ?? 0.65, 0.05, 1);
+  const efficiency = clamp(
+    input.well?.pumpEfficiency ?? DEFAULT_PUMP_EFFICIENCY,
+    0.05,
+    1,
+  );
   const energyPerMl = input.well?.energyKwhPerMl ?? DEFAULT_ENERGY_KWH_PER_ML;
   if (!Number.isFinite(energyPerMl) || energyPerMl < 0) {
     throw new RangeError('pumping energy must be finite and non-negative');
@@ -853,6 +865,8 @@ export interface IrrigationWindowAdvice {
   readonly weight: number;
   readonly inPeakWindow: boolean;
   readonly peakStages: readonly string[];
+  /** Every named stage weight for this crop, keyed by bare stage name. */
+  readonly stageWeights: Readonly<Record<string, number>>;
 }
 
 /**
@@ -865,14 +879,24 @@ export function irrigationWindowAdvice(
   stage: string | undefined,
 ): IrrigationWindowAdvice {
   const weight = irrigationStageWeight(cropId, stage);
-  const peakStages =
-    cropId === undefined
+  const prefix = cropId === undefined ? undefined : `${cropId}:`;
+  const cropWeights =
+    prefix === undefined
       ? []
-      : Object.entries(IRRIGATION_STAGE_WEIGHTS)
-          .filter(([key, value]) => value > 1 && key.startsWith(`${cropId}:`))
-          .map(([key]) => key.slice(cropId.length + 1))
-          .sort();
-  return { weight, inPeakWindow: weight > 1, peakStages };
+      : Object.entries(IRRIGATION_STAGE_WEIGHTS).filter(([key]) =>
+          key.startsWith(prefix),
+        );
+  const stageWeights = Object.fromEntries(
+    cropWeights.map(([key, value]) => [
+      key.slice(prefix === undefined ? 0 : prefix.length),
+      value,
+    ]),
+  ) as Readonly<Record<string, number>>;
+  const peakStages = Object.entries(stageWeights)
+    .filter(([, value]) => value > 1)
+    .map(([stageName]) => stageName)
+    .sort();
+  return { weight, inPeakWindow: weight > 1, peakStages, stageWeights };
 }
 
 /**
@@ -955,7 +979,15 @@ export interface WinterisationStatus {
   readonly dueDay: number;
 }
 
-/** Winterisation state for a field's irrigation system at the current day. */
+/**
+ * Winterisation state for a field's irrigation system at the current day.
+ * Purpose: winterisation is a per-crop-year close-out, so only a stamp from
+ * the current year stands the burst check down. A stamp from a later year
+ * (restored or rolled-back clock) or an earlier year is not evidence that this
+ * year's system was closed out.
+ * Owner: engine/water-rights.ts. Sync: `applyWinteriseCompletion` is the only
+ * stamp writer and always stamps the completion clock's year.
+ */
 export function winterisationStatus(input: {
   readonly winterisedYearIndex?: number;
   readonly winterisedDay?: number;
@@ -963,10 +995,8 @@ export function winterisationStatus(input: {
   readonly day: number;
 }): WinterisationStatus {
   const winterised =
-    input.winterisedYearIndex !== undefined &&
-    (input.winterisedYearIndex > input.yearIndex ||
-      (input.winterisedYearIndex === input.yearIndex &&
-        (input.winterisedDay ?? 0) <= input.day));
+    input.winterisedYearIndex === input.yearIndex &&
+    (input.winterisedDay ?? 0) <= input.day;
   return {
     winterised,
     overdue: !winterised && input.day > WINTERISATION_DEADLINE_DAY,
@@ -1456,6 +1486,8 @@ export const WATER_CALLER_INPUT_HANDLING = {
   applied_depth_mm: 'repriced_and_clamped',
   asserted_grade: 'refused',
   asserted_price: 'refused',
+  pivot_uniformity: 'refused',
+  growth_stage: 'refused',
 } as const;
 
 export type WaterCallerInputName = keyof typeof WATER_CALLER_INPUT_HANDLING;
@@ -1520,6 +1552,20 @@ export function resolveWaterCallerInput(input: {
         reason:
           'grade and price settle from persisted lot state and published bids; caller assertions are ignored',
       };
+    case 'pivot_uniformity':
+      return {
+        handling: 'refused',
+        accepted: false,
+        reason:
+          'settlement reads persisted field.pivotUniformityPct; a caller reading is echoed and only fills an absent persisted value',
+      };
+    case 'growth_stage':
+      return {
+        handling: 'refused',
+        accepted: false,
+        reason:
+          'settlement reads persisted field.cropStand.stage; a caller stage is echoed and only fills an absent persisted stage',
+      };
   }
 }
 
@@ -1538,6 +1584,11 @@ export const WATER_CALLER_INPUT_ALIASES: Readonly<
   vri_zone_factor: 'vri_zone_factor',
   zoneFactor: 'vri_zone_factor',
   applied_depth_mm: 'applied_depth_mm',
+  pivot_uniformity: 'pivot_uniformity',
+  uniformityPct: 'pivot_uniformity',
+  uniformity_pct: 'pivot_uniformity',
+  growth_stage: 'growth_stage',
+  growthStage: 'growth_stage',
 };
 
 /**
@@ -1561,6 +1612,31 @@ export function resolveIrrigationCallerInputs(
     .filter(([key]) => input[key] !== undefined)
     .map(([key, name]) => ({ key, ...resolveWaterCallerInput({ name }) }));
   return { ignoredArgs: resolutions.map((entry) => entry.key), resolutions };
+}
+
+/** Which authority supplied a settled irrigation input. */
+export type IrrigationAuthoritySource =
+  | 'persisted'
+  | 'caller_fallback'
+  | 'default';
+
+/**
+ * Resolves one irrigation input against persisted field authority.
+ * Purpose: a caller-supplied reading may fill a gap but never override a
+ * persisted value; the returned source records which authority settled it.
+ * Sync: settlement feeds the resolved value to the existing math authorities
+ * (irrigationStageWeight, pivotUniformityFactor, walkPivotInspection).
+ */
+export function resolveIrrigationAuthority<T>(
+  persisted: T | undefined,
+  caller: T | undefined,
+): {
+  readonly value: T | undefined;
+  readonly source: IrrigationAuthoritySource;
+} {
+  if (persisted !== undefined) return { value: persisted, source: 'persisted' };
+  if (caller !== undefined) return { value: caller, source: 'caller_fallback' };
+  return { value: undefined, source: 'default' };
 }
 
 function failIrrigationOrder(
@@ -1721,11 +1797,21 @@ export function applyIrrigateCompletion(
   // Growth-stage weighting + pivot uniformity: the same pumped mm is worth
   // more inside the crop's peak window and less through clogged nozzles. The
   // permit and energy account the pumped mm; the soil gains the effective mm.
+  // Persisted field state is the authority: caller-supplied readings only fill
+  // a gap and are echoed through the caller-input notice.
+  const stageAuthority = resolveIrrigationAuthority(
+    field.cropStand?.stage,
+    effectData.growthStage,
+  );
   const stageWeight = irrigationStageWeight(
     field.cropStand?.cropId,
-    effectData.growthStage ?? field.cropStand?.stage,
+    stageAuthority.value,
   );
-  const uniformityPct = effectData.uniformityPct ?? field.pivotUniformityPct;
+  const uniformityAuthority = resolveIrrigationAuthority(
+    field.pivotUniformityPct,
+    effectData.uniformityPct,
+  );
+  const uniformityPct = uniformityAuthority.value;
   const { factor: uniformityFactor } = pivotUniformityFactor(uniformityPct);
   // Half-circle under-watering outcome: clogged nozzles miss part of the
   // circle, so the field-average quality drops unevenly — the watered arc
@@ -1865,7 +1951,7 @@ export function applyIrrigateCompletion(
           message:
             `Half-circle under-watering on ${field.id}: ` +
             `${Math.round(pivotOutcome.underWateredShare * 100)}% of the circle missed ` +
-            `(uniformity ${uniformityPct ?? 'unmetered'}%); ` +
+            `(uniformity ${uniformityPct ?? 'unmetered'}%, source ${uniformityAuthority.source}); ` +
             'walk the pivot and clean/replace nozzles',
         }
       : null;
@@ -1903,7 +1989,9 @@ export function applyIrrigateCompletion(
             `${callerInputs.ignoredArgs.join(', ')}; ` +
             `${callerInputs.resolutions
               .map((entry) => `${entry.key}: ${entry.reason}`)
-              .join(' | ')}. Delivery reads persisted soil water and rights.`,
+              .join(' | ')}. Delivery reads persisted soil water and rights. ` +
+            `Authority: pivot uniformity ${uniformityAuthority.source}, ` +
+            `growth stage ${stageAuthority.source}.`,
         }
       : null;
   const newNotices = [
@@ -1974,6 +2062,10 @@ export interface FieldWaterBudgetView {
   readonly usedMl: number;
   readonly remainingMl: number;
   readonly wellCapacityLpm: number;
+  /** Well capacity after condition and the active drought cut, LPM. */
+  readonly droughtAdjustedWellCapacityLpm: number;
+  /** Bounded 0..1 drought severity applied to the adjusted capacity. */
+  readonly droughtSeverity: number;
   readonly lastIrrigationDay?: number;
   readonly lastIrrigationYearIndex?: number;
   readonly windowAdvice: IrrigationWindowAdvice;
@@ -2053,15 +2145,30 @@ export function fieldWaterBudgetView(
       },
       undefined,
     );
+  const droughtSeverity = clamp(droughtSeverityForState(state), 0, 1);
+  const wellCapacityLpm = wells.reduce(
+    (total, well) => total + Math.max(0, well.capacityLpm),
+    0,
+  );
+  const droughtAdjustedWellCapacityLpm =
+    Math.round(
+      wells.reduce(
+        (total, well) =>
+          total +
+          Math.max(0, well.capacityLpm) *
+            (clamp(well.condition ?? 100, 0, 100) / 100) *
+            (1 - droughtSeverity * 0.25),
+        0,
+      ) * 100,
+    ) / 100;
   return {
     fieldId: field.id,
     rightsMl,
     usedMl,
     remainingMl: Math.max(0, rightsMl - usedMl),
-    wellCapacityLpm: wells.reduce(
-      (total, well) => total + Math.max(0, well.capacityLpm),
-      0,
-    ),
+    wellCapacityLpm,
+    droughtAdjustedWellCapacityLpm,
+    droughtSeverity: Math.round(droughtSeverity * 100) / 100,
     ...(last === undefined
       ? {}
       : {

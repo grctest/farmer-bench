@@ -2,7 +2,10 @@
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { InventoryLotState, StructureState } from './state/storage-state.ts';
+import type {
+  InventoryLotState,
+  StructureState,
+} from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Neutral RH fallback matching the weather module's published neutral day. */
@@ -249,7 +252,12 @@ export function fundRootStore(
   };
 }
 
-/** Occupied hundredweight in one structure, excluding an in-flight lot. */
+/**
+ * Occupied hundredweight in one structure, excluding an in-flight lot.
+ * Purpose: only root weight units (cwt/t/short_ton) occupy a root store; a
+ * grain lot mis-assigned to the same structure id must not be counted as
+ * hundredweight and falsely fill it. Owner: engine/storage-logistics.
+ */
 export function rootOccupancyCwt(
   inventory: readonly {
     readonly id: string;
@@ -263,7 +271,9 @@ export function rootOccupancyCwt(
   return inventory
     .filter(
       (lot) =>
-        lot.id !== excludeLotId && lot.storageStructureId === structureId,
+        lot.id !== excludeLotId &&
+        lot.storageStructureId === structureId &&
+        isRootWeightUnit(lot.unit),
     )
     .reduce((sum, lot) => sum + rootQuantityCwt(lot.quantity, lot.unit), 0);
 }
@@ -393,7 +403,9 @@ function pestBaitFresh(
     return false;
   }
   const elapsed =
-    (clock.yearIndex as number) * 365 + clock.day - ((year as number) * 365 + (day as number));
+    (clock.yearIndex as number) * 365 +
+    clock.day -
+    ((year as number) * 365 + (day as number));
   return elapsed >= 0 && elapsed <= STORAGE_PEST_BAIT_FRESH_DAYS;
 }
 
@@ -410,13 +422,17 @@ export function storagePestNightGrowth(
 ): number {
   if (baited || lots.length === 0) return 0;
   const wet = lots.some(
-    (lot) =>
-      typeof lot.moisturePct === 'number' && lot.moisturePct > 14,
+    (lot) => typeof lot.moisturePct === 'number' && lot.moisturePct > 14,
   );
-  const room = MAX_STORAGE_PEST_POPULATION - pestPopulationFor({ pestPopulation: population });
+  const room =
+    MAX_STORAGE_PEST_POPULATION -
+    pestPopulationFor({ pestPopulation: population });
   return Math.max(
     0,
-    Math.min(room, STORAGE_PEST_NIGHT_GROWTH + (wet ? STORAGE_PEST_WET_GROWTH_BONUS : 0)),
+    Math.min(
+      room,
+      STORAGE_PEST_NIGHT_GROWTH + (wet ? STORAGE_PEST_WET_GROWTH_BONUS : 0),
+    ),
   );
 }
 
@@ -439,8 +455,7 @@ export function advanceStoragePestsNight(
   for (const structure of state.structures) {
     if (structure.capacityUnit === 'L') continue;
     const lots = inventory.filter(
-      (lot) =>
-        lot.storageStructureId === structure.id && lot.quantity > 0,
+      (lot) => lot.storageStructureId === structure.id && lot.quantity > 0,
     );
     if (lots.length === 0) continue;
     const before = pestPopulationFor(structure);
@@ -511,8 +526,14 @@ export function baitStoragePests(
   state: FarmState,
   structureId: string,
   clock: SimClock,
-): { readonly state: FarmState; readonly baited: boolean; readonly costCents: number } {
-  const structure = state.structures.find((candidate) => candidate.id === structureId);
+): {
+  readonly state: FarmState;
+  readonly baited: boolean;
+  readonly costCents: number;
+} {
+  const structure = state.structures.find(
+    (candidate) => candidate.id === structureId,
+  );
   if (
     structure === undefined ||
     structure.capacityUnit === 'L' ||
@@ -665,10 +686,10 @@ export function binPrepStampMatchesYear(
  */
 export function binPrepSpoilageMultiplier(
   structure:
-    | Pick<
+    | (Pick<
         StructureState,
         'lastBinPrepYearIndex' | 'lastBinPrepDay' | 'binBaited'
-      >
+      > & { readonly capacity?: number })
     | undefined,
   clock: Pick<SimClock, 'yearIndex' | 'day'> | undefined,
   storedQuantity?: number,
@@ -676,7 +697,7 @@ export function binPrepSpoilageMultiplier(
   if (structure === undefined || clock === undefined) {
     return BIN_PREP_MULTIPLIER_UNPREPPED;
   }
-  const capacity = (structure as { capacity?: number }).capacity;
+  const capacity = structure.capacity;
   if (
     typeof storedQuantity === 'number' &&
     Number.isFinite(storedQuantity) &&
@@ -899,8 +920,7 @@ export function consumeInventoryQuantity(
             : {
                 weanedPremiumCents: Math.max(
                   0,
-                  (candidate.weanedPremiumCents ?? 0) -
-                    weanedPremiumReduction,
+                  (candidate.weanedPremiumCents ?? 0) - weanedPremiumReduction,
                 ),
               }),
         }
@@ -939,12 +959,24 @@ export function transferGrainLot(
   );
   // Membership changed in both bins: drop stale co-storage stamps now so an
   // isolated wet lot stops uplifting its former mates before the next Night.
+  return clearCoStorageStamps(moved, [lot.storageStructureId, toStructureId]);
+}
+
+/**
+ * Drops stale co-storage risk stamps for every lot in the affected structures.
+ * Purpose: any bin membership change (bushel or unit-converted move)
+ * invalidates the mates' risk indexes; clearing them here keeps one rule for
+ * every mover instead of each path re-implementing the filter.
+ */
+export function clearCoStorageStamps(
+  inventory: readonly InventoryLotState[],
+  structureIds: Iterable<string | undefined>,
+): readonly InventoryLotState[] {
   const affected = new Set(
-    [lot.storageStructureId, toStructureId].filter(
-      (id): id is string => id !== undefined,
-    ),
+    [...structureIds].filter((id): id is string => id !== undefined),
   );
-  return moved.map((candidate) => {
+  if (affected.size === 0) return inventory;
+  return inventory.map((candidate) => {
     if (
       candidate.storageStructureId === undefined ||
       !affected.has(candidate.storageStructureId) ||

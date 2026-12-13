@@ -1,10 +1,18 @@
 import { useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
+import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { storageDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
+import {
+  lotQualityToneClass,
+  type StorageClass,
+  storageGuidance,
+  storageLotPassport,
+} from '@/game/lot-quality';
 import { liveMetricsFor } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
@@ -71,6 +79,76 @@ function FieldList({ entries }: { entries: readonly HintRow[] }) {
   );
 }
 
+function LotPassportPanel({
+  lots,
+}: {
+  lots: NonNullable<ReturnType<typeof storageDesk>>['lots'];
+}) {
+  const [openLot, setOpenLot] = useState<string>();
+  if (lots.length === 0) {
+    return <p className={`text-sm ${MUTED}`}>No grain lots are in storage.</p>;
+  }
+  return (
+    <div className="space-y-1">
+      <ul className="max-h-64 space-y-1 overflow-auto pr-1">
+        {lots.map((lot) => {
+          const passport = storageLotPassport(lot);
+          const open = openLot === lot.lotId;
+          return (
+            <li key={lot.lotId} className="rounded border text-xs">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpenLot(open ? undefined : lot.lotId)}
+                className="flex w-full flex-wrap items-baseline gap-2 px-2 py-1 text-left hover:bg-muted"
+              >
+                <span className="font-mono">{lot.lotId}</span>
+                <span className={MUTED}>{lot.productId}</span>
+                {passport.flags.length === 0 ? null : (
+                  <Badge variant="secondary" className="ml-auto">
+                    {passport.flags.length} flag
+                    {passport.flags.length === 1 ? '' : 's'}
+                  </Badge>
+                )}
+              </button>
+              {open ? (
+                <div className="space-y-1 border-t px-2 py-1">
+                  <dl className="grid grid-cols-2 gap-x-3">
+                    {passport.rows.map((row) => (
+                      <div key={row.label} className="contents">
+                        <dt className={MUTED}>{row.label}</dt>
+                        <dd
+                          className={`text-right tabular-nums ${lotQualityToneClass(row.tone)}`}
+                        >
+                          {row.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {passport.flags.map((flag) => (
+                    <p key={flag} className="text-destructive">
+                      {flag}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+const STORAGE_CLASS_LABEL: Readonly<Record<StorageClass, string>> = {
+  grain: 'grain',
+  forage: 'forage / hay',
+  root: 'root crop',
+  flower: 'cut flowers',
+  'livestock-product': 'livestock product',
+  other: 'general lot',
+};
+
 function StorageHints({ facts }: { facts: FactMap }) {
   const product = factValue(facts, ['productId', 'product']);
   const quantity = factValue(facts, ['quantity']);
@@ -83,6 +161,15 @@ function StorageHints({ facts }: { facts: FactMap }) {
   const hours = numeric(factValue(facts, ['wetHoldingHours']));
   const limit = numeric(factValue(facts, ['wetHoldingLimitHours']));
   const hold = factValue(facts, ['hold', 'onHold', 'held', 'holdReason']);
+  const guidance = storageGuidance({
+    lotId: typeof facts['lotId'] === 'string' ? facts['lotId'] : 'lot',
+    productId: typeof product === 'string' ? product : 'unknown',
+    unit: typeof unit === 'string' ? unit : undefined,
+    moisturePct: numeric(moisture) ?? null,
+    holdingTempC: numeric(temperature) ?? null,
+    storability: numeric(factValue(facts, ['storability'])) ?? null,
+    grade: typeof grade === 'string' ? grade : null,
+  });
 
   const rows: HintRow[] = [];
   const add = (label: string, value: Fact | undefined) => {
@@ -119,6 +206,34 @@ function StorageHints({ facts }: { facts: FactMap }) {
   return (
     <div>
       <h4 className={LABEL}>Storage hints</h4>
+      <p className="text-xs">
+        <span className={MUTED}>applies to: </span>
+        <span className="font-medium">
+          {STORAGE_CLASS_LABEL[guidance.className]}
+        </span>
+      </p>
+      {guidance.curing === undefined ? null : (
+        <p className="text-xs">
+          <span className="font-medium">Curing: </span>
+          {guidance.curing}
+        </p>
+      )}
+      {guidance.drying === undefined ? null : (
+        <p className="text-xs">
+          <span className="font-medium">Drying: </span>
+          {guidance.drying}
+        </p>
+      )}
+      {guidance.risks.length === 0 ? null : (
+        <ul className="mt-1 space-y-0.5 text-xs text-destructive">
+          {guidance.risks.map((risk) => (
+            <li key={risk}>{risk}</li>
+          ))}
+        </ul>
+      )}
+      {guidance.actionHint === undefined ? null : (
+        <p className={`mt-1 text-xs ${MUTED}`}>{guidance.actionHint}</p>
+      )}
       <FieldList entries={rows} />
       <ul className="mt-2 space-y-0.5 text-xs">
         {flags.map((entry) => (
@@ -141,6 +256,7 @@ export function StorageDesk({
 }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
+  const storage = storageDesk(context);
   const storageRecords = context.records.filter((record) =>
     STORAGE_KIND.test(record.kind),
   );
@@ -193,6 +309,145 @@ export function StorageDesk({
         <Badge variant="secondary">Structures: {structureCount}</Badge>
         <Badge variant="secondary">Dryers / bins: {dryerBinCount}</Badge>
       </div>
+      {storage === undefined ? null : (
+        <Card>
+          <CardContent className="space-y-2">
+            <CardTitle>Storage status</CardTitle>
+            {storage.note === undefined ? null : (
+              <p className={`text-xs ${MUTED}`}>{storage.note}</p>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {storage.structures.slice(0, 6).map((structure) => {
+                const usedPct =
+                  structure.capacity <= 0
+                    ? 0
+                    : Math.min(
+                        100,
+                        Math.round((structure.used / structure.capacity) * 100),
+                      );
+                return (
+                  <div
+                    key={structure.id}
+                    className="space-y-1 rounded border p-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono">{structure.id}</span>
+                      <span className={MUTED}>{structure.name}</span>
+                      <span className="ml-auto tabular-nums">
+                        {structure.free} {structure.capacityUnit} free
+                      </span>
+                    </div>
+                    <MetricGauge
+                      label="Capacity used"
+                      value={usedPct}
+                      tone={usedPct >= 90 ? 'warning' : 'default'}
+                    />
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className={MUTED}>
+                        Condition {structure.condition}
+                      </span>
+                      {structure.riskSummary?.heating === true ? (
+                        <Badge variant="destructive">heating</Badge>
+                      ) : null}
+                      {structure.riskSummary?.wetHolding === true ? (
+                        <Badge variant="secondary">wet holding</Badge>
+                      ) : null}
+                      {structure.riskSummary?.sampleGradeSuspected === true ? (
+                        <Badge variant="outline">sample grade?</Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div>
+              <h4 className={LABEL}>Lot passport</h4>
+              <LotPassportPanel lots={storage.lots} />
+            </div>
+            {(storage.alerts ?? []).length === 0 ? null : (
+              <ul className="space-y-0.5 text-xs text-destructive">
+                {storage.alerts?.map((alert) => (
+                  <li key={alert.id}>
+                    {alert.code}: {alert.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {storage.lots.filter(
+              (lot) =>
+                lot.holdingWindowExceeded === true ||
+                lot.siloHeatingRisk === true ||
+                lot.sampleGradeSuspected === true ||
+                (lot.wetHoldingHours ?? 0) > 0,
+            ).length === 0 ? null : (
+              <div className="overflow-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className={`text-left ${MUTED}`}>
+                      <th scope="col">Lot</th>
+                      <th scope="col">Product</th>
+                      <th scope="col" className="text-right">
+                        Qty
+                      </th>
+                      <th scope="col" className="text-right">
+                        Moisture
+                      </th>
+                      <th scope="col" className="text-right">
+                        Held
+                      </th>
+                      <th scope="col">Risk</th>
+                    </tr>
+                  </thead>
+                  <tbody className="tabular-nums">
+                    {storage.lots
+                      .filter(
+                        (lot) =>
+                          lot.holdingWindowExceeded === true ||
+                          lot.siloHeatingRisk === true ||
+                          lot.sampleGradeSuspected === true ||
+                          (lot.wetHoldingHours ?? 0) > 0,
+                      )
+                      .slice(0, 20)
+                      .map((lot) => (
+                        <tr key={lot.lotId} className="border-t">
+                          <td className="font-mono">{lot.lotId}</td>
+                          <td>{lot.productId}</td>
+                          <td className="text-right">
+                            {lot.quantity} {lot.unit}
+                          </td>
+                          <td className="text-right">
+                            {lot.moisturePct === undefined ||
+                            lot.moisturePct === null
+                              ? '—'
+                              : `${lot.moisturePct}%`}
+                          </td>
+                          <td className="text-right">
+                            {lot.elapsedHoldingDays ?? 0}d
+                            {lot.holdingWindowDays === undefined
+                              ? ''
+                              : ` / ${lot.holdingWindowDays}d`}
+                          </td>
+                          <td>
+                            {lot.holdingWindowExceeded === true
+                              ? 'window exceeded '
+                              : ''}
+                            {lot.siloHeatingRisk === true ? 'heating ' : ''}
+                            {lot.sampleGradeSuspected === true
+                              ? 'sample grade '
+                              : ''}
+                            {(lot.wetHoldingHours ?? 0) > 0
+                              ? `${lot.wetHoldingHours}h wet`
+                              : ''}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-2">

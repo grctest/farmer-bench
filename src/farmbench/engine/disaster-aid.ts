@@ -62,6 +62,8 @@ export interface AidFiling {
   readonly eventId: string;
   readonly yearIndex: number;
   readonly lossDay: number;
+  /** Day the filing was recorded; the notice clock runs from loss to filed. */
+  readonly filedDay?: number;
   readonly acres: number;
   readonly documents: readonly string[];
 }
@@ -91,15 +93,19 @@ export function recordAidFiling(
 ): FarmState {
   const extended = (state as AidFilingState).extendedSystems;
   const existing = extended?.aidFilings ?? [];
+  const recorded: AidFiling = {
+    ...filing,
+    filedDay: filing.filedDay ?? state.clock.day,
+  };
   const filings = [
     ...existing.filter(
       (entry) =>
         !(
-          entry.eventId === filing.eventId &&
-          entry.yearIndex === filing.yearIndex
+          entry.eventId === recorded.eventId &&
+          entry.yearIndex === recorded.yearIndex
         ),
     ),
-    filing,
+    recorded,
   ].slice(-24);
   return {
     ...state,
@@ -345,6 +351,8 @@ export interface DisasterAidDecision {
   readonly paymentCents: number;
   readonly poolRemainingCents: number;
   readonly dueDay: number;
+  /** Persisted day the claim was filed; the notice window is measured to it. */
+  readonly filedDay?: number;
   readonly recoveryKey?: string;
   readonly priorRecoveryCents?: number;
   readonly recoveryCapCents?: number;
@@ -362,7 +370,19 @@ export function evaluateDisasterAid(
       throw new RangeError('disaster-aid days must be integers from 1 to 365');
     }
   }
-  if (!disasterEventActiveOnDay(state, input.eventId, input.lossDay)) {
+  // The state-backed filing owns the loss day and the day it was filed; the
+  // request only supplies hints. The notice window is measured from the
+  // persisted loss to the persisted filing day, never from caller days.
+  const filing = aidFilingFor(state, input.eventId, state.clock.yearIndex);
+  const lossDay = filing?.lossDay ?? input.lossDay;
+  const filedDay = filing?.filedDay ?? input.reportedDay;
+  if (!Number.isSafeInteger(lossDay) || lossDay < 1 || lossDay > 365) {
+    throw new RangeError('disaster-aid days must be integers from 1 to 365');
+  }
+  if (filing !== undefined && lossDay > state.clock.day) {
+    throw new RangeError('the loss day cannot be later than the clock');
+  }
+  if (!disasterEventActiveOnDay(state, input.eventId, lossDay)) {
     return {
       eligible: false,
       code: 'UNLINKED_EVENT',
@@ -371,15 +391,14 @@ export function evaluateDisasterAid(
       dueDay: input.reportedDay,
     };
   }
-  if (
-    !claimNoticeMet(input.lossDay, input.reportedDay, DISASTER_AID_NOTICE_DAYS)
-  ) {
+  if (!claimNoticeMet(lossDay, filedDay, DISASTER_AID_NOTICE_DAYS)) {
     return {
       eligible: false,
       code: 'LATE_NOTICE',
       paymentCents: 0,
       poolRemainingCents,
       dueDay: input.reportedDay,
+      filedDay,
     };
   }
   const unknown = input.filedDocuments.filter(
@@ -400,7 +419,6 @@ export function evaluateDisasterAid(
   }
   // A filed claim must agree with the state-backed record: caller-supplied
   // documents, loss day and acres are hints, never the source of truth.
-  const filing = aidFilingFor(state, input.eventId, state.clock.yearIndex);
   if (filing !== undefined) {
     const unfiled = filing.documents.filter(
       (documentId) => !input.filedDocuments.includes(documentId),
@@ -505,6 +523,7 @@ export function evaluateDisasterAid(
     paymentCents,
     poolRemainingCents: poolRemainingCents - paymentCents,
     dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS),
+    filedDay,
     recoveryKey,
     priorRecoveryCents,
     recoveryCapCents,

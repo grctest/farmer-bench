@@ -13,13 +13,15 @@ import {
 } from '../../engine/livestock-depth.ts';
 import {
   weanEligibility,
-  weanedSaleProductId,
   weanedHeadPremiumCents,
+  weanedSaleProductId,
   weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
+  appendHerdMovement,
   defaultPremisesId,
+  IGNORED_MOVEMENT_CLEAR_FLAGS,
   isAvianFlockSpecies,
   issueMovementCertificate,
   movementEvasionFromHerd,
@@ -52,7 +54,6 @@ import {
   REPORTABLE_STANDSTILL_DAYS,
   standstillStatus,
 } from '../../engine/livestock-reportable.ts';
-import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { postEvasionFine } from '../../engine/livestock-sale-gate.ts';
 import {
   livestockWriteOffEntries,
@@ -155,6 +156,14 @@ function movementFollowup(
   // is never accepted as proof of one.
   const ignoredCertificateId =
     input['certificateId'] === undefined ? [] : ['certificateId'];
+  // Clear flags are never honoured (persisted state decides), but forwarding
+  // them lets the permit echo them in ignoredArgs instead of dropping the
+  // caller's argument silently.
+  const ignoredClearFlags = Object.fromEntries(
+    IGNORED_MOVEMENT_CLEAR_FLAGS.filter(
+      (key) => key !== 'certificateId' && input[key] !== undefined,
+    ).map((key) => [key, input[key]]),
+  );
   // Batch by default; individual opt-in via animalIds[]/tag/cohortId.
   const scope = parseAnimalScope(input, herd);
   if (scope.error !== undefined) {
@@ -168,6 +177,7 @@ function movementFollowup(
     };
   }
   const permit = issueMovementCertificate(herd, {
+    ...ignoredClearFlags,
     head: numberArg(
       input,
       'head',
@@ -526,8 +536,33 @@ function depopulateFollowup(
   index: number,
 ): ToolInvocationResult {
   const herdId = herd.id;
+  // Whole-herd destruction must be an explicit choice: a missing or malformed
+  // head count is refused before the plan can default to every head. The
+  // `all: true` flag is the one explicit spelling for the entire herd.
+  const allHead = input['all'] === true;
+  const requestedHead = allHead
+    ? herd.head
+    : numberArg(input, 'head', numberArg(input, 'headCount', 0));
+  if (
+    !Number.isSafeInteger(requestedHead) ||
+    requestedHead <= 0 ||
+    herd.head <= 0
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        herdId,
+        headCount: 0,
+        remainingHead: herd.head,
+        reason:
+          'depopulation requires an explicit positive head count (or all: true for the whole herd)',
+        enablingTool: 'manage_livestock action=depopulate',
+      },
+    };
+  }
   const plan = depopulationPlan(herd, {
-    headCount: numberArg(input, 'head', numberArg(input, 'headCount', 0)),
+    headCount: requestedHead,
     reason: stringArg(input, 'reason'),
   });
   if (!plan.allowed) {
@@ -537,6 +572,8 @@ function depopulateFollowup(
       data: { herdId, ...plan },
     };
   }
+  const evasion = movementEvasionFromHerd(herd);
+  const indemnityCents = evasion === null ? plan.indemnityCents : 0;
   const livestock = [...state.livestock];
   const removal = removeHeadAndValue(herd, plan.headCount, {
     status: 'culled',
@@ -548,7 +585,7 @@ function depopulateFollowup(
     livestock[index] = removal.herd;
   }
   let ledger =
-    plan.indemnityCents > 0
+    indemnityCents > 0
       ? postLedgerEntry(
           state.ledger,
           state.clock,
@@ -557,12 +594,12 @@ function depopulateFollowup(
             {
               accountId: 'cash',
               direction: 'debit',
-              amountCents: plan.indemnityCents,
+              amountCents: indemnityCents,
             },
             {
               accountId: 'gov_payments',
               direction: 'credit',
-              amountCents: plan.indemnityCents,
+              amountCents: indemnityCents,
             },
           ],
         )
@@ -581,7 +618,7 @@ function depopulateFollowup(
       ...state,
       ledger,
       livestock,
-      ...(plan.indemnityCents > 0
+      ...(indemnityCents > 0
         ? {
             finance: {
               ...state.finance,
@@ -611,8 +648,14 @@ function depopulateFollowup(
       headCount: plan.headCount,
       remainingHead,
       valueRemovedCents: plan.valueRemovedCents,
-      indemnityRate: DEPOPULATION_INDEMNITY_RATE,
-      indemnityCents: plan.indemnityCents,
+      indemnityRate: evasion === null ? DEPOPULATION_INDEMNITY_RATE : 0,
+      indemnityCents,
+      ...(evasion === null
+        ? {}
+        : {
+            indemnityForfeited: true,
+            forfeitedReason: 'unreported movement evasion',
+          }),
       ...(input['indemnityRate'] === undefined
         ? {}
         : { ignoredArgs: ['indemnityRate'] }),
@@ -957,7 +1000,10 @@ function shelterFollowup(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: feeCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: feeCents,
+      },
     };
   }
   const ledger =
@@ -1009,7 +1055,10 @@ function lambingPrepFollowup(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: feeCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: feeCents,
+      },
     };
   }
   const ledger =
@@ -1077,7 +1126,10 @@ function orphanDecisionFollowup(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: budget.totalCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: budget.totalCents,
+      },
     };
   }
   let ledger =
@@ -1102,8 +1154,7 @@ function orphanDecisionFollowup(
       : state.ledger;
   const survivors = Math.round(count * budget.survivalShare);
   const livestock = [...state.livestock];
-  const headLost =
-    budget.option === 'cull' ? count : count - survivors;
+  const headLost = budget.option === 'cull' ? count : count - survivors;
   const removal =
     headLost > 0
       ? removeHeadAndValue(herd, headLost, {
@@ -1387,12 +1438,12 @@ function feedSafetyFollowup(
       ...replacement,
       quantity: replacement.quantity + lot.quantity,
       valueCents: replacement.valueCents + lot.valueCents,
-      ...((lot.weanedPremiumCents === undefined &&
-        replacement.weanedPremiumCents === undefined)
+      ...(lot.weanedPremiumCents === undefined &&
+      replacement.weanedPremiumCents === undefined
         ? {}
         : { weanedPremiumCents }),
-      ...((lot.headAlreadyRemoved === undefined &&
-        replacement.headAlreadyRemoved === undefined)
+      ...(lot.headAlreadyRemoved === undefined &&
+      replacement.headAlreadyRemoved === undefined
         ? {}
         : {
             headAlreadyRemoved:

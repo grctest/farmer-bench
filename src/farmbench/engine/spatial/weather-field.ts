@@ -50,6 +50,16 @@ export interface CellDeltaOptions {
   readonly hailRiskMultiplier?: number;
   readonly locationM?: FieldLocation;
   readonly frostPocketOffsetC?: number;
+  /** Profile elevation, metres: clamped elevation lapse on the cell temperature. */
+  readonly relativeElevationM?: number;
+  /**
+   * Day-level wet flag. When supplied, the precip factor uses the same
+   * stratiform/convective blend as `fieldWeather`; when omitted the legacy
+   * correlation-only factor is kept for direct callers.
+   */
+  readonly isWetDay?: boolean;
+  /** Convective-cell intensity (0..1) for the wet-day blend. */
+  readonly convectiveCellIntensity?: number;
 }
 
 /** Structured cell weather delta exchanged between weather field callers. */
@@ -120,6 +130,23 @@ export function cellGeometryFor(input: {
   };
 }
 
+/**
+ * Profile temperature delta shared by `cellDelta` and
+ * `standardCellWeatherFor`: clamped elevation lapse plus the raw frost-pocket
+ * offset. One helper keeps both cell-weather paths interpreting a profile
+ * identically.
+ */
+function boundedProfileTempDeltaC(
+  relativeElevationM: number,
+  frostPocketOffsetC: number,
+): number {
+  const elevation = Number.isFinite(relativeElevationM)
+    ? relativeElevationM
+    : 0;
+  const pocket = Number.isFinite(frostPocketOffsetC) ? frostPocketOffsetC : 0;
+  return Math.max(-1.5, Math.min(1.5, elevation * 0.01)) + pocket;
+}
+
 // @lat: [[weather#Weather and climate#Field weather]]
 /**
  * Deterministic hail-swath geometry for a field/day. A hail day is drawn
@@ -175,10 +202,11 @@ export function hailSwathForDay(
 }
 
 /**
- * Per-cell weather delta + swath masks. Temperature noise is +/-0.5 C,
- * precip noise is x[0.9, 1.1]; both are smooth per-cell draws from the
- * weather stream. Hail intensity falls off linearly from the swath centre;
- * drift exposure is a downwind-edge mask drawn per day (salt 44/45).
+ * Per-cell weather delta + swath masks. Temperature noise is +/-0.5 C plus
+ * the bounded profile delta; the precip factor is the correlation-weighted
+ * residual and, when `isWetDay` is supplied, the same stratiform/convective
+ * blend as `fieldWeather`. Hail intensity falls off linearly from the swath
+ * centre; drift exposure is a downwind-edge mask drawn per day (salt 44/45).
  *
  * Single-mode weather: `cellWeatherInputs` converts the day-level field
  * weather (fieldWeather/day slice) into per-cell simulation inputs through
@@ -226,10 +254,11 @@ export function cellDelta(
   const chunkKey = chunkPhase(grid, chunkId);
   const salt = cellRngIndex(grid, cellIndex, 10);
   const frostPocketOffsetC = options.frostPocketOffsetC ?? 0;
+  const relativeElevationM = options.relativeElevationM ?? 0;
   const tempDeltaC =
     (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) *
       1.0 +
-    (Number.isFinite(frostPocketOffsetC) ? frostPocketOffsetC : 0);
+    boundedProfileTempDeltaC(relativeElevationM, frostPocketOffsetC);
   const col = cellIndex % grid.cols;
   const row = Math.floor(cellIndex / grid.cols);
   const geometry = cellGeometryFor({
@@ -248,10 +277,22 @@ export function cellDelta(
   });
   const residual =
     0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
-  const precipFactor = Math.max(
-    0.25,
-    Math.min(1.75, (0.3 + 1.4 * geometry.correlation) * residual),
-  );
+  let precipFactor = (0.3 + 1.4 * geometry.correlation) * residual;
+  if (options.isWetDay !== undefined) {
+    // Same stratiform/convective blend as `fieldWeather`: a dry or fully
+    // stratiform day is spatially uniform; only the convective share decays
+    // with distance from the storm cell.
+    const intensityInput = options.convectiveCellIntensity ?? 0.5;
+    const intensity = Number.isFinite(intensityInput)
+      ? Math.max(0, Math.min(1, intensityInput))
+      : 0.5;
+    const convectiveShare = options.isWetDay ? intensity : 0;
+    const stratiformShare = 1 - convectiveShare;
+    precipFactor =
+      stratiformShare * residual +
+      convectiveShare * (0.2 + 1.6 * geometry.correlation);
+  }
+  precipFactor = Math.max(0.25, Math.min(1.75, precipFactor));
   let hailSwath01 = 0;
   if (swath.active && swath.halfWidthU > 0) {
     const dist =
@@ -410,7 +451,7 @@ export function standardCellWeatherFor(
       'hail risk multiplier must be finite and non-negative',
     );
   }
-  const profileTemp = Math.max(-1.5, Math.min(1.5, elevation * 0.01)) + pocket;
+  const profileTemp = boundedProfileTempDeltaC(elevation, pocket);
   const tempDeltaC = rawTempDeltaC + profileTemp;
   const probability = input.hailProbability ?? 0;
   let hailSwath01: number | undefined;

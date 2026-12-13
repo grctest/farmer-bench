@@ -64,6 +64,17 @@ export function certificationOrdinal(clock: SimClock): number {
   return clock.yearIndex * 365 + clock.day;
 }
 
+function clockFromCertificationOrdinal(
+  ordinal: number,
+  clock: SimClock,
+): SimClock {
+  return {
+    ...clock,
+    yearIndex: Math.floor((ordinal - 1) / 365),
+    day: ((ordinal - 1) % 365) + 1,
+  };
+}
+
 // @lat: [[compliance-trade#Compliance and trade integrity#Certifications]]
 /** Effective status given the clock; stored status is a fallback only. */
 export function certificationStatus(
@@ -552,7 +563,9 @@ export function certificationRecordsComplete(
   return true;
 }
 
-/** Whether a seeded audit fires for this application at this phase. */
+const CERTIFICATION_AUDIT_PHASE = 'night';
+
+/** Whether a seeded audit fires for this application on this clock day. */
 export function certificationAuditFires(
   seed: string,
   applicationId: string,
@@ -565,7 +578,7 @@ export function certificationAuditFires(
     clock.day,
     rngPhaseCoordinate(
       clock.yearIndex,
-      clock.phase,
+      CERTIFICATION_AUDIT_PHASE,
       'certification',
       applicationId,
     ),
@@ -801,11 +814,10 @@ export function createCertificationApplication(input: {
     ...(transitionDays === 0
       ? { certifiedAt: input.clock }
       : {
-          certifiedAt: {
-            ...input.clock,
-            yearIndex: Math.floor(certifiedOrdinal / 365),
-            day: (certifiedOrdinal % 365) + 1,
-          },
+          certifiedAt: clockFromCertificationOrdinal(
+            certifiedOrdinal,
+            input.clock,
+          ),
         }),
     acres: input.acres,
     feeCents,
@@ -860,6 +872,7 @@ export function suspendCertification(
   suspensionDays = 365,
 ): CertificationState {
   const suspendUntil = certificationOrdinal(clock) + suspensionDays;
+  const untilClock = clockFromCertificationOrdinal(suspendUntil, clock);
   const applications = state?.applications ?? [];
   return {
     applications: applications.map((application) =>
@@ -869,8 +882,8 @@ export function suspendCertification(
             status: 'suspended',
             lastAuditYearIndex: clock.yearIndex,
             lastAuditPassed: false,
-            suspendedUntilDay: (suspendUntil % 365) + 1,
-            suspendedUntilYearIndex: Math.floor(suspendUntil / 365),
+            suspendedUntilDay: untilClock.day,
+            suspendedUntilYearIndex: untilClock.yearIndex,
           }
         : application,
     ),

@@ -18,7 +18,7 @@ import {
   nearestSensitiveNeighbour,
   recordNeighbourComplaint,
 } from './community.ts';
-import { applyEffects } from './effects.ts';
+import { accountBalanceCents, payOrAccrue } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import {
   assessBrooder,
@@ -451,20 +451,19 @@ export function herdDiscipline(
 
   // Thermal micro-environments.
   if (
-    (herd.brooderTempC !== undefined ||
-      (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 21)) &&
+    herd.brooderTempC !== undefined &&
+    herd.daysSinceBirth !== undefined &&
+    herd.daysSinceBirth <= 21 &&
     (herd.speciesId === 'broiler' || herd.speciesId === 'layer')
   ) {
-    const brooderTempC =
-      herd.brooderTempC ??
-      weather.tMaxC -
-        BROODER_AMBIENT_DRIFT_C_PER_TICK *
-          Math.min(4, herd.daysSinceBirth ?? 4);
-    const brooder = assessBrooder(brooderTempC, herd.daysSinceBirth ?? 0);
+    const brooder = assessBrooder(herd.brooderTempC, herd.daysSinceBirth);
     if (brooder.code !== 'BROODER_OK') {
       healthPenalty += brooder.healthPenalty;
-      mortalityRate += brooder.mortalityRate;
-      headLost += Math.ceil(herd.head * brooder.mortalityRate);
+      const brooderHead = newbornHeadFor(herd, herd.head);
+      headLost += Math.min(
+        brooderHead,
+        Math.ceil(brooderHead * brooder.mortalityRate),
+      );
       notices.push(brooder.note);
     }
   }
@@ -1701,33 +1700,22 @@ export function advanceDisposalCompounding(
     });
     if (keys.length > 0 && keys.every((key) => settled.has(key))) continue;
     const charge = disposalCompoundCharge(stale.daysLate);
-    const fineCents = Math.min(
-      Math.max(0, next.finance.cashCents),
-      charge.fineCents,
-    );
-    if (fineCents > 0) {
-      next = applyEffects(
-        next,
-        [
-          {
-            type: 'post',
-            memo: `Overdue disposal compounding: ${herd.id} (${stale.daysLate}d late)`,
-            entries: [
-              {
-                accountId: 'fines',
-                direction: 'debit',
-                amountCents: fineCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: fineCents,
-              },
-            ],
-          },
-        ],
+    if (charge.fineCents > 0) {
+      const ledger = payOrAccrue(
+        next.ledger,
         clock,
+        `Overdue disposal compounding: ${herd.id} (${stale.daysLate}d late)`,
+        'fines',
+        charge.fineCents,
       );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
     }
     const neighbour =
       nearestSensitiveNeighbour(next) ?? (next.neighbours ?? [])[0];

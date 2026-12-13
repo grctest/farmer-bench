@@ -259,25 +259,22 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           const input = asRecord(args);
           const raw = input['rates'];
           const rates = Array.isArray(raw)
-            ? raw
-                .map((entry) => {
-                  const rate: Record<string, unknown> =
-                    typeof entry === 'object' &&
-                    entry !== null &&
-                    !Array.isArray(entry)
-                      ? asRecord(entry)
-                      : {};
-                  return {
-                    zoneId:
-                      typeof rate['zoneId'] === 'string'
-                        ? rate['zoneId']
-                        : '',
-                    factor:
-                      typeof rate['factor'] === 'number'
-                        ? rate['factor']
-                        : Number.NaN,
-                  };
-                })
+            ? raw.map((entry) => {
+                const rate: Record<string, unknown> =
+                  typeof entry === 'object' &&
+                  entry !== null &&
+                  !Array.isArray(entry)
+                    ? asRecord(entry)
+                    : {};
+                return {
+                  zoneId:
+                    typeof rate['zoneId'] === 'string' ? rate['zoneId'] : '',
+                  factor:
+                    typeof rate['factor'] === 'number'
+                      ? rate['factor']
+                      : Number.NaN,
+                };
+              })
             : [];
           const result = setVariableIrrigation(
             state,
@@ -1008,8 +1005,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 ...order.effectData,
                 transplantHealthFactor:
                   (destinationField.transplantHealthPct ?? 100) / 100,
-                transplantBonusPct:
-                  destinationField.transplantBonusPct ?? 0,
+                transplantBonusPct: destinationField.transplantBonusPct ?? 0,
               },
             };
             plantedState = clearTransplantFieldMarkers(

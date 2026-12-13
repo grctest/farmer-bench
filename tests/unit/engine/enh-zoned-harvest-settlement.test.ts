@@ -1,18 +1,22 @@
 /** Enhanced audit: zoned harvest settles moisture/grade/export like the whole-field path. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { applyZoneDECommit } from '../../../src/farmbench/engine/crop-zone-commit.ts';
+import {
+  applyZoneDECommit,
+  settleZonedHarvest,
+} from '../../../src/farmbench/engine/crop-zone-commit.ts';
 import {
   createFlowerCuttingState,
   type FlowerCutWindow,
 } from '../../../src/farmbench/engine/flower-contract.ts';
 import {
-  createCropStand,
   type CropStand,
+  createCropStand,
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -301,8 +305,9 @@ describe('zoned harvest settlement', () => {
   });
 
   test('winter wheat mints straw and persists sprout/DON evidence', () => {
-    const gdd = catalog.crops.crops.find((c) => c.id === 'winter_wheat')?.gdd
-      .to_maturity_c_days ?? 1_650;
+    const gdd =
+      catalog.crops.crops.find((c) => c.id === 'winter_wheat')?.gdd
+        .to_maturity_c_days ?? 1_650;
     const stand = standFor('winter_wheat', {
       qualityHistory: [maturityRecord(260, gdd)],
       infectionPressure: 0.8,
@@ -311,7 +316,9 @@ describe('zoned harvest settlement', () => {
     const after = harvest(zonedState(stand), 'winter_wheat', 'zone-straw');
     const lot = grainLot(after, 'winter_wheat');
     expect(
-      after.inventory.some((candidate) => candidate.productId === 'straw-bedding'),
+      after.inventory.some(
+        (candidate) => candidate.productId === 'straw-bedding',
+      ),
     ).toBe(true);
     expect(lot.sproutDamagePct ?? 0).toBeGreaterThan(0);
     expect(lot.donRiskPct).toBe(80);
@@ -335,6 +342,121 @@ describe('zoned harvest settlement', () => {
         catalog.crops,
       ),
     ).toBe(state);
+  });
+
+  test('a wet canola zone prices pod shatter on top of the same delay loss', () => {
+    const gdd =
+      catalog.crops.crops.find((c) => c.id === 'canola')?.gdd
+        .to_maturity_c_days ?? 1_100;
+    const history = [maturityRecord(260, gdd)];
+    const dry = grainLot(
+      harvest(
+        zonedState(standFor('canola', { qualityHistory: history })),
+        'canola',
+        'zone-shatter',
+        { day: 275 },
+      ),
+      'canola',
+    );
+    const wet = grainLot(
+      harvest(
+        zonedState(
+          standFor('canola', {
+            qualityHistory: history,
+            leafWetnessHours: 24,
+          }),
+        ),
+        'canola',
+        'zone-shatter',
+        { day: 275 },
+      ),
+      'canola',
+    );
+    // Same day, same moisture: only the two wet nights differ, and each adds
+    // 0.4% shatter exactly as the whole-field harvest prices it.
+    expect(wet.quantity).toBeLessThan(dry.quantity);
+  });
+
+  test('a pecked sunflower zone carries bird damage into quantity and grade', () => {
+    const gdd =
+      catalog.crops.crops.find((c) => c.id === 'sunflower')?.gdd
+        .to_maturity_c_days ?? 1_200;
+    const history = [maturityRecord(260, gdd)];
+    const settleSunflower = (birdDamagePct?: number) => {
+      const stand = standFor('sunflower', {
+        qualityHistory: history,
+        ...(birdDamagePct === undefined ? {} : { birdDamagePct }),
+      });
+      const state = zonedState(stand);
+      const field = state.fields[0];
+      if (field === undefined) throw new Error('missing test field');
+      const zone = field.zones?.[0];
+      if (zone === undefined) throw new Error('missing test zone');
+      return settleZonedHarvest({
+        state,
+        order: harvestOrder(field.id, 'sunflower', 40),
+        field,
+        zone,
+        stand,
+        crop: catalog.crops.crops.find((c) => c.id === 'sunflower'),
+        acres: 40,
+        referencePriceCentsPerUnit: 500,
+        clock: { ...state.clock, day: 262, yearIndex: 0 },
+        seed: 'zone-bird',
+      });
+    };
+    const clean = settleSunflower();
+    const pecked = settleSunflower(25);
+    // 25% bird damage is a US No. 2 ceiling and a 25% quantity haircut, the
+    // same evidence the whole-field harvest stamps on a sunflower lot.
+    expect(pecked.gradeCeiling).toBe('US No. 2');
+    expect(clean.gradeCeiling).not.toBe('US No. 2');
+    expect(pecked.fieldLossPct).toBeGreaterThan(clean.fieldLossPct);
+  });
+
+  test('a frosted pumpkin zone is graded on the seeded fortnight of frost nights', () => {
+    const seed = 'zone-pumpkin-frost';
+    const frostNights = (day: number): number =>
+      Array.from({ length: 14 }, (_, index) => {
+        const d = ((((day - index - 1) % 365) + 365) % 365) + 1;
+        return dailyWeather(seed, d).tMinC;
+      }).filter((tMinC) => tMinC < -1).length;
+    let frostyDay = 0;
+    let mildDay = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      if (frostyDay === 0 && frostNights(day) >= 5) frostyDay = day;
+      if (mildDay === 0 && day > 120 && frostNights(day) === 0) mildDay = day;
+    }
+    if (frostyDay === 0 || mildDay === 0) {
+      throw new Error('seeded weather has no frosty/mild window');
+    }
+    const stand = standFor('pumpkin', { qualityHistory: [] });
+    const state = zonedState(stand);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing test field');
+    const zone = field.zones?.[0];
+    if (zone === undefined) throw new Error('missing test zone');
+    const settleAt = (day: number) =>
+      settleZonedHarvest({
+        state,
+        order: harvestOrder(field.id, 'pumpkin', 40),
+        field,
+        zone,
+        stand,
+        crop: catalog.crops.crops.find((c) => c.id === 'pumpkin'),
+        acres: 40,
+        referencePriceCentsPerUnit: 500,
+        clock: { ...state.clock, day, yearIndex: 0 },
+        seed,
+      });
+    // Each sub -1 C night is 4% fruit injury: a named B/C grade ceiling and
+    // a value haircut. The frost-free window keeps the clean produce grade.
+    const injury = Math.min(40, frostNights(frostyDay) * 4);
+    expect(settleAt(frostyDay).gradeCeiling).toBe(injury >= 25 ? 'C' : 'B');
+    expect(settleAt(mildDay).gradeCeiling).toBeNull();
+    expect(settleAt(frostyDay).valueFactor).toBeLessThan(
+      settleAt(mildDay).valueFactor,
+    );
   });
 
   test('a flower zone keeps its ornamental overlay', () => {

@@ -1,7 +1,7 @@
 /** Implements the honey-harvest tool with contract and withdrawal constraints. */
 import {
-  apiaryStorageQuality,
   apiaryExtractionLabour,
+  apiaryStorageQuality,
   buyerStanding,
   DEFAULT_EXTRACTION_CAPACITY_KG,
   DEFAULT_STORAGE_CAPACITY_KG,
@@ -49,11 +49,11 @@ export function honeyTradeBlocked(
     data: {
       productId,
       reason: residueViolation
-        ? 'honey colony has an unresolved chemical-residue violation'
-        : 'honey lot is inside an apiary treatment withdrawal hold',
+        ? 'honey colony has an unresolved chemical-residue violation; dispose contaminated honey or pass a verified re-sample'
+        : 'honey lot is inside an apiary treatment withdrawal hold; harvest after it clears',
       enablingTool: residueViolation
-        ? 'clear_honey_residue (dispose contaminated honey or pass a verified re-sample)'
-        : 'manage_bees action=harvest after withdrawal clears',
+        ? 'clear_honey_residue'
+        : 'manage_bees action:harvest',
     },
   };
 }
@@ -224,7 +224,11 @@ export function harvestApiaryHoney(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: labour.costCents, honeyKg: harvestableKg },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: labour.costCents,
+        honeyKg: harvestableKg,
+      },
     };
   }
   const harvestedKg = quantityLb / 2.2046226218487757;

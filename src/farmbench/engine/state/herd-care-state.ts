@@ -95,6 +95,8 @@ export interface HerdVaccinationRecord {
   /** Day on which immunity lapses. */
   readonly expiresDay: number;
   readonly expiresYearIndex: number;
+  /** Cold-chain-scaled protection 0..1 stamped at administration. */
+  readonly efficacy?: number;
 }
 
 /** A single recorded husbandry action in a herd's bounded care log. */

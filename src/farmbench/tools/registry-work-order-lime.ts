@@ -3,6 +3,7 @@
  * 1,250-line file-size gate). Pure move with re-export; no behavior change.
  */
 import { applyLime } from '../engine/soil.ts';
+import { limeStaleStatus } from '../engine/soil-grading.ts';
 import { soilTestResultAvailable } from '../engine/soil-test.ts';
 import { limeRecommendationTonsPerAcre } from '../engine/soil-variable-rate.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -20,6 +21,8 @@ import {
 
 export const LIME_HOPPER_CAPACITY_KG = 400;
 export const LIME_PH_CEILING = 7;
+/** Lower edge of the full-credit pH band; above it lime is advisory only. */
+export const LIME_SUFFICIENCY_PH_MIN = 6;
 export const LIME_VRA_TARGET_PH = 6.8;
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
@@ -202,6 +205,39 @@ export function createLimeWorkOrder(
     Math.round(
       (applyLime(field.soil, effectiveRate).ph - field.soil.ph) * 1000,
     ) / 1000;
+  // Sufficiency and staleness are advisory: the only booking block above is
+  // the pH ceiling the engine itself enforces, so these never promise a block.
+  const agronomicWarnings: string[] = [];
+  if (field.soil.ph >= LIME_SUFFICIENCY_PH_MIN) {
+    agronomicWarnings.push(
+      `field pH ${field.soil.ph} is already in the ${LIME_SUFFICIENCY_PH_MIN}-${LIME_PH_CEILING} sufficiency band; extra lime is unlikely to pay`,
+    );
+  }
+  if (field.lime !== undefined && field.lime.status !== 'none') {
+    const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
+    const staleness = limeStaleStatus({
+      status: field.lime.status,
+      ...(field.lime.appliedYearIndex === undefined
+        ? {}
+        : { appliedYearIndex: field.lime.appliedYearIndex }),
+      ...(field.lime.appliedDay === undefined
+        ? {}
+        : { appliedDay: field.lime.appliedDay }),
+      clockYearIndex: state.clock.yearIndex,
+      clockDay: state.clock.day,
+      ...(latestSoilTest === undefined
+        ? {}
+        : {
+            lastSoilTestYearIndex: latestSoilTest.yearIndex,
+            lastSoilTestDay: latestSoilTest.day,
+          }),
+    });
+    if (staleness.stale) {
+      agronomicWarnings.push(
+        `previous lime is stale (${staleness.reason}); the pH correction is not trusted until a soil re-test or a fresh application`,
+      );
+    }
+  }
   const bookedData = asRecord(booked.data);
   const priorWarnings = Array.isArray(bookedData['warnings'])
     ? (bookedData['warnings'] as string[])
@@ -220,6 +256,7 @@ export function createLimeWorkOrder(
       warnings: [
         ...priorWarnings,
         `lime rate ${rateValue} t/ac is locked at completion; expected pH change ${expectedPhDelta}${incorporationPlanned ? '' : ' (surface credit only, pending incorporation)'}`,
+        ...agronomicWarnings,
       ],
     },
   };
@@ -234,6 +271,8 @@ export interface LimeVraOrderResult {
   readonly tonsPerAcre: number;
   readonly hopperLoads?: number;
   readonly enablingTool?: string;
+  /** Advisory warnings from the priced booking (sufficiency, staleness). */
+  readonly warnings?: readonly string[];
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
@@ -390,6 +429,9 @@ export function createLimeVraWorkOrders(
     const resultData = asRecord(result.data);
     const enablingTool = resultData['enablingTool'];
     const hopperLoads = resultData['hopperLoads'];
+    const warnings = Array.isArray(resultData['warnings'])
+      ? (resultData['warnings'] as string[])
+      : undefined;
     orders.push({
       ok: result.code === 'OK' || result.code === 'QUEUED',
       code: result.code,
@@ -398,6 +440,7 @@ export function createLimeVraWorkOrders(
       tonsPerAcre,
       ...(typeof hopperLoads === 'number' ? { hopperLoads } : {}),
       ...(typeof enablingTool === 'string' ? { enablingTool } : {}),
+      ...(warnings === undefined ? {} : { warnings }),
     });
   }
   const accepted = orders.filter((order) => order.ok).length;

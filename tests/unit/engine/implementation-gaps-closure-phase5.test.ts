@@ -7,6 +7,7 @@ import {
 } from '../../../src/farmbench/engine/calibration-registry.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import {
@@ -193,11 +194,46 @@ describe('implementation gaps: wiring, chains and stewardship', () => {
   });
 
   test('cost-share grants schedule a lagged receivable payment', async () => {
-    const session = createSession(await createRun({ seed: 'r5-grant' }));
+    const run = await createRun({ seed: 'r5-grant' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('starting state has no field');
+    const order = createWorkOrder({
+      id: 'WO-R5-GRANT',
+      operation: 'plant',
+      fieldId: field.id,
+      acres: 1,
+      plan: {
+        passes: 1,
+        distanceKm: 1,
+        fieldEfficiency: 1,
+        areaRateHaH: 1,
+        areaRateAcH: 1,
+        timeHours: 1,
+      },
+      createdTick: 0,
+    });
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        workOrders: [
+          { ...order, status: 'complete' as const, progressPct: 100 },
+        ],
+        programsState: { applications: [], funds: {} },
+      },
+    });
     const before = session.run.state.finance.cashCents;
+    const practice = 'cover_crop';
+    const preapproval = await invokeTool(session, 'apply_eqip_preapproval', {
+      fieldId: field.id,
+      practice,
+    });
+    expect(preapproval.code).toBe('OK');
     const grant = await invokeTool(session, 'apply_grant', {
       programId: 'eqip',
-      acres: 10,
+      fieldId: field.id,
+      practice,
+      acres: Math.min(10, field.acres),
     });
     expect(grant.code).toBe('OK');
     const data = grant.data as { paymentCents: number; dueDay: number };

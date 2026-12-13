@@ -159,9 +159,7 @@ function parseHarvestSettingFields(
       ...(typeof rotorSpeedRpm !== 'number' ? {} : { rotorSpeedRpm }),
       ...(typeof sieveOpeningMm !== 'number' ? {} : { sieveOpeningMm }),
       ...(use === undefined ? {} : { use }),
-      ...(input['trafficOverride'] === true
-        ? { trafficOverride: true }
-        : {}),
+      ...(input['trafficOverride'] === true ? { trafficOverride: true } : {}),
     },
   };
 }
@@ -921,9 +919,7 @@ function createZonedHarvestWorkOrder(
     ...(headerId === undefined ? {} : { headerId }),
     ...(mismatchAcknowledged ? { headerMismatch: true as const } : {}),
     ...parsedSettings.fields,
-    ...(frostQualityRisk > 0
-      ? { frostOverride: true, frostQualityRisk }
-      : {}),
+    ...(frostQualityRisk > 0 ? { frostOverride: true, frostQualityRisk } : {}),
   };
   const zoneArg =
     bookedZones.length === 1

@@ -6,10 +6,7 @@ import {
   DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
-import {
-  bushelOnlyLotBlock,
-  gradeDiscountFromPriceCents,
-} from './market-sale-paths.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import { reputationTermsMultiplier } from './reputation.ts';
 import type { ElevatorSettlementRecord, FarmState } from './state/types.ts';
 
@@ -546,6 +543,11 @@ export interface ElevatorBuyerOffer {
   readonly grossRevenueCents: number;
   readonly basisCents: number;
   readonly premiumCents: number;
+  /**
+   * Moisture discount implied by the buyer's configured terms. Reported for
+   * transparency only: settlement does not charge it, so it is not deducted
+   * from `netRevenueCents`.
+   */
   readonly discountCents: number;
   readonly dryingCents: number;
   readonly transportCostCents: number;
@@ -613,7 +615,7 @@ export function elevatorQueueThroughput(
   };
 }
 
-/** Ranks buyer alternatives by net revenue after moisture, transport and queues. */
+/** Ranks buyer alternatives by net revenue after drying, transport and queues. */
 export function elevatorBuyerAlternatives(
   quantityBu: number,
   moisturePct: number,
@@ -660,11 +662,13 @@ export function elevatorBuyerAlternatives(
       buyer.operatingHoursPerDay,
     );
     const queueIdleCents = queueIdleCostCents(throughput.queueWaitHours);
+    // The configured moisture discount is reported on the offer but not
+    // deducted here: the settlement path never charges it, so pricing it in
+    // the ranking would make the ranked net disagree with realized cash.
     const netRevenueCents = Math.max(
       0,
       grossRevenueCents +
         (disposition === 'reject' ? 0 : basisCents + premiumCents) -
-        discountCents -
         dryingCents -
         transportCostCents -
         queueIdleCents,
@@ -874,6 +878,13 @@ export interface SettlementTicketLine {
 export interface SettlementTicketInput {
   readonly quantityBu: number;
   readonly priceCentsPerBu: number;
+  /**
+   * Unit of the `quantityBu`/`priceCentsPerBu` pair (default 'bu'). Potato
+   * settles per cwt and sunflower per lb through the same multiplication, so
+   * naming the unit keeps a hidden bushel conversion from creeping in. Echoed
+   * on the ticket when supplied; never used to convert the arithmetic.
+   */
+  readonly unit?: string;
   /** State-derived certification premium paid in cash on top of the quote. */
   readonly certificationPremiumCents?: number;
   readonly shrinkQuantityBu?: number;
@@ -905,6 +916,8 @@ export interface SettlementTicket {
   readonly grossCents: number;
   readonly deductionsCents: number;
   readonly netCents: number;
+  /** Unit named by the caller for the quantity/price pair, when supplied. */
+  readonly unit?: string;
 }
 
 /**
@@ -918,6 +931,15 @@ export function buildSettlementTicket(
 ): SettlementTicket {
   assertNonNegative(input.quantityBu, 'ticket bushels');
   assertNonNegative(input.priceCentsPerBu, 'ticket price');
+  const unit = input.unit;
+  if (
+    unit !== undefined &&
+    (typeof unit !== 'string' || unit.trim().length === 0)
+  ) {
+    throw new RangeError(
+      'ticket unit must be a non-empty string when supplied',
+    );
+  }
   const shrinkBu = input.shrinkQuantityBu ?? 0;
   assertNonNegative(shrinkBu, 'ticket shrink');
   if (shrinkBu > input.quantityBu + 1e-9) {
@@ -1011,65 +1033,12 @@ export function buildSettlementTicket(
     throw new RangeError('ticket gross exceeds safe cents');
   }
   const netCents = Math.max(0, grossCents + deductionsCents);
-  return { lines, grossCents, deductionsCents, netCents };
-}
-
-export interface SettledTicketLotInput {
-  readonly productId: string;
-  readonly grade?: string | null;
-  readonly moisturePct?: number | null;
-  readonly wetHoldingHours?: number;
-  readonly donRiskPct?: number | null;
-  readonly unit?: string;
-  readonly id?: string;
-  readonly storageQuality?: { readonly handlingClass?: string | null };
-}
-
-export interface SettledTicketForLot {
-  readonly grade: string;
-  readonly failClosed: boolean;
-  readonly ticket: SettlementTicket;
-}
-
-export function settlementTicketForLot(
-  lot: SettledTicketLotInput,
-  effectiveGrade: string,
-  quantityBu: number,
-  priceCentsPerBu: number,
-  extras: Omit<
-    SettlementTicketInput,
-    'quantityBu' | 'priceCentsPerBu' | 'gradeDiscountCents'
-  > = {},
-): SettledTicketForLot {
-  const hasGrade =
-    typeof lot.grade === 'string' &&
-    lot.grade.length > 0 &&
-    typeof effectiveGrade === 'string' &&
-    effectiveGrade.length > 0;
-  const bushelLot = lot.unit === undefined || lot.unit === 'bu';
-  const hasMoisture = typeof lot.moisturePct === 'number';
-  const failClosed =
-    !hasGrade ||
-    (bushelLot &&
-      !hasMoisture &&
-      ((lot.wetHoldingHours ?? 0) > 0 || (lot.donRiskPct ?? 0) > 0));
-  const grade = failClosed ? 'sample' : effectiveGrade;
-  const { gradeDiscountCents: _ignored, ...lineItems } =
-    extras as SettlementTicketInput;
-  void _ignored;
   return {
-    grade,
-    failClosed,
-    ticket: buildSettlementTicket({
-      ...lineItems,
-      quantityBu,
-      priceCentsPerBu,
-      gradeDiscountCents: gradeDiscountFromPriceCents(
-        grade,
-        priceCentsPerBu,
-        quantityBu,
-      ),
-    }),
+    lines,
+    grossCents,
+    deductionsCents,
+    netCents,
+    ...(unit === undefined ? {} : { unit }),
   };
 }
 

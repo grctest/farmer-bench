@@ -1,0 +1,57 @@
+import { describe, expect, test } from 'bun:test';
+import { inboxEntryForResult } from '../src/sessions/manager.ts';
+
+describe('inbox entries for turn results', () => {
+  test('informational results keep their plain text', () => {
+    const entry = inboxEntryForResult({
+      name: 'get_field_status',
+      code: 'OK',
+      ok: true,
+      data: { fieldId: 'F-1', soilWaterMm: 18 },
+      informational: true,
+    });
+    expect(entry.text.startsWith('Done:')).toBe(false);
+    expect(entry.text).toContain('fieldId');
+    expect(entry.ok).toBe(true);
+    expect(entry.details).toEqual({ fieldId: 'F-1', soilWaterMm: 18 });
+  });
+
+  test('successful write results are named as done', () => {
+    const entry = inboxEntryForResult({
+      name: 'plant_field',
+      code: 'OK',
+      ok: true,
+      data: { fieldId: 'F-1', crop: 'corn' },
+      informational: false,
+    });
+    expect(entry.text).toBe('Done: fieldId: F-1\ncrop: corn');
+    expect(entry.ok).toBe(true);
+  });
+
+  test('refused write results are named as refused and keep the code', () => {
+    const entry = inboxEntryForResult({
+      name: 'sell_product',
+      code: 'WITHDRAWAL_ACTIVE',
+      ok: false,
+      data: { lotId: 'LOT-1', daysRemaining: 5 },
+      informational: false,
+    });
+    expect(entry.text).toBe('Refused: lotId: LOT-1\ndaysRemaining: 5');
+    expect(entry.code).toBe('WITHDRAWAL_ACTIVE');
+    expect(entry.ok).toBe(false);
+    expect(entry.details).toEqual({ lotId: 'LOT-1', daysRemaining: 5 });
+  });
+
+  test('raw payload and details are bounded', () => {
+    const entry = inboxEntryForResult({
+      name: 'harvest_field',
+      code: 'OK',
+      ok: true,
+      data: { nested: { deep: true }, note: 'x'.repeat(20_000) },
+      informational: false,
+    });
+    expect((entry.raw ?? '').length).toBeLessThanOrEqual(8_000);
+    expect(typeof entry.details?.['note']).toBe('string');
+    expect(String(entry.details?.['note']).length).toBeLessThanOrEqual(201);
+  });
+});

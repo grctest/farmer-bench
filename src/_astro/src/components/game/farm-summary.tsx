@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/card';
 import type { GameObjective } from '@/game/tutorial';
 import { buildFarmView, farmHeaderLines } from '@/game/view-model';
+import { SeasonJourney } from './season-journey';
 
 const PHASE_CLASSES: Record<string, string> = {
   morning:
@@ -57,6 +58,11 @@ export function Hud({
             </span>
           </div>
         </div>
+        {context.calendar === undefined ? null : (
+          <div className="mb-2">
+            <SeasonJourney calendar={context.calendar} />
+          </div>
+        )}
         <div className="mb-2 space-y-1">
           <div className="flex justify-between text-[11px] text-muted-foreground">
             <span>Season progress</span>

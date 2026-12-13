@@ -655,9 +655,13 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
     const lot = result.state.inventory.find((item) => item.id === 'L-DRY');
     expect(lot?.quantity).toBe(Math.round(driedAccepted + 5_000));
     expect(lot?.moisturePct).toBe(17.6);
-    // Drying charge covers only the accepted bushels at the catalog rate.
+    // Drying charge covers only the accepted bushels at the catalog rate,
+    // plus the fuel actually burned (no persisted dryer is not free).
+    const fuelCostCents = data['fuelCostCents'] as number;
+    expect(fuelCostCents).toBeGreaterThan(0);
     expect(result.state.finance.cashCents).toBe(
-      before.finance.cashCents - 30_000,
+      before.finance.cashCents -
+        ((data['costCents'] as number) + fuelCostCents),
     );
     expect(() => assertStateInvariants(result.state)).not.toThrow();
   });

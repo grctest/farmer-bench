@@ -636,6 +636,36 @@ const REQUIRED_ARG_EXTRAS: readonly string[] = [
   'verb',
 ];
 
+/**
+ * Activation extras for one tool: only the alias families its required
+ * alternatives actually name. Purpose: declaring the whole table on every
+ * tool with a required argument put planting/spraying keys (seed units, rates,
+ * depth) on lease, credit and termination tools whose handlers never read
+ * them, so those arguments could only be silently ignored. Owner:
+ * tools/registry.ts. Sync: family membership comes from
+ * [[src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES]].
+ */
+function requiredArgExtrasFor(name: string): readonly string[] {
+  const groups = [
+    ...(REQUIRED_TOOL_ARGS[name] ?? []),
+    ...(CONDITIONAL_REQUIRED_TOOL_ARGS[name] ?? []).flatMap(
+      (rule) => rule.groups,
+    ),
+  ];
+  if (groups.length === 0) return [];
+  const wanted = new Set(groups.flat());
+  const inWantedFamily = (key: string): boolean => {
+    if (wanted.has(key)) return true;
+    const camel = TOOL_ARG_ALIASES[key];
+    if (camel !== undefined && wanted.has(camel)) return true;
+    for (const [snake, alias] of Object.entries(TOOL_ARG_ALIASES)) {
+      if (alias === key && wanted.has(snake)) return true;
+    }
+    return false;
+  };
+  return REQUIRED_ARG_EXTRAS.filter(inWantedFamily);
+}
+
 /** JSON Schema conditional keywords, kept as constants for the linter. */
 const IF_KEYWORD = 'if';
 const THEN_KEYWORD = 'then';
@@ -679,7 +709,8 @@ function withRequiredArgs(
   const knownKeys = fallbackArgKeysFor(name);
   const conditionalKeys = (conditional ?? []).flatMap((rule) => [
     ...rule.groups.flat(),
-    ...rule.actions.flatMap((action) => ['action', 'verb', action]),
+    // The action literal selects a branch; it is not itself an argument key.
+    ...rule.actions.flatMap(() => ['action', 'verb']),
   ]);
   const properties = Object.fromEntries(
     [
@@ -687,7 +718,7 @@ function withRequiredArgs(
         ...(required ?? []).flat(),
         ...conditionalKeys,
         ...knownKeys,
-        ...REQUIRED_ARG_EXTRAS,
+        ...requiredArgExtrasFor(name),
       ]),
     ].map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
   );

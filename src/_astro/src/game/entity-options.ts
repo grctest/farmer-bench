@@ -41,6 +41,7 @@ const ALIAS_PAIRS: readonly (readonly [string, string])[] = [
 export function buildEntityOptions(
   context: TurnContext | undefined,
 ): Record<string, readonly EntityOption[]> {
+  if (context === undefined) return {};
   const base: Record<string, EntityOption[]> = {
     fieldId: optionsFrom(context?.fields, ['fieldId', 'field_id', 'id']),
     herdId: optionsFrom(context?.herds, ['herdId', 'herd_id', 'id']),
@@ -79,14 +80,16 @@ export function buildEntityOptions(
     byKind.set(kind, list);
   }
   for (const [kind, options] of byKind) {
-    const upper = kind
+    const camel = kind
       .split('_')
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .map((part, index) =>
+        index === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1),
+      )
       .join('');
     for (const key of [
-      `${upper}Id`,
+      `${camel}Id`,
       `${kind}_id`,
-      `${upper}Ids`,
+      `${camel}Ids`,
       `${kind}_ids`,
     ]) {
       base[key] ??= options;
@@ -94,6 +97,21 @@ export function buildEntityOptions(
   }
   for (const key of ['inventoryLotId', 'sourceLotId']) {
     base[key] ??= base['lotId'] ?? [];
+  }
+
+  const COMPOUND_ALIASES: readonly (readonly [string, readonly string[]])[] = [
+    ['lotId', ['inventoryLotId', 'sourceLotId', 'grainLotId']],
+    ['contractId', ['marketingContractId', 'forwardContractId']],
+    ['ticketId', ['settlementTicketId', 'elevatorTicketId']],
+    ['policyId', ['insurancePolicyId']],
+    ['loanId', ['creditLineId']],
+    ['leaseId', ['agreementId']],
+    ['sensorId', ['stationId', 'probeId']],
+    ['subscriptionId', ['infoSubscriptionId']],
+    ['batchId', ['processingBatchId', 'lineId']],
+  ];
+  for (const [source, targets] of COMPOUND_ALIASES) {
+    for (const target of targets) base[target] ??= base[source] ?? [];
   }
   return base;
 }

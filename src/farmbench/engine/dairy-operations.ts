@@ -12,6 +12,7 @@ export {
 import {
   butterfatPriceAdjustmentCentsPerCwt,
   CALIBRATED_DAIRY,
+  calibratedPeakYieldKg,
   proteinPriceAdjustmentCentsPerCwt,
   sccPriceAdjustmentCentsPerCwt,
   woodLactationYieldLbPerDay,
@@ -25,7 +26,10 @@ import {
   type SharedConsumptionOutlet,
 } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { REPRODUCTION_CURVES } from './livestock-growth.ts';
+import {
+  REPRODUCTION_CURVES,
+  SPECIES_GROWTH_CURVES,
+} from './livestock-growth.ts';
 import {
   dayOrdinal,
   machineDelivered,
@@ -308,13 +312,152 @@ export function purchaseLactationDay(input: {
   readonly daysBred?: number;
 }): number {
   if (input.speciesId !== 'dairy_cow') return 0;
+  // A lactation day without a lactating claim is a caller assertion, not
+  // state: it is echoed as ignored rather than written onto the herd.
+  if (input.lactating !== true) return 0;
   const requested = input.lactationDay;
-  if (!input.lactating && requested === undefined) return 0;
   const day =
     typeof requested === 'number' && Number.isFinite(requested)
       ? Math.max(0, Math.min(305, Math.floor(requested)))
       : 0;
   return day;
+}
+
+/** Persisted productive state read when a dairy replacement is priced. */
+export interface DairyProductiveState {
+  readonly lactationDay?: number;
+  readonly daysSinceBirth?: number;
+  readonly scc?: number;
+  readonly mastitis?: number;
+  readonly healthPct?: number;
+}
+
+/** State-derived pricing for one dairy replacement, in integer cents. */
+export interface DairyReplacementValuation {
+  /** Lactation day the purchase may carry: persisted state, else 0. */
+  readonly lactationDay: number;
+  /** Caller lactation keys that were not used (echo only). */
+  readonly ignoredArgs: readonly string[];
+  readonly milkKgPerDay: number;
+  readonly premiumCentsPerHead: number;
+  readonly valueCentsPerHead: number;
+}
+
+/** Days of milk revenue capitalised into the replacement premium. */
+export const DAIRY_REPLACEMENT_PAYBACK_DAYS = 60;
+
+/** Midpoint Class III milk value in integer cents per kg. */
+const DAIRY_MILK_VALUE_CENTS_PER_KG = Math.round(
+  (((CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min +
+    CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.max) /
+    2) *
+    MILK_LB_PER_KG) /
+    100,
+);
+
+/**
+ * Prices a dairy replacement from persisted productive state. Purpose: a
+ * mid-lactation cow is a producing asset, so a purchase must never settle her
+ * at the open-heifer catalog price; the caller's lactation claim is echoed,
+ * never the authority. Owner: engine/dairy-operations. Sync: the livestock
+ * purchase facade charges `premiumCentsPerHead` per bought head and keeps
+ * `lactationDay` from persisted state only.
+ */
+export function dairyReplacementValuation(input: {
+  readonly basePriceCentsPerHead: number;
+  readonly persisted?: DairyProductiveState;
+  readonly callerLactating?: boolean;
+  readonly callerLactationDay?: number;
+}): DairyReplacementValuation {
+  const base =
+    Number.isFinite(input.basePriceCentsPerHead) &&
+    input.basePriceCentsPerHead > 0
+      ? Math.round(input.basePriceCentsPerHead)
+      : 0;
+  const persistedDay = Number.isFinite(input.persisted?.lactationDay)
+    ? Math.floor(input.persisted?.lactationDay as number)
+    : 0;
+  const lactationDay = Math.max(
+    0,
+    Math.min(CALIBRATED_DAIRY.lactationDays, persistedDay),
+  );
+  const ignoredArgs = [
+    ...(input.callerLactating === undefined ? [] : ['lactating']),
+    ...(input.callerLactationDay === undefined ? [] : ['lactationDay']),
+  ];
+  // Day 0 is an open heifer and the 305-day mark is the dry-off due date:
+  // neither carries a milking premium.
+  if (
+    lactationDay <= 0 ||
+    lactationDay >= CALIBRATED_DAIRY.lactationDays ||
+    base <= 0
+  ) {
+    return {
+      lactationDay,
+      ignoredArgs,
+      milkKgPerDay: 0,
+      premiumCentsPerHead: 0,
+      valueCentsPerHead: base,
+    };
+  }
+  const scc = Number.isFinite(input.persisted?.scc)
+    ? Math.max(0, input.persisted?.scc as number)
+    : 100;
+  const mastitis = Number.isFinite(input.persisted?.mastitis)
+    ? Math.min(
+        100,
+        Math.max(0, Math.floor(input.persisted?.mastitis as number)),
+      )
+    : 0;
+  const health = Number.isFinite(input.persisted?.healthPct)
+    ? Math.min(100, Math.max(0, input.persisted?.healthPct as number)) / 100
+    : 1;
+  const milkKgPerDay = dailyMilkKg({
+    id: 'replacement',
+    daysInMilk: lactationDay,
+    peakYieldKg: calibratedPeakYieldKg(),
+    somaticCellCount: scc,
+    mastitisCases: mastitis,
+  });
+  const milkValueCentsPerDay = milkKgPerDay * DAIRY_MILK_VALUE_CENTS_PER_KG;
+  const udderFactor = Math.min(
+    1,
+    Math.max(
+      0.25,
+      1 -
+        Math.max(0, scc - MILK_SCC_THRESHOLDS.elevated) / 800 -
+        mastitis * 0.05,
+    ),
+  );
+  const ageDays = Number.isFinite(input.persisted?.daysSinceBirth)
+    ? Math.max(0, input.persisted?.daysSinceBirth as number)
+    : 0;
+  const lifespanDays =
+    SPECIES_GROWTH_CURVES['dairy_cow']?.lifespanDays ?? 3650;
+  const longevityFactor = Math.min(
+    1,
+    Math.max(0.5, 1 - (ageDays / Math.max(1, lifespanDays)) * 0.5),
+  );
+  const premiumCentsPerHead = Math.min(
+    base,
+    Math.max(
+      0,
+      Math.round(
+        milkValueCentsPerDay *
+          DAIRY_REPLACEMENT_PAYBACK_DAYS *
+          health *
+          udderFactor *
+          longevityFactor,
+      ),
+    ),
+  );
+  return {
+    lactationDay,
+    ignoredArgs,
+    milkKgPerDay: Math.round(milkKgPerDay * 1000) / 1000,
+    premiumCentsPerHead,
+    valueCentsPerHead: base + premiumCentsPerHead,
+  };
 }
 
 /** Reads a herd's cooler seam, defaulting to a nominal working cooler. */
@@ -1156,6 +1299,89 @@ export function milkSettlementValueCents(
     0,
     Math.round(Math.max(0, collectValueCents) * Math.max(0, netMultiplier)),
   );
+}
+
+/** One settled milk lot's persisted collection-time quality, as sale reads it. */
+export interface SettledMilkLotQuality {
+  readonly quantity: number;
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  /** Somatic cells in thousands per mL, the live herd-unit convention. */
+  readonly scc: number;
+  readonly netMultiplier: number;
+}
+
+/**
+ * Shipment quality read from every settled milk lot, never just the first.
+ * Purpose: components are quantity-weighted and SCC is the worst lot, so a
+ * clean lot cannot mask a discounted or high-SCC lot stored behind it.
+ * Owner: engine/dairy-operations. Sync: the sale gate and settlement both read
+ * this aggregate; callers supply only lots carrying persisted collection truth.
+ */
+export function aggregateMilkLotQuality(
+  lots: readonly SettledMilkLotQuality[],
+):
+  | {
+      readonly fatPct: number;
+      readonly proteinPct: number;
+      readonly scc: number;
+    }
+  | undefined {
+  const priced = lots.filter(
+    (lot) => Number.isFinite(lot.quantity) && lot.quantity > 0,
+  );
+  const [only] = priced;
+  if (priced.length === 0 || only === undefined) return undefined;
+  if (priced.length === 1) {
+    return { fatPct: only.fatPct, proteinPct: only.proteinPct, scc: only.scc };
+  }
+  const totalQuantity = priced.reduce((total, lot) => total + lot.quantity, 0);
+  const weighted = (pick: (lot: SettledMilkLotQuality) => number): number =>
+    Math.round(
+      (priced.reduce((total, lot) => total + pick(lot) * lot.quantity, 0) /
+        totalQuantity) *
+        100,
+    ) / 100;
+  return {
+    fatPct: weighted((lot) => lot.fatPct),
+    proteinPct: weighted((lot) => lot.proteinPct),
+    scc: Math.max(...priced.map((lot) => lot.scc)),
+  };
+}
+
+/**
+ * Quantity-weighted settlement multiplier for the milk actually sold.
+ * Purpose: lots are consumed in inventory order, so each sold unit settles at
+ * its own lot's persisted multiplier instead of the first lot's; a small clean
+ * lot can no longer reprice a large discounted one (or the reverse).
+ * Owner: engine/dairy-operations. Sync: the inventory draw consumes lots in
+ * the same order; a single consumed lot returns its multiplier unchanged.
+ */
+export function blendMilkSettlementMultiplier(
+  lots: readonly {
+    readonly quantity: number;
+    readonly netMultiplier: number;
+  }[],
+  soldQuantity: number,
+): number | undefined {
+  if (!Number.isFinite(soldQuantity) || soldQuantity <= 0) return undefined;
+  let remaining = soldQuantity;
+  let consumed = 0;
+  let weighted = 0;
+  let consumedLots = 0;
+  let singleMultiplier: number | undefined;
+  for (const lot of lots) {
+    if (remaining <= 0) break;
+    if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) continue;
+    const take = Math.min(lot.quantity, remaining);
+    weighted += take * lot.netMultiplier;
+    consumed += take;
+    consumedLots += 1;
+    singleMultiplier = lot.netMultiplier;
+    remaining -= take;
+  }
+  if (consumed <= 0 || singleMultiplier === undefined) return undefined;
+  return consumedLots === 1 ? singleMultiplier : weighted / consumed;
 }
 
 /**

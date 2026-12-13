@@ -111,7 +111,8 @@ export function waterSourceDailyCapacityLpm(
 // @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /**
  * Chooses the cheapest source that can physically deliver the required annual
- * volume and, when supplied, the required daily litres; reliable wells win ties.
+ * volume after the drought cut and, when supplied, the required daily litres;
+ * reliable wells win ties.
  * Purpose: never recommend a source the purchase would not be able to pump.
  * Owner: catalog/water.ts. Sync: capacity uses `waterSourceDailyCapacityLpm`.
  */
@@ -134,14 +135,16 @@ export function selectWaterSource(input: {
   }
   const severity = Math.max(0, Math.min(1, input.droughtSeverity ?? 0));
   return [...input.catalog.sources]
-    .filter(
-      (source) =>
-        source.annual_limit_ml >= input.requiredMl &&
-        waterSourceDroughtAvailability(source, severity) > 0 &&
+    .filter((source) => {
+      const availability = waterSourceDroughtAvailability(source, severity);
+      return (
+        availability > 0 &&
+        source.annual_limit_ml * availability >= input.requiredMl &&
         (input.requiredDailyLpm === undefined ||
           waterSourceDailyCapacityLpm(source, severity) >=
-            input.requiredDailyLpm),
-    )
+            input.requiredDailyLpm)
+      );
+    })
     .sort(
       (left, right) =>
         waterSourceCostCents(left, input.requiredMl) -

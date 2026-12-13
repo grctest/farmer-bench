@@ -133,10 +133,7 @@ export function fsaCropKey(crop: string): string {
 }
 
 /** Returns the crop year targeted by an election made on this calendar day. */
-export function fsaProgramYearIndexFor(
-  yearIndex: number,
-  day: number,
-): number {
+export function fsaProgramYearIndexFor(yearIndex: number, day: number): number {
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
     throw new RangeError('FSA year index must be a non-negative integer');
   }
@@ -1033,8 +1030,7 @@ export function fsaEligibilityForState(
   const applications = state.programsState?.applications ?? [];
   const hasElection = applications.some(
     (entry) =>
-      entry === `arc_plc:ARC:${cropKey}` ||
-      entry === `arc_plc:PLC:${cropKey}`,
+      entry === `arc_plc:ARC:${cropKey}` || entry === `arc_plc:PLC:${cropKey}`,
   );
   const filed = filedAcreageFor(applications, yearIndex, cropKey);
   const recordedReportDay = acreageReportDayFor(
@@ -1094,10 +1090,14 @@ export function filedAcreageFor(
   return latest;
 }
 
+/** Published per-visitor liability exposure used by the agritourism gate. */
+export const AGRITOURISM_LIABILITY_CENTS_PER_HEAD = 25_000;
+
 /**
  * Agritourism insurance gate: large events need an active non-crop liability
- * policy, not a crop policy. Provide this to hostAgritourism's INSURANCE_REQUIRED
- * check so enrolling a crop policy alone cannot unlock the enterprise.
+ * policy, not a crop policy, whose sum insured covers the published per-head
+ * exposure for the party. Provide this to hostAgritourism's INSURANCE_REQUIRED
+ * check so a nominal policy cannot unlock a large event.
  */
 export function nonCropCoverageForAgritourism(
   state: FarmState,
@@ -1107,12 +1107,16 @@ export function nonCropCoverageForAgritourism(
     throw new RangeError('agritourism heads must be finite and non-negative');
   }
   if (heads <= 20) return true;
+  const requiredCents = Math.round(
+    heads * AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+  );
   const applications = state.programsState?.applications ?? [];
   return applications
     .map((application) => decodeNonCropPolicy(application))
     .some(
       (policy) =>
         policy !== null &&
+        policy.sumInsuredCents >= requiredCents &&
         policyActive(
           policy.renewalDay,
           state.clock.day,
@@ -1501,7 +1505,26 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
   const apps = [...applications];
   for (const [crop, electionKind] of elections) {
     const paidKey = `${FSA_PAID_PREFIX}${clock.yearIndex}:${crop}`;
-    if (apps.includes(paidKey)) continue;
+    if (apps.includes(paidKey)) {
+      const noticeId = `NOTICE-FSA-ALREADY-PAID-${crop}-${clock.yearIndex}`;
+      if (!next.notices.some((notice) => notice.id === noticeId)) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: noticeId,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'FSA_ALREADY_PAID',
+              message: `FSA payment for ${crop} was already posted for year ${clock.yearIndex}`,
+            },
+          ],
+        };
+      }
+      continue;
+    }
     const filed = filedAcreageFor(apps, clock.yearIndex, crop);
     const evidence = fsaPlantedAcresForCrop(next, crop, clock.yearIndex);
     const eligibility = fsaEligibilityForState(next, crop, clock.yearIndex);
@@ -1541,20 +1564,25 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
       tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
     });
     if (!spotCheck.passed) {
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: FSA_SPOT_CHECK_CODE,
-            message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
-          },
-        ],
-      };
+      // One rejection notice per crop and year: a replayed Night reports the
+      // same outcome instead of stacking duplicates.
+      const noticeId = `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`;
+      if (!next.notices.some((notice) => notice.id === noticeId)) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: noticeId,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: FSA_SPOT_CHECK_CODE,
+              message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
+            },
+          ],
+        };
+      }
       continue;
     }
     if (!fsaDocumentClosureReady(apps, crop)) {
@@ -1612,13 +1640,28 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
         };
         continue;
       }
-      if (benchmark > 0) {
-        paymentCents = arcPaymentCents({
-          baseAcres,
-          benchmarkRevenueCentsPerAcre: benchmark,
-          actualRevenueCentsPerAcre: spot * aph,
-        });
+      if (benchmark <= 0) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-FSA-BENCHMARK-${crop}-${clock.yearIndex}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'FSA_BENCHMARK_MISSING',
+              message: `ARC payment withheld for ${crop}: no ARC benchmark is recorded (use record_arc_benchmark)`,
+            },
+          ],
+        };
+        continue;
       }
+      paymentCents = arcPaymentCents({
+        baseAcres,
+        benchmarkRevenueCentsPerAcre: benchmark,
+        actualRevenueCentsPerAcre: spot * aph,
+      });
     }
     if (paymentCents <= 0) continue;
     const grossCents = paymentCents;
@@ -1646,6 +1689,9 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
           amountCents: paymentCents,
         },
       ],
+      // Persisted marker and ledger once key are independent guards: a replay
+      // that lost the marker still cannot post the same year's payment twice.
+      `fsa-arc-plc-payment:${clock.yearIndex}:${crop}`,
     );
     next = {
       ...next,

@@ -10,20 +10,20 @@
 
 import type { SimClock } from './clock.ts';
 import {
+  COLLATERAL_ADVANCE_PCT,
+  collateralValueKey,
+  recordLoanDefaultConsequences,
+} from './credit.ts';
+import {
   ignoredLotOutletArgs,
   lotGradeHoldQuarantineBlock,
-  refusedLotDisposal,
   type RefusedLotDisposal,
+  refusedLotDisposal,
 } from './food-safety.ts';
 import {
   fuelLotCollateralValueCents,
   fuelLotOutletGate,
 } from './fuel-pricing.ts';
-import {
-  COLLATERAL_ADVANCE_PCT,
-  collateralValueKey,
-  recordLoanDefaultConsequences,
-} from './credit.ts';
 import { cropPolicyActiveFor } from './insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
@@ -237,7 +237,8 @@ export function eligibleCollateralFromState(
   const receiptedGrainCents = state.inventory
     .filter((lot) => hasWarehouseReceipt(applications, lot.id))
     .reduce(
-      (total, lot) => total + collateralOutletLotDecision(lot, state).valueCents,
+      (total, lot) =>
+        total + collateralOutletLotDecision(lot, state).valueCents,
       0,
     );
   const prepaidCents = Math.max(
@@ -723,9 +724,10 @@ export function resolveCollateralValueCents(
     (candidate) => candidate.id === collateralId,
   );
   if (lot === undefined) {
-    const derived =
-      machine?.resaleValueCents ?? structure?.resaleValueCents;
-    return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
+    const derived = machine?.resaleValueCents ?? structure?.resaleValueCents;
+    return typeof derived === 'number' &&
+      Number.isFinite(derived) &&
+      derived > 0
       ? Math.round(derived)
       : null;
   }
@@ -845,12 +847,78 @@ export function lienSaleGuard(
   applications: readonly string[],
   collateralId: string,
 ): PledgedSaleCheck {
+  return lienSaleDecision(applications, collateralId);
+}
+
+/**
+ * One pledged-sale decision shared by the guard and the lot query. Purpose:
+ * the block, its code and the next enabling tool are derived once, so no
+ * outlet can disagree with the lot badge. Owner: lender domain.
+ */
+function lienSaleDecision(
+  applications: readonly string[],
+  collateralId: string,
+): PledgedSaleCheck {
   const check = pledgedSaleAllowed(
     isCollateralPledged(applications, collateralId),
     hasLienRelease(applications, collateralId),
   );
   if (check.allowed) return check;
-  return { ...check, enablingTool: 'pay_off_lien' };
+  return {
+    ...check,
+    enablingTool: hasLienPayoff(applications, collateralId)
+      ? 'release_lien'
+      : 'pay_off_lien',
+  };
+}
+
+/** Bounded lien answer for one lot, shared by every consumed-lot sale path. */
+export interface LienSaleStatus {
+  readonly lotId: string;
+  /**
+   * Optional because the applications seam records the pledge marker only;
+   * no holder identity is persisted to report honestly.
+   */
+  readonly lienHolder?: string;
+  readonly pledged: boolean;
+  readonly payoffReady: boolean;
+  readonly releaseRequired: boolean;
+  readonly saleBlocked: boolean;
+  readonly code: 'OK' | 'SALE_REQUIRES_LIEN_RELEASE';
+  readonly enablingTool?: 'pay_off_lien' | 'release_lien';
+}
+
+/**
+ * One lien-aware sale gate for a consumed lot. Purpose: spot, elevator,
+ * direct, livestock-product, donation and forced-sale disposal all ask this
+ * query instead of re-deriving pledge state, so the badge, the guard and the
+ * refusal cannot disagree. Owner: lender domain. Sync: reads the same
+ * applications markers as lienSaleGuard. LIEN_LOCK_MODE 'memo_only' governs
+ * default-settlement liens (no pledge writer); explicitly pledged collateral
+ * is still refused at the tool layer exactly as before, and an unpledged lot
+ * is never blocked.
+ */
+export function lienSaleStatusForLot(
+  state: FarmState,
+  lotId: string,
+): LienSaleStatus {
+  const applications = state.programsState?.applications ?? [];
+  const pledged = isCollateralPledged(applications, lotId);
+  const payoffReady = pledged && hasLienPayoff(applications, lotId);
+  const releaseRequired = pledged && !hasLienRelease(applications, lotId);
+  const check = lienSaleDecision(applications, lotId);
+  const saleBlocked = !check.allowed;
+  return {
+    lotId,
+    pledged,
+    payoffReady,
+    releaseRequired,
+    saleBlocked,
+    code: saleBlocked ? 'SALE_REQUIRES_LIEN_RELEASE' : 'OK',
+    ...(check.enablingTool === undefined
+      ? {}
+      : { enablingTool: check.enablingTool }),
+  };
 }
 
 /**
@@ -877,7 +945,7 @@ export interface PledgedSaleCheck {
   readonly allowed: boolean;
   readonly code?: 'SALE_REQUIRES_LIEN_RELEASE';
   readonly reason?: string;
-  readonly enablingTool?: 'pay_off_lien';
+  readonly enablingTool?: 'pay_off_lien' | 'release_lien';
 }
 
 /** Selling pledged equipment or grain without consent is a covenant breach. */

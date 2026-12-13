@@ -11,13 +11,12 @@ import { compareCodeUnits } from '../core/canonical.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import { applyEffects } from './effects.ts';
-import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
 import {
+  type LotConsumptionBlock,
   lotConsumptionBlock,
   UNSOUND_LOT_GRADES,
-  type LotConsumptionBlock,
 } from './food-safety.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 
@@ -167,18 +166,26 @@ export function wasteDutyCostCents(kind: WasteDutyKind): number {
  * containment and disposal must actually debit cash; until now the published
  * `wasteDutyCostCents` table was advisory only. Owner: waste system; Sync: the
  * memo and the `utilities` account are shared by every duty so the Night ledger
- * and the tool-time postings reconcile to one cost authority.
+ * and the tool-time postings reconcile to one cost authority. A supplied
+ * `onceKey` makes the charge idempotent across retries and marker repair.
  */
 export function chargeWasteDuty(
   state: FarmState,
   clock: SimClock,
   kind: WasteDutyKind,
+  onceKey?: string,
 ): FarmState {
   const cents = wasteDutyCostCents(kind);
-  const ledger = postLedgerEntry(state.ledger, clock, `Waste duty: ${kind}`, [
-    { accountId: 'utilities', direction: 'debit', amountCents: cents },
-    { accountId: 'cash', direction: 'credit', amountCents: cents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Waste duty: ${kind}`,
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: cents },
+      { accountId: 'cash', direction: 'credit', amountCents: cents },
+    ],
+    onceKey,
+  );
   return {
     ...state,
     ledger,
@@ -242,9 +249,10 @@ export const WASTE_NIGHT_LIABILITY_CAP_CENTS = 50_000;
  * observations, tools) resolve reportability from the same quantity math.
  * Owner: waste system.
  */
-export function spillReportStatus(spill: {
-  readonly quantity: number;
-}): { readonly reportable: boolean; readonly threshold: number } {
+export function spillReportStatus(spill: { readonly quantity: number }): {
+  readonly reportable: boolean;
+  readonly threshold: number;
+} {
   return {
     reportable: spillReportable(
       spill.quantity,
@@ -264,6 +272,19 @@ export function wasteLiabilityStamp(
   yearIndex: number,
 ): string {
   return `waste_liability_posted:${spillId}:${yearIndex}`;
+}
+
+/**
+ * Stable ledger marker binding one waste charge to its domain coordinate.
+ * Purpose: the programs-state stamps keep notices single, while this key
+ * keeps the cash posting single even when a stamp is dropped by a repair.
+ * Owner: waste system; Sync: callers pass the same coordinate as their stamp.
+ */
+export function wasteChargeOnceKey(kind: string, coordinate: string): string {
+  if (kind.length === 0 || coordinate.length === 0) {
+    throw new RangeError('waste charge kind and coordinate must not be empty');
+  }
+  return `settlement:waste:${kind}:${coordinate}`;
 }
 
 /**
@@ -287,7 +308,9 @@ export function wasteNightLiabilityAccrualCents(input: {
     !Number.isSafeInteger(input.alreadyPostedCents) ||
     input.alreadyPostedCents < 0
   ) {
-    throw new RangeError('already-posted liability must be non-negative whole cents');
+    throw new RangeError(
+      'already-posted liability must be non-negative whole cents',
+    );
   }
   const cap =
     input.capCents === undefined
@@ -519,6 +542,7 @@ export function advanceWasteNightTick(
           },
           { accountId: 'cash', direction: 'credit', amountCents: accrual },
         ],
+        wasteChargeOnceKey('spill-penalty', `${spill.id}:${clock.yearIndex}`),
       );
       next = {
         ...next,
@@ -575,33 +599,30 @@ export function advanceWasteNightTick(
     if (!applications.includes(marker)) {
       const fineCents = NOTICE_TO_COMPLY_DAILY_FINE_CENTS;
       if (fineCents > 0) {
-        next = applyEffects(
-          next,
+        const ledger = postLedgerEntry(
+          next.ledger,
+          clock,
+          `Overdue notice-to-comply: day ${notice.day} (due-day accrual ${clock.day})`,
           [
             {
-              type: 'post',
-              memo: `Overdue notice-to-comply: day ${notice.day} (due-day accrual ${clock.day})`,
-              entries: [
-                {
-                  accountId: 'fines',
-                  direction: 'debit',
-                  amountCents: fineCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: fineCents,
-                },
-              ],
+              accountId: 'fines',
+              direction: 'debit',
+              amountCents: fineCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: fineCents,
             },
           ],
-          clock,
+          wasteChargeOnceKey('notice-fine', `${clock.yearIndex}:${clock.day}`),
         );
         next = {
           ...next,
+          ledger,
           finance: {
             ...next.finance,
-            cashCents: accountBalanceCents(next.ledger, 'cash'),
+            cashCents: accountBalanceCents(ledger, 'cash'),
           },
           notices: [
             ...next.notices,
@@ -673,7 +694,15 @@ export function advanceWasteNightTick(
       for (const kind of outcome.missed) {
         const stamp = `waste_inspection_duty:${clock.yearIndex}:${clock.day}:${kind}`;
         if (applications.includes(stamp)) continue;
-        inspected = chargeWasteDuty(inspected, clock, kind);
+        inspected = chargeWasteDuty(
+          inspected,
+          clock,
+          kind,
+          wasteChargeOnceKey(
+            'inspection-duty',
+            `${clock.yearIndex}:${clock.day}:${kind}`,
+          ),
+        );
         applications.push(stamp);
         applicationsChanged = true;
       }
@@ -962,11 +991,11 @@ export function unsafeForageConsumptionBlock(
   clock: SimClock,
 ): LotConsumptionBlock | null {
   if (!isUnsafeForageLot(lot)) return null;
-  return lotConsumptionBlock(
-    { ...lot, grade: 'unsafe' },
-    clock,
-    { requireTraceability: false },
-  ) ?? { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' };
+  return (
+    lotConsumptionBlock({ ...lot, grade: 'unsafe' }, clock, {
+      requireTraceability: false,
+    }) ?? { code: 'UNSOUND_LOT', enablingTool: 'sample_lot' }
+  );
 }
 
 /** Idempotency stamp: one disposal charge per unsafe forage lot per crop year. */
@@ -990,7 +1019,12 @@ export function chargeUnsafeForageDisposalOnce(
   const stamp = unsafeForageDisposalStampId(lotId, clock.yearIndex);
   const applications = state.programsState?.applications ?? [];
   if (applications.includes(stamp)) return state;
-  const charged = chargeWasteDuty(state, clock, UNSAFE_FORAGE_DISPOSAL_DUTY);
+  const charged = chargeWasteDuty(
+    state,
+    clock,
+    UNSAFE_FORAGE_DISPOSAL_DUTY,
+    wasteChargeOnceKey('unsafe-forage', `${lotId}:${clock.yearIndex}`),
+  );
   return {
     ...charged,
     programsState: {

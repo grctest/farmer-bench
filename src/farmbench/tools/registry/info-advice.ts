@@ -489,6 +489,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: visitCostCents,
               publishedCostCents: source.costCents,
             },

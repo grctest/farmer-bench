@@ -10,6 +10,7 @@ import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
 import { CONSULTATION_TOOL_ALIASES } from './registry/consultation.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './registry/markets.ts';
 import type { ToolDefinition } from './registry-types.ts';
+import { TOOL_ARG_ALIASES } from './registry-types.ts';
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 export const ENV_TOOL_NAME_ALIASES: Readonly<Record<string, string>> = {
@@ -271,6 +272,20 @@ const MARKETING_CONTRACT_HANDLER_ARG_KEYS: Readonly<
   sign_marketing_contract: ['signalRef'],
 };
 
+/**
+ * Enterprise-retirement target aliases read by the diversification handler.
+ * Purpose: `retire_enterprise` accepts `target`, `enterpriseId`, `enterprise`
+ * or `id`, but the generated table recorded no surface, so a declared schema
+ * alone would still reject the documented `target` form as unsupported.
+ * Owner: tools/input-schema-fallbacks. Sync: mirror the `stringArgAny` reads
+ * in `registry/diversification.ts#retire_enterprise`.
+ */
+const DIVERSIFICATION_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  retire_enterprise: ['target', 'enterpriseId', 'enterprise', 'id'],
+};
+
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   Record<string, readonly string[]>
 >[] = [
@@ -281,6 +296,7 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   REPRODUCTION_HANDLER_ARG_KEYS,
   MARKETING_CONTRACT_HANDLER_ARG_KEYS,
   VALUE_ADDED_HANDLER_ARG_KEYS,
+  DIVERSIFICATION_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */
@@ -327,6 +343,428 @@ export const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'operations',
   'scheduler',
 ]);
+
+/**
+ * How one audited argument key is treated at the validation boundary.
+ * - `honoured`: the handler reads the key (recorded as part of its surface).
+ * - `echoed`: the handler does not act on it but returns it in `ignoredArgs`
+ *   in the result data, so the caller sees the value was discarded.
+ * - `unsupported`: the handler neither reads nor echoes it; supplying it is a
+ *   boundary rejection with a structured `unsupportedArgs` issue.
+ */
+export type AuditedArgDisposition = 'honoured' | 'echoed' | 'unsupported';
+
+/** One group of argument keys audited together with the same disposition. */
+export interface AuditedToolArg {
+  readonly keys: readonly string[];
+  readonly disposition: AuditedArgDisposition;
+  /** Source evidence for the disposition (symbol or file:line). */
+  readonly evidence: string;
+}
+
+/**
+ * Root-caller-trust audit (W4.1) of declared arguments outside the recorded
+ * handler surface. Purpose: the schema a caller sees is broader than
+ * [[TOOL_ARG_KEYS_BY_NAME]] for hand-written schemas, required-argument
+ * aliases and shared work-order helpers; every such key must be classified
+ * here so it is either accepted for a real reason or rejected with
+ * `unsupportedArgs` instead of being silently ignored. Owner:
+ * tools/input-schema-fallbacks.ts. Sync: each entry is source-verified against
+ * the cited handler; `honoured` keys join the policy surface, `echoed` keys
+ * must appear in the result data, and `unsupported` keys are rejected by
+ * [[src/farmbench/runner/tool-validation.ts#validateToolArgs]].
+ */
+export const AUDITED_TOOL_ARG_KEYS: Readonly<
+  Record<string, readonly AuditedToolArg[]>
+> = {
+  irrigate_field: [
+    {
+      keys: ['zones', 'zoneIds', 'zone_ids', 'zoneAcres', 'zone_acres'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-orders.ts createIrrigateWorkOrder -> parseZoneScope (registry-work-order-zones.ts)',
+    },
+  ],
+  harvest_field: [
+    {
+      keys: ['header'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-order-harvest.ts stringArgAny(headerId, header_id, header)',
+    },
+  ],
+  soil_test: [
+    {
+      keys: ['samplingConditions'],
+      disposition: 'honoured',
+      evidence:
+        'field-work.ts soilTestConditionsArg(input[samplingConditions])',
+    },
+  ],
+  verify_field: [
+    {
+      keys: ['check'],
+      disposition: 'honoured',
+      evidence: 'scheduler.ts stringArgAny(checkKind, check_kind, check)',
+    },
+  ],
+  file_force_majeure: [
+    {
+      keys: [
+        'zeroTrafficabilityTicks',
+        'trafficabilityZeroTicks',
+        'zero_ticks',
+        'window_ticks',
+      ],
+      disposition: 'honoured',
+      evidence: 'compliance.ts force-majeure trafficability evidence reads',
+    },
+  ],
+  build_structure: [
+    {
+      keys: ['capacityBu'],
+      disposition: 'honoured',
+      evidence: 'structures.ts numberArg(capacityBu)',
+    },
+  ],
+  get_quality_schedule: [
+    {
+      keys: ['cumulativeQuality'],
+      disposition: 'honoured',
+      evidence: 'quotes.ts numberArg(cumulativeQuality)',
+    },
+  ],
+  get_cull_quote: [
+    {
+      keys: ['avgWeightKg'],
+      disposition: 'honoured',
+      evidence: 'quotes.ts numberArg(avgWeightKg)',
+    },
+  ],
+  clear_supplier_hold: [
+    {
+      keys: ['all', 'reinstate'],
+      disposition: 'honoured',
+      evidence: 'finance-credit.ts input[all] / input[reinstate]',
+    },
+  ],
+  apply_grant: [
+    {
+      keys: ['approved'],
+      disposition: 'honoured',
+      evidence: 'programs.ts input[approved]',
+    },
+    {
+      keys: ['strict'],
+      disposition: 'unsupported',
+      evidence:
+        'no read in the apply_grant handler; strict is a work-order label mode',
+    },
+  ],
+  get_hire_market: [
+    {
+      keys: ['seasonPhase', 'season_phase'],
+      disposition: 'honoured',
+      evidence: 'labor.ts get_hire_market stringArg(seasonPhase, season_phase)',
+    },
+  ],
+  mix_tmr: [
+    {
+      keys: [
+        'hayLotId',
+        'hay_lot_id',
+        'hayKg',
+        'hay_kg',
+        'silageLotId',
+        'silage_lot_id',
+        'silageKg',
+        'silage_kg',
+        'grain_lot_id',
+        'grain_kg',
+        'protein_lot_id',
+        'proteinKg',
+        'protein_kg',
+        'mineral_lot_id',
+        'mineralKg',
+        'mineral_kg',
+        'padWaterFraction',
+        'pad_water_fraction',
+        'padTemperatureC',
+        'pad_temperature_c',
+        'traffic_override',
+        'silageFrozen',
+        'silage_frozen',
+        'haySoaked',
+        'hay_soaked',
+      ],
+      disposition: 'honoured',
+      evidence: 'inputs.ts TMR component specs and mix_tmr handler reads',
+    },
+  ],
+  run_residue_test: [
+    {
+      keys: ['testKind', 'sampleId'],
+      disposition: 'honoured',
+      evidence: 'food-safety-residue-lab.ts stringArg(testKind) / sampleId',
+    },
+  ],
+  cancel_residue_test: [
+    {
+      keys: ['sampleId'],
+      disposition: 'honoured',
+      evidence: 'food-safety-residue-lab.ts stringArg(sampleId)',
+    },
+  ],
+  clear_honey_residue: [
+    {
+      keys: ['verified'],
+      disposition: 'honoured',
+      evidence: 'food-safety-residue-lab.ts input[verified]',
+    },
+  ],
+  sample_lot: [
+    {
+      keys: ['contractKind'],
+      disposition: 'honoured',
+      evidence: 'markets-specialty.ts input[contractKind]',
+    },
+  ],
+  buy_livestock: [
+    {
+      keys: ['lactating', 'lactationDay'],
+      disposition: 'honoured',
+      evidence:
+        'registry-livestock-sales.ts purchaseLactationDay(lactating, lactationDay)',
+    },
+  ],
+  enroll_ecosystem_market_season: [
+    {
+      keys: ['recordId', 'measurementUncertaintyPct'],
+      disposition: 'honoured',
+      evidence:
+        'programs.ts stringArg(recordId) and clampEcosystemPercentage(input[measurementUncertaintyPct])',
+    },
+  ],
+  buy_land: [
+    {
+      keys: ['financed'],
+      disposition: 'honoured',
+      evidence: 'leases.ts input[financed] down-payment path',
+    },
+  ],
+  settle_specialty_contract: [
+    {
+      keys: ['diversion'],
+      disposition: 'honoured',
+      evidence: 'markets-specialty.ts input[diversion]',
+    },
+  ],
+  apply_certification: [
+    {
+      keys: ['confirm'],
+      disposition: 'honoured',
+      evidence: 'certification.ts input[confirm]',
+    },
+    {
+      keys: ['answers'],
+      disposition: 'unsupported',
+      evidence:
+        'certification.ts declares answers but the description states enrolment is never gated on caller answers and the handler reads only confirm',
+    },
+  ],
+  settle_crop_share: [
+    {
+      keys: ['revenueCents'],
+      disposition: 'unsupported',
+      evidence:
+        'leases.ts derives revenueCents from leasedFieldRevenueCents(state); the caller value is never read',
+    },
+  ],
+  give_lease_notice: [
+    {
+      keys: ['leaseId', 'lease_id'],
+      disposition: 'honoured',
+      evidence: 'leases.ts stringArgAny(leaseId, lease_id)',
+    },
+    {
+      keys: ['filedDay', 'filed_day'],
+      disposition: 'echoed',
+      evidence:
+        'leases.ts ignores the caller day and echoes it in ignoredArgs (clock day is authoritative)',
+    },
+  ],
+  terminate_lease: [
+    {
+      keys: ['leaseId', 'lease_id'],
+      disposition: 'honoured',
+      evidence: 'leases.ts stringArgAny(leaseId, lease_id)',
+    },
+  ],
+  get_credit_status: [
+    {
+      keys: ['amount'],
+      disposition: 'honoured',
+      evidence:
+        'finance.ts honours amount/amountCents under whatIf and echoes them in ignoredArgs otherwise',
+    },
+  ],
+  manage_consultation: [
+    {
+      keys: ['consultationId', 'key', 'secondConsultationId', 'secondId'],
+      disposition: 'honoured',
+      evidence:
+        'consultation.ts stringArgAny(requestKey, key), apply-advice consultationId and second-opinion ids',
+    },
+  ],
+  manage_water_ops: [
+    {
+      keys: ['forecast_min_c', 'target_day'],
+      disposition: 'honoured',
+      evidence:
+        'water-operations.ts input[targetDay] ?? input[target_day] and input[forecastMinC] ?? input[forecast_min_c]',
+    },
+  ],
+  define_management_zones: [
+    {
+      keys: ['maxZones', 'plan', 'samples'],
+      disposition: 'honoured',
+      evidence:
+        'advanced-systems.ts zone layout reads args[samples], plan, maxZones',
+    },
+  ],
+  open_negotiation: [
+    {
+      keys: ['reserve'],
+      disposition: 'echoed',
+      evidence:
+        'advanced-systems.ts echoes a caller reserve in ignoredArgs; the engine owns the hidden reservation',
+    },
+  ],
+  open_option: [
+    {
+      keys: ['floorPriceCentsPerUnit'],
+      disposition: 'echoed',
+      evidence:
+        'advanced-systems.ts echoes a plain option floor in ignoredArgs; only structured marketing products use it',
+    },
+  ],
+  roll_futures: [
+    {
+      keys: ['positionId'],
+      disposition: 'honoured',
+      evidence:
+        'advanced-systems.ts stringArg(positionId) || stringArg(position)',
+    },
+  ],
+  plant_transplants: [
+    {
+      keys: ['frost_override'],
+      disposition: 'honoured',
+      evidence:
+        'crop-animal-expansion.ts input[frostOverride] ?? input[frost_override]',
+    },
+  ],
+};
+
+/** Alias closure of a key list: both snake and camel spellings of each key. */
+function aliasExpandedArgKeys(keys: readonly string[]): Set<string> {
+  const expanded = new Set(keys);
+  for (const key of keys) {
+    const camel = TOOL_ARG_ALIASES[key];
+    if (camel !== undefined) expanded.add(camel);
+  }
+  for (const [snake, camel] of Object.entries(TOOL_ARG_ALIASES)) {
+    if (expanded.has(camel)) expanded.add(snake);
+  }
+  if (expanded.has('lot_id')) expanded.add('inventoryLotId');
+  if (expanded.has('inventoryLotId')) expanded.add('lot_id');
+  if (expanded.has('quantity')) {
+    expanded.add('quantityKg');
+    expanded.add('quantityL');
+  }
+  return expanded;
+}
+
+const SURFACE_CACHE = new Map<string, ReadonlySet<string>>();
+
+/**
+ * Argument keys a tool's handler is recorded as reading, alias-expanded.
+ * Purpose: the ignored-argument policy compares declared schema keys with this
+ * surface. Owner: tools/input-schema-fallbacks.ts. Sync: `strict` selects the
+ * recorded surface only (no shared migration vocabulary), which is what
+ * `FARMBENCH_STRICT_SCHEMAS=1` enforces; the default surface also treats the
+ * shared migration vocabulary of [[fallbackArgKeysFor]] as provisionally
+ * honoured so the staged rollout can continue.
+ */
+export function handlerArgSurfaceFor(
+  name: string,
+  options: { readonly strict?: boolean } = {},
+): ReadonlySet<string> {
+  const strict = options.strict === true;
+  const cacheKey = `${strict ? 'strict' : 'default'}:${name}`;
+  const cached = SURFACE_CACHE.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const recorded = TOOL_ARG_KEYS_BY_NAME[name] ?? [];
+  const auditedHonoured = (AUDITED_TOOL_ARG_KEYS[name] ?? [])
+    .filter((entry) => entry.disposition === 'honoured')
+    .flatMap((entry) => entry.keys);
+  const keys = strict
+    ? [...recorded, ...auditedHonoured]
+    : [...fallbackArgKeysFor(name), ...auditedHonoured];
+  const surface = new Set(aliasExpandedArgKeys(keys));
+  SURFACE_CACHE.set(cacheKey, surface);
+  return surface;
+}
+
+/** Audited `echoed` keys: allowed only because the handler reports them. */
+export function auditedEchoedToolArgKeys(name: string): ReadonlySet<string> {
+  return new Set(
+    (AUDITED_TOOL_ARG_KEYS[name] ?? [])
+      .filter((entry) => entry.disposition === 'echoed')
+      .flatMap((entry) => entry.keys),
+  );
+}
+
+/** Audited `unsupported` keys: rejected at the boundary with `unsupportedArgs`. */
+export function auditedUnsupportedToolArgKeys(
+  name: string,
+): ReadonlySet<string> {
+  return new Set(
+    (AUDITED_TOOL_ARG_KEYS[name] ?? [])
+      .filter((entry) => entry.disposition === 'unsupported')
+      .flatMap((entry) => entry.keys),
+  );
+}
+
+/** Collects property names declared anywhere in a JSON Schema document. */
+export function declaredToolArgKeys(
+  schema: Record<string, unknown>,
+): ReadonlySet<string> | undefined {
+  const keys = new Set<string>();
+  let sawProperties = false;
+  const visit = (node: unknown): void => {
+    if (node === null || typeof node !== 'object' || Array.isArray(node))
+      return;
+    const record = node as Record<string, unknown>;
+    const properties = record['properties'];
+    if (properties !== null && typeof properties === 'object') {
+      sawProperties = true;
+      for (const key of Object.keys(properties as Record<string, unknown>)) {
+        keys.add(key);
+      }
+    }
+    for (const keyword of ['allOf', 'anyOf', 'oneOf', 'if', 'then', 'else']) {
+      const child = record[keyword];
+      if (Array.isArray(child)) {
+        for (const branch of child) visit(branch);
+      } else if (child !== undefined) {
+        visit(child);
+      }
+    }
+  };
+  visit(schema);
+  return sawProperties ? keys : undefined;
+}
 
 /** Caller price aliases derived from the sale-handler ignored-argument sets. */
 export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([

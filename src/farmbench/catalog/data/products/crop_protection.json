@@ -9,7 +9,7 @@
       "base_price": { "amount_cents": 1850, "unit": "L" },
       "price_index": "chemical",
       "supplier_id": "chemical_dealer",
-      "notes": "Provisional; recommended rate 1.5 L/ac, engine label maximum 2.5 L/ac. Requires sprayer_applicator cert and 12h REI.",
+      "notes": "Provisional; engine label maximum 2.5 L/ac. 12h REI.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -19,7 +19,7 @@
       "base_price": { "amount_cents": 2200, "unit": "L" },
       "price_index": "chemical",
       "supplier_id": "chemical_dealer",
-      "notes": "Provisional; label rate 1.0 L/ac.",
+      "notes": "Provisional; engine label maximum 1.5 L/ac.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -29,7 +29,7 @@
       "base_price": { "amount_cents": 3400, "unit": "L" },
       "price_index": "chemical",
       "supplier_id": "chemical_dealer",
-      "notes": "Provisional; label rate 0.5 L/ac.",
+      "notes": "Provisional; engine label maximum 0.75 L/ac. Restricted-use.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -39,7 +39,7 @@
       "base_price": { "amount_cents": 4100, "unit": "L" },
       "price_index": "chemical",
       "supplier_id": "chemical_dealer",
-      "notes": "Provisional; label rate 0.75 L/ac.",
+      "notes": "Provisional; engine label maximum 1 L/ac.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -49,7 +49,7 @@
       "base_price": { "amount_cents": 4800, "unit": "L" },
       "price_index": "chemical",
       "supplier_id": "chemical_dealer",
-      "notes": "Provisional; labelled for potato only, vegetative through flowering, 1.2 L/ac, 7-day PHI, 4h rainfast, 20m buffer.",
+      "notes": "Provisional; labelled for potato only, vegetative through flowering; engine label maximum 1.2 L/ac, 7-day PHI, 4h rainfast, 20m buffer.",
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

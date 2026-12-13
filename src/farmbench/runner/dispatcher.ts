@@ -358,6 +358,7 @@ export interface ToolFailureData {
   readonly expected?: string;
   readonly enablingTool?: string;
   readonly ignoredArgs?: readonly string[];
+  readonly unsupportedArgs?: readonly string[];
   readonly rawCode?: string;
   readonly rolledBack?: boolean;
   readonly failedIndex?: number;
@@ -1291,6 +1292,9 @@ export function invokeToolCore(
         ...(validatedArgs.ignoredArgs.length === 0
           ? {}
           : { ignoredArgs: validatedArgs.ignoredArgs }),
+        ...(validatedArgs.unsupportedArgs.length === 0
+          ? {}
+          : { unsupportedArgs: validatedArgs.unsupportedArgs }),
       },
       { chargeRound: countRound },
     );

@@ -4,21 +4,28 @@ import { applyEffects } from '../../engine/effects.ts';
 import { clearLinkedStorageFailure } from '../../engine/infrastructure-assets.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postOnceKeyedLedgerEntry,
+  repairLedgerOnceKey,
+} from '../../engine/ledger.ts';
+import {
   applyStructureConditionWrite,
   assetFullConditionValueCents,
-  dealerRepairQuoteCents,
   fullConditionValueCents,
   isPeakRepairSeason,
   machineDelivered,
   machineGrounded,
   machineLaidUpForYear,
+  machineRepairQuote,
+  pausedWorkOrderIdsForMachine,
   readyTickAfterDays,
-  repairDowntimeDays,
   repairMachine,
   repairNetNavCents,
   repairQuoteCents,
   repairValueGainCents,
 } from '../../engine/machinery.ts';
+import { assertStateInvariants } from '../../engine/state/invariants.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -153,7 +160,11 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             (candidate) => candidate.id === workerId,
           );
           if (found === undefined) {
-            return { state, code: 'NO_OPERATOR', data: { workerId } };
+            return {
+              state,
+              code: 'NO_OPERATOR',
+              data: { workerId, enablingTool: 'manage_workforce' },
+            };
           }
           if (
             !found.employed ||
@@ -234,7 +245,8 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         let partsValueCents = 0;
         if (vendor === 'yard') {
           const lotIndex = inventory.findIndex(
-            (lot) => lot.productId === 'spare-parts' && lot.quantity >= 1,
+            (candidate) =>
+              candidate.productId === 'spare-parts' && candidate.quantity >= 1,
           );
           if (lotIndex < 0) {
             return {
@@ -283,35 +295,57 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
                 (lot) => lot.productId === 'spare-parts' && lot.quantity >= 1,
               );
         const peakSeason = isPeakRepairSeason(state.clock.day);
-        const downtimeDays = repairDowntimeDays({
-          conditionGain: Math.max(1, conditionGainApplied),
+        // Resume-on-repair is persisted engine state (B489): the paused
+        // operator-held orders bound to this machine are captured here and
+        // stored with the repair job; the completion pass resumes exactly them.
+        const resumeWorkOrderIds = pausedWorkOrderIdsForMachine(
+          state.workOrders,
+          machineId,
+        );
+        // One quote authority: the same record prices the displayed quote and
+        // the ledger posting below (parts + labour = repairs debit).
+        const quote = machineRepairQuote({
+          machine,
+          conditionGain,
           express,
           partsInStock,
           peakSeason,
           vendor,
+          partsCents: partsValueCents,
+          resumeWorkOrderIds,
         });
-        // Published full-basis quote is retained for audit; the cash charge is
-        // the NAV-consistent quote against the machine's current resale basis
-        // so a dealer repair's asset uplift is not silently cancelled by a
-        // charge struck on a larger basis.
+        const downtimeDays = quote.days;
+        const costCents = quote.labourCents;
+        const workshopJobId = `WS-R-${machineId}-${state.clock.ticks}`;
+        const settlementKey = repairLedgerOnceKey(
+          machineId,
+          `${workshopJobId}:${machine.condition}:${conditionGainApplied}`,
+        );
+        // A replayed repair must not post cash or consume parts twice: the
+        // settlement once-key is checked before any state write.
+        if (hasLedgerOnceKey(state.ledger, settlementKey)) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: { machineId, settlementKey, repairQuote: quote },
+          };
+        }
+        // Published full-basis quote is retained for audit only; the charged
+        // quote above is the NAV-consistent amount actually debited.
         const publishedQuoteCents = repairQuoteCents(
           fullConditionValueCents(machine),
           conditionGainApplied,
           express,
         );
-        const quotedCents = dealerRepairQuoteCents(
-          machine,
-          conditionGainApplied,
-          express,
-        );
-        // Yard labour trades cash for parts + crew time: half the cash quote
-        // plus the stocked part plus crew hours through the labour path.
-        const costCents =
-          vendor === 'yard'
-            ? Math.max(1, Math.round(quotedCents / 2))
-            : quotedCents;
         if (costCents > state.finance.cashCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+            },
+          };
         }
         let labour = state.labour;
         let labourPayCents = 0;
@@ -344,7 +378,10 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
                 : express
                   ? 'express'
                   : 'ordered',
-          workshopJobId: `WS-R-${machineId}-${state.clock.ticks}`,
+          workshopJobId,
+          // Always rewrite the persisted resume list: a stale list from an
+          // earlier job must not resume orders this repair never paused.
+          repairResumeWorkOrderIds: resumeWorkOrderIds,
           ...(express ? { expressRequested: true } : {}),
         };
         const machines = [...state.machinery.machines];
@@ -373,45 +410,68 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        const posted = applyEffects(workloadState, [
-          {
-            type: 'post',
-            memo: `Equipment repair ${machineId} (${vendor})`,
-            entries: [
-              {
-                accountId: 'repairs',
-                direction: 'debit',
-                amountCents: costCents + partsValueCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: costCents,
-              },
-              ...(partsValueCents > 0
-                ? [
-                    {
-                      accountId: 'inventory',
-                      direction: 'credit' as const,
-                      amountCents: partsValueCents,
-                    },
-                  ]
-                : []),
-            ],
+        const settlement = postOnceKeyedLedgerEntry(
+          workloadState.ledger,
+          workloadState.clock,
+          `Equipment repair ${machineId} (${vendor})`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: quote.totalCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: quote.labourCents,
+            },
+            ...(quote.partsCents > 0
+              ? [
+                  {
+                    accountId: 'inventory',
+                    direction: 'credit' as const,
+                    amountCents: quote.partsCents,
+                  },
+                ]
+              : []),
+          ],
+          settlementKey,
+        );
+        if (!settlement.posted) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: { machineId, settlementKey, repairQuote: quote },
+          };
+        }
+        const posted = {
+          ...workloadState,
+          ledger: settlement.ledger,
+          finance: {
+            ...workloadState.finance,
+            cashCents: accountBalanceCents(settlement.ledger, 'cash'),
           },
-        ]);
+        };
+        const nextState = {
+          ...posted,
+          machinery: { machines },
+          inventory,
+          ...(labour === undefined ? {} : { labour }),
+        };
+        assertStateInvariants(nextState);
         return {
-          state: {
-            ...posted,
-            machinery: { machines },
-            inventory,
-            ...(labour === undefined ? {} : { labour }),
-          },
+          state: nextState,
           code: 'OK',
           data: {
             ...repaired,
             costCents,
+            chargedQuoteCents: costCents,
+            chargedQuoteBasis: 'current_resale',
             publishedQuoteCents,
+            publishedQuoteBasis: 'full_condition',
+            quoteNote:
+              'publishedQuoteCents is the full-condition audit quote; repairQuote is the single settlement authority (partsCents + labourCents = repairs debit)',
+            repairQuote: quote,
             valueBasisCents: fullConditionValueCents(machine),
             valueGainCents: repairValueGainCents(machine, conditionGainApplied),
             netNavCents: repairNetNavCents(
@@ -419,7 +479,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
               conditionGainApplied,
               costCents,
             ),
-            partsCostCents: partsValueCents,
+            partsCostCents: quote.partsCents,
             downtimeDays,
             express,
             vendor,
@@ -526,7 +586,14 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         const basis = assetFullConditionValueCents(structure);
         const costCents = Math.max(1, Math.round((basis * gainApplied) / 100));
         if (costCents > state.finance.cashCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+            },
+          };
         }
         const structures = [...state.structures];
         const lossBefore = 100 - structure.condition;

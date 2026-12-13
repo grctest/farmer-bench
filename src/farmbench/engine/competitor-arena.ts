@@ -177,11 +177,18 @@ export function createCompetitorSystem(catalog: CompetitorCatalog): TickSystem {
   };
 }
 
-/** Public-safe competitor rows for tools; no hidden state is exposed. */
+/**
+ * Public-safe competitor rows for tools; no hidden state is exposed.
+ * Each row is copied (including its crop list) so a caller that mutates the
+ * returned rows cannot change the persisted arena economics.
+ */
 export function publicCompetitorRows(
   arena: CompetitorArenaState | undefined,
 ): readonly NpcCompetitorState[] {
-  return [...(arena?.competitors ?? [])];
+  return (arena?.competitors ?? []).map((competitor) => ({
+    ...competitor,
+    cropIds: [...(competitor.cropIds ?? [])],
+  }));
 }
 
 /**

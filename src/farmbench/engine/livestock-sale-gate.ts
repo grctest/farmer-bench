@@ -11,14 +11,20 @@ import {
   type ResidueTestResult,
   residueTestAcrossLots,
 } from './food-safety.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  type LedgerEntry,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import { saleGateForHerd } from './livestock-cohorts.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
 import { herdQuarantined } from './livestock-disease.ts';
 import {
   SPECIES_GROWTH_CURVES,
-  weanedSaleProductId,
   weanedHeadPremiumCents,
+  weanedSaleProductId,
   weightAtAgeKg,
 } from './livestock-growth.ts';
 import {
@@ -84,7 +90,7 @@ export const LIVESTOCK_SALE_GATE_CODES = {
 export type LivestockSaleGateCode =
   (typeof LIVESTOCK_SALE_GATE_CODES)[keyof typeof LIVESTOCK_SALE_GATE_CODES];
 
-  /** Maximum fine (cents) posted for an unreported movement that evaded a standstill. */
+/** Maximum fine (cents) posted for an unreported movement that evaded a standstill. */
 export const UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000;
 
 /**
@@ -323,7 +329,19 @@ export interface LivestockSaleGateResult {
   readonly lateSaleFeedWaste?: boolean;
 }
 
-/** Posts the bounded deterministic fine for an unreported standstill evasion. */
+/** Stable ledger marker binding one standstill-evasion fine to its movement. */
+export function livestockEvasionFineOnceKey(movementId: string): string {
+  if (movementId.length === 0) {
+    throw new RangeError('evasion movement id must not be empty');
+  }
+  return `settlement:livestock-evasion-fine:${movementId}`;
+}
+
+/**
+ * Posts the bounded deterministic fine for an unreported standstill evasion.
+ * The ledger once-key is authoritative; the persisted movement map is kept in
+ * sync as an observation field for notices and readouts.
+ */
 export function postEvasionFine(
   state: FarmState,
   evasion: LivestockMovementEvasion | null | undefined,
@@ -335,28 +353,81 @@ export function postEvasionFine(
   if (evasion === null || evasion === undefined) {
     return { state, fineCents: 0, posted: false };
   }
-  if (
-    evasion.movementId !== undefined &&
-    state.extendedSystems?.livestockEvasionFines?.[evasion.movementId] === true
-  ) {
-    return { state, fineCents: 0, posted: false };
+  const movementId = evasion.movementId;
+  const onceKey =
+    movementId === undefined
+      ? undefined
+      : livestockEvasionFineOnceKey(movementId);
+  const marked =
+    movementId !== undefined &&
+    state.extendedSystems?.livestockEvasionFines?.[movementId] === true;
+  const ledgerMarked =
+    onceKey !== undefined && hasLedgerOnceKey(state.ledger, onceKey);
+  if (marked || ledgerMarked) {
+    // The journal already settled this fine: heal a dropped observation map
+    // instead of re-posting.
+    return {
+      state:
+        ledgerMarked && !marked && movementId !== undefined
+          ? {
+              ...state,
+              extendedSystems: {
+                ...state.extendedSystems,
+                livestockEvasionFines: {
+                  ...(state.extendedSystems?.livestockEvasionFines ?? {}),
+                  [movementId]: true as const,
+                },
+              },
+            }
+          : state,
+      fineCents: 0,
+      posted: false,
+    };
   }
-  const fineCents = Math.min(
-    UNREPORTED_MOVEMENT_EVASION_FINE_CENTS,
-    Math.max(0, state.finance.cashCents),
-  );
+  const fineCents = UNREPORTED_MOVEMENT_EVASION_FINE_CENTS;
   if (!Number.isSafeInteger(fineCents) || fineCents <= 0) {
     return { state, fineCents: 0, posted: false };
   }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    state.clock,
-    `Unreported movement fine (${evasion.pathogen})`,
-    [
-      { accountId: 'fines', direction: 'debit', amountCents: fineCents },
-      { accountId: 'cash', direction: 'credit', amountCents: fineCents },
-    ],
-  );
+  const paidCents = Math.min(fineCents, Math.max(0, state.finance.cashCents));
+  const entries: LedgerEntry[] = [
+    { accountId: 'fines', direction: 'debit', amountCents: fineCents },
+    ...(paidCents > 0
+      ? [
+          {
+            accountId: 'cash' as const,
+            direction: 'credit' as const,
+            amountCents: paidCents,
+          },
+        ]
+      : []),
+    ...(fineCents - paidCents > 0
+      ? [
+          {
+            accountId: 'accounts_payable' as const,
+            direction: 'credit' as const,
+            amountCents: fineCents - paidCents,
+          },
+        ]
+      : []),
+  ];
+  const memo = `Unreported movement fine (${evasion.pathogen})`;
+  const settlement =
+    onceKey === undefined
+      ? {
+          ledger: postLedgerEntry(state.ledger, state.clock, memo, entries),
+          posted: true,
+        }
+      : postOnceKeyedLedgerEntry(
+          state.ledger,
+          state.clock,
+          memo,
+          entries,
+          onceKey,
+        );
+  if (!settlement.posted) {
+    return { state, fineCents: 0, posted: false };
+  }
+  const ledger = settlement.ledger;
   return {
     state: {
       ...state,
@@ -365,14 +436,14 @@ export function postEvasionFine(
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
-      ...(evasion.movementId === undefined
+      ...(movementId === undefined
         ? {}
         : {
             extendedSystems: {
               ...state.extendedSystems,
               livestockEvasionFines: {
                 ...(state.extendedSystems?.livestockEvasionFines ?? {}),
-                [evasion.movementId]: true as const,
+                [movementId]: true as const,
               },
             },
           }),
@@ -519,7 +590,7 @@ export function livestockSaleGate(
       reason:
         `herd ${herd.id} has a pending material-vector exposure ` +
         `(${pendingMarker}): sale blocked until the episode is confirmed ` +
-        `or clears`,
+        'or clears',
       enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
       daysRemaining: 0,
     };
@@ -638,10 +709,7 @@ export function livestockSaleGate(
     readonly weightKgRemaining: number;
     readonly late: boolean;
   } | null = null;
-  if (
-    herd.speciesId === 'broiler' &&
-    input.allowImmatureLiveSale !== true
-  ) {
+  if (herd.speciesId === 'broiler' && input.allowImmatureLiveSale !== true) {
     const marketWeightKg = COHORT_MARKET_WEIGHT_KG['broiler'] ?? 0;
     // Unweighed young stock must not default to market weight: age is the
     // persisted truth and the growth curve supplies the weight at that age.

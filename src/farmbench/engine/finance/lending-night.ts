@@ -32,6 +32,7 @@ import {
   creditRateSpreadPct,
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
+  lenderStandingTermFactor,
 } from '../credit.ts';
 import { recordDetectedExploits } from '../evidence.ts';
 import {
@@ -51,12 +52,6 @@ import {
 } from '../lender.ts';
 import { settleDueNonCropPremiums } from '../non-crop-insurance.ts';
 import { postFsaArcPlc } from '../programs.ts';
-import {
-  DEFAULT_REPUTATION_SCORE,
-  getReputationScore,
-  LENDER_REPUTATION_KEY,
-  reputationTermsMultiplier,
-} from '../reputation.ts';
 import { computeNav } from '../scoring.ts';
 import type {
   FarmState,
@@ -82,12 +77,7 @@ export function interestAccrualNight(
     state.programsState?.funds ?? {},
     clock.yearIndex,
   );
-  const lenderScore = getReputationScore(state, LENDER_REPUTATION_KEY);
-  const lenderTermsMultiplier = reputationTermsMultiplier(lenderScore);
-  const standingFactor =
-    lenderScore === DEFAULT_REPUTATION_SCORE
-      ? 1
-      : Math.round((2 - lenderTermsMultiplier) * 1000) / 1000;
+  const standingFactor = lenderStandingTermFactor(state);
   const lineRateBps = Math.round(
     (DEFAULT_PRIME_PCT +
       (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +

@@ -211,8 +211,10 @@ export function flowerCutPostingKey(
   cropId: string,
   yearIndex: number,
   cut: number,
+  scope?: string,
 ): string {
-  return `${cropId}:${yearIndex}:${cut}`;
+  const base = `${cropId}:${yearIndex}:${cut}`;
+  return scope === undefined || scope.length === 0 ? base : `${base}:${scope}`;
 }
 
 export function flowerCutLabourPosting(
@@ -238,9 +240,20 @@ export function postFlowerCutLabour(
     readonly cut: number;
     readonly acres: number;
     readonly workerId: string;
+    /**
+     * Optional settlement scope (field/zone) appended to the posting key.
+     * Purpose: two fields or zones cutting the same crop-year-cut must each
+     * book their own labour instead of deduping into the first one.
+     */
+    readonly scope?: string;
   },
 ): FlowerCutLabourResult {
-  const key = flowerCutPostingKey(input.cropId, input.yearIndex, input.cut);
+  const key = flowerCutPostingKey(
+    input.cropId,
+    input.yearIndex,
+    input.cut,
+    input.scope,
+  );
   const existing = flowerCutLabourPosting(state, key);
   if (existing !== undefined) return { state, posting: existing };
   const worker = state.labour?.workers.find(

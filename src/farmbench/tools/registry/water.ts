@@ -15,14 +15,18 @@ import type { FarmState } from '../../engine/state/types.ts';
 import {
   acquireWaterRight,
   burstActive,
+  DEFAULT_ELECTRICITY_CENTS_PER_KWH,
+  DEFAULT_PUMP_EFFICIENCY,
   DEFAULT_WELL_FLOW_LPM,
   droughtSeverityForState,
   fieldSetbackDistancesFromFeatures,
+  irrigationEnergyCostCents,
   irrigationWindowAdvice,
   LITRES_PER_ACRE_MM,
   LITRES_PER_ML,
   resolveDroughtOutlets,
   type WaterSourceLike,
+  wellCapacityMm,
   winterisationStatus,
   withFieldSetbacks,
 } from '../../engine/water-rights.ts';
@@ -114,9 +118,12 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return water rights, well capacity, annual use and recent irrigation energy.',
-      invoke: (state, _args, context) => {
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
         const rights = state.water?.rights ?? [];
         const severity = droughtSeverityForState(state);
+        const plannedMm = numberArg(input, 'plannedMm', Number.NaN);
+        const plannedAcresRaw = numberArg(input, 'plannedAcres', Number.NaN);
         // Crop-stage demand is the soil's remaining fill to field capacity,
         // weighted by the published growth-stage value. A farm with no stand
         // keeps the legacy 25 ML planning allowance.
@@ -167,6 +174,15 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 ),
                 capacityLpm: waterSourceDailyCapacityLpm(source, severity),
                 costCentsPerMl: waterSourceCostCents(source, 1),
+                // The catalog tariff is the pump's ideal-energy figure; the
+                // settled bill also divides by pump efficiency.
+                pumpEfficiency: DEFAULT_PUMP_EFFICIENCY,
+                settledCostCentsPerMl:
+                  Math.round(
+                    (source.energy_kwh_per_ml / DEFAULT_PUMP_EFFICIENCY) *
+                      source.energy_cost_cents_per_kwh *
+                      100,
+                  ) / 100,
                 recommended: recommended?.id === source.id,
               }));
         return {
@@ -211,30 +227,84 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 Math.max(0, right.annualLimitMl - right.usedMl) * LITRES_PER_ML,
               ),
             })),
-            fields: state.fields.map((field) => ({
-              fieldId: field.id,
-              ...(field.cropStand === undefined
-                ? {}
-                : {
-                    windowAdvice: irrigationWindowAdvice(
-                      field.cropStand.cropId,
-                      field.cropStand.stage,
-                    ),
-                  }),
-              winterisation: winterisationStatus({
-                ...(field.winterisedYearIndex === undefined
+            fields: state.fields.map((field) => {
+              const fieldWells = (state.water?.wells ?? []).filter(
+                (well) => well.id === `WELL-${field.id}`,
+              );
+              const wellCapacityMmAtAcres = fieldWells.reduce(
+                (total, well) =>
+                  total + wellCapacityMm(well, field.acres, severity),
+                0,
+              );
+              const pumpedTodayMm =
+                (state.water?.irrigationEvents ?? [])
+                  .filter(
+                    (event) =>
+                      event.fieldId === field.id &&
+                      event.yearIndex === state.clock.yearIndex &&
+                      event.day === state.clock.day,
+                  )
+                  .reduce(
+                    (total, event) => total + event.volumeMl * LITRES_PER_ML,
+                    0,
+                  ) /
+                (field.acres * LITRES_PER_ACRE_MM);
+              const plannedAcres =
+                Number.isFinite(plannedAcresRaw) && plannedAcresRaw > 0
+                  ? Math.min(plannedAcresRaw, field.acres)
+                  : field.acres;
+              const fieldRight = (state.water?.rights ?? []).find(
+                (right) => right.id === `WR-${field.id}`,
+              );
+              const projectedEnergyCostCents =
+                Number.isFinite(plannedMm) && plannedMm > 0
+                  ? irrigationEnergyCostCents({
+                      mm: plannedMm,
+                      acres: plannedAcres,
+                      ...(fieldWells[0] === undefined
+                        ? {}
+                        : { well: fieldWells[0] }),
+                      electricityCentsPerKwh:
+                        fieldRight?.energyCostCentsPerKwh ??
+                        DEFAULT_ELECTRICITY_CENTS_PER_KWH,
+                    })
+                  : undefined;
+              return {
+                fieldId: field.id,
+                ...(field.cropStand === undefined
                   ? {}
-                  : { winterisedYearIndex: field.winterisedYearIndex }),
-                ...(field.winterisedDay === undefined
+                  : {
+                      windowAdvice: irrigationWindowAdvice(
+                        field.cropStand.cropId,
+                        field.cropStand.stage,
+                      ),
+                    }),
+                winterisation: winterisationStatus({
+                  ...(field.winterisedYearIndex === undefined
+                    ? {}
+                    : { winterisedYearIndex: field.winterisedYearIndex }),
+                  ...(field.winterisedDay === undefined
+                    ? {}
+                    : { winterisedDay: field.winterisedDay }),
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                }),
+                burst: burstActive(field, state.clock),
+                burstUntilDay: field.burstUntilDay ?? null,
+                repairDeadline: field.burstUntilDay ?? null,
+                // Same capacity authority the feasibility gate compares
+                // against, plus the day's already-pumped depth.
+                wellCapacityMmAtAcres:
+                  Math.round(wellCapacityMmAtAcres * 1000) / 1000,
+                pumpedTodayMm: Math.round(pumpedTodayMm * 1000) / 1000,
+                ...(projectedEnergyCostCents === undefined
                   ? {}
-                  : { winterisedDay: field.winterisedDay }),
-                yearIndex: state.clock.yearIndex,
-                day: state.clock.day,
-              }),
-              burst: burstActive(field, state.clock),
-              burstUntilDay: field.burstUntilDay ?? null,
-              repairDeadline: field.burstUntilDay ?? null,
-            })),
+                  : {
+                      projectedEnergyCostCents,
+                      projectedEnergyAdvisory: true as const,
+                    }),
+              };
+            }),
           },
         };
       },
@@ -313,6 +383,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: costCents,
               cashCents: state.finance.cashCents,
             },
@@ -471,6 +542,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: WELL_TEST_COST_CENTS,
               cashCents: state.finance.cashCents,
             },

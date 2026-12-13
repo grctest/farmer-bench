@@ -19,11 +19,11 @@ import {
   type MarketCloseHistoryRecord,
   type MarketState,
 } from './markets.ts';
-import type { FarmState } from './state/types.ts';
+import type { ClimateState, FarmState } from './state/types.ts';
 import {
-  dailyWeather,
   type ForecastIntervalCoverage,
   forecastIntervalCoverage,
+  weatherForRunDay,
 } from './weather.ts';
 
 export {
@@ -467,6 +467,7 @@ export function forecastCalibrationReport(
   clock: SimClock,
   seed: string,
   resolveRealized?: ForecastRealizedValueResolver,
+  climate?: ClimateState,
 ): ForecastCalibrationReport {
   const all = submissions ?? [];
   const errors: ForecastErrorRecord[] = [];
@@ -487,7 +488,12 @@ export function forecastCalibrationReport(
       if (realized === null) continue;
       actualValue = realized;
     } else {
-      const weather = dailyWeather(seed, submission.targetDay);
+      const weather = weatherForRunDay({
+        seed,
+        climate,
+        yearIndex: submission.targetYearIndex,
+        day: submission.targetDay,
+      });
       actualValue =
         submission.variable === 'tMaxC'
           ? weather.tMaxC
@@ -623,6 +629,7 @@ export function forecastIntervalCoverageAllVariables(
   clock: SimClock,
   seed: string,
   resolveRealized?: ForecastRealizedValueResolver,
+  climate?: ClimateState,
 ): ForecastIntervalCoverage {
   const all = submissions ?? [];
   const weatherSubmissions = all.filter(
@@ -631,10 +638,30 @@ export function forecastIntervalCoverageAllVariables(
   const priceSubmissions = all.filter((entry) =>
     isPriceForecastVariable(entry.variable),
   );
-  const weather = forecastIntervalCoverage(weatherSubmissions, clock, seed);
+  const weatherByYear = new Map<number, ForecastSubmission[]>();
+  for (const entry of weatherSubmissions) {
+    const group = weatherByYear.get(entry.targetYearIndex) ?? [];
+    group.push(entry);
+    weatherByYear.set(entry.targetYearIndex, group);
+  }
+  let verifiedIntervals = 0;
+  let insideCount = 0;
+  for (const [yearIndex, group] of weatherByYear) {
+    const weatherAt = (readSeed: string, day: number) =>
+      weatherForRunDay({ seed: readSeed, climate, yearIndex, day });
+    const weather = forecastIntervalCoverage(group, clock, seed, {
+      truthResolvers: {
+        tMaxC: (readSeed, day) => weatherAt(readSeed, day).tMaxC,
+        tMinC: (readSeed, day) => weatherAt(readSeed, day).tMinC,
+        precipMm: (readSeed, day) => weatherAt(readSeed, day).precipMm,
+        rainProbability: (readSeed, day) =>
+          weatherAt(readSeed, day).precipMm > 0 ? 100 : 0,
+      },
+    });
+    verifiedIntervals += weather.verifiedIntervals;
+    insideCount += weather.insideCount;
+  }
   const resolve = resolveRealized ?? cachedPriceResolver();
-  let verifiedIntervals = weather.verifiedIntervals;
-  let insideCount = weather.insideCount;
   for (const submission of priceSubmissions) {
     if (submission.p10 === undefined || submission.p90 === undefined) continue;
     const targetAbsolute =

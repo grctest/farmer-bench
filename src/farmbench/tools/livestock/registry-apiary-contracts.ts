@@ -2,6 +2,12 @@
 
 import { uniform } from '../../core/rng.ts';
 import {
+  pollinationDepositOnceKey,
+  pollinationDepositPostedCents,
+  pollinationDepositRefundOnceKey,
+  pollinationOfferKey,
+} from '../../engine/apiary-booking-fee.ts';
+import {
   type ApiaryPollinationContract,
   apiaryBloomActive,
   POLLINATION_BOOKING_FEE_SHARE,
@@ -12,7 +18,6 @@ import { calibratedPollinationFeeCentsPerHive } from '../../engine/calibrated-li
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
-  postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
 import { gddForDay, stageForGdd } from '../../engine/phenology.ts';
@@ -48,40 +53,6 @@ type FieldedContract = ApiaryPollinationContract & {
 
 function boundedDay(day: number): number {
   return Math.max(1, Math.min(365, Math.round(day)));
-}
-
-/**
- * Weather-independent identity of an offer: year plus field, without the
- * GDD-derived start/end day embedded in the published offer ID.
- */
-function pollinationOfferKey(offerId: string): string | undefined {
-  const parts = offerId.split('-');
-  const last = parts[parts.length - 1];
-  const previous = parts[parts.length - 2];
-  if (
-    parts[0] !== 'POLL' ||
-    last === undefined ||
-    previous === undefined ||
-    !/^\d+$/.test(last) ||
-    !/^\d+$/.test(previous)
-  ) {
-    return undefined;
-  }
-  return parts.slice(0, -2).join('-');
-}
-
-/**
- * Retained ledger markers for the booking deposit. The deposit key survives a
- * cancelled contract, so the same offer can never post a second deposit in the
- * same year, and the refund key makes the reversal post at most once.
- */
-function pollinationDepositOnceKey(offerId: string): string {
-  const offerKey = pollinationOfferKey(offerId) ?? offerId;
-  return `apiary:pollination-booking-deposit:${offerKey}`;
-}
-
-function pollinationDepositRefundOnceKey(contractId: string): string {
-  return `apiary:pollination-booking-refund:${contractId}`;
 }
 
 /** Builds crop-bloom-timed offers, falling back to the catalog nectar season. */
@@ -319,9 +290,11 @@ export function manageApiaryContracts(
     );
     // Reverse the advance exactly once: acceptance posted debit cash /
     // credit custom_work, so the refund posts debit custom_work / credit cash
-    // under a retained once-key.
+    // under a retained once-key. The posted deposit is read from the ledger;
+    // the contract marker is only a legacy fallback.
     const depositCents =
-      contract.feePosted === true ? (contract.feeDepositCents ?? 0) : 0;
+      pollinationDepositPostedCents(state.ledger, contract.id) ??
+      (contract.feePosted === true ? (contract.feeDepositCents ?? 0) : 0);
     const refund =
       depositCents > 0
         ? postOnceKeyedLedgerEntry(
@@ -500,7 +473,8 @@ export function manageApiaryContracts(
         code: 'INSUFFICIENT_FUNDS',
         data: {
           requiredCents: feeDepositCents,
-          enablingTool: 'sell_honey',
+          enablingTool: 'sell_product',
+          alternativeTool: 'borrow_operating_line',
         },
       };
     }
@@ -543,9 +517,9 @@ export function manageApiaryContracts(
         seams.push({ colonyId, fieldId: offer.fieldId });
       }
     }
-    const ledger =
+    const deposit =
       feeDepositCents > 0
-        ? postLedgerEntry(
+        ? postOnceKeyedLedgerEntry(
             state.ledger,
             state.clock,
             `Apiary pollination booking deposit: ${contract.id}`,
@@ -563,7 +537,18 @@ export function manageApiaryContracts(
             ],
             pollinationDepositOnceKey(contract.id),
           )
-        : state.ledger;
+        : { ledger: state.ledger, posted: false };
+    const ledger = deposit.ledger;
+    if (feeDepositCents > 0 && !deposit.posted) {
+      return {
+        state,
+        code: 'DUPLICATE_YEAR',
+        data: {
+          offerId: offer.offerId,
+          reason: 'booking fee deposit is already posted',
+        },
+      };
+    }
     return {
       state: {
         ...state,

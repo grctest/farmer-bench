@@ -50,8 +50,8 @@ import {
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dailyForageAllowanceKgPerHead } from '../../engine/livestock-nutrition.ts';
-import { weatherForStateRead } from '../../engine/weather.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -561,7 +561,11 @@ function invokeFenceCheck(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { paddockId, requiredCents: FENCE_REPAIR_COST_CENTS },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          paddockId,
+          requiredCents: FENCE_REPAIR_COST_CENTS,
+        },
       };
     }
     const ledger = postLedgerEntry(
@@ -991,7 +995,10 @@ function invokeHeatPaddockWater(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: costCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: costCents,
+      },
     };
   }
   const ledger = postLedgerEntry(
@@ -1276,8 +1283,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
             requestedForageKgHa,
             forageKgHa,
             forageValueCentsPerKg,
-            forageSourceFieldIds:
-              source?.fields.map((field) => field.id) ?? [],
+            forageSourceFieldIds: source?.fields.map((field) => field.id) ?? [],
             transferredForageKg: Math.round(transferredKg * 100) / 100,
             restDays: PADDOCK_REST_DAYS_REQUIRED,
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),

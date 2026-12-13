@@ -4,8 +4,8 @@ import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
 };
 import type { CropCatalog } from '../catalog/schemas.ts';
 import {
-  TICKS_PER_CROP_YEAR,
   runDayFromJanDayOfYear,
+  TICKS_PER_CROP_YEAR,
 } from '../core/calendar.ts';
 import { type RNGStream, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -24,9 +24,9 @@ import {
 import { isNitrogenFertilizerProductId } from '../engine/fertilizer.ts';
 import { fallNitrogenAssessment } from '../engine/nutrient-recommendations.ts';
 import {
-  splitNitrogenEfficacy,
   type NitrogenForm,
   type SplitNStage,
+  splitNitrogenEfficacy,
 } from '../engine/nutrient-timing.ts';
 import type { DeadlineObservation } from '../engine/observe.ts';
 import type { FarmState } from '../engine/state/types.ts';

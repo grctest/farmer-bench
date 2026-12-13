@@ -155,7 +155,7 @@ describe('equipfixes: bulk tank capacity is a real gate', () => {
     };
     const result = collect(state);
     expect(result.code).toBe('TANK_FULL');
-    expect(dataOf(result)['enablingTool']).toBe('sell_product product=milk');
+    expect(dataOf(result)['enablingTool']).toBe('sell_product');
     expect(result.state).toBe(state);
   });
 

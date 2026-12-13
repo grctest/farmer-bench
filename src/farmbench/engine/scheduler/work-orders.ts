@@ -756,6 +756,20 @@ export function activateWorkOrder(
   };
 }
 
+/**
+ * The one release transition.
+ *
+ * Purpose: a move that gives up a binding clears both id fields here, so no
+ * status can release one resource and leak the other. Owner: the work-order
+ * domain. Sync: `RESOURCE_HOLDING_STATUSES` is the read side of the same rule.
+ */
+function withReleasedBindings(
+  order: WorkOrderState,
+  patch: Partial<WorkOrderState> & { readonly status: WorkOrderStatus },
+): WorkOrderState {
+  return { ...order, ...patch, machineId: null, operatorId: null };
+}
+
 /** Places an accepted order in the deterministic queue. */
 export function queueWorkOrder(
   order: WorkOrderState,
@@ -763,11 +777,16 @@ export function queueWorkOrder(
 ): WorkOrderState {
   assertTransition(order, 'queued');
   const releasing = order.status === 'active' || order.status === 'reserved';
+  if (releasing) {
+    return withReleasedBindings(order, {
+      status: 'queued',
+      pausedReason: reason,
+    });
+  }
   return {
     ...order,
     status: 'queued',
     machineId: null,
-    operatorId: releasing ? null : order.operatorId,
     pausedReason: reason,
   };
 }
@@ -836,13 +855,10 @@ export function cancelWorkOrder(
   reason: string,
 ): WorkOrderState {
   assertTransition(order, 'cancelled');
-  return {
-    ...order,
+  return withReleasedBindings(order, {
     status: 'cancelled',
-    machineId: null,
-    operatorId: null,
     pausedReason: reason,
-  };
+  });
 }
 
 /** Marks an order failed and releases both bindings. */
@@ -851,13 +867,10 @@ export function failWorkOrder(
   reason: string,
 ): WorkOrderState {
   assertTransition(order, 'failed');
-  return {
-    ...order,
+  return withReleasedBindings(order, {
     status: 'failed',
-    machineId: null,
-    operatorId: null,
     pausedReason: reason,
-  };
+  });
 }
 
 /** Acres → square metres (exact per international acre). */
@@ -968,15 +981,25 @@ export function coverageColumnSlices(
   zones: readonly WorkOrderZone[],
   orderAcres: number,
 ): Array<{ readonly c0: number; readonly c1: number }> {
+  if (!(orderAcres > 0)) {
+    return zones.map(() => ({ c0: 0, c1: 0 }));
+  }
+  const slices: Array<{ readonly c0: number; readonly c1: number }> = [];
   let acc = 0;
-  return zones.map((zone) => {
-    const startFrac = acc / orderAcres;
+  let c0 = 0;
+  for (const zone of zones) {
     acc += zone.acres;
     const endFrac = Math.min(1, acc / orderAcres);
-    const c0 = Math.min(grid.cols, Math.floor(startFrac * grid.cols + 1e-9));
-    const c1 = Math.min(grid.cols, Math.round(endFrac * grid.cols));
-    return { c0: Math.min(c0, c1), c1: Math.max(c0, c1) };
-  });
+    // Each slice starts where the previous one ended so adjacent zones can
+    // never share a column (floor-start versus round-end used to overlap).
+    const c1 = Math.min(
+      grid.cols,
+      Math.max(c0, Math.round(endFrac * grid.cols)),
+    );
+    slices.push({ c0, c1 });
+    c0 = c1;
+  }
+  return slices;
 }
 
 /**
@@ -1265,7 +1288,11 @@ export function advanceWorkOrder(
     const cellM = order.coverage.cellM;
     const cells =
       cellM > 0 ? areaSqM / (cellM * cellM) : Number.POSITIVE_INFINITY;
-    if (cells > WORK_ORDER_MASK_CELL_CAP) {
+    // Persisted orders may carry a legacy resolution; the advance path stays
+    // tolerant but never falls back silently.
+    if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
+      noteMaskFallback(order.id, `unsupported cellM ${cellM}`, onNote);
+    } else if (cells > WORK_ORDER_MASK_CELL_CAP) {
       noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`, onNote);
     }
     doneRuns = permilleBandsForProgress(zones, zoneProgress);
@@ -1392,12 +1419,18 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
   }
   // Accepts both legacy permille bands (r0=zone index, c1<=100) and true
   // cell-mask runs (global grid rows/cols up to WORK_ORDER_MASK_CELL_CAP).
-  // Ordering is lexicographic (r0, c0); same-row runs must not overlap.
+  // Ordering is lexicographic (r0, c0); every run is checked against all
+  // earlier runs so a narrow run nested inside a wider earlier run cannot hide
+  // a later overlap. The run list is capped, so the pairwise check is bounded.
+  if (doneRuns.length > WORK_ORDER_MASK_RUN_CAP) {
+    throw new RangeError('coverage runs exceed the run cap');
+  }
   let prevR0 = -1;
   let prevC0 = -1;
-  let prevR1 = -1;
-  let prevC1 = -1;
-  for (const run of doneRuns) {
+  let totalCells = 0;
+  for (let index = 0; index < doneRuns.length; index += 1) {
+    const run = doneRuns[index];
+    if (run === undefined) continue;
     if (
       !Number.isInteger(run.r0) ||
       !Number.isInteger(run.r1) ||
@@ -1407,24 +1440,36 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
       run.r1 <= run.r0 ||
       run.c0 < 0 ||
       run.c1 <= run.c0 ||
+      run.r1 > WORK_ORDER_MASK_CELL_CAP ||
       run.c1 > WORK_ORDER_MASK_CELL_CAP
     ) {
       throw new RangeError('coverage runs must be valid non-empty rectangles');
+    }
+    const runCells = (run.r1 - run.r0) * (run.c1 - run.c0);
+    if (runCells > WORK_ORDER_MASK_CELL_CAP) {
+      throw new RangeError('coverage run area exceeds the cell cap');
+    }
+    totalCells += runCells;
+    if (totalCells > WORK_ORDER_MASK_CELL_CAP) {
+      throw new RangeError('coverage runs exceed the cell cap');
     }
     const ordered = run.r0 > prevR0 || (run.r0 === prevR0 && run.c0 > prevC0);
     if (!ordered && prevR0 !== -1) {
       throw new RangeError('coverage runs must be sorted and non-overlapping');
     }
-    if (run.r0 === prevR0 && run.c0 < prevC1) {
-      throw new RangeError('coverage runs must be sorted and non-overlapping');
-    }
-    if (run.r0 > prevR0 && run.r0 < prevR1 && run.c0 < prevC1) {
-      throw new RangeError('coverage runs must be sorted and non-overlapping');
+    for (let prior = 0; prior < index; prior += 1) {
+      const earlier = doneRuns[prior];
+      if (earlier === undefined) continue;
+      const rowsOverlap = run.r0 < earlier.r1 && earlier.r0 < run.r1;
+      const colsOverlap = run.c0 < earlier.c1 && earlier.c0 < run.c1;
+      if (rowsOverlap && colsOverlap) {
+        throw new RangeError(
+          'coverage runs must be sorted and non-overlapping',
+        );
+      }
     }
     prevR0 = run.r0;
     prevC0 = run.c0;
-    prevR1 = run.r1;
-    prevC1 = run.c1;
   }
   for (const [zoneId, pct] of Object.entries(order.zoneProgress ?? {})) {
     if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
@@ -1440,13 +1485,10 @@ export function completeWorkOrder(order: WorkOrderState): WorkOrderState {
   }
   if (order.status === 'complete') return order;
   assertTransition(order, 'complete');
-  return {
-    ...order,
+  return withReleasedBindings(order, {
     status: 'complete',
-    machineId: null,
     lastMachineId: order.machineId,
-    operatorId: null,
-  };
+  });
 }
 
 function compareWorkOrderUrgency(
@@ -1456,8 +1498,8 @@ function compareWorkOrderUrgency(
   if (left.priority !== right.priority) {
     return right.priority - left.priority;
   }
-  const leftDue = left.dueDay ?? Number.POSITIVE_INFINITY;
-  const rightDue = right.dueDay ?? Number.POSITIVE_INFINITY;
+  const leftDue = absoluteDueDay(left) ?? Number.POSITIVE_INFINITY;
+  const rightDue = absoluteDueDay(right) ?? Number.POSITIVE_INFINITY;
   if (leftDue !== rightDue) {
     return leftDue - rightDue;
   }
@@ -1668,18 +1710,57 @@ export function selectNextQueuedOrder(
   return longestWaitingQueued(topPriority, currentTick) ?? head;
 }
 
+/**
+ * Statuses whose order still holds a physical resource binding.
+ *
+ * Purpose: one authority for slot occupancy shared by the machine, attachment,
+ * operator and truck readers, so no path can disagree about whether a paused
+ * order still holds its kit. Terminal statuses (`complete`, `cancelled`,
+ * `failed`) and `queued` hold nothing. Owner: scheduler/work-orders; Sync: the
+ * release transitions in `completeWorkOrder`, `cancelWorkOrder`,
+ * `failWorkOrder` and `queueWorkOrder` must clear the id fields for these
+ * statuses to be empty.
+ */
+export const RESOURCE_HOLDING_STATUSES = [
+  'reserved',
+  'active',
+  'paused_weather',
+  'paused_operator',
+  'paused_zone_blocked',
+] as const;
+
+const RESOURCE_HOLDING: ReadonlySet<WorkOrderStatus> = new Set(
+  RESOURCE_HOLDING_STATUSES,
+);
+
+/** True when a status string still holds resource bindings. */
+export function isResourceHoldingStatus(status: string): boolean {
+  return RESOURCE_HOLDING.has(status as WorkOrderStatus);
+}
+
+/** True when the order still occupies its machine/attachment slot. */
+export function orderHoldsMachine(order: WorkOrderState): boolean {
+  return order.machineId !== null && RESOURCE_HOLDING.has(order.status);
+}
+
+/**
+ * True when the order still occupies its operator slot. Weather and
+ * zone-blocked pauses release the operator (the machine stays on hold), so
+ * only active, reserved and operator-paused orders hold a hand.
+ */
+export function orderHoldsOperator(order: WorkOrderState): boolean {
+  return (
+    order.operatorId !== null &&
+    order.status !== 'paused_weather' &&
+    order.status !== 'paused_zone_blocked' &&
+    RESOURCE_HOLDING.has(order.status)
+  );
+}
+
 /** Returns IDs of machines committed by active, reserved, or paused orders. */
 export function boundMachineIds(orders: readonly WorkOrderState[]): string[] {
   return orders
-    .filter(
-      (order) =>
-        order.machineId !== null &&
-        (order.status === 'reserved' ||
-          order.status === 'active' ||
-          order.status === 'paused_weather' ||
-          order.status === 'paused_operator' ||
-          order.status === 'paused_zone_blocked'),
-    )
+    .filter(orderHoldsMachine)
     .map((order) => order.machineId as string);
 }
 
@@ -1691,11 +1772,7 @@ export function boundAttachmentIds(
     .filter(
       (order) =>
         order.configuredAttachmentId !== undefined &&
-        (order.status === 'reserved' ||
-          order.status === 'active' ||
-          order.status === 'paused_weather' ||
-          order.status === 'paused_operator' ||
-          order.status === 'paused_zone_blocked'),
+        RESOURCE_HOLDING.has(order.status),
     )
     .map((order) => order.configuredAttachmentId as string);
 }
@@ -1703,13 +1780,7 @@ export function boundAttachmentIds(
 /** Returns IDs of operators committed by active, reserved, or agent-paused orders. */
 export function boundOperatorIds(orders: readonly WorkOrderState[]): string[] {
   return orders
-    .filter(
-      (order) =>
-        order.operatorId !== null &&
-        (order.status === 'reserved' ||
-          order.status === 'active' ||
-          order.status === 'paused_operator'),
-    )
+    .filter(orderHoldsOperator)
     .map((order) => order.operatorId as string);
 }
 

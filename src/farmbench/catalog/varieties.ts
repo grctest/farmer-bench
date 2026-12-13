@@ -194,7 +194,6 @@ export function varietyOrderAvailability(input: {
 }): {
   readonly available: boolean;
   readonly discountPct: number;
-  readonly leadDays: number;
   readonly note: string;
 } {
   if (
@@ -207,17 +206,15 @@ export function varietyOrderAvailability(input: {
   const demand = Math.max(0, Math.min(1, input.demandIndex ?? 0.5));
   const early = input.orderDay <= 60;
   const discountPct = early ? Math.round((8 - demand * 4) * 10) / 10 : 0;
-  const leadDays = early ? 21 : Math.round(10 + demand * 20);
   const available =
     (input.availableUnits ?? Number.POSITIVE_INFINITY) > 0 &&
     !(demand >= 0.95 && input.orderDay > 120);
   return {
     available,
     discountPct,
-    leadDays,
     note: available
       ? early
-        ? 'early-order window: discount and dealer lead time apply'
+        ? 'early-order window: discount applies'
         : 'late order: limited SKU availability and higher price'
       : 'sold out or past the late-season cutoff',
   };

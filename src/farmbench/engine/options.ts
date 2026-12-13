@@ -1,5 +1,10 @@
 /** Prices and settles exchange-traded options and structured-marketing positions. */
 import type { OptionContractDefinition } from '../catalog/schemas.ts';
+import {
+  absoluteRunDay,
+  DAYS_PER_CROP_YEAR,
+  runDayFromCalendarDate,
+} from '../core/calendar.ts';
 import type { OptionsPositionState } from './state/types.ts';
 
 declare module './state/advanced-systems-state.ts' {
@@ -12,8 +17,6 @@ declare module './state/advanced-systems-state.ts' {
     readonly markYearIndex?: number;
     /** Crop-year day of the persisted mark. */
     readonly markDay?: number;
-    /** Optional price floor for a structured-marketing settlement. */
-    readonly floorPriceCentsPerUnit?: number;
   }
 }
 
@@ -33,8 +36,6 @@ export interface OptionOpenInput {
   /** Volatility used for the time-value component. */
   readonly volatilityPct?: number;
   readonly standingScore?: number;
-  /** Optional price floor for a structured-marketing position. */
-  readonly floorPriceCentsPerUnit?: number;
 }
 
 /** Structured option settlement exchanged between options callers. */
@@ -198,18 +199,68 @@ export function optionMarginCents(input: {
   );
 }
 
-/** Validates and creates an open option position. */
+/** Listed expiry series of an option contract on a given run date. */
+export interface OptionExpirySeries {
+  readonly expiresYearIndex: number;
+  readonly expiresDay: number;
+}
+
+/**
+ * Resolves the contract's listed expiry. The catalog publishes only an expiry
+ * month/day, so the series is that date in the crop year containing the run
+ * date, rolled forward one year once this year's expiry has passed. Expiry is
+ * therefore an engine term, never a caller term.
+ */
+export function optionContractExpirySeries(
+  contract: OptionContractDefinition,
+  yearIndex: number,
+  day: number,
+): OptionExpirySeries {
+  const expiresDay = runDayFromCalendarDate(
+    contract.expiry_month,
+    contract.expiry_day,
+  );
+  return expiresDay >= day
+    ? { expiresYearIndex: yearIndex, expiresDay }
+    : { expiresYearIndex: yearIndex + 1, expiresDay };
+}
+
+/**
+ * Validates and creates an open option position. A requested expiry may
+ * shorten the term but never extend it past the contract's listed series, so
+ * the premium is always priced from engine terms.
+ */
 export function openOptionPosition(
   input: OptionOpenInput,
 ): OptionsPositionState {
   const quantity = requirePositiveQuantity(input.quantity);
-  const expiresYearIndex = input.expiresYearIndex ?? input.openedYearIndex;
-  const expiresDay = input.expiresDay ?? input.contract.expiry_day;
-  const daysRemaining = Math.max(
-    0,
-    (expiresYearIndex - input.openedYearIndex) * 365 +
-      (expiresDay - input.openedDay),
+  if (!isYear(input.openedYearIndex) || !isDay(input.openedDay)) {
+    throw new RangeError('option dates must be valid crop-year dates');
+  }
+  const series = optionContractExpirySeries(
+    input.contract,
+    input.openedYearIndex,
+    input.openedDay,
   );
+  const requestedYearIndex = input.expiresYearIndex ?? series.expiresYearIndex;
+  const requestedDay = input.expiresDay ?? series.expiresDay;
+  if (!isYear(requestedYearIndex) || !isDay(requestedDay)) {
+    throw new RangeError('option dates must be valid crop-year dates');
+  }
+  const openedOrdinal = absoluteRunDay(input.openedYearIndex, input.openedDay);
+  const requestedOrdinal = absoluteRunDay(requestedYearIndex, requestedDay);
+  if (requestedOrdinal < openedOrdinal) {
+    throw new RangeError('option expiry must not precede opening');
+  }
+  const seriesOrdinal = absoluteRunDay(
+    series.expiresYearIndex,
+    series.expiresDay,
+  );
+  const expiresOrdinal = Math.min(requestedOrdinal, seriesOrdinal);
+  const expiresYearIndex = Math.floor(expiresOrdinal / DAYS_PER_CROP_YEAR);
+  const expiresDay =
+    expiresOrdinal - expiresYearIndex * DAYS_PER_CROP_YEAR + 1;
+  const daysRemaining = expiresOrdinal - openedOrdinal;
   const premiumCentsPerUnit = optionPremiumCentsPerUnit(
     input.contract,
     input.strikeCentsPerUnit,
@@ -218,20 +269,6 @@ export function openOptionPosition(
     input.volatilityPct,
     input.standingScore,
   );
-  if (
-    !isYear(input.openedYearIndex) ||
-    !isDay(input.openedDay) ||
-    !isYear(expiresYearIndex) ||
-    !isDay(expiresDay)
-  ) {
-    throw new RangeError('option dates must be valid crop-year dates');
-  }
-  if (
-    expiresYearIndex < input.openedYearIndex ||
-    (expiresYearIndex === input.openedYearIndex && expiresDay < input.openedDay)
-  ) {
-    throw new RangeError('option expiry must not precede opening');
-  }
   const marginCents = optionMarginCents({
     contract: input.contract,
     side: input.side,
@@ -254,9 +291,6 @@ export function openOptionPosition(
     expiresDay,
     status: 'open',
     ...(marginCents > 0 ? { marginCents } : {}),
-    ...(input.floorPriceCentsPerUnit === undefined
-      ? {}
-      : { floorPriceCentsPerUnit: input.floorPriceCentsPerUnit }),
   };
 }
 
@@ -416,15 +450,21 @@ export function settleOptionPosition(input: {
   if (exercise) {
     const cashCents =
       position.side === 'long' ? intrinsic : intrinsic + premiumTotalCents;
+    // Realized is lifetime P&L. A long paid its premium at open, so exercise
+    // nets that cost against the intrinsic received; the expired branch below
+    // already reports the full premium loss. The short figure stays the cash
+    // amount (premium received plus intrinsic paid).
+    const realizedCents =
+      position.side === 'long' ? intrinsic - premiumTotalCents : cashCents;
     return {
       position: {
         ...position,
         status: 'exercised',
-        realizedCents: cashCents,
+        realizedCents,
         marginCents: 0,
       },
       cashCents,
-      realizedCents: cashCents,
+      realizedCents,
       reason: 'exercised',
     };
   }

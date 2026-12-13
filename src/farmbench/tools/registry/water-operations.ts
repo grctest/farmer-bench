@@ -7,6 +7,7 @@ import {
   armFrostProtection,
   checkStockWater,
   installTroughHeater,
+  MAX_FROST_ARMS_PER_NIGHT,
   servicePivot,
   setDrainageBlocked,
   setDrainageOutlet,
@@ -14,6 +15,7 @@ import {
   waterOpsFor,
 } from '../../engine/water-operations.ts';
 import {
+  cropDayOrdinal,
   frostGuardActiveOn,
   frostProtectionEligibility,
   hasIrrigationSystem,
@@ -89,7 +91,7 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_water',
       phase: 'M/A/E',
       description:
-        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot, winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, or read water-operations status.',
+        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot (uniformity only; it does not winterise), winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, or read water-operations status.',
       inputSchema: waterOpsInputSchema,
       invoke: (
         state: FarmState,
@@ -104,6 +106,10 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
           case 'frost': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
             const field = state.fields.find((item) => item.id === fieldId);
+            // An annual stand names its crop; a dedicated perennial block has
+            // no cropStand but still carries a hardiness-table crop id.
+            const frostCropId =
+              field?.cropStand?.cropId ?? field?.perennialBlock?.cropId;
             const targetRaw = input['targetDay'] ?? input['target_day'];
             const targetDay =
               typeof targetRaw === 'number' ? targetRaw : undefined;
@@ -127,9 +133,7 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 : undefined;
             const forecastDay = targetDay ?? state.clock.day;
             const eligibility = frostProtectionEligibility({
-              ...(field?.cropStand === undefined
-                ? {}
-                : { cropId: field.cropStand.cropId }),
+              ...(frostCropId === undefined ? {} : { cropId: frostCropId }),
               forecastMinC:
                 forecastMinC ?? dailyWeather(seed, forecastDay).tMinC,
             });
@@ -144,7 +148,7 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
               state,
               fieldId,
               state.clock,
-              field?.cropStand?.cropId,
+              frostCropId,
               {
                 ...(targetDay === undefined ? {} : { targetDay }),
                 ...(forecastMinC === undefined ? {} : { forecastMinC }),
@@ -169,7 +173,9 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  // Publish the whole round outcome: the agent must be able to
+                  // tell a frozen trough from a clear one and see what it paid.
+                  data: { ...result.data },
                 }
               : {
                   state: result.state,
@@ -209,16 +215,43 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
           case 'pivot': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
             const result = servicePivot(state, fieldId, state.clock);
+            const field = state.fields.find((item) => item.id === fieldId);
+            const winterisation =
+              field === undefined
+                ? undefined
+                : winterisationStatus({
+                    ...(field.winterisedYearIndex === undefined
+                      ? {}
+                      : { winterisedYearIndex: field.winterisedYearIndex }),
+                    ...(field.winterisedDay === undefined
+                      ? {}
+                      : { winterisedDay: field.winterisedDay }),
+                    yearIndex: state.clock.yearIndex,
+                    day: state.clock.day,
+                  });
+            // Service does not winterise: past the hard-freeze deadline the
+            // agent is pointed at the priced close-out instead of paying the
+            // same fee and staying exposed to the burst bill.
+            const overdue =
+              winterisation?.overdue === true
+                ? {
+                    winterisation,
+                    warnings: [
+                      `winterisation_overdue:pivot_service_does_not_winterise; hard-freeze deadline day ${winterisation.dueDay}`,
+                    ],
+                    enablingTool: 'winterise_irrigation',
+                  }
+                : {};
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: { id: result.data.id, ...overdue },
                 }
               : {
                   state: result.state,
                   code: result.code,
-                  data: { fieldId, ...result.data },
+                  data: { fieldId, ...result.data, ...overdue },
                 };
           }
           case 'winterise': {
@@ -303,17 +336,41 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 fieldId,
                 ...result.data,
                 outletBlocked: action === 'block',
-                enablingTool: action === 'block' ? 'unblock' : 'block',
+                enablingTool:
+                  action === 'block'
+                    ? 'manage_water_ops action:unblock'
+                    : 'manage_water_ops action:block',
               },
             };
           }
           case 'status': {
             const ops = waterOpsFor(state);
+            const nowOrdinal = cropDayOrdinal(
+              state.clock.yearIndex,
+              state.clock.day,
+            );
+            const pendingTonight = ops.frostArms.filter(
+              (arm) =>
+                !arm.resolved &&
+                cropDayOrdinal(arm.targetYearIndex, arm.targetDay) ===
+                  nowOrdinal,
+            );
             return {
               state,
               code: 'OK' as const,
               data: {
                 frostArms: ops.frostArms,
+                // Remaining arming capacity is part of the orientation read,
+                // not something an agent only learns from a failed arm.
+                frostArmCapacity: {
+                  max: MAX_FROST_ARMS_PER_NIGHT,
+                  used: pendingTonight.length,
+                  remaining: Math.max(
+                    0,
+                    MAX_FROST_ARMS_PER_NIGHT - pendingTonight.length,
+                  ),
+                  targetDay: state.clock.day,
+                },
                 troughChecks: ops.troughChecks.slice(-3),
                 heatedTroughs: ops.heatedTroughs,
                 frostGuards: state.fields

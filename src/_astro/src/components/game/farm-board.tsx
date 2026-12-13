@@ -1,6 +1,11 @@
 // biome-ignore-all lint/a11y/useSemanticElements: SVG map cells and groups cannot be HTML elements
 
-import type { BuildingTile, FieldTile, HerdTile } from '@/game/view-model';
+import type {
+  BuildingTile,
+  FieldTile,
+  HealthBand,
+  HerdTile,
+} from '@/game/view-model';
 import { layoutFields } from '../../game/map-layout.ts';
 
 export type FarmSelection =
@@ -39,6 +44,75 @@ function selectedClass(
   return selection?.kind === kind && selection.id === id
     ? 'ring-2 ring-primary ring-offset-1 ring-offset-background'
     : '';
+}
+
+const SPECIES_GLYPHS = [
+  ['beef', 'COW'],
+  ['cattle', 'COW'],
+  ['cow', 'COW'],
+  ['dairy', 'COW'],
+  ['buffalo', 'BUF'],
+  ['sheep', 'SHP'],
+  ['lamb', 'SHP'],
+  ['goat', 'GOT'],
+  ['pig', 'PIG'],
+  ['hog', 'PIG'],
+  ['swine', 'PIG'],
+  ['broiler', 'HEN'],
+  ['layer', 'HEN'],
+  ['chicken', 'HEN'],
+  ['poultry', 'HEN'],
+  ['duck', 'DUK'],
+  ['turkey', 'TKY'],
+  ['horse', 'HRS'],
+  ['donkey', 'DNK'],
+  ['rabbit', 'RBT'],
+  ['bee', 'BEE'],
+  ['honey', 'BEE'],
+  ['fish', 'FSH'],
+  ['worm', 'WRM'],
+] as const;
+
+/** Short species-derived badge; falls back to the species initials. */
+function speciesGlyph(species: string | undefined): string {
+  if (species === undefined) return 'HERD';
+  const key = species.toLowerCase();
+  for (const [needle, glyph] of SPECIES_GLYPHS) {
+    if (key.includes(needle)) return glyph;
+  }
+  const compact = key.replace(/[^a-z0-9]/g, '');
+  return compact.length === 0 ? 'HERD' : compact.slice(0, 3).toUpperCase();
+}
+
+const HEALTH_BAND_LABELS: Record<HealthBand, string> = {
+  good: 'Good',
+  fair: 'Fair',
+  poor: 'Poor',
+  critical: 'Critical',
+};
+
+const HEALTH_BAND_CLASSES: Record<HealthBand, string> = {
+  good: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  fair: 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+  poor: 'border-orange-500/50 bg-orange-500/10 text-orange-700 dark:text-orange-300',
+  critical: 'border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300',
+};
+
+/** Alert texts stay words, so meaning never relies on the dot colour alone. */
+function herdAlerts(herd: HerdTile): readonly string[] {
+  const alerts: string[] = [];
+  if (herd.heatDanger === true) alerts.push('Heat danger');
+  if (herd.beddingDry === false) alerts.push('Bedding stale');
+  if (herd.withdrawalBlocked === true) alerts.push('Withdrawal hold');
+  return alerts;
+}
+
+function herdAriaLabel(herd: HerdTile): string {
+  const parts = [`Herd ${herd.id}`, herd.species ?? 'species unknown'];
+  if (herd.head !== undefined) parts.push(`${herd.head} head`);
+  if (herd.healthBand !== undefined) parts.push(`health ${herd.healthBand}`);
+  for (const alert of herdAlerts(herd)) parts.push(alert.toLowerCase());
+  return parts.join(', ');
 }
 
 export function FarmBoard({
@@ -108,6 +182,7 @@ export function FarmBoard({
               key={rect.id}
               role="button"
               tabIndex={0}
+              aria-pressed={selected}
               aria-label={`Field ${rect.id}${cropText}`}
               onClick={open}
               onKeyDown={(event) => {
@@ -161,11 +236,12 @@ export function FarmBoard({
 
       <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-4">
         {herds.map((herd) => {
-          const headText = herd.head === undefined ? '' : ` · ${herd.head}`;
+          const alerts = herdAlerts(herd);
           return (
             <button
               key={herd.id}
               type="button"
+              aria-label={herdAriaLabel(herd)}
               onClick={() => onSelect('herd', herd.id)}
               className={`rounded border border-chart-2/50 bg-chart-2/10 px-1.5 py-1.5 text-left font-mono text-[11px] hover:bg-muted ${selectedClass(
                 selection,
@@ -175,12 +251,38 @@ export function FarmBoard({
             >
               <div className="flex items-baseline justify-between gap-1">
                 <span className="truncate">{herd.id}</span>
-                <span className="font-semibold">L</span>
+                <span
+                  aria-hidden="true"
+                  className="rounded bg-chart-2/20 px-1 font-semibold"
+                >
+                  {speciesGlyph(herd.species)}
+                </span>
               </div>
               <div className="truncate text-muted-foreground">
                 {herd.species ?? 'herd'}
-                {headText}
+                {herd.head === undefined ? '' : ` · ${herd.head} head`}
               </div>
+              {herd.healthBand === undefined ? null : (
+                <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                  <span
+                    className={`rounded border px-1 text-[10px] ${HEALTH_BAND_CLASSES[herd.healthBand]}`}
+                  >
+                    {HEALTH_BAND_LABELS[herd.healthBand]}
+                    {herd.healthPct === undefined ? '' : ` ${herd.healthPct}%`}
+                  </span>
+                </div>
+              )}
+              {alerts.length === 0 ? null : (
+                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                  <span
+                    aria-hidden="true"
+                    className="text-amber-600 dark:text-amber-400"
+                  >
+                    ●
+                  </span>
+                  <span>{alerts.join(' · ')}</span>
+                </div>
+              )}
             </button>
           );
         })}
@@ -196,20 +298,23 @@ export function FarmBoard({
             )}`}
           >
             <div className="flex items-baseline justify-between gap-1">
-              <span className="truncate">{building.id}</span>
+              <span className="truncate">{building.label}</span>
               <span className="font-semibold">B</span>
             </div>
             <div className="truncate text-muted-foreground">
               {building.capacity === undefined
-                ? 'building'
+                ? building.id
                 : `cap ${building.capacity}`}
+              {building.condition === undefined
+                ? ''
+                : ` · cond ${building.condition}%`}
             </div>
           </button>
         ))}
       </div>
 
       <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-        Legend: area = acres · colour = crop · L herd · B building
+        Legend: area = acres · colour = crop · herd badge = species · B building
       </p>
     </div>
   );

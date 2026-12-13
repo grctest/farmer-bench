@@ -24,7 +24,7 @@ Usage:
  farmbench --version
  farmbench smoke [--seed <value>]
  farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year|ai>] [--years <count>]
-  [--provider <mock|scripted|openrouter|ollama>] [--model <key>]
+  [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]
  [--observability <full|noisy|delayed|missing>]
  [--perturbation <baseline|reworded|renamed|reordered|units>]
   [--execution-path <direct|dispatcher>]
@@ -39,8 +39,8 @@ Usage:
  farmbench verify-run <dir>
  farmbench verify-bundle <bundle.tar.gz>
  farmbench play [--seed <value>] [--commands <json> | --script <file>]
- farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]
- farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
+ farmbench models [--provider <all|mock|openrouter|opencode|ollama>] [--model <id>]
+ farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
  farmbench human-baseline <capture|report|scenarios> [...]
  farmbench validity <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>]
  farmbench publish <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>]

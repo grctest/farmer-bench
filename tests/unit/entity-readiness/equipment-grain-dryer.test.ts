@@ -290,7 +290,9 @@ describe('DRYER-005 a broken dryer cannot claim dried grain', () => {
         targetMoisturePct: 15,
       });
       expect(result.code).toBe('DRYER_BROKEN');
-      expect(dataOf(result)['enablingTool']).toBe('repair_dryer');
+      expect(dataOf(result)['enablingTool']).toBe(
+        'repair_infrastructure_asset',
+      );
     }
   });
 });

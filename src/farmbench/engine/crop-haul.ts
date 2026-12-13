@@ -17,12 +17,11 @@ import type {
   WorkOrderEffectData,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
-import { storagePestBuyerGate } from './storage-logistics.ts';
 import { ELEVATOR_RECEIVING_STRUCTURE_ID } from './state/invariants.ts';
 import type { MachineState } from './state/land-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
-import type { FarmState } from './state/types.ts';
-import type { WasteSpillRecordState } from './state/types.ts';
+import type { FarmState, WasteSpillRecordState } from './state/types.ts';
+import { storagePestBuyerGate } from './storage-logistics.ts';
 
 /** Upper bound on retained trailer-bed cleanout records. */
 export const MAX_TRAILER_BED_RECORDS = 24;
@@ -212,10 +211,7 @@ export function trailerCarryoverBlocked(
   if (bed?.lastProductId === undefined || bed.lastProductId === productId) {
     return false;
   }
-  if (
-    bed.lastHaulYearIndex === undefined ||
-    bed.lastHaulDay === undefined
-  ) {
+  if (bed.lastHaulYearIndex === undefined || bed.lastHaulDay === undefined) {
     return true;
   }
   const hauledAt = trailerDayOrdinal(bed.lastHaulYearIndex, bed.lastHaulDay);
@@ -255,8 +251,16 @@ export function recordTrailerBedCleanout(
     clock,
     `Trailer bed cleanout ${machineId}`,
     [
-      { accountId: 'storage', direction: 'debit', amountCents: TRAILER_BED_CLEANOUT_COST_CENTS },
-      { accountId: 'cash', direction: 'credit', amountCents: TRAILER_BED_CLEANOUT_COST_CENTS },
+      {
+        accountId: 'storage',
+        direction: 'debit',
+        amountCents: TRAILER_BED_CLEANOUT_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: TRAILER_BED_CLEANOUT_COST_CENTS,
+      },
     ],
     onceKey,
   );
@@ -338,6 +342,9 @@ type HauledGrainLot = InventoryLotState & {
   grainPathCleanoutHoursLogged?: number;
   combineLossApplied?: boolean;
   foragePriceFactor?: number;
+  // Storage-quality facts declared by the storage-logistics augmentation.
+  heatDamageShare?: number;
+  aerationEquilibriumTargetPct?: number;
 };
 
 /** Published axle count used to turn a truck load into a per-axle weight. */
@@ -563,8 +570,7 @@ export function applyHaulWorkOrder(
       { accountId: 'cash', direction: 'credit', amountCents: feeCents },
     ],
   );
-  const takeRatio =
-    lot.quantity <= 1e-9 ? 0 : hauledBushels / lot.quantity;
+  const takeRatio = lot.quantity <= 1e-9 ? 0 : hauledBushels / lot.quantity;
   const takeValue = Math.round(lot.valueCents * takeRatio);
   const inventory = state.inventory.map((candidate, index) =>
     index === lotIndex
@@ -593,6 +599,23 @@ export function applyHaulWorkOrder(
     ...(lot.storageQuality === undefined
       ? {}
       : { storageQuality: lot.storageQuality }),
+    // Heat damage, bin temperature and the aeration approach are physical
+    // facts of the same grain: dropping them lets the elevator price an
+    // overheated lot as clean or score it at a neutral temperature.
+    ...(lot.grainTemperatureC === undefined
+      ? {}
+      : { grainTemperatureC: lot.grainTemperatureC }),
+    ...(lot.heatDamageApplied === undefined
+      ? {}
+      : { heatDamageApplied: lot.heatDamageApplied }),
+    ...(source.heatDamageShare === undefined
+      ? {}
+      : { heatDamageShare: source.heatDamageShare }),
+    ...(source.aerationEquilibriumTargetPct === undefined
+      ? {}
+      : {
+          aerationEquilibriumTargetPct: source.aerationEquilibriumTargetPct,
+        }),
     ...(lot.donRiskPct === undefined ? {} : { donRiskPct: lot.donRiskPct }),
     ...(lot.fusariumRejected === undefined
       ? {}
@@ -617,8 +640,7 @@ export function applyHaulWorkOrder(
     ...(source.grainPathCleanoutHoursLogged === undefined
       ? {}
       : {
-          grainPathCleanoutHoursLogged:
-            source.grainPathCleanoutHoursLogged,
+          grainPathCleanoutHoursLogged: source.grainPathCleanoutHoursLogged,
         }),
     ...(lot.specialtyIdentity === undefined
       ? {}

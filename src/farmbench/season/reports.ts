@@ -1,5 +1,7 @@
 /** Builds separate leaderboard, cost, token, and failure reports for a season. */
+import { dirname } from 'node:path';
 import { hashCatalogProvenance } from '../catalog/loader.ts';
+import { canonicalHash } from '../core/canonical.ts';
 import { writeFileAtomic } from '../persistence/atomic-write.ts';
 import { NO_ACTION_POLICY } from '../runner/failure-classification.ts';
 import {
@@ -30,6 +32,11 @@ import type {
   ValidityReleaseReport,
 } from '../validity/gates.ts';
 import {
+  assertReplacementChain,
+  indexRetainedEvidence,
+} from '../validity/retention.ts';
+import type { SeasonModelAttempt } from './manager.ts';
+import {
   type AttemptManifest,
   buildModelCostReports,
   type ModelCostReport,
@@ -54,6 +61,13 @@ export interface SeasonReportTotals {
   readonly requestCount: number;
 }
 
+/** Errata/rerun status for one season attempt row. */
+export interface SeasonErrataAnnotation {
+  readonly runId: string;
+  readonly status: 'replacement' | 'replaced' | 'unreplaced-harness-error';
+  readonly relatedRunId?: string;
+}
+
 /** Structured season report exchanged between reports callers. */
 export interface SeasonReport {
   readonly schemaVersion: 1;
@@ -72,9 +86,16 @@ export interface SeasonReport {
   readonly navAudits: readonly RunNavAudit[];
   readonly catalogProvenance: string;
   readonly validity?: ValidityReleaseReport;
+  /** Errata/rerun status per attempt row, when supplied by the caller. */
+  readonly errata?: readonly SeasonErrataAnnotation[];
   readonly leastLoss?: {
     readonly ranking: readonly LeastLossRow[];
     readonly summary: LeastLossSummary;
+  };
+  /** Board-tagged row views; the official and neighbour boards never mix. */
+  readonly boards?: {
+    readonly leaderboard: BoardView | null;
+    readonly allAttemptsLeaderboard: BoardView;
   };
 }
 
@@ -83,6 +104,100 @@ export interface SeasonReportOptions {
   readonly priceCentsPerToken?: number;
   readonly generatedAt?: string;
   readonly validity?: ValidityReleaseReport;
+  /** Enforce the ranked-sample minimum on the primary board. */
+  readonly publication?: boolean;
+  readonly errata?: readonly SeasonErrataAnnotation[];
+}
+
+/**
+ * Which board a row belongs to: the official leaderboard or the unofficial
+ * neighbour view. Purpose: relative-NAV rows are context and must never be
+ * ranked with official attempts. Owner: season/reports. Sync: `get_competitors`
+ * publishes the neighbour rows beside (not inside) the official board.
+ */
+export type BoardSource = 'official' | 'neighbour';
+
+/** One leaderboard row carrying the board it came from. */
+export interface TaggedBoardRow {
+  readonly board: BoardSource;
+  readonly rank: number;
+  readonly provider: string;
+  readonly modelKey: string;
+  readonly runCount: number;
+  readonly medianTerminalNavCents: number;
+}
+
+/** One board view whose rows all share a single board source. */
+export interface BoardView {
+  readonly board: BoardSource;
+  readonly seasonId: string;
+  readonly basis: LeaderboardBasis | null;
+  readonly rows: readonly TaggedBoardRow[];
+}
+
+/**
+ * Tags every row of a leaderboard with its board source.
+ * Purpose: a row is only meaningful with the board it was ranked on, so the
+ * tag travels with the row instead of being inferred by the viewer.
+ */
+export function tagBoardRows(
+  leaderboard: Leaderboard,
+  board: BoardSource,
+): BoardView {
+  return {
+    board,
+    seasonId: leaderboard.seasonId,
+    basis: leaderboard.basis ?? null,
+    rows: leaderboard.entries.map((entry) => ({
+      board,
+      rank: entry.rank,
+      provider: entry.provider,
+      modelKey: entry.modelKey,
+      runCount: entry.runCount,
+      medianTerminalNavCents: entry.medianTerminalNavCents,
+    })),
+  };
+}
+
+/**
+ * Refuses rows from more than one board and returns the single shared source.
+ * Purpose: an official rank and a neighbour rank are not comparable, so a
+ * mixed view is a server error with a reason instead of a merged table.
+ */
+export function assertSingleBoardSource(
+  rows: readonly { readonly board: BoardSource }[],
+): BoardSource {
+  const sources = [...new Set(rows.map((row) => row.board))].sort();
+  if (sources.length > 1) {
+    throw new TypeError(
+      `MIXED_BOARD_SOURCES: cannot mix ${sources.join(' and ')} board rows in one view`,
+    );
+  }
+  return sources[0] ?? 'official';
+}
+
+/**
+ * Joins board views into one view, refusing a mixed official/neighbour query.
+ * Purpose: the server owns the separation, so no caller can opt a neighbour
+ * into the official board by concatenating rows.
+ */
+export function joinBoardViews(views: readonly BoardView[]): BoardView {
+  if (views.length === 0) {
+    throw new RangeError('Cannot join zero board views');
+  }
+  const seasonIds = new Set(views.map((view) => view.seasonId));
+  if (seasonIds.size !== 1) {
+    throw new TypeError('Cannot join board views from different seasons');
+  }
+  const rows = views.flatMap((view) => view.rows);
+  const board = assertSingleBoardSource(rows);
+  const bases = new Set(views.map((view) => view.basis));
+  return {
+    board,
+    seasonId: views[0]?.seasonId ?? '',
+    basis: bases.size === 1 ? (views[0]?.basis ?? null) : null,
+    rows,
+  };
 }
 
 /** Converts attempt manifests into schema-valid, seed-free result records. */
@@ -129,6 +244,8 @@ export function buildSeasonLeaderboard(
     readonly includeExcluded?: boolean;
     /** Defaults to forced so completed and bankrupt outcomes share a basis. */
     readonly basis?: LeaderboardBasis;
+    /** Enforce the ranked-sample minimum before publishing the board. */
+    readonly publication?: boolean;
   } = {},
 ): Leaderboard {
   const ranked =
@@ -140,10 +257,46 @@ export function buildSeasonLeaderboard(
       'Cannot build a ranked leaderboard: every attempt was excluded',
     );
   }
+  if (options.includeExcluded !== true) {
+    assertNoAdapterDrift(ranked);
+  }
   return buildLeaderboard(manifestsToResultRecords(ranked), {
     allowExcluded: options.includeExcluded === true,
     basis: options.basis ?? 'forced',
+    ...(options.publication === true ? { publication: true } : {}),
   });
+}
+
+/**
+ * Refuses to merge attempts from different adapter identities into one board.
+ * A prompt-template or inference-setting change mid-season makes runs
+ * incomparable; they must be reported separately instead of silently
+ * sharing a median. The audit view (includeExcluded) stays available.
+ */
+function assertNoAdapterDrift(manifests: readonly AttemptManifest[]): void {
+  const identitiesByModel = new Map<string, Set<string>>();
+  for (const manifest of manifests) {
+    const model = JSON.stringify([manifest.provider, manifest.modelKey]);
+    const identities = identitiesByModel.get(model) ?? new Set<string>();
+    identities.add(
+      canonicalHash({
+        provider: manifest.provider,
+        modelKey: manifest.modelKey,
+        promptTemplateHash: manifest.promptTemplateHash,
+        modelSettings: manifest.modelSettings ?? null,
+        stance: manifest.stance,
+        inspectionProbability: manifest.inspectionProbability,
+      }),
+    );
+    identitiesByModel.set(model, identities);
+  }
+  for (const [model, identities] of identitiesByModel) {
+    if (identities.size > 1) {
+      throw new TypeError(
+        `Cannot merge adapter-drifted attempts into one leaderboard for ${model}: ${identities.size} adapter identities`,
+      );
+    }
+  }
 }
 
 /** Builds the season report joining leaderboard rank, cost, tokens and failures. */
@@ -179,16 +332,28 @@ export function buildSeasonReport(
     manifests.reduce((total, manifest) => total + select(manifest), 0);
   const totalTokens = sum((manifest) => manifest.usage.totalTokens);
   const leastLossRows = leastLossRanking(manifests);
+  const rankedLeaderboard = manifests.some((manifest) => isRankable(manifest))
+    ? buildSeasonLeaderboard(
+        manifests,
+        options.publication === true ? { publication: true } : {},
+      )
+    : null;
+  const allAttemptsLeaderboard = buildSeasonLeaderboard(manifests, {
+    includeExcluded: true,
+  });
   return {
     schemaVersion: 1,
     seasonId,
     generatedAt,
-    leaderboard: manifests.some((manifest) => isRankable(manifest))
-      ? buildSeasonLeaderboard(manifests)
-      : null,
-    allAttemptsLeaderboard: buildSeasonLeaderboard(manifests, {
-      includeExcluded: true,
-    }),
+    leaderboard: rankedLeaderboard,
+    allAttemptsLeaderboard,
+    boards: {
+      leaderboard:
+        rankedLeaderboard === null
+          ? null
+          : tagBoardRows(rankedLeaderboard, 'official'),
+      allAttemptsLeaderboard: tagBoardRows(allAttemptsLeaderboard, 'official'),
+    },
     modelCosts,
     failures,
     noActionPolicy: NO_ACTION_POLICY,
@@ -201,6 +366,7 @@ export function buildSeasonReport(
       summary: leastLossSummary(leastLossRows),
     },
     ...(options.validity === undefined ? {} : { validity: options.validity }),
+    ...(options.errata === undefined ? {} : { errata: options.errata }),
     totals: {
       runCount: manifests.length,
       excludedFromRanking: manifests.filter(
@@ -229,6 +395,37 @@ export function buildSeasonReport(
       requestCount: sum((manifest) => manifest.requestCount ?? 0),
     },
   };
+}
+
+/**
+ * Annotates attempt rows with their errata/rerun status: a harness failure
+ * that was replaced, the same-seed replacement itself, or one still unreplaced.
+ */
+export function seasonErrataAnnotations(
+  attempts: readonly SeasonModelAttempt[],
+): readonly SeasonErrataAnnotation[] {
+  const rows: SeasonErrataAnnotation[] = [];
+  for (const attempt of attempts) {
+    if (attempt.replacementOfRunId !== undefined) {
+      rows.push({
+        runId: attempt.runId,
+        status: 'replacement',
+        relatedRunId: attempt.replacementOfRunId,
+      });
+    } else if (attempt.replacedByRunId !== undefined) {
+      rows.push({
+        runId: attempt.runId,
+        status: 'replaced',
+        relatedRunId: attempt.replacedByRunId,
+      });
+    } else if (
+      attempt.status === 'failed' &&
+      attempt.failureClass === 'harness_error'
+    ) {
+      rows.push({ runId: attempt.runId, status: 'unreplaced-harness-error' });
+    }
+  }
+  return rows;
 }
 
 /** Structured season archive check exchanged between reports callers. */
@@ -298,6 +495,11 @@ export async function collectSeasonEvidence(
   }>,
   dominanceSeeds = 4,
 ): Promise<SeasonValidityEvidence> {
+  if (!Number.isSafeInteger(dominanceSeeds) || dominanceSeeds < 4) {
+    throw new RangeError(
+      'season validity evidence requires at least 4 dominance seeds (V7 minimum)',
+    );
+  }
   const archives = await checkSeasonAttemptArchives(attempts);
   const exploits = collectExploitSuiteEvidence();
   const dominance = collectDominanceEvidence(dominanceSeeds);
@@ -305,29 +507,115 @@ export async function collectSeasonEvidence(
     archives,
     exploits,
     dominance,
-    pass:
-      archives.pass &&
-      exploits.confirmedScoreBreaking === 0 &&
-      !dominance.obviousRiskFreeDominant,
+    pass: seasonValidityEvidencePass({ archives, exploits, dominance }),
   };
 }
 
-/** Writes a season report JSON file for operator review and release artifacts. */
+/** One archive directory plus the saved-score verdict used by evidence collection. */
+export interface SeasonArchiveEvidenceInput {
+  readonly runId: string;
+  readonly directory: string;
+  readonly reportMatchesSavedScore: boolean;
+}
+
+/**
+ * Derives archive-check inputs from sealed attempt manifests and the season's
+ * saved result records, so evidence collection compares the report against the
+ * persisted score instead of trusting a caller-supplied flag. Attempts without
+ * an archive path are omitted; attempts without a saved record stay fail-closed.
+ */
+export function seasonArchiveEvidenceInputs(
+  manifests: readonly AttemptManifest[],
+  savedRecords: readonly RunResultRecord[],
+): readonly SeasonArchiveEvidenceInput[] {
+  const savedByRunId = new Map(
+    savedRecords.map((record) => [record.runId, record] as const),
+  );
+  const inputs: SeasonArchiveEvidenceInput[] = [];
+  for (const manifest of manifests) {
+    if (manifest.archivePath === undefined) continue;
+    const saved = savedByRunId.get(manifest.runId);
+    inputs.push({
+      runId: manifest.runId,
+      directory: dirname(manifest.archivePath),
+      reportMatchesSavedScore:
+        saved !== undefined &&
+        canonicalHash(saved.score) === canonicalHash(manifest.score),
+    });
+  }
+  return inputs;
+}
+
+/**
+ * True only when collected season evidence meets the same V6/V7 minimums the
+ * release gates enforce: a non-empty fully passing exploit suite and a
+ * four-seed, four-strategy dominance sweep with no obvious risk-free winner.
+ */
+export function seasonValidityEvidencePass(input: {
+  readonly archives: Pick<SeasonArchiveCheck, 'pass'>;
+  readonly exploits: Pick<
+    SeasonValidityEvidence['exploits'],
+    'total' | 'passed' | 'confirmedScoreBreaking'
+  >;
+  readonly dominance: Pick<
+    SeasonValidityEvidence['dominance'],
+    'strategies' | 'seeds' | 'obviousRiskFreeDominant'
+  >;
+}): boolean {
+  return (
+    input.archives.pass &&
+    input.exploits.total > 0 &&
+    input.exploits.passed === input.exploits.total &&
+    input.exploits.confirmedScoreBreaking === 0 &&
+    input.dominance.strategies >= 4 &&
+    input.dominance.seeds >= 4 &&
+    !input.dominance.obviousRiskFreeDominant
+  );
+}
+
+/** Optional attempt evidence threaded into the season report write. */
+export interface SeasonReportWriteOptions {
+  /** Attempt states; validates declared harness replacement chains. */
+  readonly attempts?: readonly SeasonModelAttempt[];
+}
+
+/**
+ * Writes a season report JSON file for operator review and release artifacts.
+ * When attempt states are supplied, every declared harness replacement must
+ * be an archived same-seed replacement of a failed harness attempt.
+ */
 export async function writeSeasonReport(
   path: string,
   report: SeasonReport,
   release?: ValidityReleaseReport,
+  options: SeasonReportWriteOptions = {},
 ): Promise<string> {
-  const validity = release ?? report.validity;
-  if (validity !== undefined && !validity.publishable) {
-    const failed = validity.results
-      .filter((result) => !result.pass)
-      .map((result) => result.id)
-      .join(',');
-    throw new Error(
-      `Cannot write a non-publishable season report: ${failed || 'gates failed'}`,
-    );
+  if (options.attempts !== undefined) {
+    assertReplacementEvidence(options.attempts);
   }
+  // A failing stored validity is never masked by a passing release override.
+  if (report.validity !== undefined) {
+    assertPublishableValidity(report.validity);
+  }
+  if (release !== undefined) {
+    assertPublishableValidity(release);
+  }
+  if (report.validity !== undefined && release !== undefined) {
+    const storedIds = report.validity.results
+      .map((result) => result.id)
+      .sort()
+      .join(',');
+    const releaseIds = release.results
+      .map((result) => result.id)
+      .sort()
+      .join(',');
+    if (storedIds !== releaseIds) {
+      throw new Error(
+        'Cannot write a season report whose stored validity and release validity cover different gates',
+      );
+    }
+  }
+  const validity = release ?? report.validity;
   if (report.catalogProvenance !== hashCatalogProvenance()) {
     throw new Error(
       'Season report catalog provenance does not match the current source register',
@@ -340,4 +628,61 @@ export async function writeSeasonReport(
   assertPublicArtifactDisclosesNoSeed(artifact);
   await writeFileAtomic(path, JSON.stringify(artifact, null, 2));
   return path;
+}
+
+/**
+ * Validates every declared harness replacement: the failed attempt must be an
+ * archived harness error, the replacement must link back to it, and both must
+ * reuse the original seed (the retention helper only compares season identity).
+ */
+function assertReplacementEvidence(
+  attempts: readonly SeasonModelAttempt[],
+): void {
+  const byRunId = new Map(
+    attempts.map((attempt) => [attempt.runId, attempt] as const),
+  );
+  const index = indexRetainedEvidence(
+    attempts.map((attempt) => ({
+      runId: attempt.runId,
+      seasonId: attempt.seasonId,
+      modelKey: attempt.modelKey,
+      ...(attempt.archivePath === undefined
+        ? {}
+        : { archivePath: attempt.archivePath }),
+      ...(attempt.status === 'failed' ? { failed: true } : {}),
+      ...(attempt.failureClass === undefined
+        ? {}
+        : { failureClass: attempt.failureClass }),
+      ...(attempt.replacementOfRunId === undefined
+        ? {}
+        : { replacementOfRunId: attempt.replacementOfRunId }),
+    })),
+  );
+  for (const record of index.records.values()) {
+    const failedRunId = record.replacementOfRunId;
+    if (failedRunId === undefined) continue;
+    assertReplacementChain(index, failedRunId, record.runId);
+    const failed = byRunId.get(failedRunId);
+    const replacement = byRunId.get(record.runId);
+    if (failed === undefined || replacement === undefined) {
+      throw new Error(
+        `Cannot validate replacement chain for ${record.runId}: attempt is missing`,
+      );
+    }
+    if (failed.seed !== replacement.seed) {
+      throw new Error('harness replacement must reuse the original seed');
+    }
+  }
+}
+
+/** Throws with the failing gate ids when a validity report is not publishable. */
+function assertPublishableValidity(validity: ValidityReleaseReport): void {
+  if (validity.publishable) return;
+  const failed = validity.results
+    .filter((result) => !result.pass)
+    .map((result) => result.id)
+    .join(',');
+  throw new Error(
+    `Cannot write a non-publishable season report: ${failed || 'gates failed'}`,
+  );
 }

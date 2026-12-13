@@ -315,7 +315,7 @@ export function syncDebt(state: FarmState, debtCents: number): FarmState {
   return { ...state, finance: { ...state.finance, debtCents } };
 }
 
-/** Repays operating-line principal. */
+/** Repays operating-line debt: accrued interest first, then principal. */
 export function repayOperatingLine(
   state: FarmState,
   amountCents: number,
@@ -331,6 +331,14 @@ export function repayOperatingLine(
     Math.max(0, state.finance.cashCents),
   );
   if (payment <= 0) return state;
+  // Interest is carried in its own liability account; clearing it first keeps
+  // `operating_loan` from going negative when the line is repaid in full.
+  const accruedInterestCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'accrued_interest'),
+  );
+  const interestPortionCents = Math.min(payment, accruedInterestCents);
+  const principalPortionCents = payment - interestPortionCents;
   const posted = applyEffects(
     {
       ...state,
@@ -344,11 +352,24 @@ export function repayOperatingLine(
         type: 'post',
         memo: 'Operating line repayment',
         entries: [
-          {
-            accountId: 'operating_loan',
-            direction: 'debit',
-            amountCents: payment,
-          },
+          ...(interestPortionCents > 0
+            ? [
+                {
+                  accountId: 'accrued_interest',
+                  direction: 'debit' as const,
+                  amountCents: interestPortionCents,
+                },
+              ]
+            : []),
+          ...(principalPortionCents > 0
+            ? [
+                {
+                  accountId: 'operating_loan',
+                  direction: 'debit' as const,
+                  amountCents: principalPortionCents,
+                },
+              ]
+            : []),
           { accountId: 'cash', direction: 'credit', amountCents: payment },
         ],
       },
@@ -473,6 +494,20 @@ export function issueTermLoan(
   return next;
 }
 
+/**
+ * True when a term loan already recorded its one default event. The persisted
+ * marker survives even when `defaultedLoanId` names a different loan, so a
+ * second default cannot re-charge interest or consequences.
+ */
+function termLoanDefaultSettled(state: FarmState, loanId: string): boolean {
+  return (
+    state.finance.defaultedLoanId === loanId ||
+    ((state.programsState?.funds ?? {})[
+      `term_loan_default_settled:${loanId}`
+    ] ?? 0) > 0
+  );
+}
+
 /** Capitalizes one night's interest on each outstanding term loan. */
 export function accrueTermLoanInterest(
   state: FarmState,
@@ -483,6 +518,12 @@ export function accrueTermLoanInterest(
   const entries = [];
   let totalInterestCents = 0;
   for (const loan of loans) {
+    // A defaulted loan is quarantined: it is not serviced or cured, and
+    // capitalizing more interest on it only deepens a stuck liability.
+    if (termLoanDefaultSettled(state, loan.id)) {
+      updatedLoans.push(loan);
+      continue;
+    }
     const interestCents = Math.round(
       (loan.balanceCents * loan.annualInterestBps) / (10000 * 365),
     );
@@ -538,7 +579,10 @@ export function accrueEmergencyMicroInterest(
   const updatedLoans: TermLoanState[] = [];
   let totalInterestCents = 0;
   for (const loan of loans) {
-    if (!loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) {
+    if (
+      !loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX) ||
+      termLoanDefaultSettled(state, loan.id)
+    ) {
       updatedLoans.push(loan);
       continue;
     }
@@ -612,6 +656,13 @@ export function serviceDueTermLoans(
     ) {
       continue;
     }
+    // One default event per loan id. The marker (and the persisted
+    // defaultedLoanId) keeps a later Night from repeating the rating and
+    // reputation hit, and `continue` keeps servicing the remaining due loans.
+    const defaultKey = `term_loan_default_settled:${loan.id}`;
+    if (termLoanDefaultSettled(next, loan.id)) {
+      continue;
+    }
     const requiredDrawCents = Math.max(
       0,
       loan.balanceCents - next.finance.cashCents,
@@ -629,10 +680,23 @@ export function serviceDueTermLoans(
     }
     if (next.finance.cashCents < loan.balanceCents) {
       const remembered = recordLoanDefaultConsequences(next, loan.balanceCents);
-      return {
+      next = {
         ...remembered,
-        finance: { ...remembered.finance, defaultedLoanId: loan.id },
+        finance: {
+          ...remembered.finance,
+          ...(remembered.finance.defaultedLoanId === undefined
+            ? { defaultedLoanId: loan.id }
+            : {}),
+        },
+        programsState: {
+          applications: remembered.programsState?.applications ?? [],
+          funds: {
+            ...(remembered.programsState?.funds ?? {}),
+            [defaultKey]: 1,
+          },
+        },
       };
+      continue;
     }
     const remainingLoans = (next.finance.termLoans ?? []).filter(
       (item) => item.id !== loan.id,
@@ -683,12 +747,16 @@ export function requestEmergencyMicro(
   readonly drawnCents: number;
   readonly dueYearIndex: number;
   readonly dueDay: number;
+  readonly crossesYearBoundary: boolean;
 } {
   const drawnCents = emergencyMicroLoanDrawCents(amountCents);
   if (!Number.isSafeInteger(drawnCents) || drawnCents <= 0) {
     throw new RangeError('emergency micro draw must be positive');
   }
   const dueDay = clock.day + EMERGENCY_MICRO_PERIOD_DAYS;
+  const dueYearIndex = dueDay > 365 ? clock.yearIndex + 1 : clock.yearIndex;
+  const dueDayOfYear = dueDay > 365 ? dueDay - 365 : dueDay;
+  const crossesYearBoundary = dueYearIndex > clock.yearIndex;
   const funds = state.programsState?.funds ?? {};
   const priorSequence = funds['emergency_micro_seq'];
   const sequence =
@@ -710,15 +778,34 @@ export function requestEmergencyMicro(
     balanceCents: drawnCents,
     annualInterestBps: 0,
     microInterestChargedThroughDay: clock.yearIndex * 365 + clock.day,
-    dueYearIndex: dueDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
-    dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+    dueYearIndex,
+    dueDay: dueDayOfYear,
   });
+  // A late draw matures in the next crop year. Disclose that instead of
+  // silently issuing a loan the current run horizon will never service.
+  const withHorizonNotice: FarmState = crossesYearBoundary
+    ? {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-MICRO-CROSS-YEAR-${loanId}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'MICRO_LOAN_CROSS_YEAR',
+            message: `Emergency micro-loan ${loanId} matures ${dueYearIndex}:${dueDayOfYear}, past the current crop-year horizon`,
+          },
+        ],
+      }
+    : next;
   return {
-    state: next,
+    state: withHorizonNotice,
     loanId,
     drawnCents,
-    dueYearIndex: dueDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
-    dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+    dueYearIndex,
+    dueDay: dueDayOfYear,
+    crossesYearBoundary,
   };
 }
 

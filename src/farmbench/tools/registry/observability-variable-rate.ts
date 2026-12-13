@@ -1,6 +1,6 @@
+import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import type { ZoneApplicationLogEntry } from '../../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import { OBS_ERRORS } from '../../engine/zone-observability.ts';
 import {
   asRecord,
@@ -178,16 +178,16 @@ export const variableRateApply: OrderedToolDefinition = {
         const planned = hasPendingGridTest
           ? []
           : (
-          (scopeField.prescriptions ?? []) as readonly {
-            id: string;
-            zoneId: string;
-            productId: string;
-          }[]
-        ).filter(
-          (prescription) =>
-            prescription.zoneId === zoneId &&
-            prescription.productId === productId,
-        );
+              (scopeField.prescriptions ?? []) as readonly {
+                id: string;
+                zoneId: string;
+                productId: string;
+              }[]
+            ).filter(
+              (prescription) =>
+                prescription.zoneId === zoneId &&
+                prescription.productId === productId,
+            );
         approved.push({
           fieldId: scopeField.id,
           zoneId,

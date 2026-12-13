@@ -3,10 +3,14 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { ORG_OWNER_ID } from './delegation.ts';
-import { binEntryAllowed, mycotoxinRiskIndex } from './drying.ts';
+import type { MycotoxinRiskContext } from './drying.ts';
+import {
+  binEntryAllowed,
+  mycotoxinRiskContextForLot,
+  mycotoxinRiskIndex,
+} from './drying.ts';
 import { usablePPEQuantity } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
-import { recordSafetyIncident } from './safety.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -151,18 +155,22 @@ const BIN_DUST_FIRE_QUANTITY_LOSS_SHARE = 0.02;
  * Computes dust/fire risk for a lot from moisture, temperature, wet hours and
  * ambient humidity. Humid air raises the mold/dust loading; very dry air lowers
  * it. The mycotoxin curve remains the shared underlying moisture/temperature
- * response so the advisory and loss gates never disagree.
+ * response, resolved with the lot's catalog handling profile (and any recorded
+ * aeration equilibrium) so the advisory and loss gates score the lot the same
+ * way the sale-grade path does.
  */
 export function binDustFireRisk(
   lot: FarmState['inventory'][number] | undefined,
   grainTemperatureC: number,
   relativeHumidityPct = 50,
+  context?: MycotoxinRiskContext | null,
 ): number {
   if (lot === undefined) return 0;
   const base = mycotoxinRiskIndex(
     lot.moisturePct ?? 14,
     grainTemperatureC,
     lot.wetHoldingHours ?? 0,
+    context ?? mycotoxinRiskContextForLot(lot),
   );
   const humidityFactor =
     relativeHumidityPct >= 70 ? 1.15 : relativeHumidityPct < 40 ? 0.9 : 1;
@@ -216,11 +224,50 @@ export function performBinEntry(
     lot.grainHumidityPct ?? air.relativeHumidityPct,
   );
   let next = state;
+  // Bin entry is where the grain atmosphere is first measured: persist the
+  // resolved air on the lot so the Night heating pass and the sale-grade gate
+  // read a recorded bin temperature instead of re-deriving it or falling back
+  // to the provisional 25 C. An existing reading (aeration metadata or a
+  // prior entry) is measured truth and is never overwritten.
+  const entryAtmosphere = {
+    ...(lot.grainTemperatureC === undefined
+      ? { grainTemperatureC: air.airTemperatureC }
+      : {}),
+    ...(lot.grainHumidityPct === undefined
+      ? { grainHumidityPct: air.relativeHumidityPct }
+      : {}),
+  };
+  if (Object.keys(entryAtmosphere).length > 0) {
+    next = {
+      ...next,
+      inventory: next.inventory.map((candidate) =>
+        candidate.id === lotId
+          ? { ...candidate, ...entryAtmosphere }
+          : candidate,
+      ),
+    };
+  }
   if (!gate.allowed) {
-    next = recordSafetyIncident(next, {
-      category: 'grain bin entry denied',
-      detail: gate.reasons.join('; '),
-    });
+    // A refused entry is the safe outcome, not an exposure: file a denial
+    // notice with the reasons instead of booking the $50 incident cost.
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-BIN-ENTRY-DENIED-${clock.yearIndex}-${clock.day}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'BIN_ENTRY_DENIED',
+          enablingTool: 'manage_storage',
+          message: `Bin entry ${lotId} denied: ${gate.reasons.join('; ')}`,
+        },
+      ],
+    };
   }
   next = recordBinEntry(
     next,
@@ -347,10 +394,19 @@ export function recordBinEntry(
   ) {
     return next;
   }
-  const lossCents = Math.round(lot.valueCents * BIN_DUST_FIRE_LOSS_SHARE);
   const quantityLoss = Math.min(
     lot.quantity,
     Math.round(lot.quantity * BIN_DUST_FIRE_QUANTITY_LOSS_SHARE),
+  );
+  // The ledger must see both halves of the event: the value damage and the
+  // book value of the bushels destroyed, so per-bushel value and the inventory
+  // account stay consistent with physical stock.
+  const unitValueCents = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
+  const quantityLossValueCents = Math.round(quantityLoss * unitValueCents);
+  const lossCents = Math.min(
+    lot.valueCents,
+    Math.round(lot.valueCents * BIN_DUST_FIRE_LOSS_SHARE) +
+      quantityLossValueCents,
   );
   if (lossCents <= 0 && quantityLoss <= 0) return next;
   const ledger = postLedgerEntry(
@@ -370,7 +426,7 @@ export function recordBinEntry(
         ? {
             ...candidate,
             quantity: Math.max(0, candidate.quantity - quantityLoss),
-            valueCents: candidate.valueCents - lossCents,
+            valueCents: Math.max(0, candidate.valueCents - lossCents),
             grade: 'smoke_damaged',
           }
         : candidate,

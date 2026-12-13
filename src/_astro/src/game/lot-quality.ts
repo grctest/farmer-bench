@@ -1,0 +1,901 @@
+import { money } from '@/lib/format';
+import type { BuyerStandingView, SaleableLotView } from './desk-views';
+
+export type QualityTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
+
+export interface QualityLine {
+  readonly label: string;
+  readonly value: string;
+  readonly reason?: string;
+  readonly tone?: QualityTone;
+}
+
+export interface InspectionGauge {
+  readonly label: string;
+  readonly value: number;
+  readonly max: number;
+  readonly tone: 'default' | 'success' | 'warning' | 'danger';
+  /** Names what the max is: an engine limit or a display scale. */
+  readonly scale: string;
+  readonly unit?: string;
+}
+
+export interface BuyerComparisonRow {
+  readonly counterpartyId: string;
+  readonly band: string;
+  readonly score: number;
+  readonly priceMultiplier: number;
+  readonly relativeMultiplier: number;
+  readonly netEstimateCents: number;
+  readonly estimate: true;
+}
+
+const percent = (value: number): number => Math.round(value * 10_000) / 100;
+const share = (value: number): string => `${percent(value)}%`;
+
+/** Every quality factor behind a lot's quote, with a plain-language reason. */
+export function lotQuality(
+  lot: SaleableLotView,
+  extra: {
+    readonly daysHeld?: number;
+    readonly currentDay?: number;
+    readonly storage?: {
+      readonly structureId?: string;
+      readonly holdingWindowExceeded?: boolean;
+      readonly siloHeatingRisk?: boolean;
+    };
+  } = {},
+): QualityLine[] {
+  const lines: QualityLine[] = [
+    {
+      label: 'Base price',
+      value: `${money(lot.basePriceCentsPerUnit)}/${lot.unit}`,
+    },
+  ];
+  if ((lot.gradeDiscountRate ?? 0) > 0) {
+    lines.push({
+      label: 'Grade discount',
+      value: `-${share(lot.gradeDiscountRate ?? 0)}`,
+      reason: lot.grade ?? 'ungraded',
+      tone: 'warning',
+    });
+  }
+  if (
+    lot.buyerStandingMultiplier !== undefined &&
+    lot.buyerStandingMultiplier !== 1
+  ) {
+    lines.push({
+      label: 'Buyer standing',
+      value: `×${Math.round(lot.buyerStandingMultiplier * 100) / 100}`,
+      reason: 'standing adjusts the quote',
+      tone: lot.buyerStandingMultiplier >= 1 ? 'success' : 'warning',
+    });
+  }
+  lines.push({
+    label: 'Net quote',
+    value: `${money(lot.netQuoteCentsPerUnit)}/${lot.unit}`,
+  });
+  if (lot.spotQuoteCentsPerUnit !== undefined) {
+    lines.push({
+      label: 'Spot quote',
+      value: `${money(lot.spotQuoteCentsPerUnit)}/${lot.unit}`,
+      ...(lot.spotQuoteSource === undefined
+        ? {}
+        : {
+            reason:
+              lot.spotQuoteSource === 'lot-value'
+                ? 'from the lot value'
+                : 'from the market grade',
+          }),
+    });
+  }
+  if (lot.moisturePct !== null) {
+    lines.push({
+      label: 'Moisture',
+      value: `${lot.moisturePct}%${
+        lot.projectedMoisturePct === undefined ||
+        lot.projectedMoisturePct === null
+          ? ''
+          : ` (projected ${lot.projectedMoisturePct}%)`
+      }`,
+      ...(lot.moisturePct > 15
+        ? { reason: 'high moisture: dry or aerate', tone: 'warning' as const }
+        : {}),
+    });
+  }
+  if (
+    lot.moistureDiscountCents !== undefined &&
+    lot.moistureDiscountCents !== null
+  ) {
+    lines.push({
+      label: 'Moisture discount',
+      value: `-${money(lot.moistureDiscountCents)}`,
+      reason: 'shrink and drying',
+      tone: 'warning',
+    });
+  }
+  if (lot.testWeightLbPerBu !== null) {
+    lines.push({
+      label: 'Test weight',
+      value: `${lot.testWeightLbPerBu} lb/bu`,
+    });
+  }
+  if (lot.proteinPct !== undefined && lot.proteinPct !== null) {
+    lines.push({ label: 'Protein', value: `${lot.proteinPct}%` });
+  }
+  if (lot.crackedGrainPct !== undefined && lot.crackedGrainPct !== null) {
+    lines.push({
+      label: 'Cracked grain',
+      value: share(lot.crackedGrainPct),
+      reason: 'elevator dockage',
+      tone: 'warning',
+    });
+  }
+  if ((lot.binMixingDockagePct ?? 0) > 0) {
+    lines.push({
+      label: 'Bin mixing',
+      value: share(lot.binMixingDockagePct ?? 0),
+      reason: 'lots of different quality were combined',
+      tone: 'warning',
+    });
+  }
+  if (lot.dockagePct !== undefined) {
+    lines.push({
+      label: 'Total dockage',
+      value: share(lot.dockagePct),
+      tone: 'warning',
+    });
+  }
+  if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
+    lines.push({
+      label: 'Mycotoxin risk',
+      value: String(lot.mycotoxinRiskIndex),
+      reason: 'inspection recommended',
+      tone: (lot.mycotoxinRiskIndex ?? 0) >= 50 ? 'danger' : 'warning',
+    });
+  }
+  if (lot.wetHoldingHours > 0) {
+    lines.push({
+      label: 'Wet holding',
+      value: `${lot.wetHoldingHours}h${
+        lot.wetHoldingLimitHours === null
+          ? ''
+          : ` / ${lot.wetHoldingLimitHours}h`
+      }`,
+      tone:
+        lot.wetHoldingLimitHours !== null &&
+        lot.wetHoldingHours >= lot.wetHoldingLimitHours
+          ? 'danger'
+          : 'warning',
+    });
+  }
+  if (lot.phiViolated) {
+    lines.push({
+      label: 'PHI',
+      value: 'violated',
+      reason: 'pre-harvest interval not met',
+      tone: 'danger',
+    });
+  }
+  if (lot.sampleGradeSuspected) {
+    lines.push({
+      label: 'Sample grade',
+      value: 'suspected',
+      reason: 'inspect before sale',
+      tone: 'warning',
+    });
+  }
+  if (lot.traceable === false) {
+    lines.push({ label: 'Traceability', value: 'incomplete', tone: 'warning' });
+  } else if (lot.provenanceLotId !== undefined) {
+    lines.push({
+      label: 'Provenance',
+      value: lot.provenanceLotId,
+      tone: 'muted',
+    });
+  }
+  if (extra.storage?.structureId !== undefined) {
+    lines.push({
+      label: 'Storage',
+      value: extra.storage.structureId,
+      tone: 'muted',
+    });
+  }
+  if (extra.storage?.holdingWindowExceeded === true) {
+    lines.push({
+      label: 'Holding window',
+      value: 'exceeded',
+      reason: 'dry or move the lot',
+      tone: 'danger',
+    });
+  }
+  if (extra.storage?.siloHeatingRisk === true) {
+    lines.push({
+      label: 'Bin heating',
+      value: 'risk',
+      reason: 'aerate the bin',
+      tone: 'warning',
+    });
+  }
+  if (extra.daysHeld !== undefined) {
+    lines.push({
+      label: 'Days held',
+      value: String(extra.daysHeld),
+      reason: 'quality ages in storage',
+      tone: extra.daysHeld > 180 ? 'warning' : 'info',
+    });
+  }
+  if (extra.currentDay !== undefined) {
+    lines.push({
+      label: 'Quote as of',
+      value: `day ${extra.currentDay}`,
+      reason: 'refreshed each turn',
+      tone: 'muted',
+    });
+  }
+  if (lot.priceSourceId !== undefined) {
+    lines.push({
+      label: 'Price source',
+      value: lot.priceSourceId,
+      tone: 'muted',
+    });
+  }
+  return lines;
+}
+
+export function mixingWarning(lot: SaleableLotView): string | undefined {
+  if ((lot.binMixingDockagePct ?? 0) <= 0) return undefined;
+  return `Bin mixing dockage ${share(lot.binMixingDockagePct ?? 0)}: combining lots of different quality lowers the grade.`;
+}
+
+const DISPLAY_SCALE = 'display scale';
+const INDEX_SCALE = 'index scale';
+
+/**
+ * Inspection gauges for the values that have an honest scale. A gauge max is
+ * either an engine limit (wet holding) or a display scale chosen to make the
+ * reading comparable; a display scale is never an engine threshold.
+ */
+export function inspectionGauges(lot: SaleableLotView): InspectionGauge[] {
+  const gauges: InspectionGauge[] = [];
+  if (lot.wetHoldingHours > 0 && lot.wetHoldingLimitHours !== null) {
+    gauges.push({
+      label: 'Wet holding',
+      value: lot.wetHoldingHours,
+      max: lot.wetHoldingLimitHours,
+      tone:
+        lot.wetHoldingHours >= lot.wetHoldingLimitHours ? 'danger' : 'warning',
+      scale: 'engine limit',
+      unit: 'h',
+    });
+  }
+  if (lot.moisturePct !== null) {
+    gauges.push({
+      label: 'Moisture',
+      value: lot.moisturePct,
+      max: 25,
+      tone: lot.moisturePct > 15 ? 'warning' : 'success',
+      scale: DISPLAY_SCALE,
+      unit: '%',
+    });
+  }
+  if (lot.testWeightLbPerBu !== null) {
+    gauges.push({
+      label: 'Test weight',
+      value: lot.testWeightLbPerBu,
+      max: 60,
+      tone: lot.testWeightLbPerBu < 54 ? 'warning' : 'success',
+      scale: DISPLAY_SCALE,
+      unit: ' lb/bu',
+    });
+  }
+  if (lot.mycotoxinRiskIndex !== undefined && lot.mycotoxinRiskIndex !== null) {
+    gauges.push({
+      label: 'Mycotoxin index',
+      value: lot.mycotoxinRiskIndex,
+      max: 100,
+      tone: lot.mycotoxinRiskIndex >= 50 ? 'danger' : 'warning',
+      scale: INDEX_SCALE,
+      unit: '',
+    });
+  }
+  if (lot.dockagePct !== undefined) {
+    gauges.push({
+      label: 'Dockage',
+      value: percent(lot.dockagePct),
+      max: 10,
+      tone: lot.dockagePct > 0.02 ? 'warning' : 'success',
+      scale: DISPLAY_SCALE,
+      unit: '%',
+    });
+  }
+  return gauges;
+}
+
+/**
+ * Net estimate per buyer for one lot. Only the standing multiplier differs
+ * between buyers, so each net is the lot's net quote scaled by the buyer's
+ * multiplier relative to the standing multiplier already in that quote.
+ * Absent when the lot does not carry its standing multiplier.
+ */
+export function buyerComparison(
+  lot: SaleableLotView,
+  counterparties: BuyerStandingView['counterparties'],
+): BuyerComparisonRow[] {
+  const standing = lot.buyerStandingMultiplier;
+  if (standing === undefined || standing <= 0) return [];
+  return counterparties
+    .map((buyer) => {
+      const relativeMultiplier = buyer.priceMultiplier / standing;
+      return {
+        counterpartyId: buyer.counterpartyId,
+        band: buyer.band,
+        score: buyer.score,
+        priceMultiplier: buyer.priceMultiplier,
+        relativeMultiplier,
+        netEstimateCents: Math.round(
+          lot.netQuoteCentsPerUnit * relativeMultiplier,
+        ),
+        estimate: true as const,
+      };
+    })
+    .sort((a, b) => b.netEstimateCents - a.netEstimateCents);
+}
+
+/** One storage lot's full quality and holding passport. */
+export interface StorageLotPassport {
+  readonly lotId: string;
+  readonly productId: string;
+  readonly rows: readonly QualityLine[];
+  readonly flags: readonly string[];
+}
+
+/** Reads every projected storage-lot quality field into a passport. */
+export function storageLotPassport(lot: {
+  readonly lotId: string;
+  readonly productId: string;
+  readonly quantity?: number;
+  readonly unit?: string;
+  readonly storageStructureId?: string;
+  readonly moisturePct?: number | null;
+  readonly grade?: string | null;
+  readonly storability?: number | null;
+  readonly storageLossPct?: number | null;
+  readonly holdingTempC?: number | null;
+  readonly holdingRhPct?: number | null;
+  readonly ventilationOn?: boolean | null;
+  readonly elapsedHoldingDays?: number | null;
+  readonly holdingWindowDays?: number | null;
+  readonly holdingWindowExceeded?: boolean | null;
+  readonly wetHoldingHours?: number | null;
+  readonly mycotoxinRiskIndex?: number | null;
+  readonly sampleGradeSuspected?: boolean | null;
+  readonly siloHeatingRisk?: boolean | null;
+}): StorageLotPassport {
+  const rows: QualityLine[] = [];
+  const flags: string[] = [];
+  const add = (label: string, value: string, tone?: QualityTone) => {
+    rows.push({ label, value, ...(tone === undefined ? {} : { tone }) });
+  };
+  if (lot.quantity !== undefined) {
+    add(
+      'Quantity',
+      `${lot.quantity}${lot.unit === undefined ? '' : ` ${lot.unit}`}`,
+    );
+  }
+  if (lot.storageStructureId !== undefined) {
+    add('In structure', lot.storageStructureId);
+  }
+  if (lot.moisturePct !== undefined && lot.moisturePct !== null) {
+    const wet = lot.moisturePct > 15;
+    add('Moisture', `${lot.moisturePct}%`, wet ? 'warning' : undefined);
+    if (wet) flags.push('Moisture above the safe storage band; dry or aerate.');
+  }
+  if (lot.grade !== undefined && lot.grade !== null) {
+    add(
+      'Grade',
+      lot.grade,
+      /hold|reject|sample/i.test(lot.grade) ? 'danger' : undefined,
+    );
+  }
+  if (lot.storability !== undefined && lot.storability !== null) {
+    add('Storability', `${Math.round(lot.storability * 100) / 100}`);
+  }
+  if (lot.storageLossPct !== undefined && lot.storageLossPct !== null) {
+    add(
+      'Storage loss',
+      `${lot.storageLossPct}%`,
+      lot.storageLossPct > 0 ? 'warning' : undefined,
+    );
+  }
+  if (lot.holdingTempC !== undefined && lot.holdingTempC !== null) {
+    add(
+      'Holding temp',
+      `${lot.holdingTempC} °C`,
+      lot.holdingTempC > 25 ? 'warning' : undefined,
+    );
+  }
+  if (lot.holdingRhPct !== undefined && lot.holdingRhPct !== null) {
+    add('Holding RH', `${lot.holdingRhPct}%`);
+  }
+  if (lot.ventilationOn !== undefined && lot.ventilationOn !== null) {
+    add('Ventilation', lot.ventilationOn ? 'on' : 'off');
+  }
+  if (lot.elapsedHoldingDays !== undefined && lot.elapsedHoldingDays !== null) {
+    add(
+      'Held',
+      `${lot.elapsedHoldingDays}d${
+        lot.holdingWindowDays === undefined || lot.holdingWindowDays === null
+          ? ''
+          : ` / ${lot.holdingWindowDays}d`
+      }`,
+      lot.holdingWindowExceeded === true ? 'danger' : undefined,
+    );
+  }
+  if ((lot.wetHoldingHours ?? 0) > 0) {
+    add('Wet holding', `${lot.wetHoldingHours} h`, 'warning');
+  }
+  if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
+    add('Mycotoxin risk', `${lot.mycotoxinRiskIndex}`, 'warning');
+  }
+  if (lot.holdingWindowExceeded === true) {
+    flags.push('Holding window exceeded; sell, dry or move the lot.');
+  }
+  if (lot.siloHeatingRisk === true) {
+    flags.push('Silo heating risk; aerate now.');
+  }
+  if (lot.sampleGradeSuspected === true) {
+    flags.push('Sample grade suspected; the elevator may dock the lot.');
+  }
+  if (rows.length === 0) rows.push({ label: 'Quality', value: 'not reported' });
+  return { lotId: lot.lotId, productId: lot.productId, rows, flags };
+}
+
+export type StorageClass =
+  | 'grain'
+  | 'forage'
+  | 'root'
+  | 'flower'
+  | 'livestock-product'
+  | 'other';
+
+export interface StorageGuidanceLot {
+  readonly lotId: string;
+  readonly productId: string;
+  readonly unit?: string;
+  readonly moisturePct?: number | null;
+  readonly holdingTempC?: number | null;
+  readonly storability?: number | null;
+  readonly grade?: string | null;
+}
+
+export interface StorageGuidance {
+  readonly className: StorageClass;
+  readonly curing?: string;
+  readonly drying?: string;
+  readonly risks: string[];
+  readonly actionHint?: string;
+}
+
+const GRAIN_WARM_TEMPERATURE_C = 20;
+const FORAGE_SAFE_MOISTURE_PCT = 18;
+const FORAGE_HOT_TEMPERATURE_C = 30;
+const ROOT_MIN_TEMPERATURE_C = 4;
+const ROOT_MAX_TEMPERATURE_C = 10;
+const FLOWER_MIN_TEMPERATURE_C = 2;
+const FLOWER_MAX_TEMPERATURE_C = 5;
+const LIVESTOCK_COLD_CHAIN_MAX_C = 4;
+const LOW_STORABILITY = 0.6;
+
+const FLOWER_WORDS = [
+  'flower',
+  'flowers',
+  'ornamental',
+  'bouquet',
+  'rose',
+  'roses',
+  'tulip',
+  'tulips',
+  'lily',
+  'lilies',
+  'chrysanthemum',
+  'stems',
+  'floral',
+];
+const FORAGE_WORDS = [
+  'hay',
+  'straw',
+  'forage',
+  'silage',
+  'alfalfa',
+  'bale',
+  'bales',
+  'fescue',
+  'timothy',
+  'clover',
+  'windrow',
+  'stover',
+];
+const ROOT_WORDS = [
+  'potato',
+  'potatoes',
+  'beet',
+  'beets',
+  'sugarbeet',
+  'carrot',
+  'carrots',
+  'onion',
+  'onions',
+  'turnip',
+  'turnips',
+  'radish',
+  'parsnip',
+  'root',
+  'roots',
+  'tuber',
+  'tubers',
+];
+const LIVESTOCK_WORDS = [
+  'milk',
+  'egg',
+  'eggs',
+  'wool',
+  'honey',
+  'manure',
+  'meat',
+  'beef',
+  'pork',
+  'lamb',
+  'poultry',
+  'fish',
+  'cheese',
+  'butter',
+  'cream',
+  'yogurt',
+  'carcass',
+  'hide',
+  'hides',
+];
+const GRAIN_WORDS = [
+  'corn',
+  'soy',
+  'soybean',
+  'soybeans',
+  'wheat',
+  'barley',
+  'oats',
+  'oat',
+  'sorghum',
+  'rice',
+  'canola',
+  'rapeseed',
+  'sunflower',
+  'bean',
+  'beans',
+  'grain',
+  'grains',
+  'cereal',
+  'cereals',
+  'rye',
+  'millet',
+  'triticale',
+  'flax',
+  'seed',
+  'seeds',
+];
+
+function productTokens(productId: string): string[] {
+  return productId
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 0);
+}
+
+function hasAny(tokens: readonly string[], words: readonly string[]): boolean {
+  return tokens.some((token) => words.includes(token));
+}
+
+function classFromProduct(productId: string): StorageClass {
+  const tokens = productTokens(productId);
+  if (hasAny(tokens, FLOWER_WORDS)) return 'flower';
+  if (hasAny(tokens, FORAGE_WORDS)) return 'forage';
+  if (hasAny(tokens, ROOT_WORDS)) return 'root';
+  if (hasAny(tokens, LIVESTOCK_WORDS)) return 'livestock-product';
+  if (hasAny(tokens, GRAIN_WORDS)) return 'grain';
+  return 'other';
+}
+
+function classFromUnit(unit: string | undefined): StorageClass {
+  if (unit === undefined) return 'other';
+  switch (unit.trim().toLowerCase()) {
+    case 'bu':
+    case 'bushel':
+    case 'bushels':
+      return 'grain';
+    case 'bale':
+    case 'bales':
+      return 'forage';
+    case 'bunch':
+    case 'bunches':
+    case 'stems':
+      return 'flower';
+    case 'cwt':
+    case 't':
+    case 'ton':
+    case 'tons':
+    case 'short_ton':
+      return 'root';
+    case 'dozen':
+      return 'livestock-product';
+    default:
+      return 'other';
+  }
+}
+
+function finite(value: number | null | undefined): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function gradeRisk(grade: string | null | undefined): string | undefined {
+  if (typeof grade !== 'string' || grade.length === 0) return undefined;
+  return /hold|reject|sample|discard|condemn/i.test(grade)
+    ? `Grade "${grade}" flags a hold; inspect the lot before sale.`
+    : undefined;
+}
+
+function grainSafeMoisturePct(productId: string): number {
+  const tokens = productTokens(productId);
+  if (tokens.includes('corn')) return 15;
+  if (hasAny(tokens, ['soy', 'soybean', 'soybeans'])) return 13;
+  if (tokens.includes('wheat')) return 13.5;
+  if (hasAny(tokens, ['barley', 'oats', 'oat'])) return 13;
+  if (tokens.includes('sorghum')) return 13.5;
+  if (hasAny(tokens, ['canola', 'sunflower'])) return 10;
+  if (hasAny(tokens, ['bean', 'beans'])) return 15;
+  return 15;
+}
+
+function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const safe = grainSafeMoisturePct(lot.productId);
+  const moisture = finite(lot.moisturePct);
+  const temperature = finite(lot.holdingTempC);
+  const storability = finite(lot.storability);
+  const risks: string[] = [];
+  const wet = moisture !== undefined && moisture > safe;
+  const hot =
+    temperature !== undefined && temperature > GRAIN_WARM_TEMPERATURE_C;
+  if (wet && hot) {
+    risks.push(
+      `Warm, wet grain (${temperature} °C at ${moisture}%) can heat; dry or aerate now.`,
+    );
+  } else {
+    if (wet) {
+      risks.push(
+        `Moisture ${moisture}% is above the ${safe}% safe band for this grain; mold and heating risk rise.`,
+      );
+    }
+    if (hot) {
+      risks.push(
+        `Holding temperature ${temperature} °C is above ${GRAIN_WARM_TEMPERATURE_C} °C; aerate to cool the grain mass.`,
+      );
+    }
+  }
+  if (storability !== undefined && storability < LOW_STORABILITY) {
+    risks.push(
+      `Storability ${storability} is low; inspect for heating and mycotoxins.`,
+    );
+  }
+  const graded = gradeRisk(lot.grade);
+  if (graded !== undefined) risks.push(graded);
+  const drying = wet
+    ? `Dry ${moisture}% grain down to ${safe}% moisture or below, then aerate the bin.`
+    : moisture !== undefined
+      ? `At ${moisture}% the grain is within the ${safe}% safe band; aerate to keep it there.`
+      : `Dry grain to ${safe}% moisture or below before binning, then aerate the bin.`;
+  return {
+    className: 'grain',
+    drying,
+    risks,
+    actionHint:
+      wet || hot
+        ? 'Dry or aerate the bin, then re-check moisture and temperature.'
+        : 'Aerate after binning and re-check moisture and temperature.',
+  };
+}
+
+function rootGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const moisture = finite(lot.moisturePct);
+  const temperature = finite(lot.holdingTempC);
+  const storability = finite(lot.storability);
+  const tokens = productTokens(lot.productId);
+  const potato = hasAny(tokens, ['potato', 'potatoes', 'tuber', 'tubers']);
+  const beet = hasAny(tokens, ['beet', 'beets', 'sugarbeet']);
+  const risks: string[] = [];
+  if (temperature !== undefined && temperature > ROOT_MAX_TEMPERATURE_C) {
+    risks.push(
+      `Holding at ${temperature} °C is above the ${ROOT_MIN_TEMPERATURE_C}-${ROOT_MAX_TEMPERATURE_C} °C root band; sprouting and rot risk rise.`,
+    );
+  }
+  if (temperature !== undefined && temperature < ROOT_MIN_TEMPERATURE_C) {
+    risks.push(
+      `Holding at ${temperature} °C is below the ${ROOT_MIN_TEMPERATURE_C}-${ROOT_MAX_TEMPERATURE_C} °C root band; chilling or frost injury risk.`,
+    );
+  }
+  if (storability !== undefined && storability < LOW_STORABILITY) {
+    risks.push(
+      `Storability ${storability} is low; sort out rotted roots and shorten the holding window.`,
+    );
+  }
+  const graded = gradeRisk(lot.grade);
+  if (graded !== undefined) risks.push(graded);
+  const curing = potato
+    ? 'Cure potatoes at 10-15 °C and 90-95% humidity for 10-14 days to heal wounds, then cool.'
+    : beet
+      ? 'Cure sugar beet in clamps or a ventilated shed with forced-air cooling for 10-30 days, protected from frost.'
+      : 'Cure roots before storage: hold them warm and humid to heal wounds, then cool.';
+  const drying =
+    moisture !== undefined
+      ? `Skip grain-style drying: root moisture ${moisture}% is tissue water, so ventilate to cool instead.`
+      : 'Skip grain-style drying; roots keep their water, so ventilate to cool instead.';
+  const outOfBand =
+    temperature !== undefined &&
+    (temperature < ROOT_MIN_TEMPERATURE_C ||
+      temperature > ROOT_MAX_TEMPERATURE_C);
+  return {
+    className: 'root',
+    curing,
+    drying,
+    risks,
+    actionHint: outOfBand
+      ? `Move the lot to ${ROOT_MIN_TEMPERATURE_C}-${ROOT_MAX_TEMPERATURE_C} °C with ventilation and inspect for rot.`
+      : `Cure first, then hold at ${ROOT_MIN_TEMPERATURE_C}-${ROOT_MAX_TEMPERATURE_C} °C with ventilation and inspect for rot.`,
+  };
+}
+
+function forageGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const moisture = finite(lot.moisturePct);
+  const temperature = finite(lot.holdingTempC);
+  const storability = finite(lot.storability);
+  const risks: string[] = [];
+  const wet = moisture !== undefined && moisture > FORAGE_SAFE_MOISTURE_PCT;
+  const hot =
+    temperature !== undefined && temperature > FORAGE_HOT_TEMPERATURE_C;
+  if (wet) {
+    risks.push(
+      `Bale moisture ${moisture}% is above the ${FORAGE_SAFE_MOISTURE_PCT}% forage safe band; microbial heating and combustion risk.`,
+    );
+  }
+  if (hot) {
+    risks.push(
+      `Bale temperature ${temperature} °C suggests active heating; separate the bales and watch for combustion.`,
+    );
+  }
+  if (storability !== undefined && storability < LOW_STORABILITY) {
+    risks.push(
+      `Storability ${storability} is low; feed or sell the bales sooner.`,
+    );
+  }
+  const graded = gradeRisk(lot.grade);
+  if (graded !== undefined) risks.push(graded);
+  const drying = wet
+    ? `Dry the bales from ${moisture}% to ${FORAGE_SAFE_MOISTURE_PCT}% or below before stacking.`
+    : moisture !== undefined
+      ? `Bale moisture ${moisture}% is within the ${FORAGE_SAFE_MOISTURE_PCT}% safe band; keep bales ventilated.`
+      : `Bale at ${FORAGE_SAFE_MOISTURE_PCT}% moisture or below and keep bales ventilated.`;
+  return {
+    className: 'forage',
+    drying,
+    risks,
+    actionHint:
+      wet || hot
+        ? 'Spread or re-bale to dry, and check the bales for heat before stacking.'
+        : 'Stack only dry bales with air gaps, and check for heat.',
+  };
+}
+
+function flowerGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const temperature = finite(lot.holdingTempC);
+  const storability = finite(lot.storability);
+  const risks: string[] = [];
+  if (temperature !== undefined && temperature > FLOWER_MAX_TEMPERATURE_C) {
+    risks.push(
+      `Holding at ${temperature} °C is above the ${FLOWER_MIN_TEMPERATURE_C}-${FLOWER_MAX_TEMPERATURE_C} °C flower band; vase life shortens.`,
+    );
+  }
+  if (temperature !== undefined && temperature < FLOWER_MIN_TEMPERATURE_C) {
+    risks.push(
+      `Holding at ${temperature} °C is below the ${FLOWER_MIN_TEMPERATURE_C}-${FLOWER_MAX_TEMPERATURE_C} °C flower band; chilling injury risk.`,
+    );
+  }
+  if (storability !== undefined && storability < LOW_STORABILITY) {
+    risks.push(
+      `Storability ${storability} is low; ship or sell the bunches soon.`,
+    );
+  }
+  const graded = gradeRisk(lot.grade);
+  if (graded !== undefined) risks.push(graded);
+  return {
+    className: 'flower',
+    curing: 'Condition stems in clean, cool water to slow wilting.',
+    drying: `No grain drying: hold flowers at ${FLOWER_MIN_TEMPERATURE_C}-${FLOWER_MAX_TEMPERATURE_C} °C and 90-95% humidity to protect shelf life.`,
+    risks,
+    actionHint:
+      'Cool quickly, keep stems in water, and sell within the holding window.',
+  };
+}
+
+function livestockProductGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const temperature = finite(lot.holdingTempC);
+  const storability = finite(lot.storability);
+  const risks: string[] = [];
+  if (temperature !== undefined && temperature > LIVESTOCK_COLD_CHAIN_MAX_C) {
+    risks.push(
+      `Holding at ${temperature} °C is above the ${LIVESTOCK_COLD_CHAIN_MAX_C} °C cold chain; spoilage risk.`,
+    );
+  }
+  if (storability !== undefined && storability < LOW_STORABILITY) {
+    risks.push(
+      `Storability ${storability} is low; sell or process the lot soon.`,
+    );
+  }
+  const graded = gradeRisk(lot.grade);
+  if (graded !== undefined) risks.push(graded);
+  return {
+    className: 'livestock-product',
+    drying: `Keep this lot on the cold chain at or below ${LIVESTOCK_COLD_CHAIN_MAX_C} °C; do not dry it like grain.`,
+    risks,
+    actionHint: `Sell or process within the holding window and keep the cold chain at or below ${LIVESTOCK_COLD_CHAIN_MAX_C} °C.`,
+  };
+}
+
+function otherGuidance(): StorageGuidance {
+  return {
+    className: 'other',
+    risks: [],
+    actionHint:
+      'No class-specific curing or drying rule applies; check the lot passport for holding limits.',
+  };
+}
+
+/**
+ * Curing, drying and holding rules for a storage lot, separated by product
+ * class so grain advice is never shown for roots, forage, flowers or animal
+ * products.
+ */
+export function storageGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const fromProduct = classFromProduct(lot.productId);
+  const storageClass =
+    fromProduct === 'other' ? classFromUnit(lot.unit) : fromProduct;
+  switch (storageClass) {
+    case 'grain':
+      return grainGuidance(lot);
+    case 'forage':
+      return forageGuidance(lot);
+    case 'root':
+      return rootGuidance(lot);
+    case 'flower':
+      return flowerGuidance(lot);
+    case 'livestock-product':
+      return livestockProductGuidance(lot);
+    default:
+      return otherGuidance();
+  }
+}
+
+/** Tailwind text class for a quality tone, shared by desk tables. */
+export function lotQualityToneClass(tone: QualityTone | undefined): string {
+  switch (tone) {
+    case 'danger':
+      return 'text-destructive';
+    case 'warning':
+      return 'text-amber-600 dark:text-amber-400';
+    case 'success':
+      return 'text-emerald-600 dark:text-emerald-400';
+    case 'info':
+      return 'text-muted-foreground';
+    default:
+      return '';
+  }
+}

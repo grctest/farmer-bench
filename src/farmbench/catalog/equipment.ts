@@ -224,7 +224,7 @@ export function parseEquipmentCatalog(value: unknown): EquipmentCatalog {
 }
 
 /** Checks per-machine numeric ranges and crop scope consistency. */
-function validateMachine(index: number, machine: Machine): void {
+export function validateMachine(index: number, machine: Machine): void {
   if (machine.kind === 'header' && machine.mount !== 'combine') {
     throw new TypeError(
       `equipment.machines[${index}].mount must be "combine" for a header`,

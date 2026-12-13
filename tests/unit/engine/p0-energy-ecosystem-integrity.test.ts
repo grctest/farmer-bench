@@ -154,9 +154,9 @@ describe('P0 energy integrity', () => {
       readonly contractedKwh: number;
       readonly exportKwh: number;
     };
-    expect(
-      settlementData.contractedKwh + settlementData.exportKwh,
-    ).toBe(settlementData.kwhGenerated);
+    expect(settlementData.contractedKwh + settlementData.exportKwh).toBe(
+      settlementData.kwhGenerated,
+    );
     const quote = powerExportQuoteCents(settled.state);
     expect(quote.creditCents).toBeGreaterThan(0);
     const exported = settlePowerExport(settled.state, rich.clock);
@@ -203,10 +203,13 @@ describe('P0 energy integrity', () => {
       target: 'energy',
     });
     expect(retired.code).toBe('OK');
-    expect(
-      asResult(retired).data?.['decommissionCashPaidCents'],
-    ).toBeGreaterThan(0);
-    expect(session.run.state.finance.cashCents).toBeLessThan(cashBefore);
+    const retiredData = asResult(retired).data;
+    expect(retiredData?.['decommissionCashPaidCents']).toBeGreaterThan(0);
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore +
+        Number(retiredData?.['realizedProceedsCents'] ?? 0) -
+        Number(retiredData?.['decommissionCashPaidCents'] ?? 0),
+    );
     assertLedgerBalanced(session.run.state.ledger);
   });
 });

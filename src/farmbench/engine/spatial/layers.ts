@@ -346,11 +346,16 @@ export function resampleFieldGridToCellM(
     layers: LAYER_NAMES.length + QUALITY_CHANNELS.length + 3,
     requestedCellM: targetCellM,
     maxGridMB: Number.MAX_SAFE_INTEGER,
+    widthM: field.grid.widthM,
+    heightM: field.grid.heightM,
   });
   return { field: resampled, parity };
 }
 
-/** Approximate live memory of one field grid in bytes. */
+/**
+ * Approximate live memory of one field grid entry in bytes: the SoA layers,
+ * weights and accumulators plus the entry-local thermal fallback arrays.
+ */
 export function gridMemoryBytes(field: FieldGrid): number {
   let bytes = 0;
   for (const name of LAYER_NAMES) bytes += field.layers[name].byteLength;
@@ -358,5 +363,8 @@ export function gridMemoryBytes(field: FieldGrid): number {
   for (const channel of QUALITY_CHANNELS) {
     bytes += field.runningDayQ[channel].byteLength;
   }
-  return bytes + field.qDay.byteLength;
+  bytes += field.qDay.byteLength;
+  // `GridFieldEntry.thermalUnweighted`/`thermalCount`: two more cell arrays.
+  bytes += 2 * field.grid.cells * Float32Array.BYTES_PER_ELEMENT;
+  return bytes;
 }

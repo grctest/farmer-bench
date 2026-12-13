@@ -5,6 +5,7 @@ import {
   AUTOMATION_ASSET_PROFILES,
   type AutomationAssetState,
   assetForRule,
+  assetsForRuleKind,
   automationLabourHoursForState,
   automationLoadKw,
   automationLoadWithinBackup,
@@ -22,7 +23,7 @@ import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { workerAvailable } from './labor.ts';
 import { FIELD_WORK_MIN_SKILL } from './labour-ramp.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
 import { advanceProtectedNight } from './protected-cultivation.ts';
@@ -48,7 +49,7 @@ import {
   type WasteDutyKind,
   wasteInspectionOutcome,
 } from './waste-system.ts';
-import { dailyWeather } from './weather.ts';
+import { dailyWeather, weatherForStateRead } from './weather.ts';
 import { WORKER_SPECIALTIES } from './workforce.ts';
 
 declare module './state/types.ts' {
@@ -118,6 +119,8 @@ const NO_OP_EFFECT_CODES: ReadonlySet<string> = new Set([
   'AUTOMATION_NO_PIVOT',
   'AUTOMATION_NO_CASH',
   'AUTOMATION_NO_DRYER',
+  'AUTOMATION_NO_DRYER_FUEL',
+  'AUTOMATION_DRYER_UNSERVICED',
   'AUTOMATION_SECURITY_MONITORED',
   'AUTOMATION_GENERATOR_READY',
 ]);
@@ -288,7 +291,15 @@ function advanceDrainageNight(
   containment?: DrainageContainmentInput,
 ): FarmState {
   if (clock.phase !== 'night') return state;
-  const weather = dailyWeather(seed, clock.day);
+  // Share the run's regime-aware weather resolution instead of the raw
+  // 'normal'-regime path, so drainage sees the same rain as agronomy.
+  const weather =
+    weatherForStateRead({
+      seed,
+      climate: state.climate,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    }) ?? dailyWeather(seed, clock.day);
   let annualMaintenanceCents = 0;
   let changed = false;
   const routedFieldIds: string[] = [];
@@ -441,20 +452,15 @@ function advanceWasteInspectionNight(
     sampleSize: WASTE_INSPECTION_SAMPLE_SIZE,
     spillSize,
   });
-  const fineCents = Math.min(
-    Math.max(0, state.finance.cashCents),
-    outcome.liabilityCents,
-  );
+  const fineCents = outcome.liabilityCents;
   let next = state;
   if (fineCents > 0) {
-    const ledger = postLedgerEntry(
+    const ledger = payOrAccrue(
       next.ledger,
       clock,
       'Waste inspection liability',
-      [
-        { accountId: 'fines', direction: 'debit', amountCents: fineCents },
-        { accountId: 'cash', direction: 'credit', amountCents: fineCents },
-      ],
+      'fines',
+      fineCents,
     );
     next = {
       ...next,
@@ -692,11 +698,14 @@ export function runNightAutomations(
         applied: false,
         reason: 'no_execution_seam',
       });
+      const matchingAssets = assetsForRuleKind(next, rule.kind);
       next = appendAutomationNotice(
         next,
         clock,
         'AUTOMATION_RULE_ADVISORY',
-        `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
+        matchingAssets.length > 0
+          ? `Rule ${rule.id} (${rule.kind}) is advisory: ${matchingAssets.length} serviced asset(s) share it (${matchingAssets.map((item) => item.id).join(', ')}) but none is bound unambiguously. Call set_automation with assetId and a distinct ruleId to bind one.`
+          : `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
         `AUTOMATION-ADVISORY-${rule.id}`,
       );
       continue;
@@ -795,7 +804,9 @@ export function runNightAutomations(
   // The outage advances after rule evaluation so every reported night is seen
   // as down by consumers; fuel is charged for the night actually carried.
   next = advancePowerNight(next);
-  if (executions.length > 0 && next.extendedSystems?.power !== undefined) {
+  // Record the Night's executions even without a power seam: default farms
+  // have no power state, and dropping the log there hides what actually ran.
+  if (executions.length > 0) {
     next = {
       ...next,
       extendedSystems: {

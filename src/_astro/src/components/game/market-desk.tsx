@@ -1,14 +1,39 @@
 import { useState } from 'react';
-import type { EntityRecordView, TurnContext } from '@/api/types.ts';
+import type {
+  EntityRecordView,
+  MarketPriceView,
+  TurnContext,
+} from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { salesDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
+import {
+  closeTrend,
+  curveShape,
+  type FuturesCurve,
+  impliedCarry,
+  type MarketClose,
+  type PriceDirection,
+  pricePosition,
+  storeOrSell,
+} from '@/game/market-teach';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { GrainSaleWizard } from './grain-sale-wizard';
+import {
+  BuyerBoard,
+  EngineSlice,
+  FuturesCurveBoard,
+  MarketEventBoard,
+  MarketingSignals,
+  PositionBook,
+  SaleableLots,
+} from './market-depth';
 
 const MARKET_KIND =
   /contract|position|option|ticket|settlement|buyer|listing|market/i;
@@ -69,6 +94,95 @@ function Facts({
       </dl>
     </div>
   );
+}
+
+const INPUT_PRODUCT =
+  /fuel|diesel|gasoline|petrol|propane|kerosene|seed|fertil|nitrogen|phosph|potash|lime|sulfur|gypsum|compost|biochar|pesticide|herbicide|insecticide|fungicide|feed|mineral/i;
+
+interface InputPriceRow {
+  productId: string;
+  name?: string;
+  priceCents?: number;
+  changeCents?: number;
+  quantity?: number;
+  unit?: string;
+  valueCents?: number;
+}
+
+function numberOf(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+function inputPrices(context: TurnContext): InputPriceRow[] {
+  const rows = new Map<string, InputPriceRow>();
+  const appears = new Set<string>();
+  const ensure = (productId: string): InputPriceRow => {
+    const prev = rows.get(productId);
+    if (prev !== undefined) return prev;
+    const row: InputPriceRow = { productId };
+    rows.set(productId, row);
+    return row;
+  };
+  for (const raw of context.marketPrices ?? []) {
+    const price = asRecord(raw);
+    const idValue = price['productId'] ?? price['product_id'] ?? price['id'];
+    if (typeof idValue !== 'string' || !INPUT_PRODUCT.test(idValue)) continue;
+    appears.add(idValue);
+    const row = ensure(idValue);
+    const priceCents = numberOf(
+      price['priceCents'],
+      price['price'],
+      price['cents'],
+    );
+    if (priceCents !== undefined) row.priceCents = priceCents;
+    const changeCents = numberOf(
+      price['changeCents'],
+      price['change'],
+      price['deltaCents'],
+    );
+    if (changeCents !== undefined) row.changeCents = changeCents;
+  }
+  for (const raw of context.records) {
+    const fields = asRecord(raw.fields);
+    const idValue = fields['productId'] ?? fields['product_id'];
+    if (typeof idValue !== 'string' || !INPUT_PRODUCT.test(idValue)) continue;
+    appears.add(idValue);
+    const row = ensure(idValue);
+    if (row.priceCents === undefined) {
+      const priceCents = numberOf(fields['priceCents'], fields['price']);
+      if (priceCents !== undefined) row.priceCents = priceCents;
+    }
+    if (row.changeCents === undefined) {
+      const changeCents = numberOf(fields['changeCents'], fields['change']);
+      if (changeCents !== undefined) row.changeCents = changeCents;
+    }
+  }
+  for (const raw of context.products) {
+    const product = asRecord(raw);
+    const idValue =
+      product['productId'] ?? product['product_id'] ?? product['id'];
+    if (typeof idValue !== 'string' || !appears.has(idValue)) continue;
+    const row = ensure(idValue);
+    if (typeof product['name'] === 'string') row.name = product['name'];
+  }
+  for (const raw of context.inventory) {
+    const lot = asRecord(raw);
+    const idValue = lot['productId'] ?? lot['product_id'];
+    if (typeof idValue !== 'string' || !INPUT_PRODUCT.test(idValue)) continue;
+    appears.add(idValue);
+    const row = ensure(idValue);
+    const quantity = numberOf(lot['quantity']);
+    if (quantity !== undefined) row.quantity = (row.quantity ?? 0) + quantity;
+    if (typeof lot['unit'] === 'string') row.unit = lot['unit'];
+    const valueCents = numberOf(lot['valueCents']);
+    if (valueCents !== undefined) {
+      row.valueCents = (row.valueCents ?? 0) + valueCents;
+    }
+  }
+  return [...rows.values()].filter((row) => appears.has(row.productId));
 }
 
 function stockByProduct(context: TurnContext): Map<string, Stock> {
@@ -141,11 +255,191 @@ function Change({ cents }: { cents: number | undefined }) {
   );
 }
 
+function directionTone(direction: PriceDirection): string {
+  if (direction === 'up') return 'text-success';
+  if (direction === 'down') return 'text-destructive';
+  return MUTED;
+}
+
+function signedPercent(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return `${rounded >= 0 ? '+' : ''}${rounded}%`;
+}
+
+function SeasonPositionCard({
+  prices,
+  closes,
+}: {
+  prices: readonly MarketPriceView[];
+  closes: readonly MarketClose[];
+}) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <h2 className="text-sm font-medium">Season position</h2>
+        {prices.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>No commodity prices reported.</p>
+        ) : (
+          <ul
+            aria-label="Season position"
+            className="max-h-80 space-y-1 overflow-auto pr-1 text-xs"
+          >
+            {prices.map((price) => {
+              const position = pricePosition(
+                price.priceCents,
+                price.changeCents,
+              );
+              const trend = closeTrend(closes, price.productId);
+              return (
+                <li
+                  key={price.productId}
+                  className="rounded border border-border/50 p-1.5"
+                >
+                  <div className={ROW}>
+                    <span className="font-mono">{price.productId}</span>
+                    <span className="tabular-nums">
+                      {money(price.priceCents)}
+                    </span>
+                    <span
+                      className={`ml-auto ${directionTone(position.direction)}`}
+                    >
+                      {position.label}
+                    </span>
+                  </div>
+                  {trend === undefined ? (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      No recent closes for this product.
+                    </p>
+                  ) : (
+                    <p className="text-[10px] tabular-nums">
+                      Closes: latest {money(trend.latestCents)} (
+                      {trend.changeCents >= 0 ? '+' : ''}
+                      {money(trend.changeCents)} from {money(trend.firstCents)})
+                      · range {money(trend.minCents)}–{money(trend.maxCents)} ·{' '}
+                      {trend.points.length} points
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {closes.length === 0 ? (
+          <p className={`text-[10px] ${MUTED}`}>
+            No market closes published yet.
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StoreOrSellCard({ curves }: { curves: readonly FuturesCurve[] }) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <h2 className="text-sm font-medium">Store or sell?</h2>
+        {curves.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>No futures quotes published.</p>
+        ) : (
+          <div className="max-h-96 space-y-3 overflow-auto pr-1">
+            {curves.map((curve) => {
+              const shape = curveShape(curve);
+              const carry = impliedCarry(curve);
+              const advice = storeOrSell(curve);
+              return (
+                <section
+                  key={curve.cropId}
+                  aria-label={`Store or sell ${curve.cropId}`}
+                  className="space-y-1 rounded border border-border/50 p-1.5"
+                >
+                  <div className={ROW}>
+                    <span className="font-mono">{curve.cropId}</span>
+                    <span className="tabular-nums">
+                      spot {money(curve.spotCents)}
+                    </span>
+                    <Badge variant="outline" className="ml-auto">
+                      {shape.shape}
+                    </Badge>
+                  </div>
+                  <p className="text-xs">{shape.explanation}</p>
+                  {carry.length === 0 ? (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      No deferred quotes to imply carry from.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className={`text-left ${MUTED}`}>
+                          <th scope="col">Horizon</th>
+                          <th scope="col" className="text-right">
+                            Carry
+                          </th>
+                          <th scope="col" className="text-right">
+                            % of spot
+                          </th>
+                          <th scope="col" className="text-right">
+                            Annualized
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="tabular-nums">
+                        {carry.map((point) => (
+                          <tr key={point.daysAhead} className={TABLE_ROW}>
+                            <td>+{point.daysAhead}d</td>
+                            <td className="text-right">
+                              {point.carryCents > 0 ? '+' : ''}
+                              {money(point.carryCents)}
+                            </td>
+                            <td className="text-right">
+                              {signedPercent(point.carryPctOfSpot)}
+                            </td>
+                            <td className="text-right">
+                              {signedPercent(point.annualizedPct)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  <p className="text-[10px]">
+                    Implied from engine quotes, not a promise.{' '}
+                    <span
+                      className={
+                        advice.recommendation === 'store'
+                          ? 'text-success'
+                          : advice.recommendation === 'sell'
+                            ? 'text-destructive'
+                            : MUTED
+                      }
+                    >
+                      {advice.recommendation === 'store'
+                        ? 'Store'
+                        : advice.recommendation === 'sell'
+                          ? 'Sell'
+                          : 'Unclear'}
+                      :
+                    </span>{' '}
+                    {advice.reason}
+                  </p>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Selection>();
+  const [saleOpen, setSaleOpen] = useState(false);
   const stock = stockByProduct(context);
   const prices = context.marketPrices ?? [];
+  const recentCloses = context.desks?.market?.recentCloses ?? [];
+  const curves = context.desks?.market?.futuresCurve ?? [];
   const records = context.records.filter((record) =>
     MARKET_KIND.test(record.kind),
   );
@@ -194,9 +488,57 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
       : undefined;
   const countKind = (pattern: RegExp) =>
     records.filter((record) => pattern.test(record.kind)).length;
+  const sales = salesDesk(context);
+  const saleableLots = sales?.saleableLots ?? [];
+  const daysHeld = new Map<string, number>();
+  const storageLots = new Map<
+    string,
+    {
+      storageStructureId?: string;
+      holdingWindowExceeded?: boolean;
+      siloHeatingRisk?: boolean;
+    }
+  >();
+  for (const lot of context.desks?.storage?.lots ?? []) {
+    if (lot.elapsedHoldingDays !== undefined) {
+      daysHeld.set(lot.lotId, lot.elapsedHoldingDays);
+    }
+    storageLots.set(lot.lotId, {
+      ...(lot.storageStructureId === undefined
+        ? {}
+        : { storageStructureId: lot.storageStructureId }),
+      ...(lot.holdingWindowExceeded === true
+        ? { holdingWindowExceeded: true }
+        : {}),
+      ...(lot.siloHeatingRisk === true ? { siloHeatingRisk: true } : {}),
+    });
+  }
+  const spotAction = actions.find((action) =>
+    /sell_spot|sell_direct|sell_product/i.test(action.toolName),
+  );
+  const sellLot =
+    spotAction === undefined
+      ? undefined
+      : (lot: { lotId: string; cropId: string }) => {
+          const lotKey = spotAction.propertyKeys.find((key) =>
+            /^(lot_id|lotId|inventory_lot_id)$/.test(key),
+          );
+          if (lotKey !== undefined) {
+            onOpenAction(spotAction.id, { [lotKey]: lot.lotId });
+            return;
+          }
+          const cropKey = spotAction.propertyKeys.find((key) =>
+            /^(crop|crop_id|cropId|product_id|productId)$/.test(key),
+          );
+          if (cropKey !== undefined) {
+            onOpenAction(spotAction.id, { [cropKey]: lot.cropId });
+          }
+        };
+  const inputRows = inputPrices(context);
   const chips = [
     ['Commodities', String(prices.length)],
     ['Inventory value', money(inventoryValueCents)],
+    ['Saleable lots', String(saleableLots.length)],
     ['Open contracts', String(unsettled(records, /contract/i))],
     ['Positions / options', String(countKind(/position|option/i))],
     ['Tickets awaiting settlement', String(unsettled(records, /ticket/i))],
@@ -215,6 +557,49 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
           </Badge>
         ))}
       </header>
+      <Card size="sm">
+        <CardContent className="space-y-1.5">
+          <h2 className="text-sm font-medium">Input prices</h2>
+          {inputRows.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              No fuel, seed, or fertilizer prices reported.
+            </p>
+          ) : (
+            <ul
+              aria-label="Input prices"
+              className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
+            >
+              {inputRows.map((row) => (
+                <li
+                  key={row.productId}
+                  className="flex flex-wrap items-baseline gap-1.5"
+                >
+                  <span className="font-mono">{row.productId}</span>
+                  {row.name === undefined ? null : (
+                    <span className={MUTED}>{row.name}</span>
+                  )}
+                  {row.priceCents === undefined ? null : (
+                    <span className="tabular-nums">
+                      {money(row.priceCents)}
+                    </span>
+                  )}
+                  {row.priceCents === undefined ? null : (
+                    <Change cents={row.changeCents} />
+                  )}
+                  {row.valueCents === undefined ? null : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      {row.quantity === undefined
+                        ? ''
+                        : `${row.quantity} ${row.unit ?? ''} · `}
+                      {money(row.valueCents)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
       <div className="grid gap-3 lg:grid-cols-2">
         <Card size="sm">
           <CardContent className="space-y-2">
@@ -276,6 +661,75 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
                 </tbody>
               </table>
             </div>
+          </CardContent>
+        </Card>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <SeasonPositionCard prices={prices} closes={recentCloses} />
+        <StoreOrSellCard curves={curves} />
+      </div>
+      {saleOpen ? (
+        <GrainSaleWizard
+          lots={saleableLots}
+          actions={actions}
+          counterparties={sales?.buyerStanding?.counterparties ?? []}
+          onOpenAction={onOpenAction}
+          onClose={() => setSaleOpen(false)}
+        />
+      ) : (
+        <div>
+          <Button size="sm" onClick={() => setSaleOpen(true)}>
+            Guided sale
+          </Button>
+        </div>
+      )}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card size="sm">
+          <CardContent className="space-y-2">
+            <SaleableLots
+              lots={saleableLots}
+              onSell={sellLot}
+              currentDay={context.session.day}
+              daysHeld={daysHeld}
+              storageLots={storageLots}
+            />
+          </CardContent>
+        </Card>
+        <Card size="sm">
+          <CardContent className="space-y-2">
+            <BuyerBoard
+              standing={sales?.buyerStanding}
+              elevator={sales?.elevator}
+            />
+            <PositionBook positions={sales?.marketPositions} />
+            <MarketingSignals
+              marketing={sales?.marketing}
+              contracts={sales?.contracts}
+              buyerTerms={sales?.buyerTerms}
+              currentDay={context.session.day}
+            />
+            <MarketEventBoard
+              events={context.desks?.market?.events ?? []}
+              spikeMultiplier={context.desks?.market?.spikeMultiplier}
+            />
+            <FuturesCurveBoard
+              curves={context.desks?.market?.futuresCurve ?? []}
+            />
+            <EngineSlice
+              title="Market report"
+              value={context.desks?.marketReport}
+            />
+            <EngineSlice title="Parked orders" value={sales?.parkedOrders} />
+            <EngineSlice title="Credentials" value={sales?.credentials} />
+            <EngineSlice title="Auctions" value={sales?.auctions} />
+            <EngineSlice title="Culls" value={sales?.culls} />
+            <EngineSlice title="Disposal" value={sales?.disposal} />
+            <EngineSlice title="Program hints" value={sales?.programHints} />
+            <EngineSlice title="Custom hire" value={sales?.customHire} />
+            <EngineSlice title="Asset sales" value={sales?.assetSales} />
+            <EngineSlice title="Energy export" value={sales?.energyExport} />
+            <EngineSlice title="Ecosystem credits" value={sales?.ecosystem} />
+            <EngineSlice title="Co-op patronage" value={sales?.coopPatronage} />
           </CardContent>
         </Card>
       </div>

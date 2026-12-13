@@ -4,6 +4,10 @@ import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
 import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
 import {
+  auctionSettlement,
+  structureResaleValueAtCondition,
+} from '../../engine/machinery.ts';
+import {
   disposePerennialFruitLot,
   FRUIT_REFUSED_GRADES,
   isPerennialCropId,
@@ -18,6 +22,7 @@ import {
   isProcessingLineId,
   PROCESSING_LINES,
   processValueAddedBatch,
+  SHELF_LIFE_SPOILAGE_SHARE,
 } from '../../engine/value-added-processing.ts';
 import {
   asRecord,
@@ -35,7 +40,11 @@ function disposeRefusedLotForProcessing(
   state: FarmState,
   lotId: string,
 ):
-  | { readonly ok: true; readonly state: FarmState; readonly data: Record<string, unknown> }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: Record<string, unknown>;
+    }
   | { readonly ok: false; readonly code: string }
   | null {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
@@ -57,7 +66,10 @@ function disposeRefusedLotForProcessing(
     lot.unit === FLOWER_SALE_UNIT &&
     persistedFlowerSaleGrade(lot) === 'cull'
   ) {
-    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(lot.quantity)));
+    const bunches = Math.max(
+      1,
+      Math.min(lot.quantity, Math.floor(lot.quantity)),
+    );
     const disposed = disposeFlowerLot(state, lot.id, bunches);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
     return {
@@ -109,7 +121,11 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
         const refusedDisposal = disposeRefusedLotForProcessing(state, lotId);
         if (refusedDisposal !== null) {
           return refusedDisposal.ok
-            ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
+            ? {
+                state: refusedDisposal.state,
+                code: 'OK',
+                data: refusedDisposal.data,
+              }
             : { state, code: refusedDisposal.code, data: { lineId, lotId } };
         }
         const packaged = input['packaged'] === true;
@@ -158,52 +174,123 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          lines: state.extendedSystems?.valueAdded?.lines ?? [],
-          batches: state.extendedSystems?.valueAdded?.batches ?? [],
-          profiles: PROCESSING_LINES,
-          finishedLots: state.inventory
-            .filter((lot) => lot.id.startsWith('VAL-LOT-'))
-            .map((lot) => {
-              const priceCentsPerKg =
-                finishedGoodPriceCentsPerKg(lot.productId) ?? 0;
-              const batch = state.extendedSystems?.valueAdded?.batches.find(
-                (entry) => entry.outputLotId === lot.id,
-              );
-              const flower = lot.storageQuality?.flowerQuality;
-              return {
-                ...lot,
-                salePriceCentsPerKg: priceCentsPerKg,
-                expectedRevenueCents:
-                  batch?.spoiled === true
-                    ? 0
-                    : Math.round(priceCentsPerKg * lot.quantity),
-                ...(batch?.spoiled === true
-                  ? {
-                      spoiled: true,
-                      enablingTool: 'dispose_expired_finished_good',
-                    }
-                  : {}),
-                ...(flower === undefined
-                  ? {}
-                  : {
-                      flowerGrade: lot.grade,
-                      vaseLifeDaysRemaining: flower.remainingVaseLifeDays,
-                      turgorPct: flower.turgorPct,
-                      damagePct: flower.damagePct,
-                      sourceUnit: FLOWER_SALE_UNIT,
-                      enablingTool:
-                        batch?.spoiled === true
-                          ? 'dispose_expired_finished_good'
-                          : 'process_value_added_batch',
-                    }),
-              };
-            }),
-        },
-      }),
+      invoke: (state) => {
+        const now = state.clock.yearIndex * 365 + state.clock.day;
+        const batches = state.extendedSystems?.valueAdded?.batches ?? [];
+        const batchReadout = batches.map((batch) => {
+          const produced = batch.producedYearIndex * 365 + batch.producedDay;
+          const ageDays = Math.max(0, now - produced);
+          const shelfLifeRemainingDays = Math.max(
+            0,
+            batch.shelfLifeDays - ageDays,
+          );
+          const expired = ageDays >= batch.shelfLifeDays;
+          return {
+            ...batch,
+            batchId: batch.id,
+            ageDays,
+            shelfLifeRemainingDays,
+            spoilageSharePct:
+              batch.spoiled || expired
+                ? Math.round(SHELF_LIFE_SPOILAGE_SHARE * 100)
+                : 0,
+            packagingCostCents: batch.packagingState?.costCents ?? 0,
+          };
+        });
+        const lines = (state.extendedSystems?.valueAdded?.lines ?? []).map(
+          (line) => {
+            const structure = state.structures.find(
+              (candidate) => candidate.id === line.id,
+            );
+            const resaleValueCents =
+              structure === undefined
+                ? 0
+                : structureResaleValueAtCondition(structure);
+            return {
+              ...line,
+              label: PROCESSING_LINES[line.kind]?.label ?? line.kind,
+              capacityKgPerDay:
+                PROCESSING_LINES[line.kind]?.capacityKgPerDay ?? 0,
+              usedTodayKg:
+                state.extendedSystems?.valueAdded?.processedDayKey ===
+                `${state.clock.yearIndex}-${state.clock.day}`
+                  ? (state.extendedSystems?.valueAdded
+                      ?.processedTodayKgByLine?.[line.id] ?? 0)
+                  : 0,
+              resaleValueCents,
+              resaleSettlement: auctionSettlement(resaleValueCents),
+            };
+          },
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            lines,
+            batches: batchReadout,
+            profiles: PROCESSING_LINES,
+            finishedLots: state.inventory
+              .filter((lot) => lot.id.startsWith('VAL-LOT-'))
+              .map((lot) => {
+                const priceCentsPerKg =
+                  finishedGoodPriceCentsPerKg(lot.productId) ?? 0;
+                const batch = batches.find(
+                  (entry) => entry.outputLotId === lot.id,
+                );
+                const produced =
+                  batch === undefined
+                    ? undefined
+                    : batch.producedYearIndex * 365 + batch.producedDay;
+                const shelfLifeRemainingDays =
+                  batch === undefined || produced === undefined
+                    ? undefined
+                    : Math.max(0, batch.shelfLifeDays - (now - produced));
+                const flower = lot.storageQuality?.flowerQuality;
+                const expired =
+                  batch !== undefined && (shelfLifeRemainingDays ?? 0) <= 0;
+                return {
+                  ...lot,
+                  salePriceCentsPerKg: priceCentsPerKg,
+                  expectedRevenueCents:
+                    batch?.spoiled === true || expired
+                      ? 0
+                      : Math.round(priceCentsPerKg * lot.quantity),
+                  ...(batch === undefined
+                    ? {}
+                    : {
+                        batchId: batch.id,
+                        shelfLifeDays: batch.shelfLifeDays,
+                        shelfLifeRemainingDays,
+                        spoilageSharePct:
+                          batch.spoiled === true ||
+                          (shelfLifeRemainingDays ?? 0) <= 0
+                            ? Math.round(SHELF_LIFE_SPOILAGE_SHARE * 100)
+                            : 0,
+                      }),
+                  ...(batch?.spoiled === true
+                    ? {
+                        spoiled: true,
+                        enablingTool: 'dispose_expired_finished_good',
+                      }
+                    : {}),
+                  ...(flower === undefined
+                    ? {}
+                    : {
+                        flowerGrade: lot.grade,
+                        vaseLifeDaysRemaining: flower.remainingVaseLifeDays,
+                        turgorPct: flower.turgorPct,
+                        damagePct: flower.damagePct,
+                        sourceUnit: FLOWER_SALE_UNIT,
+                        enablingTool:
+                          batch?.spoiled === true
+                            ? 'dispose_expired_finished_good'
+                            : 'process_value_added_batch',
+                      }),
+                };
+              }),
+          },
+        };
+      },
     },
   },
   {

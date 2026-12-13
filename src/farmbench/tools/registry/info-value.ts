@@ -162,7 +162,9 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 cachedPriceResolver(state.market?.closeHistory),
               ),
               legacyIntervalCoverage: forecastIntervalCoverage(
-                info.forecastSubmissions,
+                (info.forecastSubmissions ?? []).filter(
+                  (entry) => !isPriceForecastVariable(entry.variable),
+                ),
                 state.clock,
                 seed,
               ),
@@ -182,24 +184,20 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 durationDays: offer.durationDays,
                 enablingTool: 'subscribe',
               })),
-              scouting: histories.flatMap((entry) => {
-                const acres = fieldsById.get(entry.fieldId)?.acres;
-                if (
-                  acres === undefined ||
-                  !Number.isFinite(acres) ||
-                  acres <= 0
-                ) {
-                  return [];
-                }
-                return [
-                  {
-                    fieldId: entry.fieldId,
-                    costCentsPerVisit: scoutingCostCents(acres),
-                    ownerHoursPerVisit: scoutingOwnerHours(acres),
-                    enablingTool: 'scout_field_visit',
-                  },
-                ];
-              }),
+              scouting: state.fields
+                .filter((field) => fieldId.length === 0 || field.id === fieldId)
+                .flatMap((field) => {
+                  const acres = field.acres;
+                  if (!Number.isFinite(acres) || acres <= 0) return [];
+                  return [
+                    {
+                      fieldId: field.id,
+                      costCentsPerVisit: scoutingCostCents(acres),
+                      ownerHoursPerVisit: scoutingOwnerHours(acres),
+                      enablingTool: 'scout_field_visit',
+                    },
+                  ];
+                }),
               trials: (info.stripTrials ?? []).map((trial) => ({
                 trialId: trial.id,
                 costCents: trial.costCents,

@@ -4,6 +4,7 @@
  * with no scored lifecycle tasks keep their existing state and hashes.
  */
 import { moraleBand, resignationRisk } from './crew-morale.ts';
+import { workerAvailable } from './labor.ts';
 import type {
   TaskAssignmentState,
   WorkerSeamState,
@@ -78,9 +79,9 @@ export function delegationQuality(state: FarmState): number {
 
 /**
  * Crew review score for one lifecycle task, in [0,1]. Critical work may only
- * self-verify at Night when both the farm's delegation record and the assigned
- * hand's rolling performance meet the foreman's configured review floor; a
- * thin or poor record keeps the task in the review backlog instead.
+ * self-verify at Night when both the reviewer's delegation record and the
+ * assigned hand's rolling performance meet the foreman's configured review
+ * floor; a thin or poor record keeps the task in the review backlog instead.
  */
 export function taskReviewScore(
   state: FarmState,
@@ -90,9 +91,15 @@ export function taskReviewScore(
   const seam = state.workerSeams?.find(
     (entry) => entry.workerId === task.workerId,
   );
-  // The task awaiting review must not drag down the record it is judged by.
+  // The task awaiting review must not drag down the record it is judged by,
+  // and a reviewer is judged on the tickets they manage rather than on every
+  // unrelated ticket elsewhere on the farm. An owner-managed task keeps the
+  // farm-wide record so owner workflows are unchanged.
+  const reviewerId = task.managerId;
   const priorTasks = (state.taskAssignments ?? []).filter(
-    (entry) => entry.id !== task.id,
+    (entry) =>
+      entry.id !== task.id &&
+      (reviewerId === undefined || entry.managerId === reviewerId),
   );
   const quality = delegationQuality({ ...state, taskAssignments: priorTasks });
   return Math.round(Math.min(quality, performanceScore(seam)) * 100) / 100;
@@ -198,13 +205,17 @@ export function setAutonomyPolicy(
     return { ok: false, code: 'UNKNOWN_WORKER' };
   }
   const seam = seamFor(state, workerId);
-  if (
-    !state.labour?.workers.some(
-      (worker) =>
-        worker.id === workerId && worker.employed && worker.role === 'foreman',
-    )
-  ) {
+  const foreman = state.labour?.workers.find(
+    (worker) =>
+      worker.id === workerId && worker.employed && worker.role === 'foreman',
+  );
+  if (foreman === undefined) {
     return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
+  }
+  // Granting review power to a foreman who cannot exercise it (injured,
+  // exhausted or on approved leave) would succeed where `verify_task` fails.
+  if (!workerAvailable(foreman, foreman.shiftHours)) {
+    return { ok: false, code: 'MANAGER_EXHAUSTED' };
   }
   if (
     !Number.isFinite(reviewThreshold) ||
@@ -228,11 +239,38 @@ export function setAutonomyPolicy(
   };
 }
 
+/**
+ * Orders task ticket ids by their numeric segments. Purpose: ids are
+ * `TASK-<year>-<day>-<sequence>` without zero padding, so a plain string
+ * comparison puts `TASK-0-10-1` before `TASK-0-9-1` and the scored high-water
+ * mark then swallows later tickets. Owner: worker performance; Sync: used for
+ * both the fold order and the already-scored guard.
+ */
+function compareTaskIds(left: string, right: string): number {
+  const leftParts = left.split('-');
+  const rightParts = right.split('-');
+  const segments = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < segments; index += 1) {
+    const a = leftParts[index];
+    const b = rightParts[index];
+    if (a === undefined) return -1;
+    if (b === undefined) return 1;
+    const aNumber = a === '' ? Number.NaN : Number(a);
+    const bNumber = b === '' ? Number.NaN : Number(b);
+    if (Number.isFinite(aNumber) && Number.isFinite(bNumber)) {
+      if (aNumber !== bNumber) return aNumber - bNumber;
+    } else if (a !== b) {
+      return a < b ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
 /** Folds finished lifecycle tasks into each hand's rolling score once. */
 export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
   let next = state;
   const tasks = [...(state.taskAssignments ?? [])].sort((left, right) =>
-    left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+    compareTaskIds(left.id, right.id),
   );
   for (const task of tasks) {
     if (task.status === undefined || task.workerId === undefined) continue;
@@ -249,7 +287,7 @@ export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
     );
     if (
       seam?.lastScoredTaskId !== undefined &&
-      task.id <= seam.lastScoredTaskId
+      compareTaskIds(task.id, seam.lastScoredTaskId) <= 0
     ) {
       continue;
     }

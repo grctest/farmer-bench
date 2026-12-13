@@ -425,6 +425,42 @@ export interface ElevatorSettlementRecord {
   readonly workOrderId?: string;
 }
 
+/**
+ * One derived harvest summary per field/crop-year, retained across the year
+ * boundary so a December harvest still appears in the next year's recap.
+ *
+ * Purpose: a persisted, bounded record of what a harvest actually settled -
+ * acres, quantity, moisture, grade and the value/cost split - without becoming
+ * a second authority for price or cash. Owner: engine/harvest-summary.ts writes
+ * and validates it; ExtendedFarmSystems carries it as additive optional state,
+ * so a save without the key loads with an empty series. Sync: the idempotency
+ * key is `fieldId:cropId:yearIndex`, the series keeps the most recent four crop
+ * years, and `netCents` is always `revenueCents - costCents`.
+ */
+export interface HarvestSummaryRecord {
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly yearIndex: number;
+  /** Crop-year day of the latest completion aggregated into the row. */
+  readonly day: number;
+  readonly acres: number;
+  /** Grain-equivalent bushels; zero for lots denominated in another unit. */
+  readonly bushels: number;
+  /** Lot quantity as minted, in `unit` (bu, lb, bunches, tons...). */
+  readonly quantity: number;
+  readonly unit: string;
+  readonly moisturePct: number | null;
+  readonly grade: string | null;
+  readonly testWeightLbPerBu?: number;
+  readonly revenueCents: number;
+  readonly costCents: number;
+  readonly netCents: number;
+  /** Completions aggregated into this row (repeat cuts, zoned passes). */
+  readonly completions: number;
+  /** Last completion written, so an exact replay is a no-op. */
+  readonly lastOrderId: string;
+}
+
 export interface ExtendedFarmSystems {
   readonly labour?: LabourState;
   readonly market?: MarketState;
@@ -442,6 +478,12 @@ export interface ExtendedFarmSystems {
   readonly drying?: { readonly bins: number };
   /** Optional persisted dryer fixed asset; absent openers use the provisional profile. */
   readonly dryer?: DryerAssetState;
+  /**
+   * Bounded drying batch queue written by `dry_batch` and the Night dryer
+   * controller. Absent on old saves and omitted from canonical JSON until a
+   * batch exists, so legacy openings keep their hash.
+   */
+  readonly dryingBatches?: readonly import('../drying.ts').DryingBatchState[];
   readonly safety?: { readonly incidents: number };
   readonly contractorCapacityPct?: number;
   readonly forceMajeure?: {
@@ -462,6 +504,12 @@ export interface ExtendedFarmSystems {
   readonly memory?: MemoryState;
   /** Season harvest records (for insurance indemnity and ARC/PLC verification). */
   readonly harvestLog?: readonly HarvestLogEntry[];
+  /**
+   * Bounded per-field/crop-year harvest summaries kept across the year
+   * boundary (engine/harvest-summary.ts). Absent on old saves and before the
+   * first harvest, so legacy openers load unchanged.
+   */
+  readonly harvestSummaries?: readonly HarvestSummaryRecord[];
   /** Optional farm-management systems, absent when those systems are not in use. */
   readonly extendedSystems?: ExtendedSystemsState;
   readonly evidence?: EvidenceState;

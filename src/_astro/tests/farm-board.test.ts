@@ -2,24 +2,47 @@ import { describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { TurnContext } from '../src/api/types.ts';
 import { FarmBoard } from '../src/components/game/farm-board.tsx';
+import { buildFarmView } from '../src/game/view-model.ts';
+
+function render(props: Parameters<typeof FarmBoard>[0]): Window {
+  const markup = renderToStaticMarkup(createElement(FarmBoard, props));
+  const window = new Window();
+  window.document.body.innerHTML = markup;
+  return window;
+}
+
+function farmContext(overrides: Record<string, unknown>): TurnContext {
+  return {
+    session: {
+      day: 12,
+      yearIndex: 1,
+      horizonDays: 365,
+      phase: 'day',
+      roundsLeft: 2,
+    },
+    finance: { cashCents: 100_000, debtCents: 0 },
+    weather: { today: null },
+    fields: [],
+    herds: [],
+    housings: [],
+    ...overrides,
+  } as unknown as TurnContext;
+}
 
 describe('farm board', () => {
   test('renders acre-sized fields, herds, buildings, and selection', () => {
-    const markup = renderToStaticMarkup(
-      createElement(FarmBoard, {
-        fields: [
-          { id: 'F-001', label: 'F-001', crop: 'corn', acres: 40 },
-          { id: 'F-002', label: 'F-002', acres: 10 },
-        ],
-        herds: [{ id: 'H-001', label: 'H-001', species: 'layer', head: 60 }],
-        buildings: [{ id: 'B-001', label: 'Barn', capacity: 100 }],
-        selection: { kind: 'field', id: 'F-001' },
-        onSelect: () => undefined,
-      }),
-    );
-    const window = new Window();
-    window.document.body.innerHTML = markup;
+    const window = render({
+      fields: [
+        { id: 'F-001', label: 'F-001', crop: 'corn', acres: 40 },
+        { id: 'F-002', label: 'F-002', acres: 10 },
+      ],
+      herds: [{ id: 'H-001', label: 'H-001', species: 'layer', head: 60 }],
+      buildings: [{ id: 'B-001', label: 'Barn', capacity: 100 }],
+      selection: { kind: 'field', id: 'F-001' },
+      onSelect: () => undefined,
+    });
     expect(window.document.querySelector('svg')).not.toBeNull();
     const text = window.document.body.textContent ?? '';
     expect(text).toContain('F-001');
@@ -27,5 +50,139 @@ describe('farm board', () => {
     expect(text).toContain('layer');
     expect(text).toContain('Barn');
     expect(window.document.querySelectorAll('g[role="button"]').length).toBe(2);
+  });
+
+  test('derives a species glyph per herd instead of a shared letter chip', () => {
+    const window = render({
+      fields: [],
+      herds: [
+        { id: 'H-001', label: 'H-001', species: 'layer', head: 60 },
+        { id: 'H-002', label: 'H-002', species: 'dairy', head: 24 },
+      ],
+      buildings: [],
+      selection: undefined,
+      onSelect: () => undefined,
+    });
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('HEN');
+    expect(text).toContain('COW');
+    expect(text).toContain('60 head');
+    expect(text).toContain('24 head');
+  });
+
+  test('shows a health band chip and worded alerts, with an accessible name', () => {
+    const window = render({
+      fields: [],
+      herds: [
+        {
+          id: 'H-001',
+          label: 'H-001',
+          species: 'dairy',
+          head: 24,
+          healthPct: 92,
+          healthBand: 'good',
+          heatDanger: true,
+          beddingDry: false,
+          withdrawalBlocked: true,
+          withdrawalTicksRemaining: 3,
+        },
+      ],
+      buildings: [],
+      selection: { kind: 'herd', id: 'H-001' },
+      onSelect: () => undefined,
+    });
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Good 92%');
+    expect(text).toContain('Heat danger');
+    expect(text).toContain('Bedding stale');
+    expect(text).toContain('Withdrawal hold');
+    const button = window.document.querySelector('button');
+    expect(button?.getAttribute('aria-label')).toContain('dairy');
+    expect(button?.getAttribute('aria-label')).toContain('24 head');
+    expect(button?.getAttribute('aria-label')).toContain('heat danger');
+    expect(button?.className).toContain('ring-2');
+  });
+
+  test('keeps every herd field consumers already use and adds the richer ones', () => {
+    const view = buildFarmView(
+      farmContext({
+        herds: [
+          {
+            herdId: 'H-001',
+            name: 'North milker',
+            speciesId: 'dairy',
+            head: 24,
+            healthPct: 92,
+            feedReserveKg: 120.5,
+            waterReserveL: 340,
+            beddingDry: false,
+            heatDanger: true,
+            welfare: {
+              score: 82,
+              band: 'good',
+              premiumMultiplier: 1.1,
+              eligible: true,
+            },
+            calvingDue: { dueDay: 44, dueYearIndex: 1 },
+            productUnits: 18,
+            withdrawal: { ticksRemaining: 3, blocked: true },
+          },
+        ],
+      }),
+    );
+    const tile = view?.herds[0];
+    expect(tile?.id).toBe('H-001');
+    expect(tile?.label).toBe('North milker');
+    expect(tile?.species).toBe('dairy');
+    expect(tile?.speciesId).toBe('dairy');
+    expect(tile?.head).toBe(24);
+    expect(tile?.healthPct).toBe(92);
+    expect(tile?.healthBand).toBe('good');
+    expect(tile?.feedReserveKg).toBe(120.5);
+    expect(tile?.waterReserveL).toBe(340);
+    expect(tile?.beddingDry).toBe(false);
+    expect(tile?.heatDanger).toBe(true);
+    expect(tile?.welfareBand).toBe('good');
+    expect(tile?.calvingDueDay).toBe(44);
+    expect(tile?.calvingDueYearIndex).toBe(1);
+    expect(tile?.productUnits).toBe(18);
+    expect(tile?.withdrawalBlocked).toBe(true);
+    expect(tile?.withdrawalTicksRemaining).toBe(3);
+  });
+
+  test('bounds projected herd and building values', () => {
+    const view = buildFarmView(
+      farmContext({
+        herds: [
+          {
+            herdId: 'H-002',
+            speciesId: 'x'.repeat(80),
+            head: -5,
+            healthPct: 140,
+            feedReserveKg: 12.345,
+          },
+        ],
+        housings: [
+          {
+            housingId: 'B-001',
+            name: 'Barn (B-001)',
+            capacityHead: 80,
+            condition: 73,
+          },
+        ],
+      }),
+    );
+    const tile = view?.herds[0];
+    expect(tile?.speciesId?.length).toBe(40);
+    expect(tile?.head).toBe(0);
+    expect(tile?.healthPct).toBe(100);
+    expect(tile?.healthBand).toBe('good');
+    expect(tile?.feedReserveKg).toBe(12.3);
+    expect(view?.buildings[0]).toMatchObject({
+      id: 'B-001',
+      label: 'Barn (B-001)',
+      capacity: 80,
+      condition: 73,
+    });
   });
 });

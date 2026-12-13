@@ -1,0 +1,182 @@
+import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import type { ReactElement } from 'react';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { TurnContext } from '../src/api/types.ts';
+import { FieldStandCard } from '../src/components/game/field-stand-card.tsx';
+
+function contextWith(fields: readonly unknown[]): TurnContext {
+  return { fields } as unknown as TurnContext;
+}
+
+function render(element: ReactElement): Window {
+  const window = new Window();
+  window.document.body.innerHTML = renderToStaticMarkup(element);
+  return window;
+}
+
+function textOf(element: ReactElement): string {
+  return render(element).document.body.textContent ?? '';
+}
+
+function outlook() {
+  return {
+    fieldId: 'F-1',
+    day: 12,
+    settled: {
+      tMinC: 8,
+      tMaxC: 21,
+      precipMm: 1,
+      relativeHumidityPct: 62,
+    },
+    forecast: {
+      basis: 'advisory-forecast',
+      settlementInput: false,
+      tMinC: 9,
+      tMaxC: 22,
+      precipMm: 2,
+      relativeHumidityPct: 60,
+      band: {
+        targetDay: 12,
+        horizonDays: 1,
+        uncertaintyLabel: 'central-80-band',
+        basis: 'advisory-forecast',
+        settlementInput: false,
+        tMinC: { p10: 7, p50: 9, p90: 12 },
+        tMaxC: { p10: 19, p50: 22, p90: 26 },
+        precipMm: { p10: 0, p50: 2, p90: 5 },
+      },
+    },
+    enablingTool: 'get_weather_forecast',
+  };
+}
+
+describe('FieldStandCard', () => {
+  test('shows the replant badge only when the engine flag is true', () => {
+    const flagged = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            emergedPlantsPerAcre: 18_000,
+            replantRecommended: true,
+          },
+        ]),
+      }),
+    );
+    expect(flagged).toContain('Replant recommended');
+
+    const notFlagged = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-2',
+            crop: { id: 'corn' },
+            emergedPlantsPerAcre: 100,
+            replantRecommended: false,
+          },
+        ]),
+      }),
+    );
+    expect(notFlagged).not.toContain('Replant recommended');
+  });
+
+  test('warns on crust loss above 20 percent, not at 20', () => {
+    const high = render(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          { fieldId: 'F-1', crop: { id: 'corn' }, crustLossPct: 35 },
+        ]),
+      }),
+    );
+    expect(high.document.body.textContent).toContain('35%');
+    expect(
+      [...high.document.querySelectorAll('.text-warning')]
+        .map((element) => element.textContent)
+        .join(' '),
+    ).toContain('High crust loss');
+
+    const boundary = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          { fieldId: 'F-2', crop: { id: 'corn' }, crustLossPct: 20 },
+        ]),
+      }),
+    );
+    expect(boundary).not.toContain('High crust loss');
+
+    const above = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          { fieldId: 'F-3', crop: { id: 'corn' }, crustLossPct: 20.5 },
+        ]),
+      }),
+    );
+    expect(above).toContain('High crust loss');
+  });
+
+  test('labels the weather outlook as an estimate with units', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            weatherOutlook: outlook(),
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('Forecast');
+    expect(text).toContain('estimate');
+    expect(text).toContain('central-80-band');
+    expect(text).toContain('low 7–12 °C');
+    expect(text).toContain('high 19–26 °C');
+    expect(text).toContain('rain 0–5 mm');
+  });
+
+  test('shows the empty state without a crop stand', () => {
+    expect(
+      textOf(createElement(FieldStandCard, { context: contextWith([]) })),
+    ).toContain('No crop stand reported yet.');
+    expect(
+      textOf(
+        createElement(FieldStandCard, {
+          context: contextWith([{ fieldId: 'F-1', acres: 20 }]),
+        }),
+      ),
+    ).toContain('No crop stand reported yet.');
+  });
+
+  test('renders emerged plants per acre and the replant action hint', () => {
+    const calls: string[] = [];
+    const window = render(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            emergedPlantsPerAcre: 24_000,
+          },
+        ]),
+        onOpenAction: (id) => calls.push(id),
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('24,000 plants/ac');
+    expect(text).toContain('Replant this field');
+    expect(text).toContain('second planting pass');
+    expect(calls).toEqual([]);
+  });
+
+  test('omits the replant action without a handler', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([{ fieldId: 'F-1', crop: { id: 'corn' } }]),
+      }),
+    );
+    expect(text).not.toContain('Replant this field');
+  });
+});

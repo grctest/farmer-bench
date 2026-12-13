@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
@@ -28,6 +29,17 @@ import {
 
 const SEED = 'poultry-tests';
 const HERD = 'H-001';
+
+/** A consistent night clock on an absolute crop day (invariant-safe). */
+function nightOn(yearIndex: number, day: number) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + 3);
+}
+
+/** A consistent night clock `days` after the source clock's day. */
+function nightAfter(clock: ReturnType<typeof nightOn>, days: number) {
+  const ordinal = clock.yearIndex * 365 + clock.day - 1 + days;
+  return clockAtTick(ordinal * 4 + 3);
+}
 
 async function base(): Promise<FarmState> {
   const catalog = await loadCatalogBundle();
@@ -56,7 +68,7 @@ function incubated(state: FarmState, eggs = 200): FarmState {
 
 function hatched(state: FarmState): FarmState {
   let next = incubated(state);
-  const later = { ...next, clock: { ...next.clock, day: 22 } };
+  const later = { ...next, clock: nightOn(next.clock.yearIndex, 22) };
   next = advanceHatcheryNight(later, later.clock, SEED);
   return next;
 }
@@ -73,7 +85,7 @@ function laying(state: FarmState): FarmState {
   let next = placed(hatched(state));
   const later = {
     ...next,
-    clock: { ...next.clock, yearIndex: next.clock.yearIndex + 1 },
+    clock: nightOn(next.clock.yearIndex + 1, next.clock.day),
   };
   next = advanceLayerProgramNight(later, later.clock);
   return next;
@@ -122,9 +134,10 @@ describe('poultry lifecycle and hatchery', () => {
   test('hatch resolves after 21 days with a seeded, bounded outcome', async () => {
     const state = await base();
     const early = incubated(state);
+    const earlyClock = nightOn(early.clock.yearIndex, 10);
     const afterEarly = advanceHatcheryNight(
-      { ...early, clock: { ...early.clock, day: 10 } },
-      { ...early.clock, day: 10 },
+      { ...early, clock: earlyClock },
+      earlyClock,
       SEED,
     );
     expect(freshBatch(afterEarly)?.phase).toBe('incubating');
@@ -166,13 +179,13 @@ describe('poultry lifecycle and hatchery', () => {
     if (!set.ok) throw new TypeError('set failed');
     const later = {
       ...set.state,
-      clock: { ...set.state.clock, day: set.state.clock.day + 22 },
+      clock: nightAfter(set.state.clock, 22),
     };
     const hatched = advanceHatcheryNight(later, later.clock, SEED);
     expect(freshBatch(hatched)?.phase).toBe('rearing');
     const muchLater = {
       ...hatched,
-      clock: { ...hatched.clock, day: hatched.clock.day + 200 },
+      clock: nightAfter(hatched.clock, 200),
     };
     const advanced = advanceLayerProgramNight(muchLater, muchLater.clock);
     const batch = freshBatch(advanced);
@@ -219,26 +232,25 @@ describe('poultry lifecycle and hatchery', () => {
   test('molt recovery works across the year boundary', async () => {
     const state = laying(await base());
     const year = state.clock.yearIndex;
+    const day350 = nightOn(year, 350);
+    const moltBatchId = state.livestock[0]?.poultryCycle?.batches[0]?.id;
+    if (moltBatchId === undefined) throw new TypeError('no batch');
     const molted = startForcedMolt(
-      { ...state, clock: { ...state.clock, day: 350 } },
+      { ...state, clock: day350 },
       HERD,
-      { ...state.clock, day: 350 },
+      day350,
+      moltBatchId,
     );
     if (!molted.ok) throw new TypeError('molt failed');
     const before = {
       ...molted.state,
-      clock: { ...molted.state.clock, day: 360 },
+      clock: nightOn(year, 360),
     };
     const early = advanceLayerProgramNight(before, before.clock);
     expect(early.livestock[0]?.poultryCycle?.batches[0]?.moltDay).toBe(350);
     const nextYear = {
       ...molted.state,
-      clock: {
-        yearIndex: year + 1,
-        day: 40,
-        phase: 'morning' as const,
-        ticks: molted.state.clock.ticks + 60,
-      },
+      clock: clockAtTick(((year + 1) * 365 + 39) * 4),
     };
     const recovered = advanceLayerProgramNight(nextYear, nextYear.clock);
     expect(
@@ -275,7 +287,9 @@ describe('poultry lifecycle and hatchery', () => {
   test('forced molt dips output and recovers after 45 days', async () => {
     const state = laying(await base());
     const cash = state.finance.cashCents;
-    const molt = startForcedMolt(state, HERD, state.clock);
+    const moltBatchId = state.livestock[0]?.poultryCycle?.batches[0]?.id;
+    if (moltBatchId === undefined) throw new TypeError('no batch');
+    const molt = startForcedMolt(state, HERD, state.clock, moltBatchId);
     expect(molt.ok).toBe(true);
     if (!molt.ok) throw new TypeError('molt failed');
     expect(molt.state.finance.cashCents).toBeLessThan(cash);
@@ -286,7 +300,7 @@ describe('poultry lifecycle and hatchery', () => {
     );
     const later = {
       ...molt.state,
-      clock: { ...molt.state.clock, day: molt.state.clock.day + 46 },
+      clock: nightAfter(molt.state.clock, 46),
     };
     const recovered = advanceLayerProgramNight(later, later.clock);
     expect(

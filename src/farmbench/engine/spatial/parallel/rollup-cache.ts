@@ -45,8 +45,11 @@ export interface RollupCache {
 }
 
 let nextCacheScope = 0;
+let nextGridIdentity = 0;
 /** Weak registry so a zone commit can invalidate every live session cache. */
 const liveCaches: WeakRef<RollupCache>[] = [];
+/** Process-local identity per `FieldGrid` object (cache key scoping). */
+const gridIdentities = new WeakMap<FieldGrid, number>();
 
 // @lat: [[design-decisions#Design decisions#Resource discipline]]
 // @lat: [[spatial-realism#Spatial realism#Parallel determinism and caching]]
@@ -113,15 +116,45 @@ export function rollupCacheStats(cache: RollupCache): {
   };
 }
 
-/** Key for one cached zone mean at one dirty-version. */
+/**
+ * Identity of one `FieldGrid` object. Two grids with the same field id and
+ * geometry (e.g. two worlds of one scenario) must never share a memo entry,
+ * so the key carries the object's process-local identity as well.
+ */
+function gridIdentityFor(field: FieldGrid): number {
+  const existing = gridIdentities.get(field);
+  if (existing !== undefined) return existing;
+  nextGridIdentity += 1;
+  gridIdentities.set(field, nextGridIdentity);
+  return nextGridIdentity;
+}
+
+/**
+ * Key for one cached zone mean at one dirty-version. Carries the grid
+ * identity, raster geometry and the strip set it was computed over: a
+ * same-version call with different strips, or on another grid of the same
+ * field id, must miss instead of returning another geometry's mean.
+ */
 function zoneKeyFor(
   cache: RollupCache,
-  fieldId: string,
+  field: FieldGrid,
   zoneId: string,
   layer: LayerName,
   version: number,
+  strips: ReadonlyArray<ZoneStrip>,
 ): string {
-  return `${cache.scope}|${fieldId}|${zoneId}|${layer}|v${version}`;
+  const grid = field.grid;
+  const stripKey = strips
+    .map((strip) => {
+      const { startRow, startCol, rows, cols } = strip;
+      return `${startRow}:${startCol}:${rows}:${cols}`;
+    })
+    .join(',');
+  const geometryKey = `${grid.rows}x${grid.cols}@${grid.cellM}`;
+  const gridKey = `g${gridIdentityFor(field)}:${grid.fieldId}:${geometryKey}`;
+  return [cache.scope, gridKey, zoneId, layer, stripKey, `v${version}`].join(
+    '|',
+  );
 }
 
 /**
@@ -137,13 +170,7 @@ export function cachedZoneMean(
   zoneId: string,
   strips: ReadonlyArray<ZoneStrip>,
 ): number {
-  const key = zoneKeyFor(
-    cache,
-    field.grid.fieldId,
-    zoneId,
-    layer,
-    cache.version,
-  );
+  const key = zoneKeyFor(cache, field, zoneId, layer, cache.version, strips);
   const hit = cache.entries.get(key);
   if (hit !== undefined && hit.version === cache.version) {
     cache.hits += 1;

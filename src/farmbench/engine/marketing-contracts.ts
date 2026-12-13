@@ -43,7 +43,7 @@ import {
 } from './markets.ts';
 import { forceMajeureEligible } from './programs.ts';
 import { adjustReputation, recordDefaultReputation } from './reputation.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, NoticeState } from './state/types.ts';
 import { forwardDefaultOutcome } from './transaction-friction.ts';
 
 /** One published contract pricing variant and its fee line. */
@@ -197,6 +197,10 @@ export function restoreDefaultReputation(
   counterpartyId: string,
   clock = state.clock,
 ): FarmState {
+  // Restore only a default that was actually recorded: an appeal must not
+  // raise reputation for a counterparty with no default on its record.
+  const record = state.reputation?.counterparties[counterpartyId];
+  if (record === undefined || record.defaults <= 0) return state;
   const restored = adjustReputation(
     state,
     counterpartyId,
@@ -204,14 +208,17 @@ export function restoreDefaultReputation(
     'contract appeal granted',
     clock,
   );
-  const record = restored.reputation?.counterparties[counterpartyId];
-  if (record === undefined || record.defaults <= 0) return restored;
+  const restoredRecord = restored.reputation?.counterparties[counterpartyId];
+  if (restoredRecord === undefined) return restored;
   return {
     ...restored,
     reputation: {
       counterparties: {
         ...(restored.reputation?.counterparties ?? {}),
-        [counterpartyId]: { ...record, defaults: record.defaults - 1 },
+        [counterpartyId]: {
+          ...restoredRecord,
+          defaults: restoredRecord.defaults - 1,
+        },
       },
     },
   };
@@ -525,8 +532,20 @@ export function signForwardContract(
   }
   const market = state.market ?? createMarketState();
   const marketCropId = marketCrop(input.cropId);
-  const spotPrice =
-    marketPrice(market, marketCropId) || input.basePriceCentsPerUnit;
+  const spotPrice = marketPrice(market, marketCropId);
+  // Contract economics are engine-priced: a caller base price cannot stand in
+  // for a missing market quote, or the agent would set its own sale price.
+  if (!(spotPrice > 0)) {
+    return {
+      state,
+      code: 'NO_MARKET_QUOTE',
+      data: {
+        cropId: input.cropId,
+        basePriceCentsPerUnit: input.basePriceCentsPerUnit,
+        reason: 'no engine market quote for the contract crop',
+      },
+    };
+  }
   if (
     type === 'basis' &&
     (input.basisCentsPerUnit === undefined ||
@@ -1071,10 +1090,30 @@ export function settleDueForwardContracts(
   if (dueContracts.length === 0) return next;
 
   const updates = new Map<string, ForwardMarketingContract>();
+  const blockedNotices: NoticeState[] = [];
   for (const contract of dueContracts) {
     // Structural gate first: a blacklisted buyer cannot settle a forward
     // delivery, and no shortfall penalty is assessed on the blocked contract.
-    if (buyerStandingBlock(next, contract.buyer) !== null) continue;
+    // A bare skip would leave the contract overdue with no visible cause, so
+    // one persisted notice names the appeal tool that can unblock it.
+    const block = buyerStandingBlock(next, contract.buyer);
+    if (block !== null) {
+      const noticeId = `NOTICE-CONTRACT-BUYER-BLOCKED-${contract.id}`;
+      if (!next.notices.some((notice) => notice.id === noticeId)) {
+        blockedNotices.push({
+          id: noticeId,
+          day: postingClock.day,
+          yearIndex: postingClock.yearIndex,
+          phase: postingClock.phase,
+          code: 'CONTRACT_BUYER_BLOCKED',
+          message: `Forward contract ${contract.id} is due but buyer ${contract.buyer} is suspended (${block.code}); appeal to resume delivery`,
+          ...(block.enablingTool.length > 0
+            ? { enablingTool: block.enablingTool }
+            : {}),
+        });
+      }
+      continue;
+    }
     // HTA/basis/min-price settle against the delivery-day reference: unpriced
     // HTA floats with spot, basis adds the agreed spread, min-price takes the
     // better of its floor and spot. Priced HTAs keep their locked price.
@@ -1451,6 +1490,9 @@ export function settleDueForwardContracts(
   );
   return {
     ...next,
+    ...(blockedNotices.length > 0
+      ? { notices: [...next.notices, ...blockedNotices] }
+      : {}),
     market: { ...(next.market ?? createMarketState()), contracts },
   };
 }

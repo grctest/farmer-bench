@@ -4,10 +4,6 @@ import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { toScaledInteger } from '../core/units.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
-  acreageReportDayFor,
-  parseAcreageReportKey,
-} from './programs.ts';
-import {
   COMPLIANCE_FILING_REQUIREMENTS,
   compliancePenaltyCents,
   evaluateComplianceFiling,
@@ -15,6 +11,7 @@ import {
 } from './compliance-system.ts';
 import { expireEcosystemRecordsForState } from './ecosystem-markets.ts';
 import { isNitrogenFertilizerProductId } from './fertilizer.ts';
+import { lotGradeHoldQuarantineBlock } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   MMP_ANNUAL_FEE_CAP_CENTS,
@@ -24,6 +21,7 @@ import {
   mmpConstructionPermitRequired,
 } from './manure-management.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
+import { acreageReportDayFor, parseAcreageReportKey } from './programs.ts';
 import {
   adjustReputation,
   COUNTERPARTY,
@@ -336,11 +334,7 @@ export function sweepComplianceFilings(
     ) {
       continue;
     }
-    const filedDay = complianceFiledDay(
-      apps,
-      requirement.id,
-      clock.yearIndex,
-    );
+    const filedDay = complianceFiledDay(apps, requirement.id, clock.yearIndex);
     const missing = filedDay === null;
     if (missing && requirement.dueDay === undefined) continue;
     const marker = missing
@@ -900,6 +894,172 @@ export function recordSprayStopBreachViolations(state: FarmState): FarmState {
     });
   }
   return next;
+}
+
+/** One active compliance requirement read from an engine record. */
+export interface ComplianceRequirement {
+  readonly kind: string;
+  readonly dueDay: number;
+  readonly status: string;
+  readonly enablingTool: string;
+  readonly evidenceRequired: string;
+  /** Engine record the requirement was read from. */
+  readonly recordId: string;
+}
+
+/**
+ * Active compliance requirements from persisted engine records: filing
+ * deadlines, uninspected violations, certification applications, MMP
+ * cadence, labour obligations and food-safety lot holds. This invents no
+ * regulation: each row names the record it was read from and disappears
+ * when that record is completed.
+ */
+export function complianceRequirements(
+  state: FarmState,
+): readonly ComplianceRequirement[] {
+  const clock = state.clock;
+  const applications = state.programsState?.applications ?? [];
+  const requirements: ComplianceRequirement[] = [];
+
+  for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
+    if (
+      requirement.id === 'property_tax_installment_1' ||
+      requirement.id === 'property_tax_installment_2'
+    ) {
+      continue;
+    }
+    const filedDay = complianceFiledDay(
+      applications,
+      requirement.id,
+      clock.yearIndex,
+    );
+    if (filedDay !== null) continue;
+    const applicationDay = complianceAppliedDay(applications, requirement.id);
+    if (requirement.dueDay === undefined && applicationDay === null) continue;
+    let dueDay: number;
+    try {
+      dueDay = scheduledComplianceDueDay(requirement, {
+        filedDay,
+        ...(applicationDay === null ? {} : { applicationDay }),
+      });
+    } catch {
+      continue;
+    }
+    requirements.push({
+      kind: `filing:${requirement.id}`,
+      dueDay,
+      status: clock.day > dueDay ? 'overdue' : 'due',
+      enablingTool: 'file_report',
+      evidenceRequired: `${requirement.name} filed`,
+      recordId: requirement.id,
+    });
+  }
+
+  for (const violation of state.extendedSystems?.compliance?.violations ?? []) {
+    if (violation.inspected) continue;
+    requirements.push({
+      kind: `inspection:${violation.kind}`,
+      dueDay: violation.day,
+      status: 'awaiting_inspection',
+      enablingTool: 'get_notices',
+      evidenceRequired: `inspection outcome for ${violation.id}`,
+      recordId: violation.id,
+    });
+  }
+
+  for (const application of state.extendedSystems?.certifications
+    ?.applications ?? []) {
+    requirements.push({
+      kind: `certification:${application.certificationId}`,
+      dueDay:
+        application.suspendedUntilDay ??
+        application.expiresAt?.day ??
+        application.startedAt.day,
+      status: application.status,
+      enablingTool:
+        application.status === 'suspended'
+          ? 'reinstate_certification'
+          : application.status === 'certified'
+            ? 'log_certification_record'
+            : 'apply_certification',
+      evidenceRequired: `${application.certificationId} records for audit`,
+      recordId: application.id,
+    });
+  }
+
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  if (
+    plan?.initialFiledAt !== undefined &&
+    plan.anniversaryDayOfCropYear !== undefined
+  ) {
+    const window = mmpCadenceWindow(plan, clock, MMP_ANNUAL_UPDATE_GRACE_DAYS);
+    const paidThrough = plan.lastAnnualFeePaidYearIndex;
+    for (const dueYear of window.dueYears) {
+      if (paidThrough !== undefined && dueYear <= paidThrough) continue;
+      requirements.push({
+        kind: 'mmp:annual_update',
+        dueDay: plan.anniversaryDayOfCropYear,
+        status: window.overdueYears.includes(dueYear) ? 'overdue' : 'due',
+        enablingTool: 'file_report',
+        evidenceRequired: `annual MMP update for year ${dueYear}`,
+        recordId: `mmp:${dueYear}`,
+      });
+    }
+  }
+
+  for (const obligation of state.extendedSystems?.labourCompliance
+    ?.obligations ?? []) {
+    requirements.push({
+      kind: `labour:${obligation.filingId}`,
+      dueDay: obligation.dueDay,
+      status: obligation.chargedCents > 0 ? 'charged' : 'overdue',
+      enablingTool: 'file_labour_compliance',
+      evidenceRequired: `${obligation.filingId} employment filing`,
+      recordId: `${obligation.filingId}:${obligation.yearIndex}`,
+    });
+  }
+
+  for (const lot of state.inventory) {
+    const block = lotGradeHoldQuarantineBlock(lot, clock);
+    if (block === null) continue;
+    requirements.push({
+      kind: `food_safety:${block.code}`,
+      dueDay: clock.day,
+      status: 'blocked',
+      enablingTool: block.enablingTool,
+      evidenceRequired: `lot ${lot.id} cleared of ${block.code}`,
+      recordId: lot.id,
+    });
+  }
+
+  for (const herd of state.livestock) {
+    for (const treatment of herd.treatments ?? []) {
+      const until = treatment.startedTick + treatment.withdrawalTicks;
+      if (until <= clock.ticks) continue;
+      requirements.push({
+        kind: 'food_safety:withdrawal',
+        dueDay: clockAtTick(until).day,
+        status: 'withdrawal',
+        enablingTool: 'get_herd_health_status',
+        evidenceRequired: `withdrawal for ${treatment.product} on ${herd.id}`,
+        recordId: treatment.id,
+      });
+    }
+  }
+
+  const seen = new Set<string>();
+  return requirements
+    .filter((requirement) => {
+      const key = `${requirement.kind}:${requirement.recordId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(
+      (left, right) =>
+        left.dueDay - right.dueDay ||
+        (left.kind < right.kind ? -1 : left.kind > right.kind ? 1 : 0),
+    );
 }
 
 /** Records a rule cut for later inspection. The act itself is never blocked. */

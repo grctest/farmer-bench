@@ -16,14 +16,24 @@ import {
   recordCareTask,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
-import { workerAvailable } from './labor.ts';
+import {
+  BASE_POOL_CREW_DAYS,
+  CONTRACTOR_SERVICE_IDS,
+  CONTRACTOR_SERVICE_LABELS,
+  type ContractorService,
+  contractorWeekQuote,
+  PEAK_WEEK,
+} from './contractor-capacity.ts';
+import { workerAvailable, workerWithinDailyShiftCap } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import {
   noShowProbFor,
   rollTaskAttendance,
+  TASK_KIND_SPECS,
   upsertWorkerSeam,
 } from './task-assignments.ts';
+import { observedWorkWindow, workWindowGate } from './work-windows.ts';
 
 /** Closed vocabulary of production specialties. */
 export const WORKER_SPECIALTIES = {
@@ -401,6 +411,7 @@ export function setSprayStandingDuty(
   ) {
     return { ok: false, state, code: 'UNKNOWN_ID' };
   }
+  const sprayHours = TASK_KIND_SPECS.spray.baseHours;
   for (const workerId of assignees) {
     const worker = workerById(state, workerId);
     if (worker === undefined) {
@@ -418,7 +429,10 @@ export function setSprayStandingDuty(
         data: { enablingTool: 'manage_workforce', workerId },
       };
     }
-    if (!workerAvailable(worker, CARE_TASK_SPECS.feed.hours)) {
+    if (
+      !workerAvailable(worker, sprayHours) ||
+      !workerWithinDailyShiftCap(state, worker, sprayHours)
+    ) {
       return {
         ok: false,
         state,
@@ -627,8 +641,12 @@ export function advanceSprayStandingDuties(
     }
     return {
       ...duty,
-      lastDoneYearIndex: state.clock.yearIndex,
-      lastDoneDay: state.clock.day,
+      ...(status === 'no_show'
+        ? {}
+        : {
+            lastDoneYearIndex: state.clock.yearIndex,
+            lastDoneDay: state.clock.day,
+          }),
       roundCount: round + 1,
     };
   });
@@ -698,11 +716,6 @@ export function advanceStandingDuties(
           status: 'no_show' as const,
         },
       ].slice(-MAX_DUTY_COMPLETIONS);
-      duties[index] = {
-        ...duty,
-        lastDoneYearIndex: state.clock.yearIndex,
-        lastDoneDay: state.clock.day,
-      };
       continue;
     }
     const status = rollTaskAttendance({
@@ -796,11 +809,13 @@ export function advanceStandingDuties(
         status,
       },
     ].slice(-MAX_DUTY_COMPLETIONS);
-    duties[index] = {
-      ...duty,
-      lastDoneYearIndex: state.clock.yearIndex,
-      lastDoneDay: state.clock.day,
-    };
+    if (status !== 'no_show') {
+      duties[index] = {
+        ...duty,
+        lastDoneYearIndex: state.clock.yearIndex,
+        lastDoneDay: state.clock.day,
+      };
+    }
   }
   return withStandingDuties(next, { duties, completions });
 }
@@ -963,6 +978,21 @@ export function setWorkerSpecialty(
   };
 }
 
+export function certExamPassProbability(
+  certification: string,
+  skill: number,
+): number {
+  const floor =
+    certification === 'sprayer_applicator' || certification === 'wps_handler'
+      ? WORKER_SPECIALTIES.spray_hand.minSkill
+      : certification === 'livestock_safety' ||
+          certification === 'vet_assistant'
+        ? WORKER_SPECIALTIES.stockperson.minSkill
+        : WORKER_SPECIALTIES.machine_operator.minSkill;
+  const normalizedSkill = Number.isFinite(skill) ? Math.max(0, skill) : 0;
+  return CERT_EXAM_BASE_PASS_PROB * Math.min(1, normalizedSkill / floor);
+}
+
 /**
  * Paid, seeded certification exam. A pass raises real skill and grants the
  * safety certificate; a failure charges the fee with no credential.
@@ -976,6 +1006,9 @@ export function attemptCertification(
 ): WorkforceResult {
   const worker = workerById(state, workerId);
   if (worker === undefined) return { ok: false, state, code: 'UNKNOWN_WORKER' };
+  if (!worker.employed) {
+    return { ok: false, state, code: 'WORKER_NOT_EMPLOYED' };
+  }
   if (!(CERT_EXAM_IDS as readonly string[]).includes(certification)) {
     return { ok: false, state, code: 'UNKNOWN_PRODUCT' };
   }
@@ -1046,9 +1079,7 @@ export function attemptCertification(
     ...(seam ?? {}),
     certAttempts: attempts + 1,
   });
-  const passProbability =
-    CERT_EXAM_BASE_PASS_PROB *
-    Math.min(1, worker.skill / WORKER_SPECIALTIES.machine_operator.minSkill);
+  const passProbability = certExamPassProbability(certification, worker.skill);
   const passed = bernoulli(
     passProbability,
     seed,
@@ -1143,4 +1174,152 @@ export function workerSkillFactor(
       (0.9 + performance * 0.1 + skillBonus) * (1 - fatigueDebit) * 1000,
     ) / 1000
   );
+}
+
+/** One contractor service's crew pool for the readout week. */
+export interface CrewPoolServiceStatus {
+  readonly service: ContractorService;
+  readonly label: string;
+  readonly poolCrewDays: number;
+  readonly bookedCrewDays: number;
+  readonly remainingCapacityPct: number;
+  readonly peakWeek: number;
+}
+
+/** How the engine pools crew capacity across contractor services. */
+export interface CrewPoolStatus {
+  readonly weekIndex: number;
+  readonly yearIndex: number;
+  /** `split` when each service draws its own pool; `shared` when one serves both. */
+  readonly configuration: 'shared' | 'split';
+  readonly basis: string;
+  readonly plantAndDrillSharePool: boolean;
+  readonly plantPoolCrewDays: number;
+  readonly drillPoolCrewDays: number;
+  readonly services: readonly CrewPoolServiceStatus[];
+}
+
+/**
+ * Reads the crew pool configuration for the state's current market week.
+ *
+ * Purpose: answers whether drilling and planting share or split a crew pool
+ * from the engine's own per-service pool table and seeded weekly quote, never
+ * from a UI assumption. Owner: engine/workforce; Sync: reads
+ * `BASE_POOL_CREW_DAYS`, `PEAK_WEEK` and `contractorWeekQuote` from
+ * engine/contractor-capacity.ts, where the pool draw is keyed on the service.
+ */
+export function crewPoolStatus(state: FarmState, seed: string): CrewPoolStatus {
+  const weekIndex = Math.max(0, Math.floor((state.clock.day - 1) / 7));
+  const yearIndex = state.clock.yearIndex;
+  const services = CONTRACTOR_SERVICE_IDS.map((service) => {
+    const quote = contractorWeekQuote(seed, service, weekIndex, yearIndex);
+    return {
+      service,
+      label: CONTRACTOR_SERVICE_LABELS[service],
+      poolCrewDays: quote.poolCrewDays,
+      bookedCrewDays: quote.bookedCrewDays,
+      remainingCapacityPct: quote.remainingCapacityPct,
+      peakWeek: PEAK_WEEK[service],
+    };
+  });
+  const plant = services.find((row) => row.service === 'plant');
+  const drill = services.find((row) => row.service === 'drill');
+  // A shared pool would be one entry drawn once for both services. The
+  // capacity model keeps a base entry per service and keys the seeded draw on
+  // the service id, so separate entries mean separate pools.
+  const sharePool =
+    BASE_POOL_CREW_DAYS.plant === BASE_POOL_CREW_DAYS.drill &&
+    plant?.poolCrewDays === drill?.poolCrewDays;
+  return {
+    weekIndex,
+    yearIndex,
+    configuration: sharePool ? 'shared' : 'split',
+    basis:
+      'contractor capacity is one seeded weekly crew-day pool per service; ' +
+      'contractorPoolCrewDays keys the draw on the service id',
+    plantAndDrillSharePool: sharePool,
+    plantPoolCrewDays: plant?.poolCrewDays ?? 0,
+    drillPoolCrewDays: drill?.poolCrewDays ?? 0,
+    services,
+  };
+}
+
+/** Current cached work-window state plus the outdoor gate the scheduler applies. */
+export interface WorkWindowLabourStatus {
+  readonly tracked: boolean;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly smokeIndex: number;
+  readonly lightningWindow: boolean;
+  readonly restartDelayHours: number;
+  readonly gate: {
+    readonly code: string;
+    readonly enablingTool: string;
+    readonly day: number;
+    readonly restartDelayHours: number;
+  };
+}
+
+/**
+ * Publishes the engine's current work window for labour reads.
+ *
+ * Purpose: the scheduler gates outdoor dispatch on the Night-cached
+ * `extendedSystems.workWindow` seam; the labour status shows that same window
+ * and gate instead of re-deriving weather. Owner: engine/workforce; Sync:
+ * `observedWorkWindow` and `workWindowGate` in engine/work-windows.ts.
+ */
+export function workWindowLabourStatus(
+  state: FarmState,
+): WorkWindowLabourStatus {
+  const today = state.extendedSystems?.workWindow?.today;
+  const observed = observedWorkWindow(state);
+  return {
+    tracked: today !== undefined,
+    day: today?.day ?? state.clock.day,
+    yearIndex: today?.yearIndex ?? state.clock.yearIndex,
+    smokeIndex: observed.smokeIndex,
+    lightningWindow: observed.lightningWindow,
+    restartDelayHours: observed.restartDelayHours,
+    gate: workWindowGate(state, 'outdoor'),
+  };
+}
+
+/** Persisted contractor booking disclosed as recorded-only to labour reads. */
+export interface RecordedOnlyContractorBooking {
+  readonly bookingId: string;
+  readonly service: string;
+  readonly fieldId: string | null;
+  readonly acres: number | null;
+  readonly weekIndex: number | null;
+  readonly lockedCostCents: number | null;
+  readonly effectKind: 'recorded_only';
+}
+
+/**
+ * Lists contractor bookings persisted as recorded-only.
+ *
+ * Purpose: a haul crew hire books capacity, posts one locked cost and moves
+ * contractor standing; it moves no grain and writes no field effect. Reading
+ * the persisted `effectKind` lets the labour status say that without inventing
+ * a second model. Owner: engine/workforce; Sync: `effectKind` is written at
+ * hire time and settled by engine/coop-system.ts.
+ */
+export function recordedOnlyContractorBookingsForState(
+  state: FarmState,
+): readonly RecordedOnlyContractorBooking[] {
+  return state.scheduled
+    .filter(
+      (item) =>
+        item.kind === 'contractor_booking' &&
+        item.effectKind === 'recorded_only',
+    )
+    .map((item) => ({
+      bookingId: item.id,
+      service: item.productId ?? '',
+      fieldId: item.supplierId ?? null,
+      acres: item.acres ?? null,
+      weekIndex: item.weekIndex ?? null,
+      lockedCostCents: item.amountCents ?? null,
+      effectKind: 'recorded_only' as const,
+    }));
 }

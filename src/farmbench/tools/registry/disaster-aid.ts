@@ -11,6 +11,7 @@ import {
   farmAcreageForAid,
   REQUIRED_AID_DOCUMENTS,
 } from '../../engine/disaster-aid.ts';
+import { insuranceForceMajeurePolicyText } from '../../engine/insurance-engine.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { parseAcreageReportKey } from '../../engine/programs.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -109,7 +110,8 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
         const lossDay = numberArg(input, 'lossDay', 0);
-        const reportedDay = numberArg(input, 'reportedDay', state.clock.day);
+        // The clock owns the report day; a caller value is echoed, never used.
+        const reportedDay = state.clock.day;
         const acres = numberArg(input, 'acres', 0);
         const filedDocuments = Array.isArray(input['filedDocuments'])
           ? input['filedDocuments'].filter(
@@ -125,7 +127,9 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               eventId,
               enablingTool: 'file_disaster_aid_documents',
+              forceMajeurePolicy: insuranceForceMajeurePolicyText(),
               ignoredArgs: [
+                ...(input['reportedDay'] === undefined ? [] : ['reportedDay']),
                 ...(numberArg(input, 'lossDay', 0) !== 0 ? ['lossDay'] : []),
                 ...(numberArg(input, 'acres', 0) !== 0 ? ['acres'] : []),
               ],
@@ -141,6 +145,13 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
         );
         const verifiedDocuments = filing?.documents ?? [
           ...REQUIRED_AID_DOCUMENTS,
+        ];
+        const ignoredArgs = [
+          ...(input['reportedDay'] === undefined ? [] : ['reportedDay']),
+          ...(input['lossDay'] !== undefined && lossDay !== verifiedLossDay
+            ? ['lossDay']
+            : []),
+          ...(filedDocuments.length > 0 ? ['filedDocuments'] : []),
         ];
         const requiredDocuments = REQUIRED_AID_DOCUMENTS.filter(
           (documentId) =>
@@ -216,7 +227,11 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
                   : decision.code === 'FUNDS_EXHAUSTED'
                     ? 'FUNDS_EXHAUSTED'
                     : 'VALIDATION_ERROR',
-            data: { ...decision, noticeDays: DISASTER_AID_NOTICE_DAYS },
+            data: {
+              ...decision,
+              noticeDays: DISASTER_AID_NOTICE_DAYS,
+              forceMajeurePolicy: insuranceForceMajeurePolicyText(),
+            },
           };
         }
         if (prerequisites.length > 0) {
@@ -306,8 +321,10 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             dedupeKey,
             acres: verifiedAcres,
             lossDay: verifiedLossDay,
+            reportedDay,
+            filedDay: decision.filedDay ?? reportedDay,
             verifiedByFiling: filing !== undefined,
-            ignoredArgs: filedDocuments.length > 0 ? ['filedDocuments'] : [],
+            ignoredArgs,
             paymentCents: decision.paymentCents,
             poolRemainingCents: decision.poolRemainingCents,
             recoveryKey: decision.recoveryKey ?? null,
@@ -316,6 +333,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             dueDay,
             dueYearIndex,
             lagDays: DISASTER_AID_LAG_DAYS,
+            forceMajeurePolicy: insuranceForceMajeurePolicyText(),
           },
         };
       },

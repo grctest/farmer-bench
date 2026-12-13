@@ -1,0 +1,345 @@
+import { MetricGauge } from '@/components/common/game-ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
+import {
+  type DairyHerdRow,
+  dairyHerdRows,
+  milkSummary,
+  tankBandLabel,
+  withdrawalActive,
+} from '@/game/dairy-plan';
+import type { GameActionView } from '@/game/types';
+import type { DeskProps } from './desk-types';
+
+const DAIRY_ACTION = /dairy|milk|cooler|tank|mastitis/i;
+const MUTED = 'text-muted-foreground';
+const EMPTY =
+  'No milking herd yet. Buy dairy cattle in the Shop; bind a bulk tank before the first milking.';
+
+const BAND_TONE = {
+  cool: 'success',
+  warm: 'warning',
+  critical: 'danger',
+  'no-reading': 'default',
+} as const;
+
+function prefillFor(
+  action: GameActionView,
+  herdId: string,
+): Record<string, unknown> {
+  const key = ['herd_id', 'herdId'].find((entry) =>
+    action.propertyKeys.includes(entry),
+  );
+  return key === undefined ? {} : { [key]: herdId };
+}
+
+function dairyActions(
+  actions: readonly GameActionView[],
+): readonly GameActionView[] {
+  return actions
+    .filter((action) =>
+      DAIRY_ACTION.test(
+        `${action.toolName} ${action.label} ${action.description}`,
+      ),
+    )
+    .sort(
+      (left, right) =>
+        Number(right.available) - Number(left.available) ||
+        left.label.localeCompare(right.label),
+    );
+}
+
+function dumpShareText(share: number | undefined): string {
+  if (share === undefined) return 'Dump share not reported.';
+  if (share <= 0) return 'No milk discarded.';
+  const pct = share * 100;
+  return `${pct < 1 ? '<1' : Math.round(pct)}% of milk discarded.`;
+}
+
+function withdrawalText(row: DairyHerdRow): string {
+  const withdrawal = row.withdrawal;
+  if (withdrawal === undefined) return 'No withdrawal reported.';
+  const parts: string[] = [];
+  if (withdrawal.product !== undefined) parts.push(withdrawal.product);
+  if (withdrawal.daysRemaining !== undefined && withdrawal.daysRemaining > 0) {
+    parts.push(`${withdrawal.daysRemaining} day(s) left`);
+  } else if (
+    withdrawal.ticksRemaining !== undefined &&
+    withdrawal.ticksRemaining > 0
+  ) {
+    parts.push(`${withdrawal.ticksRemaining} tick(s) left`);
+  }
+  if (withdrawal.blocked === true) parts.push('milk and sales blocked');
+  return parts.length === 0
+    ? 'Withdrawal clear.'
+    : `Withdrawal · ${parts.join(' · ')}.`;
+}
+
+function coolerText(row: DairyHerdRow): string {
+  if (row.coolerWorking === undefined) return 'Cooler status not reported';
+  return row.coolerWorking ? 'Cooler working' : 'Cooler down';
+}
+
+function HerdMilkRoom({
+  row,
+  currentDay,
+  currentYearIndex,
+  actions,
+  onOpenAction,
+}: {
+  row: DairyHerdRow;
+  currentDay: number;
+  currentYearIndex: number | undefined;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const calvingDaysLeft =
+    row.calvingDueDay === undefined
+      ? undefined
+      : row.calvingDueYearIndex === undefined ||
+          row.calvingDueYearIndex === currentYearIndex
+        ? row.calvingDueDay - currentDay
+        : undefined;
+  const available = actions.filter(
+    (action) => Object.keys(prefillFor(action, row.id)).length > 0,
+  );
+  return (
+    <section
+      aria-label={`Milk room for herd ${row.id}`}
+      className="space-y-2 rounded border p-2"
+    >
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="font-mono">{row.id}</span>
+        {row.species === undefined ? null : (
+          <Badge variant="outline">{row.species}</Badge>
+        )}
+        {row.head === undefined ? null : (
+          <Badge variant="secondary">{row.head} head</Badge>
+        )}
+        <Badge
+          variant={
+            row.coolerWorking === false
+              ? 'destructive'
+              : row.coolerWorking === true
+                ? 'secondary'
+                : 'outline'
+          }
+        >
+          {coolerText(row)}
+        </Badge>
+        <Badge
+          variant={
+            withdrawalActive(row.withdrawal) ? 'destructive' : 'secondary'
+          }
+          className="ml-auto"
+        >
+          {withdrawalActive(row.withdrawal)
+            ? 'Withdrawal active'
+            : 'No withdrawal'}
+        </Badge>
+      </div>
+
+      {row.tankTempC === undefined ? (
+        <p className={`text-xs ${MUTED}`}>
+          No bulk-tank temperature reported for this herd.
+        </p>
+      ) : (
+        <div className="space-y-1">
+          <MetricGauge
+            label={`Bulk tank · ${tankBandLabel(row.tankBand)}`}
+            value={row.tankTempC}
+            max={20}
+            unit=" °C"
+            tone={BAND_TONE[row.tankBand]}
+          />
+          <p className={`text-[11px] ${MUTED}`}>
+            Tank {row.tankTempC} °C · display scale 0–20 °C · teaching bands:
+            cool at or below 4.5 °C, warm at or below 10 °C, critical above 10
+            °C. The engine's dump and sale rules remain the authority.
+          </p>
+        </div>
+      )}
+
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+        <dt className={MUTED}>Dump share</dt>
+        <dd className="text-right tabular-nums">
+          {dumpShareText(row.dumpShare)}
+        </dd>
+        <dt className={MUTED}>Product units</dt>
+        <dd className="text-right tabular-nums">
+          {row.productUnits === undefined
+            ? 'Not reported'
+            : `${row.productUnits} unit(s)`}
+        </dd>
+        <dt className={MUTED}>Lactation day</dt>
+        <dd className="text-right tabular-nums">
+          {row.lactationDay === undefined
+            ? 'Not reported'
+            : `Day ${row.lactationDay}`}
+        </dd>
+        <dt className={MUTED}>Calving due</dt>
+        <dd className="text-right tabular-nums">
+          {row.calvingDueDay === undefined
+            ? 'Not reported'
+            : `Day ${row.calvingDueDay}${
+                calvingDaysLeft === undefined
+                  ? ''
+                  : ` · ${calvingDaysLeft} day(s) left`
+              }`}
+        </dd>
+        <dt className={MUTED}>Health</dt>
+        <dd className="text-right tabular-nums">
+          {row.healthPct === undefined ? 'Not reported' : `${row.healthPct}%`}
+        </dd>
+      </dl>
+
+      <p
+        className={`text-xs ${
+          withdrawalActive(row.withdrawal) ? 'text-destructive' : MUTED
+        }`}
+      >
+        {withdrawalText(row)}
+      </p>
+
+      <div className="flex flex-wrap gap-1.5 border-t pt-2">
+        {available.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>
+            No dairy actions target this herd right now.
+          </p>
+        ) : (
+          available.map((action) => (
+            <Button
+              key={`${row.id}-${action.id}`}
+              size="sm"
+              variant="outline"
+              disabled={!action.available}
+              title={action.reason ?? action.description}
+              aria-label={`${action.label} for herd ${row.id}`}
+              onClick={() =>
+                onOpenAction(action.id, prefillFor(action, row.id))
+              }
+            >
+              {action.label}
+            </Button>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function DairyDesk({ context, actions, onOpenAction }: DeskProps) {
+  const rows = dairyHerdRows(context.herds);
+  const summary = milkSummary(rows);
+  const tools = dairyActions(actions);
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <CardTitle className="mr-auto">Milk room</CardTitle>
+            <Badge variant="secondary">Herds {summary.herdCount}</Badge>
+            <Badge variant="secondary">
+              Milk{' '}
+              {summary.totalProductUnits === undefined
+                ? 'not reported'
+                : `${summary.totalProductUnits} unit(s)`}
+            </Badge>
+            <Badge
+              variant={
+                summary.dumpingHerdIds.length > 0 ? 'destructive' : 'secondary'
+              }
+            >
+              Dumping {summary.dumpingHerdIds.length}
+            </Badge>
+            <Badge
+              variant={
+                summary.coolerDownHerdIds.length > 0
+                  ? 'destructive'
+                  : 'secondary'
+              }
+            >
+              Cooler down {summary.coolerDownHerdIds.length}
+            </Badge>
+            <Badge
+              variant={
+                summary.withdrawalHerdIds.length > 0
+                  ? 'destructive'
+                  : 'secondary'
+              }
+            >
+              Withdrawal {summary.withdrawalHerdIds.length}
+            </Badge>
+          </div>
+
+          {rows.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>{EMPTY}</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {summary.dumpingHerdIds.length === 0 ? null : (
+                  <span>
+                    Dumping: {summary.dumpingHerdIds.join(', ')} · milk is being
+                    discarded
+                  </span>
+                )}
+                {summary.coolerDownHerdIds.length === 0 ? null : (
+                  <span>
+                    Cooler down: {summary.coolerDownHerdIds.join(', ')}
+                  </span>
+                )}
+                {summary.withdrawalHerdIds.length === 0 ? null : (
+                  <span>
+                    Under withdrawal: {summary.withdrawalHerdIds.join(', ')}
+                  </span>
+                )}
+              </div>
+              {rows.map((row) => (
+                <HerdMilkRoom
+                  key={row.id}
+                  row={row}
+                  currentDay={context.session.day}
+                  currentYearIndex={context.session.yearIndex}
+                  actions={tools}
+                  onOpenAction={onOpenAction}
+                />
+              ))}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Dairy actions</CardTitle>
+          {tools.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No dairy tools are available in this phase.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {tools.map((action) => (
+                <Button
+                  key={action.id}
+                  size="sm"
+                  variant="outline"
+                  disabled={!action.available}
+                  title={action.reason ?? action.description}
+                  onClick={() => onOpenAction(action.id)}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
+          )}
+          <p className={`text-[11px] ${MUTED}`}>
+            Actions open with the herd pre-filled where they target one. A
+            disabled button states its reason on hover or focus.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

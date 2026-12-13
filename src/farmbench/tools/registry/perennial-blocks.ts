@@ -136,7 +136,7 @@ function careWindowData(
 /** Tool entries for the perennial-block surface. */
 export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
   {
-    order: 147,
+    order: 146.6,
     tool: {
       name: 'establish_perennial_block',
       domain: 'field_work',
@@ -236,7 +236,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 148,
+    order: 146.7,
     tool: {
       name: 'prune_perennial_block',
       domain: 'field_work',
@@ -270,7 +270,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 149,
+    order: 146.8,
     tool: {
       name: 'thin_perennial_fruit',
       domain: 'field_work',
@@ -545,17 +545,37 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
             const salvageValueCents =
               state.structures.find((structure) => structure.id === structureId)
                 ?.resaleValueCents ?? null;
-            const costVsRealizableValue =
+            const realizableValueCents =
               profile === undefined
                 ? null
                 : Math.round(
                     field.acres *
                       profile.yieldLbPerAcreAtBearing *
                       profile.priceCentsPerLb,
-                  ) - (salvageValueCents ?? 0);
+                  );
+            const establishmentCostCents =
+              profile === undefined
+                ? null
+                : Math.round(
+                    field.acres *
+                      profile.establishmentCostCentsPerAcre *
+                      (trainingFactors?.costFactor ?? 1),
+                  );
+            // Salvage is the exit value, establishment cost is the committed
+            // capital: keep both comparisons separately labelled so a worn
+            // structure cannot make the payback figure look better.
+            const costVsRealizableValue =
+              realizableValueCents === null
+                ? null
+                : realizableValueCents - (salvageValueCents ?? 0);
+            const realizableValueMinusEstablishmentCostCents =
+              realizableValueCents === null || establishmentCostCents === null
+                ? null
+                : realizableValueCents - establishmentCostCents;
             const beyondHorizon =
               (yearsToBearing !== null && yearsToBearing > 0) ||
-              (costVsRealizableValue !== null && costVsRealizableValue <= 0);
+              (realizableValueMinusEstablishmentCostCents !== null &&
+                realizableValueMinusEstablishmentCostCents <= 0);
             return {
               fieldId: field.id,
               ...block,
@@ -563,11 +583,14 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               trainingSystemCostFactor: trainingFactors?.costFactor ?? null,
               yearsToBearing,
               salvageValueCents,
+              realizableValueCents,
+              establishmentCostCents,
               costVsRealizableValue,
+              realizableValueMinusEstablishmentCostCents,
               paybackBeyondHorizon: beyondHorizon,
               ...(beyondHorizon
                 ? {
-                    warning: `Not bearing for ${String(yearsToBearing ?? 0)} more year(s); realizable value minus establishment cost is ${String(costVsRealizableValue ?? 0)} cents, so a new block cannot repay within the 365-day scored year.`,
+                    warning: `Not bearing for ${String(yearsToBearing ?? 0)} more year(s); realizable value minus establishment cost is ${String(realizableValueMinusEstablishmentCostCents ?? 0)} cents, so a new block cannot repay within the 365-day scored year.`,
                   }
                 : {}),
             };

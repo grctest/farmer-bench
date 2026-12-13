@@ -891,6 +891,21 @@ export function planChore(input: {
   if (spec === undefined) {
     return { ok: false, code: 'UNKNOWN_TASK', data: { kind: input.kind } };
   }
+  // A chore ticket is not a milking round: only the parlor collect path touches
+  // the herd, tank and milk inventory, so an assign_task ticket would record a
+  // chore that never milked anything.
+  if (input.kind === 'milking') {
+    return {
+      ok: false,
+      code: 'USE_MANAGE_LIVESTOCK',
+      data: {
+        kind: input.kind,
+        reason:
+          'assign_task records a chore ticket only; run the parlor round with manage_livestock collect',
+        enablingTool: 'manage_livestock',
+      },
+    };
+  }
   const text = input.instructionText.trim();
   if (text.length === 0) {
     return {

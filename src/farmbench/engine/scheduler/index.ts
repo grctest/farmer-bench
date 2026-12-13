@@ -13,12 +13,15 @@ import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { foremanCanAssignOrder } from '../delegation.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { DEFAULT_BUSHEL_WEIGHT_LB, POUNDS_PER_SHORT_TON } from '../elevator.ts';
+import { WILDFIRE_SMOKE_INDEX } from '../events.ts';
 import { isForageBaleBlockedResult } from '../forage.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { infrastructureFieldGate } from '../infrastructure-service.ts';
 import { consumeSeedInventoryForPlantOrder } from '../input-market.ts';
 import {
+  HOURS_PER_ORDER_PHASE_TICK,
   recordOperatorHoursWorked,
+  type WorkerState,
   workerAvailable,
   workerWithinDailyShiftCap,
 } from '../labor.ts';
@@ -27,10 +30,10 @@ import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
 import {
   axleLimitLb,
   CALIBRATED_MACHINERY,
+  type DieselCatalogQuote,
   deliveredFuelPriceCentsPerL,
   dieselQuoteCentsPerL,
   fuelConsumptionPosting,
-  type DieselCatalogQuote,
   type MachineWeatherContext,
   machineGrounded,
   machineWorkRateFactor,
@@ -39,7 +42,6 @@ import {
 import { workOrderFuelBurnL } from '../machinery-system.ts';
 import { calendarMonthForCropYearDay } from '../manure-management.ts';
 import { recordCompletedWorkOrder } from '../operations-log.ts';
-import { strictResumeObservedEnabled } from '../run-config.ts';
 import {
   absoluteDueDay,
   activateWorkOrder,
@@ -51,6 +53,7 @@ import {
   failWorkOrder,
   isOverdue,
   newlyCompletedZones,
+  orderHoldsMachine,
   pauseWorkOrder,
   preemptForHigherPriority,
   queueWorkOrder,
@@ -66,7 +69,6 @@ import { assertStateInvariants } from '../state/invariants.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { systemSeed } from '../system-seed.ts';
-import { restoreTransplantBatchAfterAbandonedPlanting } from '../transplants.ts';
 import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,
@@ -76,12 +78,10 @@ import {
 } from '../task-assignments.ts';
 import type { TickSystem } from '../tick.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
+import { restoreTransplantBatchAfterAbandonedPlanting } from '../transplants.ts';
 import { dailyWeather } from '../weather.ts';
-import {
-  slipRate,
-  workOrderSlipRate,
-} from '../wellbeing-system.ts';
-import { workWindowForDay, workWindowGateForOrder } from '../work-windows.ts';
+import { slipRate, workOrderSlipRate } from '../wellbeing-system.ts';
+import { workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
   WORKER_SPECIALTIES,
@@ -90,6 +90,7 @@ import {
   workerCommittedToSprayDuty,
 } from '../workforce.ts';
 import {
+  availableSlotsFor,
   type CapacityResources,
   CHORE_RESERVE_OPT_IN_KEY,
   capacityResourcesForState,
@@ -98,8 +99,9 @@ import {
   crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
   isTruckMachine,
+  isTruckOperation,
+  ownerHoursForState,
   phaseCapacity,
-  reservePhaseShareHours,
   resolveOverheadReserveHours,
 } from './capacity.ts';
 import {
@@ -107,6 +109,7 @@ import {
   applyResumeCancel,
   autoResumeDecision,
   autoResumePlan,
+  carryOverOwnerPause,
   createResumeTelemetry,
   isPaused,
   isStale,
@@ -178,6 +181,12 @@ export interface SchedulerResult {
     readonly order: WorkOrderState;
     readonly hours: number;
     readonly machineId: string | null;
+    /**
+     * Operator who worked the hours, captured before a completion transition
+     * releases the binding. Charging reads this, never the post-transition
+     * order, so a completing tick cannot escape the daily-hours seam.
+     */
+    readonly operatorId: string | null;
   }[];
   readonly completedMachineIds: readonly string[];
 }
@@ -501,7 +510,7 @@ export function haulComplianceVerdict(
   return { ok: true, code: 'OK', data };
 }
 
-/** True for operations that consume a truck slot. */
+/** True for road-haul operations (GVW, axle and payload compliance apply). */
 export function isHaulOperation(
   operation: WorkOrderState['operation'],
 ): boolean {
@@ -509,11 +518,13 @@ export function isHaulOperation(
 }
 
 /**
- * Counts haul/transport orders holding a truck slot (active + held pauses).
- * Purpose: a non-truck machine bound to a haul job must not occupy the truck
+ * Counts truck-bound orders holding a truck slot (active + held pauses).
+ * Purpose: a non-truck machine bound to a truck job must not occupy the truck
  * fleet's slot. Owner: scheduler dispatch; state is optional so engine
  * callers without a farm snapshot keep the legacy order-only count.
- * Sync: the truck predicate is `isTruckMachine` in scheduler/capacity.ts.
+ * Sync: the truck predicate is `isTruckMachine` and the truck-operation set
+ * is `isTruckOperation`, both in scheduler/capacity.ts; the binding status set
+ * is `orderHoldsMachine` in scheduler/work-orders.ts.
  */
 export function boundTruckSlots(
   orders: readonly WorkOrderState[],
@@ -529,16 +540,7 @@ export function boundTruckSlots(
           ]),
         );
   return orders.filter((order) => {
-    if (
-      !isHaulOperation(order.operation) ||
-      !(
-        order.status === 'active' ||
-        order.status === 'reserved' ||
-        order.status === 'paused_weather' ||
-        order.status === 'paused_operator' ||
-        order.status === 'paused_zone_blocked'
-      )
-    ) {
+    if (!isTruckOperation(order.operation) || !orderHoldsMachine(order)) {
       return false;
     }
     if (machineById === undefined || order.machineId === null) return true;
@@ -558,8 +560,10 @@ export function boundTruckSlots(
  * Engine-derived field conditions used to re-validate resume gates.
  *
  * Soil readings come from the order's field and wind/rain from the seeded
- * weather generator. Never from tool arguments: a caller must not be able to
- * fabricate conditions that clear an order's gates.
+ * weather generator. Smoke/lightning come from the Night-cached work-window
+ * seam plus an active wildfire-smoke event, the same source as the dispatch
+ * gate. Never from tool arguments: a caller must not be able to fabricate
+ * conditions that clear an order's gates.
  */
 export function observedConditionsForOrder(
   state: FarmState,
@@ -584,12 +588,24 @@ export function observedConditionsForOrder(
     windMps: today.windMs,
     rainNextTicks,
   };
-  if (!strictResumeObservedEnabled(state.runConfig)) return observed;
-  const window = workWindowForDay(seed, clock.yearIndex, clock.day);
+  // Read the same source as the dispatch gate: the Night-cached seam plus any
+  // active wildfire-smoke event. A fresh per-day draw here disagreed with the
+  // gate after an event bump, and omitting the fields left resume readers
+  // weather-blind.
+  const seam = state.extendedSystems?.workWindow?.today;
+  if (seam === undefined) return observed;
+  const smokeActive = state.events.some(
+    (event) =>
+      event.eventId === 'wildfire_smoke' &&
+      event.startTick <= clock.ticks &&
+      clock.ticks < event.expiresAtTick,
+  );
   return {
     ...observed,
-    smokeIndex: window.smokeIndex,
-    lightningWindow: window.lightningWindow,
+    smokeIndex: smokeActive
+      ? Math.max(seam.smokeIndex, WILDFIRE_SMOKE_INDEX)
+      : seam.smokeIndex,
+    lightningWindow: seam.lightningWindow,
   };
 }
 
@@ -709,6 +725,21 @@ export function runScheduler(
       )
       .map((order) => [order.id, order] as const),
   );
+  // Single-source reserve: the same derived reserve the capacity tool reports
+  // bounds dispatch here. Both the rostered reserve and the overhead reserve
+  // are taken out of crew hours, so a held reserve never consumes a worker
+  // slot; only a zero productive-hours budget collapses dispatch. This is the
+  // one place the reserve is charged - the field-hour window below is not
+  // reduced by it a second time.
+  const reserveHours = resolveOverheadReserveHours(state, effectiveResources);
+  const crewAfterReserve = crewSlotsAfterReserves(
+    state,
+    phaseCapacity(completedClock, effectiveResources),
+    effectiveResources.crew,
+    reserveHours,
+  );
+  const crewHoursBudget = crewAfterReserve.crewHours;
+  const bookingCrewSlots = crewHoursBudget > 0 ? crewAfterReserve.slots : 0;
   const orders = resumeWeatherPausedOrders(
     state,
     fieldHours,
@@ -717,6 +748,7 @@ export function runScheduler(
     seed,
     crops,
     equipment,
+    bookingCrewSlots,
   );
   // Resume telemetry: every paused order that came back to active through
   // the resume above is recorded; a tick with no resumes writes nothing.
@@ -744,6 +776,7 @@ export function runScheduler(
     order: WorkOrderState;
     hours: number;
     machineId: string | null;
+    operatorId: string | null;
   }[] = [];
   const completedMachineIds: string[] = [];
   // REALISM (work-order coverage): per-zone field effects accumulate here as zones
@@ -751,19 +784,6 @@ export function runScheduler(
   // `standard` behaviour is bit-identical.
   let zoneFieldState: FarmState | null = null;
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
-  // Single-source reserve: the same derived reserve the capacity tool reports
-  // bounds dispatch here. Both the rostered reserve and the overhead reserve
-  // are taken out of crew hours, so a held reserve never consumes a worker
-  // slot; only a zero productive-hours budget collapses dispatch.
-  const reserveHours = resolveOverheadReserveHours(state, effectiveResources);
-  const crewAfterReserve = crewSlotsAfterReserves(
-    state,
-    phaseCapacity(completedClock, effectiveResources),
-    effectiveResources.crew,
-    reserveHours,
-  );
-  const crewHoursBudget = crewAfterReserve.crewHours;
-  const bookingCrewSlots = crewHoursBudget > 0 ? crewAfterReserve.slots : 0;
   let availableSlots = Math.max(
     0,
     Math.min(
@@ -771,13 +791,46 @@ export function runScheduler(
       bookingCrewSlots - boundOperatorIds(nonActiveOrders).length,
     ),
   );
+  // One binding owner per physical resource: a machine or operator already
+  // held by a non-active order cannot be claimed again by an active one, and
+  // two active orders may not share the same unit even when the slot count
+  // would allow both. The sets start from every live holder and grow as the
+  // active loop claims units.
+  const claimedMachineIds = new Set(boundMachineIds(nonActiveOrders));
+  const claimedOperatorIds = new Set(boundOperatorIds(nonActiveOrders));
+  // Truck slots are an additional bound on a subset of machines. Non-active
+  // holders (weather pauses keep the truck on hold) are counted once, and each
+  // active truck order that progresses claims one more.
+  const truckSlots = effectiveResources.trucks ?? 1;
+  let truckSlotsInUse = boundTruckSlots(nonActiveOrders, state);
+  // Crew hours are shared by every progressing order. Apportioning the budget
+  // across the slots that will bind keeps one crew from being charged the full
+  // window several times: total progressed hours never exceed the budget.
+  let remainingCrewHours = crewHoursBudget;
 
   for (const order of active) {
-    if (availableSlots === 0) {
+    const sharesMachine =
+      order.machineId !== null && claimedMachineIds.has(order.machineId);
+    const sharesOperator =
+      order.operatorId !== null && claimedOperatorIds.has(order.operatorId);
+    if (availableSlots === 0 || sharesMachine || sharesOperator) {
       byId.set(order.id, queueWorkOrder(order, 'phase_capacity'));
       continue;
     }
+    if (isTruckOperation(order.operation)) {
+      if (truckSlotsInUse >= truckSlots) {
+        byId.set(order.id, queueWorkOrder(order, 'phase_capacity'));
+        continue;
+      }
+      truckSlotsInUse += 1;
+    }
     availableSlots -= 1;
+    if (order.machineId !== null) claimedMachineIds.add(order.machineId);
+    if (order.operatorId !== null) claimedOperatorIds.add(order.operatorId);
+    const orderFieldHours = Math.min(
+      fieldHours,
+      remainingCrewHours / Math.max(1, availableSlots + 1),
+    );
 
     const boundOperator = order.operatorId;
     const knownOperator =
@@ -820,6 +873,26 @@ export function runScheduler(
         code: 'WORK_ORDER_PAUSED',
         message: `${order.id} paused: operator_exhausted`,
       });
+      continue;
+    }
+    // Night field work is overtime. The same overtime band that gates a queued
+    // night bind also bounds an already-active order: with no room left the
+    // order keeps its binding but earns no hours this pass, so a Night shift
+    // can never book past the published 1.5x band (or double-charge it).
+    const overtimeGated =
+      completedClock.phase === 'night' &&
+      orderFieldHours > 0 &&
+      boundOperator !== null &&
+      (boundOperator === 'W-owner' ||
+        (state.labour?.workers.some((worker) => worker.id === boundOperator) ??
+          false));
+    if (
+      overtimeGated &&
+      !availableOperatorIds(state, orderFieldHours, completedClock).includes(
+        boundOperator,
+      )
+    ) {
+      byId.set(order.id, order);
       continue;
     }
     // A hired operator's no-show risk applies to work orders too. The roll
@@ -1009,8 +1082,8 @@ export function runScheduler(
       continue;
     }
     const pendingSwitchHours = Math.max(0, order.switchHoursPending ?? 0);
-    const switchDebit = Math.min(fieldHours, pendingSwitchHours);
-    const hours = fieldHours - switchDebit;
+    const switchDebit = Math.min(orderFieldHours, pendingSwitchHours);
+    const hours = orderFieldHours - switchDebit;
     const chargeOrder: WorkOrderState =
       switchDebit > 0
         ? {
@@ -1096,7 +1169,15 @@ export function runScheduler(
       notifyZoneCommits(committedZones);
     }
     byId.set(order.id, committed);
-    progressed.push({ order: committed, hours, machineId: order.machineId });
+    progressed.push({
+      order: committed,
+      hours,
+      machineId: order.machineId,
+      // Completion releases the operator on `committed`; the hours just worked
+      // still belong to the operator who worked them.
+      operatorId: chargeOrder.operatorId,
+    });
+    remainingCrewHours = Math.max(0, remainingCrewHours - hours);
     if (committed.status === 'complete' && order.machineId !== null) {
       completedMachineIds.push(order.machineId);
     }
@@ -1113,7 +1194,6 @@ export function runScheduler(
   const updatedOrders = orders.map((order) => byId.get(order.id) ?? order);
   let workingOrders = updatedOrders;
   if (fieldHours > 0) {
-    const truckSlots = effectiveResources.trucks ?? 1;
     const machineIds = state.machinery.machines
       .filter(
         (machine) => machine.condition > 0 && machine.outOfService !== true,
@@ -1139,7 +1219,7 @@ export function runScheduler(
           ).ok
         );
       });
-    const operatorIds = availableOperatorIds(state, fieldHours);
+    const operatorIds = availableOperatorIds(state, fieldHours, completedClock);
     let pendingQueued = workingOrders.filter(
       (order) => order.status === 'queued',
     );
@@ -1158,11 +1238,11 @@ export function runScheduler(
       ) {
         continue;
       }
-      // Truck slots: haul/transport work only dispatches while a truck slot
-      // is free; without trucks the order stays queued instead of
-      // progressing on a phantom fleet.
+      // Truck slots: every truck operation (haul, transport, unload) only
+      // dispatches while a truck slot is free; without trucks the order stays
+      // queued instead of progressing on a phantom fleet.
       if (
-        isHaulOperation(order.operation) &&
+        isTruckOperation(order.operation) &&
         boundTruckSlots(workingOrders, state) >= truckSlots
       ) {
         continue;
@@ -1218,6 +1298,16 @@ export function runScheduler(
           order,
           completedClock.day,
           completedClock.yearIndex,
+          (held) =>
+            (held.machineId !== null &&
+              capableMachineIds(order).includes(held.machineId)) ||
+            (held.operatorId !== null &&
+              operatorQualifiedForOperation(
+                state,
+                held.operatorId,
+                order.operation,
+                order,
+              )),
         );
         if (preempted !== null) {
           workingOrders = preempted.orders;
@@ -1350,7 +1440,7 @@ export function runScheduler(
               enablingTool: 'order_input',
               message:
                 `${order.id} remains queued: required planting seed is unavailable; ` +
-                `order_input can replenish the matching seed`,
+                'order_input can replenish the matching seed',
             });
             continue;
           }
@@ -1368,8 +1458,7 @@ export function runScheduler(
             entries: [
               { accountId: 'seed', direction: 'debit', amountCents },
               {
-                accountId:
-                  seedValueCents === undefined ? 'cash' : 'inventory',
+                accountId: seedValueCents === undefined ? 'cash' : 'inventory',
                 direction: 'credit',
                 amountCents,
               },
@@ -1447,7 +1536,7 @@ export function runScheduler(
     completedClock.day,
   );
   for (const entry of progressed) {
-    const operatorId = entry.order.operatorId;
+    const operatorId = entry.operatorId;
     if (operatorId !== null && operatorId !== 'CONTRACTOR') {
       next = recordOperatorHoursWorked(
         next,
@@ -1461,28 +1550,26 @@ export function runScheduler(
   return { state: next, effects, progressed, completedMachineIds };
 }
 
-/** Free crew/machine slots after existing bindings and the overhead reserve. */
-function availableSlotsFor(
-  resources: CapacityResources,
-  usedMachines: number,
-  usedOperators: number,
-  crewSlots = resources.crew,
-): number {
-  return Math.max(
-    0,
-    Math.min(resources.machines - usedMachines, crewSlots - usedOperators),
-  );
+/** One active order's held machine/operator pair, for preemption eligibility. */
+interface HeldWorkResource {
+  readonly machineId: string | null;
+  readonly operatorId: string | null;
 }
 
 /**
  * Releases an active lower-priority order when a queued order cannot dispatch.
  * The caller retries the queue after the machine/operator bindings are freed.
+ *
+ * Candidates may hold a machine, an operator, or both; `canUse` filters them
+ * to resources the incoming order can actually use so an innocent order is
+ * never preempted for a machine/operator that cannot serve it.
  */
-function preemptQueuedOrder(
+export function preemptQueuedOrder(
   orders: readonly WorkOrderState[],
   incoming: WorkOrderState,
   currentDay: number,
   currentYearIndex: number,
+  canUse: (held: HeldWorkResource) => boolean = () => true,
 ): {
   readonly orders: WorkOrderState[];
   readonly preemptedIds: string[];
@@ -1491,8 +1578,9 @@ function preemptQueuedOrder(
     .filter(
       (order) =>
         order.status === 'active' &&
-        order.machineId !== null &&
-        order.priority < incoming.priority,
+        (order.machineId !== null || order.operatorId !== null) &&
+        order.priority < incoming.priority &&
+        canUse({ machineId: order.machineId, operatorId: order.operatorId }),
     )
     .sort(
       (left, right) =>
@@ -1505,6 +1593,7 @@ function preemptQueuedOrder(
         id: incoming.id,
         priority: incoming.priority,
         machineId: candidate.machineId,
+        operatorId: candidate.operatorId,
       },
       currentDay,
       currentYearIndex,
@@ -1525,6 +1614,7 @@ function resumeWeatherPausedOrders(
   seed: string,
   crops?: CropCatalog,
   equipment?: EquipmentCatalog,
+  bookingCrewSlots = resources.crew,
 ): WorkOrderState[] {
   const orders = [...state.workOrders];
   const capabilityCatalog: MachineCapabilityCatalog | undefined =
@@ -1543,13 +1633,14 @@ function resumeWeatherPausedOrders(
     return orders;
   }
   const usedOperatorIds = new Set(boundOperatorIds(orders));
-  let availableCrew = Math.max(0, resources.crew - usedOperatorIds.size);
-  const operatorIds = availableOperatorIds(state, fieldHours);
+  // Same crew-slot budget as dispatch: a reserve that leaves no productive
+  // hours must not be bypassed by the carry-over resume path.
+  let availableCrew = Math.max(0, bookingCrewSlots - usedOperatorIds.size);
+  const operatorIds = availableOperatorIds(state, fieldHours, completedClock);
   const byId = new Map<string, GatedWorkOrder>(
     orders.map((order) => [order.id, order as GatedWorkOrder]),
   );
   const truckSlots = resources.trucks ?? 1;
-  let boundTrucks = boundTruckSlots(orders, state);
 
   // Binding handover: stale pauses that lost their machine (hold expiry or
   // preemption) claim a free compatible machine first, so the resume below
@@ -1604,8 +1695,16 @@ function resumeWeatherPausedOrders(
     if (order.machineId === null) {
       continue;
     }
-    // Truck slots gate hauls on resume too: no free truck, no resume.
-    if (isHaulOperation(order.operation) && boundTrucks >= truckSlots) {
+    // Truck slots gate truck work on resume too: no free truck, no resume.
+    // The candidate's own held truck is excluded - it is already counted in
+    // the fleet and resuming it does not claim a second slot.
+    if (
+      isTruckOperation(order.operation) &&
+      boundTruckSlots(
+        orders.filter((candidate) => candidate.id !== order.id),
+        state,
+      ) >= truckSlots
+    ) {
       continue;
     }
     const field = state.fields.find(
@@ -1676,7 +1775,6 @@ function resumeWeatherPausedOrders(
       ),
     );
     usedOperatorIds.add(operatorId);
-    if (isHaulOperation(order.operation)) boundTrucks += 1;
     availableCrew -= 1;
   }
 
@@ -1787,13 +1885,44 @@ function resumeWeatherPausedOrders(
   return orders.map((order) => byId.get(order.id) ?? order);
 }
 
-/** Returns the operators who are free to take on a scheduled task. */
-function availableOperatorIds(state: FarmState, fieldHours: number): string[] {
+/**
+ * Returns the operators free to take on a scheduled task.
+ *
+ * Night field work is overtime: it needs lights (the caller only reaches here
+ * with field hours at night when they are fitted) and an operator whose daily
+ * band still has room. A hand already at the 1.5x shift cap or the owner past
+ * the published day band is not bound, so a night pass cannot book overtime
+ * the farm has no headroom for. The hours it does book are recorded once by
+ * `recordOperatorHoursWorked`.
+ */
+function availableOperatorIds(
+  state: FarmState,
+  fieldHours: number,
+  clock?: SimClock,
+): string[] {
+  const overtime = clock?.phase === 'night' && fieldHours > 0;
+  const ownerHasRoom = (): boolean => {
+    if (!overtime) return true;
+    const owner = ownerHoursForState(state);
+    // Overtime is the published 1.5x band over the owner's daily cap, not the
+    // 24-hour physical day: a night pass cannot book hours the band excludes.
+    const ownerOvertimeBand =
+      owner.ownerHoursCap * owner.ownerOvertimeMultiplier;
+    return (
+      owner.ownerHoursUsed + HOURS_PER_ORDER_PHASE_TICK <= ownerOvertimeBand
+    );
+  };
+  const handHasRoom = (worker: WorkerState) =>
+    !overtime ||
+    workerWithinDailyShiftCap(state, worker, HOURS_PER_ORDER_PHASE_TICK);
   return [
     ...new Set([
-      'W-owner',
+      ...(ownerHasRoom() ? ['W-owner'] : []),
       ...(state.labour?.workers
-        .filter((worker) => workerAvailable(worker, fieldHours))
+        .filter(
+          (worker) =>
+            workerAvailable(worker, fieldHours) && handHasRoom(worker),
+        )
         .map((worker) => worker.id)
         .sort(compareCodeUnits) ?? []),
     ]),
@@ -1949,8 +2078,7 @@ export function postWorkOrderCosts(
       Math.max(
         1,
         Math.round(
-          burnLitres *
-            deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
+          burnLitres * deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
         ),
       ))
     : 0;
@@ -2047,7 +2175,7 @@ function applyResumeDecisionPlan(
         next.workOrders.filter((candidate) => candidate.id !== order.id),
       ),
     );
-    const operatorIds = availableOperatorIds(next, 1);
+    const operatorIds = availableOperatorIds(next, 1, clock);
     const operatorId = operatorIds.find(
       (candidate) =>
         !used.has(candidate) &&
@@ -2085,15 +2213,21 @@ export function createSchedulerSystem(
       const completedClock = context.completedClock;
       // Live resources (machines, crew, trucks and reserve) are derived once
       // from state so the tick's capacity snapshot, the reserve hold and the
-      // scheduler dispatch all agree with `get_action_capacity`.
-      let resources = capacityResourcesForState(state, options.resources);
+      // scheduler dispatch all agree with `get_action_capacity`. The equipment
+      // catalog is threaded through so yard-only specialists are excluded from
+      // the field-machine count on every path, not just dispatch.
+      let resources = capacityResourcesForState(
+        state,
+        options.resources,
+        options.equipment,
+      );
       const choreEnabled =
         state.runConfig?.choreReserveEnabled ??
         process.env[CHORE_RESERVE_OPT_IN_KEY] === '1';
       if (choreEnabled) {
         resources =
           choreReserveHours(state) > 0
-            ? capacityWithChoreReserve(resources, state)
+            ? capacityWithChoreReserve(resources, state, options.equipment)
             : resources;
       }
       const capacity = phaseCapacity(completedClock, resources);
@@ -2160,19 +2294,9 @@ export function createSchedulerSystem(
               message: `${carried.id} auto-cancelled after ${pausedDays(carried, completedClock.day, completedClock.yearIndex)} paused days`,
             });
           }
-          const ownerPaused =
-            carried.operatorId === 'W-owner' &&
-            carried.status === 'paused_operator' &&
-            carried.pausedReason === 'operator_exhausted';
-          if (ownerPaused) {
-            carried = ownerUnavailable
-              ? {
-                  ...carried,
-                  pausedDay: completedClock.day,
-                  pausedYearIndex: completedClock.yearIndex,
-                }
-              : { ...carried, pausedReason: 'owner recovered' };
-          }
+          // Keep the original pause stamp while the owner stays unavailable so
+          // the TTL keeps ageing; a recovered owner only clears the reason.
+          carried = carryOverOwnerPause(carried, ownerUnavailable);
           carried = nightlyOperatorRelease(carried);
           carried = releaseStaleMachine(
             carried,
@@ -2253,17 +2377,17 @@ export function createSchedulerSystem(
             carried?.status === 'cancelled' &&
             previous.status !== 'cancelled'
           ) {
-            carriedState =
-              restoreTransplantBatchAfterAbandonedPlanting(
-                carriedState,
-                previous,
-              );
+            carriedState = restoreTransplantBatchAfterAbandonedPlanting(
+              carriedState,
+              previous,
+            );
           }
         }
         working = { ...carriedState, workOrders, notices };
         const resumableOperators = availableOperatorIds(
           working,
           capacity.windowHours,
+          completedClock,
         );
         const nightSeed =
           typeof context.seed === 'string' ? context.seed : 'farmbench';
@@ -2321,18 +2445,13 @@ export function createSchedulerSystem(
           };
         }
       }
-      // The published daily reserve is applied on the default path too: the
-      // same figure the capacity tool reports is apportioned to this phase
-      // and held back from dispatch field hours.
-      const reserveHours = resolveOverheadReserveHours(state, resources);
-      const dispatchHours = Math.max(
-        0,
-        capacity.fieldHours -
-          reservePhaseShareHours(reserveHours, capacity.windowHours),
-      );
+      // The published daily reserve is charged once, inside runScheduler's
+      // crew-hour budget (the same figure the capacity tool reports). The
+      // field-hour window is the machine/daylight bound and is not reduced by
+      // it a second time.
       const result = runScheduler(
         working,
-        dispatchHours,
+        capacity.fieldHours,
         completedClock,
         resources,
         options.crops,

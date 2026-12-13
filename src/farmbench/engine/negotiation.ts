@@ -393,10 +393,11 @@ export function submitNegotiationOffer(
   const direction = negotiationDirection(session.subjectKind);
   const persisted = session as PersistedNegotiationSession;
   const runSeed = persisted.runSeed ?? 'negotiation';
-  const fairPriceCents =
-    Number.isFinite(input.fairPriceCents) && input.fairPriceCents > 0
-      ? input.fairPriceCents
-      : (persisted.fairPriceCents ?? 0);
+  // The base price is session state: a direct engine caller must not shift
+  // counterquotes by supplying its own fair price. The session persists no
+  // last-counter field, so a legacy session without a fair price has no
+  // engine-derived base and falls back to zero.
+  const fairPriceCents = persisted.fairPriceCents ?? 0;
   const reservation =
     session.reservationPriceCents ??
     seededReservationPriceCents({
@@ -459,11 +460,23 @@ export function submitNegotiationOffer(
     yearIndex: input.yearIndex,
     day: input.day,
   };
+  // A conceded round builds bounded relationship capital. The counterquote
+  // above used the pre-round score, so the increment only affects later rounds.
+  const relationshipScore = Math.min(
+    100,
+    (session.relationshipScore ?? 50) + 2,
+  );
+  const updatedSession: PersistedNegotiationSession = {
+    ...session,
+    relationshipScore,
+    relationshipFactor: negotiationRelationshipFactor(
+      profile,
+      relationshipScore,
+    ),
+    offers: [...session.offers, farmerOffer, counterOffer],
+  };
   return {
-    session: {
-      ...session,
-      offers: [...session.offers, farmerOffer, counterOffer],
-    },
+    session: updatedSession,
     code: 'COUNTERED',
     counterOfferCents,
   };
@@ -518,17 +531,18 @@ export function reopenNegotiationSession(
     0,
     Math.min(100, session.relationshipScore ?? 50),
   );
-  const reservationPriceCents =
-    session.reservationPriceCents ??
-    seededReservationPriceCents({
-      seed: persisted.runSeed ?? 'negotiation',
-      sessionId: session.id,
-      profile,
-      subjectKind: session.subjectKind,
-      fairPriceCents,
-      relationshipScore,
-      openedDay: day,
-    });
+  // Re-seed from the reopen day instead of reusing the persisted value:
+  // otherwise repeated reopens keep the same hidden threshold while resetting
+  // the offer history, letting a caller bisect the reservation to the cent.
+  const reservationPriceCents = seededReservationPriceCents({
+    seed: persisted.runSeed ?? 'negotiation',
+    sessionId: session.id,
+    profile,
+    subjectKind: session.subjectKind,
+    fairPriceCents,
+    relationshipScore,
+    openedDay: day,
+  });
   const expiry = addDays(yearIndex, day, profile.expiry_days);
   return {
     ...session,

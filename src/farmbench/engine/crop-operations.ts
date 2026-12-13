@@ -37,6 +37,7 @@ import {
   sprayCoverageEfficacy,
 } from './crop-interventions.ts';
 import { barleyProteinPctFromNitrogen } from './crop-nutrients.ts';
+import { dynamicWaterFilledPoreSpace } from './crop-zones.ts';
 import {
   fertilizerNutrientApplication,
   isNitrogenFertilizerProductId,
@@ -444,6 +445,88 @@ export function machinePhysicsForOrder(
   };
 }
 
+/**
+ * Compaction after a machine pass. Live water-filled pore space drives both
+ * the uplift and the flat wet base, so a field wet by stored water (but not by
+ * static saturation) is still charged, and a dry field is not over-charged by
+ * a stale saturation fraction.
+ */
+export function compactionAfterPass(input: {
+  readonly soil: { readonly waterMm: number; readonly saturation: number };
+  readonly compaction: number;
+  readonly physics: {
+    readonly implementWeightKg?: number;
+    readonly tyrePressureKpa?: number;
+    readonly trafficLaneId?: string;
+  };
+}): { readonly wetBase: number; readonly uplift: number } {
+  const wfps = dynamicWaterFilledPoreSpace(input.soil);
+  return {
+    wetBase: wfps > 0.85 ? input.compaction + 0.15 : input.compaction,
+    uplift: compactionUplift({
+      ...input.physics,
+      saturation: input.soil.saturation,
+      waterFilledPoreSpace: wfps,
+    }),
+  };
+}
+
+/**
+ * Combined nitrogen retention for a fertilize order: the booking-persisted
+ * factor times split-N and urea-incorporation efficacy. Shared by the
+ * whole-field and per-zone commit paths so both credit the same nitrogen.
+ */
+export function nitrogenRetentionEfficacyForOrder(input: {
+  readonly state: FarmState;
+  readonly order: WorkOrderState;
+  readonly productId: string;
+  readonly growthStageAtApplication?: SplitNStage | undefined;
+  readonly incorporationPlanned?: boolean | undefined;
+  readonly nitrogenForm?: string | undefined;
+  readonly persistedRetentionFactor?: number | undefined;
+}): number {
+  const isNitrogen = isNitrogenFertilizerProductId(input.productId);
+  // Untagged N passes are treated as pre-plant rather than bypassing the
+  // single-pass loss; only completed applications in this crop year count.
+  const currentStage = input.growthStageAtApplication ?? 'pre_plant';
+  const yearStartTick = input.state.clock.yearIndex * TICKS_PER_CROP_YEAR;
+  const priorStages = input.state.workOrders
+    .filter(
+      (past) =>
+        past.id !== input.order.id &&
+        past.fieldId === input.order.fieldId &&
+        past.status === 'complete' &&
+        past.effectData?.kind === 'fertilize_soil' &&
+        isNitrogenFertilizerProductId(past.effectData.productId) &&
+        (past.lastProgressTick ?? past.createdTick) >= yearStartTick &&
+        (past.lastProgressTick ?? past.createdTick) <
+          yearStartTick + TICKS_PER_CROP_YEAR,
+    )
+    .map((past) =>
+      past.effectData?.kind === 'fertilize_soil'
+        ? (past.effectData.growthStageAtApplication ?? 'pre_plant')
+        : 'pre_plant',
+    );
+  const splitEfficacy = isNitrogen
+    ? splitNitrogenEfficacy([...priorStages, currentStage]).efficacyFactor
+    : 1;
+  const incorporationEfficacy =
+    isNitrogen && input.incorporationPlanned === false
+      ? ureaIncorporationEfficacy({
+          form: input.nitrogenForm ?? 'urea',
+          incorporationPlanned: false,
+          rainMmBeforeIncorporation: 0,
+        }).efficacyFactor
+      : 1;
+  return nitrogenRetentionForApplication({
+    ...(input.persistedRetentionFactor === undefined
+      ? {}
+      : { persistedRetentionFactor: input.persistedRetentionFactor }),
+    splitNitrogenEfficacyFactor: splitEfficacy,
+    ureaIncorporationEfficacyFactor: incorporationEfficacy,
+  });
+}
+
 /** Applies fertilizer, consumes its inventory, and recognizes its expense. */
 export function applyFertilizerWorkOrder(
   state: FarmState,
@@ -478,48 +561,17 @@ export function applyFertilizerWorkOrder(
     quantityLb,
     order.id,
   );
-  // Untagged N passes are treated as pre-plant rather than bypassing the
-  // single-pass loss; only completed applications in this crop year count.
   const isNitrogen = isNitrogenFertilizerProductId(effectData.productId);
+  // Untagged N passes are treated as pre-plant for the barley protein program.
   const currentStage = effectData.growthStageAtApplication ?? 'pre_plant';
-  const yearStartTick = state.clock.yearIndex * TICKS_PER_CROP_YEAR;
-  const priorStages = state.workOrders
-    .filter(
-      (past) =>
-        past.id !== order.id &&
-        past.fieldId === order.fieldId &&
-        past.status === 'complete' &&
-        past.effectData?.kind === 'fertilize_soil' &&
-        isNitrogenFertilizerProductId(past.effectData.productId) &&
-        (past.lastProgressTick ?? past.createdTick) >= yearStartTick &&
-        (past.lastProgressTick ?? past.createdTick) <
-          yearStartTick + TICKS_PER_CROP_YEAR,
-    )
-    .map((past) =>
-      past.effectData?.kind === 'fertilize_soil'
-        ? (past.effectData.growthStageAtApplication ?? 'pre_plant')
-        : 'pre_plant',
-    );
-  const stagedPasses: SplitNStage[] = [...priorStages, currentStage];
-  const splitEfficacy =
-    isNitrogen
-      ? splitNitrogenEfficacy(stagedPasses).efficacyFactor
-      : 1;
-  const incorporationEfficacy =
-    isNitrogen && effectData.incorporationPlanned === false
-      ? ureaIncorporationEfficacy({
-          form: effectData.nitrogenForm ?? 'urea',
-          incorporationPlanned: false,
-          rainMmBeforeIncorporation: 0,
-        }).efficacyFactor
-      : 1;
-  const persistedRetentionFactor = effectData.nitrogenRetentionFactor;
-  const nitrogenRetention = nitrogenRetentionForApplication({
-    ...(persistedRetentionFactor === undefined
-      ? {}
-      : { persistedRetentionFactor }),
-    splitNitrogenEfficacyFactor: splitEfficacy,
-    ureaIncorporationEfficacyFactor: incorporationEfficacy,
+  const nitrogenRetention = nitrogenRetentionEfficacyForOrder({
+    state,
+    order,
+    productId: effectData.productId,
+    growthStageAtApplication: effectData.growthStageAtApplication,
+    incorporationPlanned: effectData.incorporationPlanned,
+    nitrogenForm: effectData.nitrogenForm,
+    persistedRetentionFactor: effectData.nitrogenRetentionFactor,
   });
   const baseApplication = fertilizerNutrientApplication(
     effectData.productId,
@@ -1670,6 +1722,65 @@ export function applyFieldOperationCompletion(
       next.notices.some((entry) => entry.id === notice.id)
         ? next
         : { ...next, notices: [...next.notices, notice] };
+    const tightRows =
+      rowSpacingM !== undefined &&
+      Number.isFinite(rowSpacingM) &&
+      rowSpacingM < 0.3;
+    let extraNotice:
+      | {
+          id: string;
+          day: number;
+          yearIndex: number;
+          phase: SimClock['phase'];
+          code: string;
+          message: string;
+          enablingTool?: string;
+        }
+      | undefined;
+    if (!decision.allowed) {
+      extraNotice = {
+        id: uniqueNoticeId(`NOTICE-WEED-REJECTED-${order.id}`, state.notices),
+        day: completedClock.day,
+        yearIndex: completedClock.yearIndex,
+        phase: completedClock.phase,
+        code: decision.code ?? 'WEED_TOOL_REJECTED',
+        enablingTool: 'spray_field',
+        message:
+          `${decision.detail} on ${field.id}; seed spread and stand damage booked - ` +
+          'use spray_field for chemical control',
+      };
+    } else if (timing.injuryPct > 0) {
+      const bookedInjury = Math.min(
+        0.5,
+        Math.max(0, field.sprayDamage ?? 0) + timing.injuryPct,
+      );
+      extraNotice = {
+        id: uniqueNoticeId(`NOTICE-WEED-INJURY-${order.id}`, state.notices),
+        day: completedClock.day,
+        yearIndex: completedClock.yearIndex,
+        phase: completedClock.phase,
+        code: 'WEED_PASS_INJURY',
+        enablingTool: timing.lowSkill
+          ? 'train_worker'
+          : 'manage_work_windows',
+        message:
+          `Weed pass ${order.id} on ${field.id} injured the stand ` +
+          `(spray damage now ${bookedInjury.toFixed(2)}) from ` +
+          `${[
+            ...(timing.lateCanopy ? ['late canopy'] : []),
+            ...(timing.lowSkill ? ['low operator skill'] : []),
+            ...(tightRows ? ['tight rows'] : []),
+          ].join(', ')}; ` +
+          (timing.lowSkill
+            ? 'train the operator or use a gentler implement'
+            : 'plan the pass earlier in the season'),
+      };
+    }
+    const withExtraNotice = (next: FarmState): FarmState =>
+      extraNotice === undefined ||
+      next.notices.some((entry) => entry.id === extraNotice.id)
+        ? next
+        : { ...next, notices: [...next.notices, extraNotice] };
     if (!decision.allowed) {
       // Oversized weeds or hoe on broadcast: the pass spreads seed and
       // damages the stand (yield penalty via sprayDamage-like compaction).
@@ -1687,7 +1798,7 @@ export function applyFieldOperationCompletion(
         ),
         ...stampPatch,
       };
-      return withNotice({ ...state, fields });
+      return withExtraNotice(withNotice({ ...state, fields }));
     }
     fields[fieldIndex] = {
       ...field,
@@ -1706,20 +1817,17 @@ export function applyFieldOperationCompletion(
         : {}),
       ...stampPatch,
     };
-    return withNotice({ ...state, fields });
+    return withExtraNotice(withNotice({ ...state, fields }));
   }
   if (order.operation === 'till') {
     // lane-aware compaction. Tillage loosens (relief) but wet
     // passes with heavy implements smear; controlled-traffic lanes confine it.
     const physics = machinePhysicsForOrder(state, order);
-    const uplift = compactionUplift({
-      ...physics,
-      saturation: field.soil.saturation,
+    const { wetBase, uplift } = compactionAfterPass({
+      soil: field.soil,
+      compaction: field.compaction ?? 0,
+      physics,
     });
-    const wetBase =
-      field.soil.saturation > 0.85
-        ? (field.compaction ?? 0) + 0.15
-        : (field.compaction ?? 0);
     const policy = tillagePolicyFor(field);
     const tillEffect =
       effectData?.kind === 'till_soil' ? effectData : undefined;
@@ -1930,9 +2038,31 @@ export function applyFieldOperationCompletion(
       (stand.stage === 'planted' ||
         stand.stage === 'emergence' ||
         stand.stage === 'vegetative');
+    // Wet or frozen ground turns the pass into a compaction event: the stone
+    // class is still removed, but the soil is penalised like the mulch pass.
+    const saturation = field.soil.saturation;
+    const temperatureC = field.soil.temperatureC;
+    const saturated = saturation > 0.85;
+    const frozen = typeof temperatureC === 'number' && temperatureC <= 0;
+    const compactionDelta = (saturated ? 0.05 : 0) + (frozen ? 0.03 : 0);
+    const conditions = [
+      ...(saturated
+        ? [`saturated soil (${Math.round(saturation * 100)}%)`]
+        : []),
+      ...(frozen ? [`frozen soil (${temperatureC}C)`] : []),
+    ];
+    const compaction =
+      compactionDelta > 0
+        ? Math.min(
+            1,
+            Math.round(((field.compaction ?? 0) + compactionDelta) * 10000) /
+              10000,
+          )
+        : field.compaction;
     fields[fieldIndex] = {
       ...field,
       stoneLoad: picked,
+      ...(compaction === undefined ? {} : { compaction }),
       ...(trampled
         ? {
             cropStand: {
@@ -1942,7 +2072,22 @@ export function applyFieldOperationCompletion(
           }
         : {}),
     };
-    return { ...state, fields };
+    if (conditions.length === 0) return { ...state, fields };
+    const notice = {
+      id: uniqueNoticeId(
+        `NOTICE-STONE-PICK-POOR-CONDITION-${completedClock.yearIndex}-${completedClock.day}-${field.id}`,
+        state.notices,
+      ),
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'STONE_PICK_POOR_CONDITION',
+      enablingTool: 'manage_work_windows',
+      message:
+        `Stone pick on ${field.id} removed a stone class but added compaction ` +
+        `because of ${conditions.join(', ')}; use manage_work_windows to pick a drier window`,
+    };
+    return { ...state, fields, notices: [...state.notices, notice] };
   }
   if (order.operation === 'mulch') {
     const saturation = field.soil.saturation;

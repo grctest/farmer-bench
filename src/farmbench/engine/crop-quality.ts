@@ -1716,7 +1716,11 @@ export function rotationWeedPressure(
   history: readonly FieldHistoryEntry[] | undefined,
   cropId: string,
 ): number {
-  const records = history ?? [];
+  // "Last" and "recent" mean the latest seasons, so order by year before
+  // reading tails; callers may hand over an unordered history series.
+  const records = [...(history ?? [])].sort(
+    (left, right) => left.yearIndex - right.yearIndex,
+  );
   if (records.length === 0) return 0;
   const last = records.at(-1)?.cropId;
   const legumeBefore =

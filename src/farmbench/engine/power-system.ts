@@ -8,7 +8,11 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { AUTOMATION_POWER_KW } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from './ledger.ts';
 import { powerAvailabilityBucketEnabled } from './run-config.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -159,6 +163,23 @@ export function installedAutomationLoadKw(state: FarmState): number {
       (total, asset) => total + (AUTOMATION_POWER_KW[asset.kind] ?? 0),
       0,
     );
+}
+
+/**
+ * Generator reserve in hours at the current automation load.
+ *
+ * Purpose: one engine readout for the power card's "hours at this load". The
+ * divisor is the same {@link installedAutomationLoadKw} that sizes backup in
+ * {@link powerAvailable}, never a caller-supplied draw, and the numerator is
+ * the persisted fuel reserve. Owner: power-system; Sync: a load of zero has no
+ * reserve to consume, so it reports zero rather than dividing by zero.
+ */
+export function generatorReserveHoursForState(state: FarmState): number {
+  const power = state.extendedSystems?.power;
+  if (power === undefined) return 0;
+  const loadKw = installedAutomationLoadKw(state);
+  if (loadKw <= 0) return 0;
+  return Math.max(0, power.generatorFuelL) / loadKw;
 }
 
 /** Neutral factor: the consumer reads a missing bucket as full availability. */
@@ -594,7 +615,22 @@ export function powerExportQuoteCents(
   };
 }
 
-/** Settles state-metered grid exports. No caller price or kWh is accepted. */
+/** Ledger once key binding one metered export settlement to one meter credit. */
+export function powerExportSettlementOnceKey(
+  yearIndex: number,
+  creditSequence: number,
+): string {
+  return `power-export-settlement:${yearIndex}:${creditSequence}`;
+}
+
+/**
+ * Settles state-metered grid exports. No caller price or kWh is accepted.
+ *
+ * This is the cash-out stage of the one kWh authority: solar/wind generation is
+ * metered once per site-year by `settleEnergyContracts`, which credits only the
+ * grid-export share here. The ledger once key (year, meter credit sequence)
+ * makes a replay a no-op even if the meter fields are forged.
+ */
 export function settlePowerExport(
   state: FarmState,
   clock: SimClock = state.clock,
@@ -621,7 +657,8 @@ export function settlePowerExport(
   const quote = powerExportQuoteCents(state, prices);
   // An export needs a live grid: an outage leaves the meter balance intact and
   // names the status tool that discloses the outage instead of posting cash.
-  if (!powerAvailable(state)) {
+  // A usable generator restores farm load, never an islanded grid connection.
+  if (power !== undefined && !power.gridUp) {
     return {
       ok: false,
       code: 'GRID_DOWN',
@@ -634,12 +671,14 @@ export function settlePowerExport(
   }
   const creditSequence = power?.exportCreditSequence ?? 0;
   const lastSequence = power?.lastExportSequence;
+  const onceKey = powerExportSettlementOnceKey(clock.yearIndex, creditSequence);
   if (
     quote.exportableKwh > 0 &&
-    power?.lastExportYearIndex === clock.yearIndex &&
-    (lastSequence === undefined
-      ? creditSequence === 0
-      : lastSequence >= creditSequence)
+    (hasLedgerOnceKey(state.ledger, onceKey) ||
+      (power?.lastExportYearIndex === clock.yearIndex &&
+        (lastSequence === undefined
+          ? creditSequence === 0
+          : lastSequence >= creditSequence)))
   ) {
     return {
       ok: false,
@@ -675,6 +714,7 @@ export function settlePowerExport(
         amountCents: quote.creditCents,
       },
     ],
+    onceKey,
   );
   const accumulatedExportKwh = (power?.exportedKwh ?? 0) + quote.exportableKwh;
   return {

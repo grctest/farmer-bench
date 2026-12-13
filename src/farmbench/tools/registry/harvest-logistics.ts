@@ -7,6 +7,7 @@ import {
   logisticsFor,
   setStrawFate,
 } from '../../engine/harvest-logistics.ts';
+import { HARVEST_SUMMARY_RETENTION_YEARS } from '../../engine/harvest-summary.ts';
 import { handHarvestLabourRequirementForCrop } from '../../engine/scheduler/capacity.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -27,7 +28,7 @@ export const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_harvest',
       phase: 'M/A/E',
       description:
-        'Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status.',
+        'Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status including the bounded per-field/crop-year harvest summaries (the year recap that survives rollover).',
       invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -121,6 +122,10 @@ export const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = [
                     fate: field.strawFate ?? null,
                   })),
                 alerts: harvestLogisticsAlerts(state).map((alert) => alert.id),
+                // Year recap: every retained field/crop-year summary, oldest
+                // first, bounded to the most recent four crop years.
+                harvestSummaries: state.harvestSummaries ?? [],
+                harvestSummaryRetentionYears: HARVEST_SUMMARY_RETENTION_YEARS,
               },
             };
           }

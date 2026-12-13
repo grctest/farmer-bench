@@ -12,10 +12,10 @@ import { callVetLivestock } from '../../engine/livestock/call-vet.ts';
 import {
   advanceGestation,
   BREEDING_WINDOWS,
-  FEEDLOT_NOT_BREEDABLE,
   type BreedingSpecies,
   breedingReady,
   defaultSireBirthWeightKg,
+  FEEDLOT_NOT_BREEDABLE,
   herdBreedingSpecies,
 } from '../../engine/livestock-breeding.ts';
 import {
@@ -444,7 +444,10 @@ function breedLivestock(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: feeCents },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          requiredCents: feeCents,
+        },
       };
     }
     // Each service pulls straws: the tank boils off 5 points a service.
@@ -679,7 +682,10 @@ function pregnancyCheckLivestock(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: FEE_CENTS },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: FEE_CENTS,
+      },
     };
   }
   const breeding = herd.breeding;
@@ -817,7 +823,10 @@ function assistBirthLivestock(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: FEE_CENTS },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: FEE_CENTS,
+      },
     };
   }
   let calfLost = false;
@@ -1235,7 +1244,10 @@ function microclimateLivestock(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: feeCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: feeCents,
+      },
     };
   }
   const ledger =
@@ -1300,7 +1312,10 @@ function tankServiceLivestock(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: service.feeCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: service.feeCents,
+      },
     };
   }
   const ledger =

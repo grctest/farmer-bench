@@ -777,6 +777,8 @@ function opportunityRelevance(
     case 'safety_training':
     case 'buy_ppe':
       return herdActive || (state.labour?.workers.length ?? 0) > 0 ? 24 : 0;
+    case 'value_added_line':
+      return state.finance.cashCents > 0 ? 22 : 0;
     case 'value_added_batch':
       return valueAddedActive ? 30 : 0;
     case 'terminate_intercrop':
@@ -796,6 +798,18 @@ function opportunityRelevance(
         state.finance.taxLastFiled?.yearIndex !== state.clock.yearIndex
         ? 20
         : 0;
+    case 'forage':
+      return state.fields.some(
+        (field) =>
+          field.cropStand !== undefined &&
+          isForageCropId(field.cropStand.cropId),
+      )
+        ? 27
+        : 0;
+    case 'perennial':
+      return state.fields.length > 0 && state.finance.cashCents > 0 ? 23 : 0;
+    case 'storage':
+      return state.inventory.length > 0 ? 23 : 0;
     case 'greenhouse':
       return state.fields.some(
         (field) =>
@@ -814,6 +828,8 @@ function opportunityRelevance(
       return (state.extendedSystems?.postharvest?.lines.length ?? 0) > 0
         ? 25
         : 0;
+    case 'processing':
+      return state.finance.cashCents > 0 ? 23 : 0;
     case 'bees':
       return apiaryActive ? 35 : 0;
     case 'pollination_contract':
@@ -844,6 +860,10 @@ function opportunityRelevance(
     case 'health':
     case 'bootstrap_herd':
       return herdActive ? 25 : 0;
+    case 'bootstrap_crew':
+    case 'bootstrap_land':
+    case 'bootstrap_machine':
+      return state.finance.cashCents > 0 ? 8 : 0;
     case 'agritourism':
     case 'energy':
     case 'digester':
@@ -919,6 +939,93 @@ function opportunityRelevance(
       return 0;
   }
 }
+
+const RELEVANCE_CASE_IDS: ReadonlySet<string> = new Set([
+  'crop',
+  'paid_weather_service',
+  'safety_training',
+  'buy_ppe',
+  'value_added_line',
+  'value_added_batch',
+  'terminate_intercrop',
+  'graze_cover_crop',
+  'land_enterprise',
+  'tax',
+  'forage',
+  'perennial',
+  'storage',
+  'greenhouse',
+  'protected_structure',
+  'postharvest_line',
+  'processing',
+  'bees',
+  'pollination_contract',
+  'dairy',
+  'poultry',
+  'wool',
+  'livestock_processing',
+  'herd',
+  'health',
+  'bootstrap_herd',
+  'bootstrap_crew',
+  'bootstrap_land',
+  'bootstrap_machine',
+  'agritourism',
+  'energy',
+  'digester',
+  'pond',
+  'coop_capital',
+  'contract_sale',
+  'hedge_futures',
+  'negotiation',
+  'market_rhythm',
+  'soil_test',
+  'precision',
+  'beneficials',
+  'plan',
+  'automation',
+  'programs',
+  'risk_crop_policy',
+  'risk_noncrop_policy',
+  'risk_loss_claim',
+  'risk_disaster_aid',
+  'custom_work',
+  'custom_capacity',
+  'specialty_sale',
+  'direct_sale',
+  'sell_spot',
+  'settle_elevator',
+  'advice_sale',
+  'sell_structure',
+  'sell_power_export',
+  'sell_ecosystem_credits',
+  'sell_forage_byproduct',
+  'sell_specialty_ip',
+  'sell_certified_produce',
+  'sell_direct_channel',
+  'sell_cull',
+]);
+
+export function assertOpportunityRelevanceCoverage(
+  ids: readonly string[] = PROFIT_OPPORTUNITIES.map(
+    (opportunity) => opportunity.id,
+  ),
+): void {
+  const missing = ids.filter((id) => !RELEVANCE_CASE_IDS.has(id));
+  if (missing.length > 0) {
+    throw new TypeError(
+      `opportunity relevance missing cases: ${missing.join(', ')}`,
+    );
+  }
+  const stale = [...RELEVANCE_CASE_IDS].filter((id) => !ids.includes(id));
+  if (stale.length > 0) {
+    throw new TypeError(
+      `opportunity relevance stale cases: ${stale.join(', ')}`,
+    );
+  }
+}
+
+assertOpportunityRelevanceCoverage();
 
 /** Levers currently relevant to this farm, with newly active domains first. */
 export function visibleProfitOpportunities(

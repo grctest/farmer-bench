@@ -31,6 +31,7 @@ import {
   applyFertilizerWorkOrder,
   applyLimeWorkOrder,
   applySprayWorkOrder,
+  compactionAfterPass,
   cropOrdinal,
   machinePhysicsForOrder,
   ZERO_NUTRIENT_UPTAKE,
@@ -61,6 +62,7 @@ import {
   estimateCalibratedHarvestMoisturePct,
   estimateHayHarvestMoisturePct,
 } from './harvest-moisture.ts';
+import { upsertHarvestSummary } from './harvest-summary.ts';
 import {
   COOLING_REQUIRED_CODE,
   flowerCoolingGate,
@@ -89,11 +91,7 @@ import type {
   WorkOrderEffectData,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
-import {
-  compactionUplift,
-  managementZoneYieldFactor,
-  soilClassYieldMultiplier,
-} from './soil.ts';
+import { managementZoneYieldFactor, soilClassYieldMultiplier } from './soil.ts';
 import { recordPrepaidAmendment } from './soil-amendments.ts';
 import {} from './soil-grading.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
@@ -1184,30 +1182,30 @@ function applyPlantCompletion(
       : (fallbackPhysics.implementWeightKg ??
         effectData.implementWeightKg ??
         0));
-  const uplift = compactionUplift({
-    implementWeightKg: effectiveWeightKg,
-    ...(effectData.tyrePressureKpa === undefined &&
-    fallbackPhysics.tyrePressureKpa === undefined
-      ? {}
-      : {
-          tyrePressureKpa:
-            effectData.tyrePressureKpa ?? fallbackPhysics.tyrePressureKpa ?? 0,
-        }),
-    ...(effectData.trafficLaneId === undefined &&
-    fallbackPhysics.trafficLaneId === undefined
-      ? {}
-      : {
-          trafficLaneId:
-            effectData.trafficLaneId ?? fallbackPhysics.trafficLaneId ?? '',
-        }),
-    saturation: field.soil.saturation,
+  const { wetBase, uplift } = compactionAfterPass({
+    soil: field.soil,
+    compaction: field.compaction ?? 0,
+    physics: {
+      implementWeightKg: effectiveWeightKg,
+      ...(effectData.tyrePressureKpa === undefined &&
+      fallbackPhysics.tyrePressureKpa === undefined
+        ? {}
+        : {
+            tyrePressureKpa:
+              effectData.tyrePressureKpa ??
+              fallbackPhysics.tyrePressureKpa ??
+              0,
+          }),
+      ...(effectData.trafficLaneId === undefined &&
+      fallbackPhysics.trafficLaneId === undefined
+        ? {}
+        : {
+            trafficLaneId:
+              effectData.trafficLaneId ?? fallbackPhysics.trafficLaneId ?? '',
+          }),
+    },
   });
-  const compacted = Math.min(
-    1,
-    (field.compaction ?? 0) +
-      (field.soil.saturation > 0.85 ? 0.15 : 0) +
-      uplift,
-  );
+  const compacted = Math.min(1, wetBase + uplift);
   const {
     transplantBonusPct: _spentTransplantBonus,
     transplantHealthPct: _spentTransplantHealth,
@@ -1244,8 +1242,7 @@ function applyPlantCompletion(
   const plantedSeedLot =
     effectData.seedLotId === undefined
       ? undefined
-      : state.inventory.find((lot) => lot.id === effectData.seedLotId)
-          ?.seedLot;
+      : state.inventory.find((lot) => lot.id === effectData.seedLotId)?.seedLot;
   if (plantedSeedLot?.seedTreatment !== undefined) {
     completed = recordPrepaidAmendment(
       completed,
@@ -1602,6 +1599,31 @@ export function applyFlowerHarvestCompletion(
               Math.max(0.5, bookedHoursFactor),
           ),
         );
+  // Flower cuts are harvest completions too: the same bounded field/crop-year
+  // summary stores the bunch lot and the cut labour actually charged, so a
+  // repeat cut aggregates instead of appending a second row.
+  const summaryBasis = state.harvestSummaries ?? [];
+  const harvestSummaries = upsertHarvestSummary(summaryBasis, {
+    fieldId: field.id,
+    cropId: crop.id,
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    orderId: order.id,
+    acres: field.acres,
+    bushels: 0,
+    quantity: baseLot.quantity,
+    unit: baseLot.unit,
+    moisturePct: baseLot.moisturePct ?? null,
+    grade: baseLot.grade ?? null,
+    revenueCents: baseLot.valueCents,
+    costCents:
+      cutLabourCents +
+      Math.round(
+        baseLot.quantity * (stand.valuation?.harvestCostCentsPerUnit ?? 0),
+      ),
+  });
+  const summaryPatch =
+    harvestSummaries === summaryBasis ? {} : { harvestSummaries };
   const workerPosted = cutLabour.posting !== undefined;
   const ledger = workerPosted
     ? cutLabour.state.ledger
@@ -1609,7 +1631,7 @@ export function applyFlowerHarvestCompletion(
       ? postLedgerEntry(
           state.ledger,
           completedClock,
-          `Flower cut labour (${order.id})`,
+          `Flower cut labour (${order.id}) ${crop.id}`,
           [
             {
               accountId: 'labor',
@@ -1624,27 +1646,23 @@ export function applyFlowerHarvestCompletion(
           ],
         )
       : state.ledger;
+  // The labour settlement is the whole post-cut state when a worker posted:
+  // it carries the updated workers, the daily-hours seam and the flower labour
+  // record. Spreading `state` instead would drop the seam and let a second cut
+  // bypass the operator's daily shift cap.
   return {
-    ...state,
+    ...(workerPosted ? cutLabour.state : state),
     fields,
     ledger,
-    ...(workerPosted
+    ...(!workerPosted && cutLabourCents > 0
       ? {
-          ...(cutLabour.state.labour === undefined
-            ? {}
-            : { labour: cutLabour.state.labour }),
-          ...(cutLabour.state.extendedSystems === undefined
-            ? {}
-            : { extendedSystems: cutLabour.state.extendedSystems }),
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
         }
-      : cutLabourCents > 0
-        ? {
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-          }
-        : {}),
+      : {}),
+    ...summaryPatch,
     inventory: [...state.inventory, baseLot],
     harvestLog: [
       ...(state.harvestLog ?? []),

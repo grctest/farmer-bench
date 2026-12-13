@@ -7,6 +7,7 @@
  * a score, band, multiplier or blacklist flag.
  */
 import { clampStanding } from './direct-channels.ts';
+import { DELIVERY_MISS_PENALTY_CENTS_PER_BU } from './market-system.ts';
 import {
   COUNTERPARTY,
   counterpartyReputationMultipliers,
@@ -62,12 +63,15 @@ export interface BuyerStanding {
   readonly termsMultiplier: number;
   readonly deliveryMissPenaltyCents: number;
   readonly blacklisted: boolean;
+  /**
+   * Which authority blacklisted the buyer: the score band, the persisted
+   * blacklist, or neither. The appeal tool only accepts listed buyers, so the
+   * cause decides whether an appeal is a real recovery path.
+   */
+  readonly blacklistCause: 'band' | 'list' | null;
   readonly reputationScore: number;
   readonly deliveryStanding: number | null;
 }
-
-/** Published cash penalty per bushel of a missed delivery window. */
-const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
 
 /**
  * Share of regulator standing carried into priced buyer terms.
@@ -123,10 +127,19 @@ export function getBuyerStanding(
     Number.isFinite(missBu) && missBu > 0
       ? Math.round(missBu * DELIVERY_MISS_PENALTY_CENTS_PER_BU)
       : 0;
+  const band = reputationBand(score);
+  const listed = (
+    state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? []
+  ).includes(standingKey);
+  const blacklistCause: BuyerStanding['blacklistCause'] = listed
+    ? 'list'
+    : band === 'blacklisted'
+      ? 'band'
+      : null;
   return {
     buyerId,
     score,
-    band: reputationBand(score),
+    band,
     priceMultiplier:
       Math.round(reputationPriceMultiplier(score) * complianceFactor * 10_000) /
       10_000,
@@ -134,24 +147,32 @@ export function getBuyerStanding(
       Math.round(reputationTermsMultiplier(score) * complianceFactor * 10_000) /
       10_000,
     deliveryMissPenaltyCents: penalty,
-    blacklisted:
-      reputationBand(score) === 'blacklisted' ||
-      (
-        state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? []
-      ).includes(standingKey),
+    blacklisted: blacklistCause !== null,
+    blacklistCause,
     reputationScore,
     deliveryStanding,
   };
 }
 
-/** Structural sale block raised for a blacklisted buyer, before any penalty. */
+/**
+ * Structural sale block raised for a blacklisted buyer, before any penalty.
+ * A score-band blacklist has no appeal path today - the appeal tool only
+ * accepts buyers on the persisted blacklist - so it points at the standing
+ * readout instead of a dead-end appeal. A listed buyer keeps the appeal.
+ */
 export function buyerStandingBlock(
   state: FarmState,
   buyerId: string,
 ): { readonly code: 'BUYER_SUSPENDED'; readonly enablingTool: string } | null {
-  return getBuyerStanding(state, buyerId).blacklisted
-    ? { code: 'BUYER_SUSPENDED', enablingTool: 'appeal_contract_default' }
-    : null;
+  const standing = getBuyerStanding(state, buyerId);
+  if (!standing.blacklisted) return null;
+  return {
+    code: 'BUYER_SUSPENDED',
+    enablingTool:
+      standing.blacklistCause === 'list'
+        ? 'appeal_contract_default'
+        : 'get_market_standing',
+  };
 }
 
 /** Records a paid sale at the one priced counterparty used by standing reads. */

@@ -1,5 +1,8 @@
 /** Validates optional advanced-systems state without implementing their mechanics. */
-import { AUTOMATION_RULE_KINDS } from './advanced-systems-state.ts';
+import {
+  AUTOMATION_RULE_KINDS,
+  PERTURBATION_PROFILE_IDS,
+} from './advanced-systems-state.ts';
 import type {
   AutomationRuleState,
   AutomationState,
@@ -46,13 +49,9 @@ const OBSERVABILITY_LEVELS: ReadonlySet<string> = new Set([
   'delayed',
 ]);
 
-const PERTURBATION_PROFILES: ReadonlySet<string> = new Set([
-  'baseline',
-  'reworded',
-  'renamed',
-  'reordered',
-  'units',
-]);
+const PERTURBATION_PROFILES: ReadonlySet<string> = new Set(
+  PERTURBATION_PROFILE_IDS,
+);
 
 const DRAINAGE_CLASSES: ReadonlySet<string> = new Set([
   'poor',

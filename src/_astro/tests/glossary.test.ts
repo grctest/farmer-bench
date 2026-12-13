@@ -1,0 +1,84 @@
+import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { GlossaryDialog } from '../src/components/game/glossary-dialog.tsx';
+import {
+  GLOSSARY,
+  glossaryMatch,
+  searchGlossary,
+} from '../src/game/glossary.ts';
+
+function textOf(element: ReturnType<typeof createElement>): string {
+  const window = new Window();
+  window.document.body.innerHTML = renderToStaticMarkup(element);
+  return window.document.body.textContent ?? '';
+}
+
+describe('glossary', () => {
+  test('searches term, aliases and definitions', () => {
+    expect(searchGlossary('basis').map((term) => term.id)).toContain('basis');
+    expect(
+      searchGlossary('total mixed ration').map((term) => term.id),
+    ).toContain('tmr');
+    expect(searchGlossary('mould toxins').map((term) => term.id)).toContain(
+      'mycotoxin',
+    );
+  });
+
+  test('filters by category', () => {
+    const money = searchGlossary('', 'money');
+    expect(money.length).toBeGreaterThan(0);
+    expect(money.every((term) => term.category === 'money')).toBe(true);
+  });
+
+  test('matches an exact term or alias', () => {
+    expect(glossaryMatch('NAV')?.id).toBe('nav');
+    expect(glossaryMatch('net worth')?.id).toBe('nav');
+    expect(glossaryMatch('nothing here')).toBeUndefined();
+  });
+
+  test('every entry has a definition and unique id', () => {
+    const ids = new Set(GLOSSARY.map((term) => term.id));
+    expect(ids.size).toBe(GLOSSARY.length);
+    expect(GLOSSARY.every((term) => term.definition.length > 20)).toBe(true);
+  });
+});
+
+describe('handbook dialog', () => {
+  test('renders matching terms with their category', () => {
+    const text = textOf(
+      createElement(GlossaryDialog, {
+        open: true,
+        initialQuery: 'dockage',
+        onClose: () => undefined,
+      }),
+    );
+    expect(text).toContain('Farm handbook');
+    expect(text).toContain('Dockage');
+    expect(text).toContain('crops');
+  });
+
+  test('renders an empty state for no match', () => {
+    const text = textOf(
+      createElement(GlossaryDialog, {
+        open: true,
+        initialQuery: 'zzzzzz',
+        onClose: () => undefined,
+      }),
+    );
+    expect(text).toContain('No term matches');
+  });
+});
+
+describe('terms in hints', () => {
+  test('finds mentioned terms and caps the list', async () => {
+    const { glossaryTermsIn } = await import('../src/game/glossary.ts');
+    const found = glossaryTermsIn(
+      'Treatment creates a withdrawal window; check moisture and dockage before sale.',
+    );
+    expect(found.map((term) => term.id)).toContain('withdrawal');
+    expect(found.length).toBeLessThanOrEqual(4);
+    expect(glossaryTermsIn('')).toEqual([]);
+  });
+});

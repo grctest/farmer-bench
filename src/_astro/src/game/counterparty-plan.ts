@@ -1,0 +1,489 @@
+import type { EntityRecordView } from '@/api/types.ts';
+import { money, titleCase } from '@/lib/format';
+import type { PlanLine, PlanTone } from './season-plan';
+
+type Scalar = string | number | boolean;
+type Facts = Readonly<Record<string, Scalar>>;
+
+const COUNTERPARTY_KIND =
+  /landlord|coop|processor|regulator|buyer|supplier|community|neighbour|organization|food.?bank|town|broker|elevator/i;
+const COMMUNITY_KEYS = ['reputation', 'regulatorStanding', 'coop'] as const;
+const ROW_LIMIT = 40;
+const HISTORY_LIMIT = 12;
+const LOW_STANDING = 35;
+
+function isScalar(value: unknown): value is Scalar {
+  return (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  );
+}
+
+function toNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function firstString(facts: Facts, pattern: RegExp): string | undefined {
+  for (const [key, value] of Object.entries(facts)) {
+    if (!pattern.test(key)) continue;
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function firstNumber(facts: Facts, pattern: RegExp): number | undefined {
+  for (const [key, value] of Object.entries(facts)) {
+    if (!pattern.test(key)) continue;
+    const parsed = toNumber(value);
+    if (parsed !== undefined) return parsed;
+  }
+  return undefined;
+}
+
+function firstBoolean(facts: Facts, pattern: RegExp): boolean | undefined {
+  for (const [key, value] of Object.entries(facts)) {
+    if (!pattern.test(key)) continue;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value !== 0;
+    if (typeof value === 'string') {
+      if (/^(true|yes|1)$/i.test(value)) return true;
+      if (/^(false|no|0)$/i.test(value)) return false;
+    }
+  }
+  return undefined;
+}
+
+function flattenScalars(
+  value: unknown,
+  prefix: string,
+  out: Record<string, Scalar>,
+  depth = 0,
+): void {
+  if (depth > 3) return;
+  if (isScalar(value)) {
+    if (prefix.length > 0) out[prefix] = value;
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => {
+      flattenScalars(
+        entry,
+        prefix.length === 0 ? String(index) : `${prefix}.${index}`,
+        out,
+        depth + 1,
+      );
+    });
+    return;
+  }
+  if (typeof value !== 'object' || value === null) return;
+  for (const [key, entry] of Object.entries(value)) {
+    flattenScalars(
+      entry,
+      prefix.length === 0 ? key : `${prefix}.${key}`,
+      out,
+      depth + 1,
+    );
+  }
+}
+
+function rowFromFacts(
+  id: string,
+  kind: string,
+  role: string | undefined,
+  facts: Facts,
+): CounterpartyRow {
+  const standing = firstNumber(facts, /standing|trust|relationship/i);
+  const band = firstString(facts, /band|rating|tier/i);
+  const reputationScore = firstNumber(facts, /reputation|score/i);
+  const blacklisted = firstBoolean(facts, /blacklist|blocked|banned/i);
+  return {
+    id,
+    kind,
+    ...(role === undefined ? {} : { role }),
+    ...(standing === undefined ? {} : { standing }),
+    ...(band === undefined ? {} : { band }),
+    ...(reputationScore === undefined ? {} : { reputationScore }),
+    ...(blacklisted === undefined ? {} : { blacklisted }),
+  };
+}
+
+function mergeRows(
+  base: CounterpartyRow,
+  extra: CounterpartyRow,
+): CounterpartyRow {
+  const role = base.role ?? extra.role;
+  const standing = base.standing ?? extra.standing;
+  const band = base.band ?? extra.band;
+  const reputationScore = base.reputationScore ?? extra.reputationScore;
+  const blacklisted = base.blacklisted ?? extra.blacklisted;
+  return {
+    id: base.id,
+    kind: base.kind,
+    ...(role === undefined ? {} : { role }),
+    ...(standing === undefined ? {} : { standing }),
+    ...(band === undefined ? {} : { band }),
+    ...(reputationScore === undefined ? {} : { reputationScore }),
+    ...(blacklisted === undefined ? {} : { blacklisted }),
+  };
+}
+
+function scalarFacts(value: Scalar): Record<string, Scalar> {
+  if (typeof value === 'number') return { score: value };
+  if (typeof value === 'boolean') return { blacklisted: value };
+  return { band: value };
+}
+
+function communityRow(key: string, facts: Facts): CounterpartyRow {
+  const id =
+    firstString(
+      facts,
+      /(^|\.)(id|counterpartyId|organizationId|coopId|regulatorId|landlordId|buyerId|supplierId)$/i,
+    ) ?? `community:${key}`;
+  const kind = firstString(facts, /(^|\.)(kind|type)$/i) ?? 'community';
+  const role = firstString(facts, /(^|\.)(role|relationship)$/i) ?? key;
+  const row = rowFromFacts(id, kind, role, facts);
+  const score = firstNumber(facts, /score/i);
+  if (key === 'regulatorStanding' && row.standing === undefined) {
+    return score === undefined ? row : { ...row, standing: score };
+  }
+  if (key === 'reputation' && row.reputationScore === undefined) {
+    return score === undefined ? row : { ...row, reputationScore: score };
+  }
+  return row;
+}
+
+function communityRows(community: unknown): CounterpartyRow[] {
+  const slice =
+    typeof community === 'object' && community !== null
+      ? (community as Record<string, unknown>)
+      : {};
+  const rows: CounterpartyRow[] = [];
+  for (const key of COMMUNITY_KEYS) {
+    const value = slice[key];
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      value.forEach((entry, index) => {
+        const facts: Record<string, Scalar> = isScalar(entry)
+          ? scalarFacts(entry)
+          : {};
+        if (!isScalar(entry)) flattenScalars(entry, '', facts);
+        if (Object.keys(facts).length === 0) return;
+        const row = communityRow(key, facts);
+        rows.push({
+          ...row,
+          id:
+            row.id === `community:${key}`
+              ? `community:${key}:${index + 1}`
+              : row.id,
+        });
+      });
+      continue;
+    }
+    if (isScalar(value)) {
+      rows.push(communityRow(key, scalarFacts(value)));
+      continue;
+    }
+    const facts: Record<string, Scalar> = {};
+    flattenScalars(value, '', facts);
+    if (Object.keys(facts).length > 0) rows.push(communityRow(key, facts));
+  }
+  return rows;
+}
+
+export interface CounterpartyRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly role?: string;
+  readonly standing?: number;
+  readonly band?: string;
+  readonly reputationScore?: number;
+  readonly blacklisted?: boolean;
+}
+
+/**
+ * Counterparty directory from entity records plus the community slice.
+ * Rows are deduped by id (records first) and bounded to 40.
+ */
+export function counterparties(
+  records: readonly EntityRecordView[],
+  community: unknown = {},
+): CounterpartyRow[] {
+  const rows: CounterpartyRow[] = records
+    .filter((record) => COUNTERPARTY_KIND.test(record.kind))
+    .map((record) => {
+      const facts: Record<string, Scalar> = {};
+      for (const [key, value] of Object.entries(record.fields ?? {})) {
+        if (isScalar(value)) facts[key] = value;
+      }
+      const role = firstString(facts, /role|type|category/i);
+      return rowFromFacts(record.id, record.kind, role, facts);
+    });
+  rows.push(...communityRows(community));
+  const byId = new Map<string, CounterpartyRow>();
+  for (const row of rows) {
+    const existing = byId.get(row.id);
+    byId.set(row.id, existing === undefined ? row : mergeRows(existing, row));
+  }
+  return [...byId.values()].slice(0, ROW_LIMIT);
+}
+
+export interface CounterpartyHistoryRow {
+  readonly day?: number;
+  readonly text: string;
+}
+
+function dayOf(record: EntityRecordView): number | undefined {
+  const fields = record.fields ?? {};
+  const direct =
+    firstNumber(fields, /^day$/i) ??
+    firstNumber(fields, /dayNumber|atDay|eventDay|^date$/i) ??
+    firstNumber(fields, /day$/i);
+  if (direct !== undefined) return direct;
+  const match = /day\s*(\d+)/i.exec(
+    `${record.detail ?? ''} ${record.label ?? ''}`,
+  );
+  return match === null ? undefined : Number(match[1]);
+}
+
+function recordText(record: EntityRecordView): string {
+  if (typeof record.detail === 'string' && record.detail.length > 0) {
+    return record.detail;
+  }
+  if (typeof record.label === 'string' && record.label.length > 0) {
+    return record.label;
+  }
+  const fields = Object.entries(record.fields ?? {})
+    .filter(([, value]) => isScalar(value))
+    .map(([key, value]) => `${key}=${String(value)}`);
+  return fields.length > 0
+    ? `${record.kind}: ${fields.join(', ')}`
+    : `${record.kind} ${record.id}`;
+}
+
+function mentions(record: EntityRecordView, id: string): boolean {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
+  const haystack = [
+    record.id,
+    record.label ?? '',
+    record.detail ?? '',
+    ...Object.values(record.fields ?? {}).map((value) => String(value)),
+  ].join(' ');
+  return pattern.test(haystack);
+}
+
+/**
+ * Linked or mentioning records for one counterparty, bounded to 12.
+ * The counterparty's own record is not part of its history.
+ */
+export function counterpartyHistory(
+  records: readonly EntityRecordView[],
+  id: string,
+): CounterpartyHistoryRow[] {
+  return records
+    .filter(
+      (record) =>
+        record.id !== id &&
+        ((record.links?.includes(id) ?? false) || mentions(record, id)),
+    )
+    .slice(0, HISTORY_LIMIT)
+    .map((record) => {
+      const day = dayOf(record);
+      return {
+        ...(day === undefined ? {} : { day }),
+        text: recordText(record),
+      };
+    });
+}
+
+export interface CounterpartyPlanEntity extends CounterpartyRow {
+  readonly label?: string;
+  readonly detail?: string;
+  readonly fields?: Readonly<Record<string, Scalar>>;
+}
+
+export interface CounterpartyPlan {
+  readonly lines: readonly PlanLine[];
+  readonly warnings: readonly string[];
+}
+
+const CONTRACT_FIELD = /contract|agreement|lease|renew|expire|term|endDay/i;
+const PAYMENT_FIELD =
+  /payment|payable|receivable|invoice|amountDue|balance|rent|owed|due.*cents|cents.*due/i;
+const DUE_FIELD = /due|expire|end|renew|overdue/i;
+const CONSUMED_FIELD =
+  /^(id|kind|role|label|detail|standing|band|reputationScore|blacklisted)$/i;
+
+function labelFor(key: string): string {
+  return titleCase(
+    key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[.]+/g, ' '),
+  );
+}
+
+function valueText(key: string, value: Scalar): string {
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value === 'number' && /cents/i.test(key)) return money(value);
+  return String(value);
+}
+
+export function bandFor(score: number): string {
+  if (score >= 85) return 'trusted';
+  if (score >= 65) return 'good';
+  if (score >= 35) return 'neutral';
+  if (score >= 15) return 'watch';
+  return 'blacklisted';
+}
+
+function scoreTone(score: number | undefined): PlanTone {
+  if (score === undefined) return 'muted';
+  if (score < LOW_STANDING) return 'danger';
+  if (score < 65) return 'warning';
+  return 'success';
+}
+
+function bandTone(band: string): PlanTone {
+  if (/trusted|good|ally|friendly|clear/i.test(band)) return 'success';
+  if (/watch|strained/i.test(band)) return 'warning';
+  if (/blacklist|blocked|banned|hostile/i.test(band)) return 'danger';
+  return 'info';
+}
+
+function planFields(entity: CounterpartyPlanEntity): Record<string, Scalar> {
+  const fields: Record<string, Scalar> = {};
+  for (const [key, value] of Object.entries(entity.fields ?? {})) {
+    if (isScalar(value)) fields[key] = value;
+  }
+  for (const [key, value] of Object.entries(entity)) {
+    if (key === 'fields' || key === 'detail' || key === 'label') continue;
+    if (isScalar(value)) fields[key] = value;
+  }
+  return fields;
+}
+
+/**
+ * Standing, blacklist and contract/payment lines for one counterparty.
+ * Absent values are labelled, never guessed.
+ */
+export function counterpartyPlan(
+  entity?: CounterpartyPlanEntity,
+): CounterpartyPlan {
+  if (entity === undefined) {
+    return { lines: [], warnings: ['No counterparty selected.'] };
+  }
+  const fields = planFields(entity);
+  const standing =
+    entity.standing ?? firstNumber(fields, /standing|trust|relationship/i);
+  const band = entity.band ?? firstString(fields, /band|rating|tier/i);
+  const reputationScore =
+    entity.reputationScore ?? firstNumber(fields, /reputation|score/i);
+  const blacklisted =
+    entity.blacklisted ?? firstBoolean(fields, /blacklist|blocked|banned/i);
+  const shownBand =
+    band ?? (standing === undefined ? undefined : bandFor(standing));
+  const lines: PlanLine[] = [
+    { label: 'Counterparty', value: entity.label ?? entity.id },
+    { label: 'Kind', value: entity.kind },
+  ];
+  if (entity.role !== undefined) {
+    lines.push({ label: 'Role', value: entity.role });
+  }
+  lines.push({
+    label: 'Standing',
+    value: standing === undefined ? 'not reported' : `${standing}/100`,
+    tone: scoreTone(standing),
+  });
+  if (shownBand !== undefined) {
+    lines.push({
+      label: 'Band',
+      value: shownBand,
+      tone: bandTone(shownBand),
+    });
+  }
+  if (reputationScore !== undefined && reputationScore !== standing) {
+    lines.push({
+      label: 'Reputation',
+      value: `${reputationScore}/100`,
+      tone: scoreTone(reputationScore),
+    });
+  }
+  if (blacklisted !== undefined) {
+    lines.push({
+      label: 'Blacklist',
+      value: blacklisted ? 'yes' : 'no',
+      tone: blacklisted ? 'danger' : 'success',
+    });
+  }
+  const seen = new Set<string>();
+  for (const [key, value] of Object.entries(fields)) {
+    if (CONSUMED_FIELD.test(key)) continue;
+    if (!CONTRACT_FIELD.test(key) && !PAYMENT_FIELD.test(key)) continue;
+    const label = labelFor(key);
+    if (seen.has(label)) continue;
+    seen.add(label);
+    lines.push({
+      label,
+      value: valueText(key, value),
+      tone: DUE_FIELD.test(key) ? 'warning' : 'info',
+    });
+  }
+
+  const warnings: string[] = [];
+  const addWarning = (warning: string): void => {
+    if (!warnings.includes(warning)) warnings.push(warning);
+  };
+  if (standing === undefined) {
+    addWarning(
+      'No standing is on record for this counterparty; reputation and terms are unknown.',
+    );
+  } else if (standing < LOW_STANDING) {
+    addWarning(
+      `Standing is low (${standing}/100); expect worse terms or refused contracts.`,
+    );
+  }
+  if (blacklisted === true) {
+    addWarning(
+      'Counterparty is blacklisted; contracts may be refused until standing recovers.',
+    );
+  }
+  for (const [key, value] of Object.entries(fields)) {
+    if (CONSUMED_FIELD.test(key)) continue;
+    if (DUE_FIELD.test(key)) {
+      addWarning(`${labelFor(key)} needs attention: ${valueText(key, value)}.`);
+    } else if (
+      typeof value === 'string' &&
+      /overdue|past due|default/i.test(value)
+    ) {
+      addWarning(
+        `${labelFor(key)} is ${value}; settle it to protect standing.`,
+      );
+    }
+  }
+  return { lines, warnings };
+}
+
+export interface CounterpartyGroup {
+  readonly kind: string;
+  readonly rows: readonly CounterpartyRow[];
+}
+
+/** Groups counterparty rows by role, falling back to kind. */
+export function counterpartyGroups(
+  rows: readonly CounterpartyRow[],
+): CounterpartyGroup[] {
+  const buckets = new Map<string, CounterpartyRow[]>();
+  for (const row of rows) {
+    const key = row.role ?? row.kind;
+    buckets.set(key, [...(buckets.get(key) ?? []), row]);
+  }
+  return [...buckets.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([kind, entries]) => ({ kind, rows: entries }));
+}

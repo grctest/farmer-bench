@@ -596,7 +596,7 @@ export function validatePastureAssignment(
     return {
       ok: false,
       code: 'PASTURE_ASSET_FAILED',
-      enablingTool: 'repair_infrastructure',
+      enablingTool: 'repair_infrastructure_asset',
     };
   }
   if (field.cropStand !== undefined) {

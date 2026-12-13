@@ -31,40 +31,65 @@ export function collectObjectReferences(value: unknown): Set<object> {
   return seen;
 }
 
-const EMPTY_OBJECT_SET: ReadonlySet<object> = new Set<object>();
-const CATALOG_OBJECT_SETS = new WeakMap<object, ReadonlySet<object>>();
-const CATALOG_ROW_FINGERPRINTS = new Set<string>();
+/** Object graph and row fingerprints of one catalog bundle. */
+interface CatalogGraph {
+  readonly objects: ReadonlySet<object>;
+  readonly fingerprints: ReadonlySet<string>;
+}
+
+const EMPTY_CATALOG_GRAPH: CatalogGraph = {
+  objects: new Set<object>(),
+  fingerprints: new Set<string>(),
+};
+const CATALOG_GRAPHS = new WeakMap<object, CatalogGraph>();
+/**
+ * Objects produced by `detachCatalogReferences`. They are fresh clones, never
+ * live catalog aliases, so the fingerprint heuristic must not flag them again.
+ */
+const DETACHED_OBJECTS = new WeakSet<object>();
+
+function scalarFingerprint(item: unknown): string {
+  if (item === null) return 'null';
+  if (typeof item === 'object') {
+    return Array.isArray(item) ? '@array' : '@object';
+  }
+  return `${typeof item}:${String(item)}`;
+}
 
 function rowFingerprint(value: object): string | undefined {
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
   if (keys.length < 3 || typeof record['id'] !== 'string') return undefined;
   const sorted = [...keys].sort();
-  const scalars = sorted.map((key) => {
-    const item = record[key];
-    return `${key}:${item !== null && typeof item === 'object' ? '@' : String(item)}`;
-  });
+  const scalars = sorted.map(
+    (key) => `${key}:${scalarFingerprint(record[key])}`,
+  );
   return `${sorted.join(',')}::${scalars.join(',')}`;
 }
 
-function isCatalogObject(value: object, shared: ReadonlySet<object>): boolean {
-  if (shared.has(value)) return true;
+function isCatalogObject(value: object, graph: CatalogGraph): boolean {
+  if (DETACHED_OBJECTS.has(value)) return false;
+  if (graph.objects.has(value)) return true;
   const fingerprint = rowFingerprint(value);
-  return fingerprint !== undefined && CATALOG_ROW_FINGERPRINTS.has(fingerprint);
+  return fingerprint !== undefined && graph.fingerprints.has(fingerprint);
 }
 
 /** Returns the cached object graph of a catalog bundle. */
-function catalogObjectSet(catalog: unknown): ReadonlySet<object> {
-  if (catalog === null || typeof catalog !== 'object') return EMPTY_OBJECT_SET;
-  const cached = CATALOG_OBJECT_SETS.get(catalog);
-  if (cached !== undefined) return cached;
-  const collected = collectObjectReferences(catalog);
-  for (const object of collected) {
-    const fingerprint = rowFingerprint(object);
-    if (fingerprint !== undefined) CATALOG_ROW_FINGERPRINTS.add(fingerprint);
+function catalogGraph(catalog: unknown): CatalogGraph {
+  if (catalog === null || typeof catalog !== 'object') {
+    return EMPTY_CATALOG_GRAPH;
   }
-  CATALOG_OBJECT_SETS.set(catalog, collected);
-  return collected;
+  const cached = CATALOG_GRAPHS.get(catalog);
+  if (cached !== undefined) return cached;
+  const objects = collectObjectReferences(catalog);
+  const fingerprints = new Set<string>();
+  for (const object of objects) {
+    const fingerprint = rowFingerprint(object);
+    if (fingerprint !== undefined) fingerprints.add(fingerprint);
+  }
+  const graph: CatalogGraph = { objects, fingerprints };
+  CATALOG_GRAPHS.set(catalog, graph);
+  return graph;
 }
 
 /** Lists catalog objects that are shared by reference with the farm state. */
@@ -72,11 +97,9 @@ export function sharedCatalogReferences(
   state: unknown,
   catalog: unknown,
 ): object[] {
-  const catalogObjects = catalogObjectSet(catalog);
+  const graph = catalogGraph(catalog);
   const stateObjects = collectObjectReferences(state);
-  return [...stateObjects].filter((object) =>
-    isCatalogObject(object, catalogObjects),
-  );
+  return [...stateObjects].filter((object) => isCatalogObject(object, graph));
 }
 
 /** Rejects state that embeds catalog records instead of referencing their IDs. */
@@ -99,11 +122,17 @@ export function assertNoCatalogReferences(
  * state self-contained without changing any canonical bytes.
  */
 export function detachCatalogReferences<T>(state: T, catalog: unknown): T {
-  const shared = catalogObjectSet(catalog);
-  if (shared.size === 0) return state;
+  const graph = catalogGraph(catalog);
+  if (graph.objects.size === 0) return state;
   const detach = (value: unknown): unknown => {
     if (value === null || typeof value !== 'object') return value;
-    if (isCatalogObject(value, shared)) return structuredClone(value);
+    if (isCatalogObject(value, graph)) {
+      const clone = structuredClone(value);
+      for (const object of collectObjectReferences(clone)) {
+        DETACHED_OBJECTS.add(object);
+      }
+      return clone;
+    }
     if (Array.isArray(value)) {
       let changed = false;
       const items = value.map((item) => {

@@ -310,7 +310,7 @@ describe('SB-04 post-beet plow is a hard planting prerequisite', () => {
     );
     expect(blocked.code).toBe('PLOW_REQUIRED');
     expect((blocked.data as { enablingTool?: string }).enablingTool).toBe(
-      'till_field',
+      'start_work_order',
     );
   });
 

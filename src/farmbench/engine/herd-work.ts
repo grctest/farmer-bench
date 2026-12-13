@@ -242,6 +242,32 @@ export function herdWorkCompletionGate(
   return undefined;
 }
 
+/**
+ * Keeps the newest completed sessions that fit beside the active ones. Purpose:
+ * a completed muster must not permanently consume the bounded session table.
+ * Owner: herd-work. Sync: the state invariant bounds total retained sessions.
+ */
+function pruneCompletedHerdSessions(
+  sessions: readonly HerdWorkSession[],
+  roomNeeded: number,
+): readonly HerdWorkSession[] {
+  const activeCount = sessions.filter((session) => !session.complete).length;
+  const keepCompleted = Math.max(
+    0,
+    MAX_HERD_SESSIONS - activeCount - roomNeeded,
+  );
+  const completed = sessions.filter((session) => session.complete);
+  if (completed.length <= keepCompleted) return sessions;
+  const retained = new Set(
+    completed
+      .slice(completed.length - keepCompleted)
+      .map((session) => session.id),
+  );
+  return sessions.filter(
+    (session) => !session.complete || retained.has(session.id),
+  );
+}
+
 /** Books a priced, mustered herd-work session. */
 export function scheduleHerdWorkDay(
   state: FarmState,
@@ -256,9 +282,11 @@ export function scheduleHerdWorkDay(
   const herd = state.livestock.find((item) => item.id === herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const current = herdWorkFor(state);
-  if (current.sessions.length >= MAX_HERD_SESSIONS) {
+  const activeSessions = current.sessions.filter((entry) => !entry.complete);
+  if (activeSessions.length >= MAX_HERD_SESSIONS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const retainedSessions = pruneCompletedHerdSessions(current.sessions, 1);
   const profile = HERD_WORK_KINDS[kind];
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
@@ -272,7 +300,10 @@ export function scheduleHerdWorkDay(
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
   const session: HerdWorkSession = {
-    id: `HERDWORK-${clock.yearIndex}-${herd.id}-${kind}-${current.sessions.length}`,
+    id: uniqueNoticeId(
+      `HERDWORK-${clock.yearIndex}-${herd.id}-${kind}-${retainedSessions.length}`,
+      retainedSessions,
+    ),
     herdId,
     kind,
     scheduledYearIndex: clock.yearIndex,
@@ -302,7 +333,7 @@ export function scheduleHerdWorkDay(
     state: {
       ...withWork(state, {
         ...current,
-        sessions: [...current.sessions, session],
+        sessions: [...retainedSessions, session],
       }),
       ledger,
       finance: {

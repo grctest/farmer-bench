@@ -6,6 +6,8 @@ import {
   type DetailedNavBreakdown,
   type FarmOutcome,
   forcedLiquidationBreakdown,
+  type NavBucketBasis,
+  navBasisLabels,
   scoreFarmRun,
 } from '../scoring.ts';
 import type { FarmState } from './types.ts';
@@ -17,6 +19,8 @@ export type NavBasis = 'holding' | 'forced';
 export interface NavValue {
   readonly cents: number;
   readonly basis: NavBasis;
+  /** Per-bucket valuation basis behind cents (B020): basis, resale or par. */
+  readonly bucketBases: Readonly<Record<string, NavBucketBasis>>;
 }
 
 /** Computes operating NAV (holding mark, never the forced-settlement basis) from the canonical score breakdown in */
@@ -25,13 +29,15 @@ export function openingNavCents(state: FarmState): number {
 }
 
 // @lat: [[state-model#State model#NAV views]]
-/** Computes one NAV basis for a state, labeling the result with its basis. */
+/** Computes one NAV basis for a state, labeling the result with its basis and per-bucket bases. */
 export function navFor(state: FarmState, basis: NavBasis): NavValue {
-  const total =
-    basis === 'holding'
-      ? computeNav(state).total
-      : forcedLiquidationBreakdown(state).total;
-  return { cents: assertSafeInteger(total, 'operating NAV'), basis };
+  const breakdown =
+    basis === 'holding' ? computeNav(state) : forcedLiquidationBreakdown(state);
+  return {
+    cents: assertSafeInteger(breakdown.total, 'operating NAV'),
+    basis,
+    bucketBases: navBasisLabels(breakdown),
+  };
 }
 
 /** Structured nav valuation exchanged between nav callers. */

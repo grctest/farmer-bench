@@ -51,6 +51,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: costCents,
               cashCents: state.finance.cashCents,
             },

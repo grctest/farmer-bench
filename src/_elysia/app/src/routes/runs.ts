@@ -5,6 +5,7 @@ import {
   canonicalHash,
   type FarmState,
   inspectRun,
+  isRankable,
   loadRunResultRecords,
   type RunResultRecord,
   terminalNavCents,
@@ -48,6 +49,7 @@ import {
   scoreView,
 } from '../redact.ts';
 import { queryInt, queryString } from '../request.ts';
+import { buildValiditySummary } from '../validity-summary.ts';
 
 const MAX_RUNS_PAGE = 200;
 const MAX_REPLAY_PAGE = 500;
@@ -561,12 +563,53 @@ export function createRunRoutes(context: ServerContext) {
           const storedScore = store.readRunScore(identity.runId);
           const provenance =
             record === undefined ? undefined : provenanceView(record);
+          const archivePresent = await pathExists(
+            join(directory, 'archive.json'),
+          );
+          const latest = store.readLatestSnapshot(identity.runId);
+          const manifestVerified =
+            manifest === undefined
+              ? undefined
+              : latest === null
+                ? false
+                : await verifyRunManifest(
+                    directory,
+                    identity.runId,
+                    latest,
+                    context.catalog.hash,
+                  );
+          const archiveVerified = archivePresent
+            ? await verifyRunArchiveManifest(directory, identity.runId)
+            : undefined;
+          const validity = buildValiditySummary({
+            manifestPresent: manifest !== undefined,
+            ...(manifestVerified === undefined ? {} : { manifestVerified }),
+            archivePresent,
+            ...(archiveVerified === undefined ? {} : { archiveVerified }),
+            ...(record === undefined
+              ? {}
+              : {
+                  ranked: isRankable(record),
+                  ...(record.excludedFromRanking === undefined
+                    ? {}
+                    : { excludedFromRanking: record.excludedFromRanking }),
+                  ...(record.failureClass === undefined
+                    ? {}
+                    : { failureClass: record.failureClass }),
+                  ...(record.provenanceFingerprint === undefined
+                    ? {}
+                    : {
+                        provenanceFingerprint: record.provenanceFingerprint,
+                      }),
+                }),
+            scorePresent: storedScore !== null || record !== undefined,
+          });
           const report: RunReportView = {
             item: runListItem({
               identity,
               ...(record === undefined ? {} : { record }),
               hasManifest: manifest !== undefined,
-              hasArchive: await pathExists(join(directory, 'archive.json')),
+              hasArchive: archivePresent,
               ...(manifest === undefined
                 ? {}
                 : { createdAt: manifest.createdAt }),
@@ -578,6 +621,7 @@ export function createRunRoutes(context: ServerContext) {
                 ? {}
                 : { score: scoreView(record.score) }),
             ...(provenance === undefined ? {} : { provenance }),
+            validity,
           };
           return ok(request, report);
         } finally {

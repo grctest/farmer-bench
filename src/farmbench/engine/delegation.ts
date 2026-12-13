@@ -249,6 +249,14 @@ export function verifyTask(
     if (!supervisorAvailable(state, reviewerId)) {
       return { ok: false, code: 'MANAGER_EXHAUSTED' };
     }
+    // Review authority follows the org tree: only the operator's own standing
+    // manager (or the owner) may stamp a haul review on that hand's record.
+    if (
+      reviewerId !== ORG_OWNER_ID &&
+      managerFor(state, order.operatorId) !== reviewerId
+    ) {
+      return { ok: false, code: 'NOT_TASK_MANAGER' };
+    }
     if (reviewerId !== ORG_OWNER_ID) {
       const reviewerSeam = state.workerSeams?.find(
         (entry) => entry.workerId === reviewerId,
@@ -449,11 +457,16 @@ export function advanceDelegationNight(
       (seam) => seam.workerId === managerId && seam.autoVerify === true,
     );
     const reviewFloor = managerSeam?.reviewThreshold ?? 0;
+    // A policy only authorises review while its foreman is still employed and
+    // available: the manual path refuses a departed or exhausted reviewer, so
+    // the Night pass must not exercise authority no live manager could.
     const autoVerified =
       critical &&
       task.reviewState === undefined &&
       managerId !== ORG_OWNER_ID &&
       managerSeam !== undefined &&
+      canSupervise(retired, managerId) &&
+      supervisorAvailable(retired, managerId) &&
       taskReviewScore(retired, task) >= reviewFloor;
     const failed = critical && task.reviewState === undefined && !autoVerified;
     return {
@@ -711,6 +724,9 @@ export function delegateWorkOrder(
   }
   const cashCostCents = delegatedJobCostCents(order.acres);
   if (!withinSpendAuthority(state, managerId, order.acres, cashCostCents)) {
+    return { ok: false, code: 'APPROVAL_REQUIRED' };
+  }
+  if (!withinSpendAuthority(state, workerId, order.acres, cashCostCents)) {
     return { ok: false, code: 'APPROVAL_REQUIRED' };
   }
   if (

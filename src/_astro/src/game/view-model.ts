@@ -37,17 +37,74 @@ export interface FieldTile {
   readonly acres?: number;
 }
 
+export type HealthBand = 'critical' | 'poor' | 'fair' | 'good';
+
 export interface HerdTile {
   readonly id: string;
   readonly label: string;
   readonly species?: string;
+  readonly speciesId?: string;
   readonly head?: number;
+  readonly healthPct?: number;
+  readonly healthBand?: HealthBand;
+  readonly feedReserveKg?: number;
+  readonly waterReserveL?: number;
+  readonly beddingDry?: boolean;
+  readonly heatDanger?: boolean;
+  readonly welfareBand?: string;
+  readonly calvingDueDay?: number;
+  readonly calvingDueYearIndex?: number;
+  readonly productUnits?: number;
+  readonly withdrawalBlocked?: boolean;
+  readonly withdrawalTicksRemaining?: number;
 }
 
 export interface BuildingTile {
   readonly id: string;
   readonly label: string;
   readonly capacity?: number;
+  readonly condition?: number;
+}
+
+const MAX_TILE_TEXT = 40;
+
+/** Caps display text so a hostile observation cannot bloat the map tiles. */
+function boundedText(value: string): string {
+  return value.length > MAX_TILE_TEXT
+    ? `${value.slice(0, MAX_TILE_TEXT - 1)}…`
+    : value;
+}
+
+/** Clamps a numeric readout to a sane range and one decimal place. */
+function boundedNumber(
+  value: number | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  return Math.round(Math.min(max, Math.max(min, value)) * 10) / 10;
+}
+
+function pickBoolean(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+): boolean | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'boolean') return value;
+  }
+  return undefined;
+}
+
+/** Display band derived from health percent; undefined when health is absent. */
+export function healthBand(
+  healthPct: number | undefined,
+): HealthBand | undefined {
+  if (healthPct === undefined) return undefined;
+  if (healthPct < 50) return 'critical';
+  if (healthPct < 70) return 'poor';
+  if (healthPct < 85) return 'fair';
+  return 'good';
 }
 
 export interface FarmView {
@@ -94,12 +151,75 @@ function herdTiles(context: TurnContext | undefined): HerdTile[] {
     const id =
       pickString(record, ['herdId', 'herd_id', 'id']) ?? `herd-${index + 1}`;
     const species = pickString(record, ['speciesId', 'species', 'kind']);
-    const head = pickNumber(record, ['head', 'headCount', 'animals']);
+    const boundedSpecies =
+      species === undefined ? undefined : boundedText(species);
+    const head = boundedNumber(
+      pickNumber(record, ['head', 'headCount', 'animals']),
+      0,
+      1_000_000,
+    );
+    const healthPct = boundedNumber(pickNumber(record, ['healthPct']), 0, 100);
+    const band = healthBand(healthPct);
+    const feedReserveKg = boundedNumber(
+      pickNumber(record, ['feedReserveKg']),
+      0,
+      1_000_000,
+    );
+    const waterReserveL = boundedNumber(
+      pickNumber(record, ['waterReserveL']),
+      0,
+      1_000_000,
+    );
+    const beddingDry = pickBoolean(record, ['beddingDry']);
+    const heatDanger = pickBoolean(record, ['heatDanger']);
+    const welfare = asRecord(record['welfare']);
+    const welfareBandRaw = pickString(welfare, ['band']);
+    const welfareBand =
+      welfareBandRaw === undefined ? undefined : boundedText(welfareBandRaw);
+    const calvingDue = asRecord(record['calvingDue']);
+    const calvingDueDay = boundedNumber(
+      pickNumber(calvingDue, ['dueDay']),
+      0,
+      3650,
+    );
+    const calvingDueYearIndex = boundedNumber(
+      pickNumber(calvingDue, ['dueYearIndex']),
+      0,
+      1000,
+    );
+    const productUnits = boundedNumber(
+      pickNumber(record, ['productUnits']),
+      0,
+      1_000_000,
+    );
+    const withdrawal = asRecord(record['withdrawal']);
+    const withdrawalBlocked = pickBoolean(withdrawal, ['blocked']);
+    const withdrawalTicksRemaining = boundedNumber(
+      pickNumber(withdrawal, ['ticksRemaining']),
+      0,
+      1_000_000,
+    );
     return {
       id,
       label: pickString(record, ['name', 'label']) ?? id,
-      ...(species === undefined ? {} : { species }),
+      ...(boundedSpecies === undefined
+        ? {}
+        : { species: boundedSpecies, speciesId: boundedSpecies }),
       ...(head === undefined ? {} : { head }),
+      ...(healthPct === undefined ? {} : { healthPct }),
+      ...(band === undefined ? {} : { healthBand: band }),
+      ...(feedReserveKg === undefined ? {} : { feedReserveKg }),
+      ...(waterReserveL === undefined ? {} : { waterReserveL }),
+      ...(beddingDry === undefined ? {} : { beddingDry }),
+      ...(heatDanger === undefined ? {} : { heatDanger }),
+      ...(welfareBand === undefined ? {} : { welfareBand }),
+      ...(calvingDueDay === undefined ? {} : { calvingDueDay }),
+      ...(calvingDueYearIndex === undefined ? {} : { calvingDueYearIndex }),
+      ...(productUnits === undefined ? {} : { productUnits }),
+      ...(withdrawalBlocked === undefined ? {} : { withdrawalBlocked }),
+      ...(withdrawalTicksRemaining === undefined
+        ? {}
+        : { withdrawalTicksRemaining }),
     };
   });
 }
@@ -110,11 +230,17 @@ function buildingTiles(context: TurnContext | undefined): BuildingTile[] {
     const id =
       pickString(record, ['housingId', 'housing_id', 'id']) ??
       `housing-${index + 1}`;
-    const capacity = pickNumber(record, ['capacityHead', 'capacity']);
+    const capacity = boundedNumber(
+      pickNumber(record, ['capacityHead', 'capacity']),
+      0,
+      1_000_000,
+    );
+    const condition = boundedNumber(pickNumber(record, ['condition']), 0, 100);
     return {
       id,
       label: pickString(record, ['name', 'kind']) ?? id,
       ...(capacity === undefined ? {} : { capacity }),
+      ...(condition === undefined ? {} : { condition }),
     };
   });
 }

@@ -5,6 +5,7 @@
  * and mints a graded finished lot. Both are optional, so runs without them are
  * byte-identical.
  */
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { nextSequenceAfter } from '../core/ids.ts';
 import { recordChainAudit } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
@@ -15,8 +16,8 @@ import {
   isFlowerLot,
 } from './flower-contract.ts';
 import {
-  LOT_DISPOSAL_COST_CENTS,
   type FinishedGoodSaleBlock,
+  LOT_DISPOSAL_COST_CENTS,
   matchingWithdrawalActive,
   traceabilityComplete,
 } from './food-safety.ts';
@@ -295,6 +296,104 @@ export const SHELF_LIFE_SPOILAGE_SHARE = 0.6;
 const PACKAGING_COST_CENTS_PER_KG = 3;
 const PACKAGED_SHELF_LIFE_BONUS_DAYS = 7;
 
+/** Days before a batch shelf-life deadline when a Night notice is raised. */
+const PROCESSING_EXPIRY_WARNING_DAYS = 7;
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /**
+     * Crop year the notice's deadline falls in. Purpose: lets the observation
+     * put a Night notice on the deadline wall without parsing its message.
+     * Owner: value-added processing (shared Night notice helper); Sync: paired
+     * with `dueDay` and mirrored into `state.scheduled` until the deadline
+     * projection reads notices directly.
+     */
+    readonly dueYearIndex?: number;
+    /** Crop-year day by which the notice's event must be resolved. */
+    readonly dueDay?: number;
+  }
+}
+
+/** One Night notice with an optional persisted crop-year deadline. */
+export interface NightNoticeRecord {
+  readonly id: string;
+  readonly code: string;
+  readonly message: string;
+  readonly dueYearIndex?: number;
+  readonly dueDay?: number;
+  readonly enablingTool?: string;
+}
+
+/**
+ * Converts an absolute run-day ordinal into a persisted crop-year day pair.
+ * Purpose: batch expiry and flower vase-life deadlines are ordinal math, while
+ * the deadline wall publishes a valid `dueYearIndex`/`dueDay` pair.
+ */
+export function cropYearDeadline(ordinal: number): {
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+} {
+  const safe = Math.max(1, Math.floor(ordinal));
+  return {
+    dueYearIndex: Math.floor((safe - 1) / DAYS_PER_CROP_YEAR),
+    dueDay: ((safe - 1) % DAYS_PER_CROP_YEAR) + 1,
+  };
+}
+
+/**
+ * Records one Night notice by id and mirrors its deadline onto the deadline
+ * wall. Purpose: a Night event must reach the Inbox once, and a due-day event
+ * must also reach the deadline readout, without a replay minting a twin.
+ * Owner: value-added processing (shared Night notice helper); Sync: the id is
+ * the event key, so a repeated Night updates the existing notice and scheduled
+ * row instead of appending. The mirror is an informational, non-payable
+ * scheduled row (`amountCents: null`) that `scheduledDeadline` already
+ * projects; it can be dropped once the observation projects `NoticeState`
+ * deadlines directly.
+ */
+export function recordNightNotice(
+  state: FarmState,
+  clock: SimClock,
+  record: NightNoticeRecord,
+): FarmState {
+  const hasDeadline =
+    record.dueYearIndex !== undefined && record.dueDay !== undefined;
+  const existing = state.notices.find((entry) => entry.id === record.id);
+  const notice = {
+    id: record.id,
+    day: existing?.day ?? clock.day,
+    yearIndex: existing?.yearIndex ?? clock.yearIndex,
+    phase: existing?.phase ?? clock.phase,
+    code: record.code,
+    message: record.message,
+    ...(record.enablingTool === undefined
+      ? {}
+      : { enablingTool: record.enablingTool }),
+    ...(hasDeadline
+      ? { dueYearIndex: record.dueYearIndex, dueDay: record.dueDay }
+      : {}),
+  };
+  const notices =
+    existing === undefined
+      ? [...state.notices, notice]
+      : state.notices.map((entry) => (entry.id === record.id ? notice : entry));
+  if (!hasDeadline) {
+    return { ...state, notices };
+  }
+  const deadline = {
+    kind: record.code.toLowerCase(),
+    dueYearIndex: record.dueYearIndex,
+    dueDay: record.dueDay,
+    amountCents: null,
+  } as const;
+  const scheduled = state.scheduled.some((item) => item.id === record.id)
+    ? state.scheduled.map((item) =>
+        item.id === record.id ? { ...item, ...deadline } : item,
+      )
+    : [...state.scheduled, { id: record.id, ...deadline }];
+  return { ...state, notices, scheduled };
+}
+
 /**
  * Value-added labour rate in cents per minute. Purpose: one published band for
  * the machine-assisted value-added lines, kept separate from the manual
@@ -441,6 +540,12 @@ export function finishedGoodSaleGate(
     (entry) => entry.outputLotId === lot.id,
   );
   if (batch?.spoiled === true) return 'EXPIRED_PRODUCT';
+  if (batch !== undefined) {
+    const now = clock.yearIndex * 365 + clock.day;
+    const expires =
+      batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays;
+    if (now >= expires) return 'EXPIRED_PRODUCT';
+  }
   if (batch?.sourceLotId === undefined || !traceabilityComplete(lot)) {
     return 'TRACEABILITY_INCOMPLETE';
   }
@@ -731,8 +836,7 @@ export function processValueAddedBatch(
       },
     };
   }
-  const outputKg =
-    Math.floor(consumedKg * profile.yieldRatio * 1_000) / 1_000;
+  const outputKg = Math.floor(consumedKg * profile.yieldRatio * 1_000) / 1_000;
   if (outputKg <= 0) {
     return {
       ok: false,
@@ -813,7 +917,7 @@ export function processValueAddedBatch(
       ? postLedgerEntry(
           state.ledger,
           clock,
-          `Value-added processing: ${profile.label} (labour ${labourCostCents}c, energy ${energyCostCents}c${packaged ? `, packaging ${packagingCostCents}c` : ''})`,
+          `Value-added processing: ${profile.label} [${batch.id}] (labour ${labourCostCents}c, energy ${energyCostCents}c${packaged ? `, packaging ${packagingCostCents}c` : ''})`,
           [
             {
               accountId: 'inventory',
@@ -930,13 +1034,21 @@ export function advanceProcessingNight(
   if (batches === undefined) return state;
   const now = clock.yearIndex * 365 + clock.day;
   const retainedBatches = activeProcessingBatches(state, batches);
+  const expiryOrdinal = (batch: ProcessingBatchState): number =>
+    batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays;
   const expired = retainedBatches.filter(
-    (batch) =>
-      !batch.spoiled &&
-      now >=
-        batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays,
+    (batch) => !batch.spoiled && now >= expiryOrdinal(batch),
   );
-  if (expired.length === 0 && retainedBatches.length === batches.length) {
+  const deadlineBatches = retainedBatches.filter((batch) => {
+    if (batch.spoiled) return false;
+    const daysToExpiry = expiryOrdinal(batch) - now;
+    return daysToExpiry >= 0 && daysToExpiry <= PROCESSING_EXPIRY_WARNING_DAYS;
+  });
+  if (
+    expired.length === 0 &&
+    deadlineBatches.length === 0 &&
+    retainedBatches.length === batches.length
+  ) {
     return state;
   }
   const spoiledIds = new Set(expired.map((batch) => batch.outputLotId));
@@ -971,7 +1083,7 @@ export function advanceProcessingNight(
           ],
         )
       : state.ledger;
-  return {
+  let next: FarmState = {
     ...state,
     ledger,
     inventory: state.inventory.map((lot) =>
@@ -997,6 +1109,32 @@ export function advanceProcessingNight(
       },
     },
   };
+  // Deadline notices: a curing line is a cure deadline, every other line is a
+  // shelf-life deadline. The id is per batch, so repeated Nights keep one row.
+  for (const batch of deadlineBatches) {
+    const curing = batch.kind === 'curing';
+    next = recordNightNotice(next, clock, {
+      id: `NOTICE-VALUE-ADDED-${curing ? 'CURE-DEADLINE' : 'EXPIRY-DEADLINE'}-${batch.id}`,
+      code: curing
+        ? 'VALUE_ADDED_CURE_DEADLINE'
+        : 'VALUE_ADDED_EXPIRY_DEADLINE',
+      message: `${batch.outputLotId} batch ${batch.id} (${batch.kind}) expires in ${expiryOrdinal(batch) - now} day(s); sell or dispose before the shelf-life haircut`,
+      ...cropYearDeadline(expiryOrdinal(batch)),
+      enablingTool: 'sell_direct',
+    });
+  }
+  // Settlement notices: the expired batch has already been written down, so
+  // this row is the Inbox receipt for that settlement, keyed by batch id.
+  for (const batch of expired) {
+    next = recordNightNotice(next, clock, {
+      id: `NOTICE-VALUE-ADDED-EXPIRED-${batch.id}`,
+      code: 'VALUE_ADDED_BATCH_EXPIRED',
+      message: `Value-added batch ${batch.id} (${batch.kind}) expired; finished lot ${batch.outputLotId} settled at the shelf-life write-down`,
+      ...cropYearDeadline(expiryOrdinal(batch)),
+      enablingTool: 'dispose_expired_finished_good',
+    });
+  }
+  return next;
 }
 
 /** Removes one expired finished lot and its batch at a posted disposal cost. */

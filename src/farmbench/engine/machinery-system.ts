@@ -55,6 +55,7 @@ import {
   lowFuelReserveObservation,
   type MachineWeatherContext,
   machineAvailableOrdinal,
+  machineBreakdownProbability,
   machineColdExposureLossPct,
   machineFireLossPct,
   machineFuelBurnL,
@@ -78,6 +79,7 @@ import {
 } from './machinery.ts';
 import {
   pauseWorkOrder,
+  resumeWorkOrder,
   type WorkOrderEffectData,
   type WorkOrderState,
 } from './scheduler/work-orders.ts';
@@ -434,18 +436,21 @@ export function createMachinerySystem(
         // Headers roll their own cutterbar/strike curve on the same worked
         // hours instead of the power-unit hazard, so header-only neglect
         // breaks the header even behind a serviced combine.
-        let probability =
+        const probability = machineBreakdownProbability(
           isHeaderMachine(machine)
             ? headerBreakageHazard(machine, hours) * ppeHazardFactor(next)
-            : breakdownHazard(machine, hours) * ppeHazardFactor(next);
-        if (inRegime) {
-          probability += machineryNeglectUpliftWithLedger(
-            machine,
-            machineryLedgerDebtPoints(next),
-          );
-          probability += coldRisk;
-          probability = Math.min(0.6, probability);
-        }
+            : breakdownHazard(machine, hours) * ppeHazardFactor(next),
+          {
+            inRegime,
+            neglectUplift: inRegime
+              ? machineryNeglectUpliftWithLedger(
+                  machine,
+                  machineryLedgerDebtPoints(next),
+                )
+              : 0,
+            coldRisk,
+          },
+        );
         const wearFactor =
           (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
           (1 + fuelQualityUpliftPct(machine));
@@ -1030,9 +1035,42 @@ function regimeFuelUplift(
   );
 }
 
-/** Returns machines whose repair downtime elapsed back to service. */
+/**
+ * Whether a retained operator can take its paused order back after downtime.
+ * Mirrors the repair tool's own availability gate; an unavailable hand leaves
+ * the order paused for the scheduler's normal dispatch instead of resuming it.
+ */
+function operatorCanResumeRepair(
+  state: FarmState,
+  operatorId: string,
+): boolean {
+  if (operatorId === 'W-owner') {
+    return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
+  }
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === operatorId,
+  );
+  return (
+    worker !== undefined &&
+    worker.employed &&
+    worker.injury === undefined &&
+    worker.illness === undefined &&
+    worker.fatigue < 90
+  );
+}
+
+/**
+ * Returns machines whose repair downtime elapsed back to service.
+ *
+ * Resume-on-repair is persisted state (B489): the order ids stored by the
+ * repair tool on the machine are the only orders this pass resumes. Each is
+ * resumed once, only while still operator-paused on the same machine with a
+ * usable retained operator; the record is cleared in the same write so a
+ * replay cannot resume or charge twice.
+ */
 function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
   let changed = false;
+  const resumeIds = new Set<string>();
   const machines = state.machinery.machines.map((machine) => {
     if (
       machine.outOfService !== true ||
@@ -1042,6 +1080,9 @@ function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
       return machine;
     }
     changed = true;
+    for (const id of machine.repairResumeWorkOrderIds ?? []) {
+      resumeIds.add(id);
+    }
     const {
       readyTick: _ready,
       partsStatus: _parts,
@@ -1049,14 +1090,38 @@ function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
       expressRequested: _express,
       repairTimeDays: _repairDays,
       repairVendor: _repairVendor,
+      repairResumeWorkOrderIds: _resume,
       ...rest
     } = machine;
     return { ...rest, outOfService: false };
   });
   if (!changed) return state;
+  const resumed: string[] = [];
+  const workOrders =
+    resumeIds.size === 0
+      ? state.workOrders
+      : state.workOrders.map((order) => {
+          if (!resumeIds.has(order.id)) return order;
+          if (order.status !== 'paused_operator') return order;
+          if (order.machineId === null || order.operatorId === null) {
+            return order;
+          }
+          if (!operatorCanResumeRepair(state, order.operatorId)) {
+            return order;
+          }
+          const field = state.fields.find(
+            (candidate) => candidate.id === order.fieldId,
+          );
+          if (field !== undefined && field.trafficable === false) {
+            return order;
+          }
+          resumed.push(order.id);
+          return resumeWorkOrder(order, order.operatorId, clock.ticks);
+        });
   return {
     ...state,
     machinery: { machines },
+    workOrders,
     notices: [
       ...state.notices,
       {
@@ -1068,8 +1133,11 @@ function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
         yearIndex: clock.yearIndex,
         phase: state.clock.phase,
         code: 'REPAIR_COMPLETED',
+        enablingTool: 'get_machinery_status',
         message:
-          'Scheduled repair downtime elapsed; machines returned to service',
+          resumed.length === 0
+            ? 'Scheduled repair downtime elapsed; machines returned to service'
+            : `Scheduled repair downtime elapsed; machines returned to service and resumed persisted work orders: ${resumed.join(', ')}`,
       },
     ],
   };
@@ -1195,12 +1263,16 @@ function applyCalibrationConsequences(
       machine === undefined ||
       (machine.calibrationDays === undefined &&
         order.operation !== 'plant' &&
+        order.operation !== 'till' &&
         order.operation !== 'bale_forage' &&
         order.operation !== 'bale_straw')
     ) {
-      // A never-calibrated planter is overdue by construction: calibrationOverdue
-      // treats a missing stamp as never calibrated, so the debit must be visible
-      // there too. Other kinds keep their legacy "no seam, no consequence" path.
+      // A never-calibrated planter or tillage machine is overdue by
+      // construction: calibrationOverdue treats a missing stamp as never
+      // calibrated, so the debit must be visible there too. Till is included
+      // because the tyre and cultivator-depth uplift applies without a stamp,
+      // and their cause-level notices must not be skipped. Other kinds keep
+      // their legacy "no seam, no consequence" path.
       continue;
     }
     const overdue = (kind: CalibrationKind): boolean =>
@@ -2549,7 +2621,28 @@ function applyMachineColdExposure(
   } catch {
     temperatureC = undefined;
   }
-  if (!isFreezingSeason(clock.day, temperatureC)) return state;
+  if (!isFreezingSeason(clock.day, temperatureC)) {
+    // A risk stamped on a freezing night is stale once the freeze ends: the
+    // persisted value feeds the cold-start alert, which has no season gate of
+    // its own. Clearing here keeps the alert tied to the current risk.
+    if (
+      !state.machinery.machines.some(
+        (machine) => (machine.coldStartRiskPct ?? 0) > 0,
+      )
+    ) {
+      return state;
+    }
+    return {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((machine) =>
+          (machine.coldStartRiskPct ?? 0) > 0
+            ? { ...machine, coldStartRiskPct: 0 }
+            : machine,
+        ),
+      },
+    };
+  }
   const temperature = temperatureC ?? 0;
   let changed = false;
   const exposed: string[] = [];

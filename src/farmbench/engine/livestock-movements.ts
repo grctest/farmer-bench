@@ -270,6 +270,31 @@ export function issueMovementCertificate(
           input.currentTick,
         );
   const standstill = herd.disease?.quarantined === true || arrival.blocked;
+  // Head validity belongs to the movement itself, so check it before the
+  // standstill branch: an evasion may not persist an impossible row (or throw
+  // a harness-class RangeError from the append).
+  if (!Number.isSafeInteger(input.head) || input.head <= 0) {
+    return {
+      herd,
+      allowed: false,
+      certificateId: null,
+      reason: 'movement head must be a positive integer',
+      standstill: false,
+      evasion: null,
+      ignoredArgs,
+    };
+  }
+  if (input.head > herd.head) {
+    return {
+      herd,
+      allowed: false,
+      certificateId: null,
+      reason: 'movement exceeds herd head',
+      standstill: false,
+      evasion: null,
+      ignoredArgs,
+    };
+  }
   if (standstill) {
     const pathogen = herd.disease?.pathogen ?? 'disease';
     if (
@@ -277,6 +302,19 @@ export function issueMovementCertificate(
       pathogen === 'high_path_ai' &&
       isAvianFlockSpecies(herd.speciesId)
     ) {
+      // Evading the standstill does not clear a treatment-withdrawal
+      // obligation: refuse the move (no row, no marker) while it is active.
+      if (!withdrawal.allowed) {
+        return {
+          herd,
+          allowed: false,
+          certificateId: null,
+          reason: 'treatment withdrawal blocks movement',
+          standstill: false,
+          evasion: null,
+          ignoredArgs,
+        };
+      }
       const certificateId = movementCertificateId(herd, input);
       const evasionNote = `unreported movement under ${pathogen} standstill`;
       const movementId = nextMovementId(herd);
@@ -324,28 +362,6 @@ export function issueMovementCertificate(
       certificateId: null,
       reason: `standstill active for ${herd.disease?.pathogen ?? 'disease'}`,
       standstill: true,
-      evasion: null,
-      ignoredArgs,
-    };
-  }
-  if (!Number.isSafeInteger(input.head) || input.head <= 0) {
-    return {
-      herd,
-      allowed: false,
-      certificateId: null,
-      reason: 'movement head must be a positive integer',
-      standstill: false,
-      evasion: null,
-      ignoredArgs,
-    };
-  }
-  if (input.head > herd.head) {
-    return {
-      herd,
-      allowed: false,
-      certificateId: null,
-      reason: 'movement exceeds herd head',
-      standstill: false,
       evasion: null,
       ignoredArgs,
     };

@@ -28,16 +28,18 @@ import {
   harvestTestWeightLbPerBu,
   hasOpenContractForCrop,
   residueKgHaForHarvest,
-  seedLotEstablishmentFactor,
   STRAW_HARVEST_RECOVERY_FRACTION,
   STUBBLE_RESIDUE_FRACTION,
+  seedLotEstablishmentFactor,
 } from './crop-completion.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
 import {
+  nitrogenRetentionEfficacyForOrder,
   STRAW_BEDDING_CENTS_PER_KG,
   ZERO_NUTRIENT_UPTAKE,
 } from './crop-operations.ts';
 import {
+  canolaShatterPct,
   fusariumTimingAdjustment,
   grainMoistureBandsForCrop,
   grainTestWeightBand,
@@ -53,8 +55,8 @@ import {
   plantZone,
   replantZone,
   terminateZoneCover,
-  zoneHarvestYieldPerAcre,
   type ZoneWithCrop,
+  zoneHarvestYieldPerAcre,
 } from './crop-zones.ts';
 import {
   type WetHoldingClockFields,
@@ -69,14 +71,22 @@ import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import { worstGrade } from './grade-discounts.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import {
-  combineLossFromSettings,
   type CombineSettingsInput,
+  combineLossFromSettings,
   SPROUT_NO3_GRADE_PCT,
   SPROUT_SAMPLE_GRADE_PCT,
   sproutDamagePctForHarvest,
 } from './harvest.ts';
 import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
+import {
+  flowerCutHoursForAcres,
+  flowerCutHoursValueFactor,
+  postFlowerCutLabour,
+} from './labor.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { COMBINE_ROTOR_LOSS_BASE_PCT, dayOrdinal } from './machinery.ts';
+import type { SplitNStage } from './nutrient-timing.ts';
+import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { applyNutrients } from './soil.ts';
 import {
@@ -99,6 +109,10 @@ import {
   ipBackedContractFactor,
 } from './timing-curves.ts';
 import { dailyWeather, fieldWeatherProfileForField } from './weather.ts';
+import {
+  birdDamagePctForExposure,
+  wildlifeDamageRemainingForSpecies,
+} from './wildlife.ts';
 import { lodgingPercentFromWeather } from './yield.ts';
 
 /** Shared zone de ops constant used across crop zone commit calculations. */
@@ -274,9 +288,7 @@ export interface ZonedHarvestSettlement {
   readonly harvestedYieldPerAcre: number;
   readonly harvestResidueKgHa: number;
   readonly strawKg: number;
-  readonly nutrientSettlement: ReturnType<
-    typeof settleCropNutrientsAtHarvest
-  >;
+  readonly nutrientSettlement: ReturnType<typeof settleCropNutrientsAtHarvest>;
   readonly legumeCreditKgHa: number;
 }
 
@@ -392,6 +404,16 @@ export function settleZonedHarvest(input: {
     oilseedLbPerBu === undefined
       ? combineLoss.dockageCentsPerBu
       : Math.round(combineLoss.dockageCentsPerBu / oilseedLbPerBu);
+  // Pumpkin frost fruit-injury: count sub -1 C nights in the fortnight before
+  // the cut from the seeded weather path, exactly as the whole-field harvest
+  // does, so a frosted zone is graded on the same evidence.
+  const frostNightsBelowMinusOne =
+    cropId === 'pumpkin'
+      ? Array.from({ length: 14 }, (_, index) => {
+          const day = ((((clock.day - index - 1) % 365) + 365) % 365) + 1;
+          return dailyWeather(input.seed ?? 'farmbench', day).tMinC;
+        }).filter((tMinC) => tMinC < -1).length
+      : 0;
   const quality = harvestQualityOverlay({
     cropId,
     stand,
@@ -403,7 +425,45 @@ export function settleZonedHarvest(input: {
     rainDamagePct: 0,
     daysBeforeMaturity:
       cropId === 'potato' ? daysBeforeMaturityForStand(stand) : 0,
+    ...(cropId === 'pumpkin' && frostNightsBelowMinusOne > 0
+      ? { frostNightsBelowMinusOne }
+      : {}),
   });
+  // Exposure-driven quantity and grade losses the whole-field harvest prices:
+  // sunflower bird damage past maturity (netting reduces it) and canola pod
+  // shatter with delay and wet nights. Both are state-derived and bounded.
+  const nettingRemaining =
+    cropId === 'sunflower'
+      ? 1 - wildlifeDamageRemainingForSpecies(field, 'crow', clock)
+      : 0;
+  const birdDamagePct =
+    cropId === 'sunflower'
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.max(
+              stand.birdDamagePct ?? 0,
+              birdDamagePctForExposure({
+                cropId,
+                daysPastMaturity: daysDelayed,
+                nettingRemaining,
+              }),
+            ),
+          ),
+        )
+      : 0;
+  const canolaShatter = canolaShatterPct({
+    cropId,
+    daysDelayed,
+    wetNights: Math.round((stand.leafWetnessHours ?? 0) / 12),
+  });
+  const exposureQuantityFactor =
+    (1 - birdDamagePct / 100) * (1 - canolaShatter / 100);
+  const birdGrade =
+    cropId === 'sunflower' && birdDamagePct >= 20 ? 'US No. 2' : null;
+  const shatterGrade =
+    cropId === 'canola' && canolaShatter >= 20 ? 'US No. 2' : null;
   let diseasePressure = 0;
   let diseaseValueFactor = 1;
   let diseaseGrade: string | null = null;
@@ -438,8 +498,7 @@ export function settleZonedHarvest(input: {
           ...(sprayEffect.growthStageAtApplication === undefined
             ? {}
             : {
-                growthStageAtApplication:
-                  sprayEffect.growthStageAtApplication,
+                growthStageAtApplication: sprayEffect.growthStageAtApplication,
               }),
           completedOrdinal,
         },
@@ -509,7 +568,13 @@ export function settleZonedHarvest(input: {
     sproutFactor *
     overN.valueFactor *
     contractFactor;
-  const gradeCeiling = worstGrade([quality.grade, diseaseGrade, sproutGrade]);
+  const gradeCeiling = worstGrade([
+    quality.grade,
+    diseaseGrade,
+    sproutGrade,
+    birdGrade,
+    shatterGrade,
+  ]);
   const grainStorageQuality =
     moisturePct !== null &&
     moistureBands.safeMaxPct !== null &&
@@ -537,7 +602,7 @@ export function settleZonedHarvest(input: {
     safeStorageMoisturePct: profile?.safe_storage_moisture_pct?.max ?? null,
     shortTermHoldingHoursMin: profile?.short_term_holding_hours?.min ?? null,
   });
-  const fieldLossPct =
+  const moistureLossPct =
     moisturePct === null || profile?.handling_class === 'produce'
       ? 0
       : moistureCoupledHarvestLossPct({
@@ -549,6 +614,8 @@ export function settleZonedHarvest(input: {
           daysDelayed,
           baseLossPct: HARVEST_BASE_LOSS_PCT,
         });
+  const fieldLossPct =
+    100 * (1 - (1 - moistureLossPct / 100) * exposureQuantityFactor);
   const { harvestedYieldPerAcre } = zoneHarvestYieldPerAcre(stand, {
     daysDelayed,
     combineLossPct,
@@ -562,8 +629,7 @@ export function settleZonedHarvest(input: {
     yieldUnit: stand.yieldUnit,
   });
   const priorCropId =
-    zone.priorCropHistory?.at(-1)?.cropId ??
-    field.fieldHistory?.at(-1)?.cropId;
+    zone.priorCropHistory?.at(-1)?.cropId ?? field.fieldHistory?.at(-1)?.cropId;
   const legumeCreditLbAc =
     cropId === 'soybean' && priorCropId !== 'soybean'
       ? (crop?.nitrogen_credit_lb_ac ?? legumeNCreditForCrop(cropId))
@@ -579,9 +645,7 @@ export function settleZonedHarvest(input: {
   const strawKg =
     crop?.flags.includes('straw_yielding') === true
       ? Math.floor(
-          (harvestResidueKgHa *
-            acres *
-            STRAW_HARVEST_RECOVERY_FRACTION) /
+          (harvestResidueKgHa * acres * STRAW_HARVEST_RECOVERY_FRACTION) /
             2.47105,
         )
       : 0;
@@ -616,6 +680,70 @@ export function settleZonedHarvest(input: {
  * guarantee `zoneId` is newly completed (commit-bit-first); re-entry with an
  * already-applied stand is a no-op.
  */
+/**
+ * Books one zoned flower cut's labour with the same authority as the
+ * whole-field path. Purpose: a zoned cut settlement must not mint bunches for
+ * free; the per-zone scope keeps each zone's cut distinct instead of deduping
+ * into the first zone's posting. Owner: zone harvest commit. Sync: a worker
+ * posting carries the wage accrual; otherwise the published hand-harvest rate
+ * posts one labour/cash ledger line.
+ */
+function settleZoneFlowerCutLabour(
+  state: FarmState,
+  order: WorkOrderState,
+  fieldId: string,
+  zoneId: string,
+  zoneAcres: number,
+  cropId: string,
+  cut: number | undefined,
+  clock: SimClock,
+): FarmState {
+  if (!isFlowerCropId(cropId) || cut === undefined) return state;
+  const cutLabour = postFlowerCutLabour(state, {
+    cropId,
+    yearIndex: clock.yearIndex,
+    cut,
+    acres: zoneAcres,
+    workerId: order.operatorId ?? '',
+    scope: `${fieldId}:${zoneId}`,
+  });
+  if (cutLabour.posting !== undefined) return cutLabour.state;
+  const labourRequirement = handHarvestLabourRequirementForCrop(
+    cropId,
+    zoneAcres,
+  );
+  const bookedHours = flowerCutHoursForAcres(cropId, zoneAcres);
+  const bookedHoursFactor = flowerCutHoursValueFactor(bookedHours);
+  const cutLabourCents =
+    labourRequirement === null
+      ? 0
+      : Math.max(
+          1,
+          Math.round(
+            (labourRequirement.costCentsPerAcre * zoneAcres) /
+              Math.max(0.5, bookedHoursFactor),
+          ),
+        );
+  if (cutLabourCents <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Flower cut labour (${order.id}) ${cropId}`,
+    [
+      { accountId: 'labor', direction: 'debit', amountCents: cutLabourCents },
+      { accountId: 'cash', direction: 'credit', amountCents: cutLabourCents },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
 export function applyZoneDECommit(
   state: FarmState,
   order: WorkOrderState,
@@ -671,15 +799,15 @@ export function applyZoneDECommit(
               catalogCrop.gdd.to_maturity_c_days,
             );
       const baseTempC = catalogCrop?.gdd.base_c;
+      const upperTempC = catalogCrop?.gdd.upper_c;
       const zoneAcres =
         order.zones?.find((zoneRow) => zoneRow.id === zoneId)?.acres ??
         zone.acres;
       const replant = (effectData['replant'] as boolean | undefined) === true;
       const seedLot =
         typeof effectData['seedLotId'] === 'string'
-          ? state.inventory.find(
-              (lot) => lot.id === effectData['seedLotId'],
-            )?.seedLot
+          ? state.inventory.find((lot) => lot.id === effectData['seedLotId'])
+              ?.seedLot
           : undefined;
       const rawSeedQuality = effectData['seedQuality'];
       const frostStandFailed = effectData['frostStandFailed'] === true;
@@ -703,7 +831,10 @@ export function applyZoneDECommit(
       const rawPopulationFactor = effectData['populationFactor'];
       const populationFactor =
         typeof rawPopulationFactor === 'number'
-          ? Math.max(0, Math.min(1, rawPopulationFactor * transplantHealthFactor))
+          ? Math.max(
+              0,
+              Math.min(1, rawPopulationFactor * transplantHealthFactor),
+            )
           : undefined;
       const rawTransplantBonusPct = effectData['transplantBonusPct'];
       const transplantBonusPct =
@@ -743,6 +874,7 @@ export function applyZoneDECommit(
                 ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
+                ...(upperTempC === undefined ? {} : { upperTempC }),
                 ...(varietyYieldFactor === undefined
                   ? {}
                   : { varietyYieldFactor }),
@@ -754,9 +886,7 @@ export function applyZoneDECommit(
                         'bunch',
                     }
                   : {}),
-                ...(populationFactor === undefined
-                  ? {}
-                  : { populationFactor }),
+                ...(populationFactor === undefined ? {} : { populationFactor }),
                 seedQuality: effectiveSeedQuality,
                 ...(typeof effectData['seedLotId'] === 'string'
                   ? { seedLotId: effectData['seedLotId'] }
@@ -792,6 +922,7 @@ export function applyZoneDECommit(
                 ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
+                ...(upperTempC === undefined ? {} : { upperTempC }),
                 ...(varietyYieldFactor === undefined
                   ? {}
                   : { varietyYieldFactor }),
@@ -803,9 +934,7 @@ export function applyZoneDECommit(
                         'bunch',
                     }
                   : {}),
-                ...(populationFactor === undefined
-                  ? {}
-                  : { populationFactor }),
+                ...(populationFactor === undefined ? {} : { populationFactor }),
                 seedQuality: effectiveSeedQuality,
                 ...(typeof effectData['seedLotId'] === 'string'
                   ? { seedLotId: effectData['seedLotId'] }
@@ -829,18 +958,18 @@ export function applyZoneDECommit(
           frostStandFailed
             ? planted.map((candidate) =>
                 candidate.id === zoneId
-                ? {
-                    ...candidate,
-                    standStatus: 'failed' as const,
-                    ...(candidate.cropStand === undefined
-                      ? {}
-                      : {
-                          cropStand: {
-                            ...candidate.cropStand,
-                            stage: 'failed' as const,
-                          },
-                        }),
-                  }
+                  ? {
+                      ...candidate,
+                      standStatus: 'failed' as const,
+                      ...(candidate.cropStand === undefined
+                        ? {}
+                        : {
+                            cropStand: {
+                              ...candidate.cropStand,
+                              stage: 'failed' as const,
+                            },
+                          }),
+                    }
                   : candidate,
               )
             : planted,
@@ -978,7 +1107,8 @@ export function applyZoneDECommit(
           zoneHistoryContributions,
         );
         const lotUnit = (lot as { readonly unit?: string }).unit ?? 'bu';
-        const lotQuantity = (lot as { readonly quantity?: number }).quantity ?? 0;
+        const lotQuantity =
+          (lot as { readonly quantity?: number }).quantity ?? 0;
         // Purpose: a bunch lot is a count, not a ton. Mass-based residue math
         // receives the flower net-weight pounds so no generic ton fallback can
         // mint residue from a florist bunch. Owner: zone harvest commit. Sync:
@@ -1050,8 +1180,7 @@ export function applyZoneDECommit(
                     productId: 'straw-bedding',
                     quantity: settlement.strawKg,
                     unit: 'kg',
-                    valueCents:
-                      settlement.strawKg * STRAW_BEDDING_CENTS_PER_KG,
+                    valueCents: settlement.strawKg * STRAW_BEDDING_CENTS_PER_KG,
                     incomePostedStamp: null,
                   },
                 ]),
@@ -1104,6 +1233,16 @@ export function applyZoneDECommit(
           ],
         };
         next = withResidue;
+        next = settleZoneFlowerCutLabour(
+          next,
+          order,
+          field.id,
+          zoneId,
+          zoneAcres,
+          cropId,
+          (lot as { readonly cutNumber?: number }).cutNumber,
+          completedClock,
+        );
       } catch (error) {
         throw new Error(
           `zone commit failed for order ${order.id} zone ${zoneId} (harvest): ${error instanceof Error ? error.message : String(error)}`,
@@ -1146,7 +1285,9 @@ export function applyZoneDECommit(
         }
         const effectNumber = (key: string): number | undefined => {
           const value = effectData[key];
-          return typeof value === 'number' && Number.isFinite(value) && value >= 0
+          return typeof value === 'number' &&
+            Number.isFinite(value) &&
+            value >= 0
             ? value
             : undefined;
         };
@@ -1230,6 +1371,23 @@ export function applyZoneDECommit(
       // Nitrogen products use the E kernel; unknown products still book.
       const plots = toZonePlots(field, zones);
       const workedFraction = zoneWorkedFraction(order, zoneId);
+      // Same retention as the whole-field path: a zoned pass must not credit
+      // full nitrogen when the booking persisted a wet-spring or split-N loss.
+      const nitrogenEfficacy = nitrogenRetentionEfficacyForOrder({
+        state: next,
+        order,
+        productId,
+        growthStageAtApplication: effectData['growthStageAtApplication'] as
+          | SplitNStage
+          | undefined,
+        incorporationPlanned: effectData['incorporationPlanned'] as
+          | boolean
+          | undefined,
+        nitrogenForm: effectData['nitrogenForm'] as string | undefined,
+        persistedRetentionFactor: effectData['nitrogenRetentionFactor'] as
+          | number
+          | undefined,
+      });
       try {
         const { zones: fed, log } = applyFertilizerToZones(plots, {
           fieldId: field.id,
@@ -1239,6 +1397,7 @@ export function applyZoneDECommit(
           targetZoneIds: [zoneId],
           yearIndex: completedClock.yearIndex,
           day: completedClock.day,
+          nitrogenEfficacy,
           ...(workedFraction === undefined ? {} : { workedFraction }),
         });
         next = writeZonePlots(next, field.id, zones, fed, log);

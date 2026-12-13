@@ -316,7 +316,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             fieldId,
             reason,
             enablingTool:
-              reason === 'saturated' ? 'set_drainage_outlet' : 'end_day',
+              reason === 'saturated'
+                ? 'manage_water_ops action:outlet'
+                : 'end_day',
           },
         };
       }
@@ -765,6 +767,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           state,
           code: 'INSUFFICIENT_FUNDS',
           data: {
+            enablingTool: 'borrow_operating_line',
             requiredCents: costCents,
             cashCents: state.finance.cashCents,
           },

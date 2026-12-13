@@ -16,6 +16,8 @@ import type {
   VerifyRunView,
 } from '@/api/types.ts';
 import { ErrorState } from '@/components/common/states';
+import { DecisionTracePanel } from '@/components/game/decision-trace-panel';
+import { EvidenceCard } from '@/components/play/evidence-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,7 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { useResource } from '@/hooks/use-resource';
+import { type Resource, useResource } from '@/hooks/use-resource';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime, titleCase } from '@/lib/format';
 import type { RunTab } from '@/lib/route-query';
@@ -37,6 +39,8 @@ const TABS: readonly RunTab[] = [
   'report',
   'transcript',
 ];
+
+const TRANSCRIPT_LIMIT = 50;
 
 export function RunDetail({
   runRef,
@@ -53,6 +57,15 @@ export function RunDetail({
     selectedRunRef.set(runRef);
   }, [runRef]);
   const detail = useStore($runDetail);
+  const [transcriptOffset, setTranscriptOffset] = useState(0);
+  const transcript = useResource<TranscriptView>(
+    () =>
+      api.getTranscript(runRef, {
+        offset: transcriptOffset,
+        limit: TRANSCRIPT_LIMIT,
+      }),
+    [runRef, transcriptOffset],
+  );
 
   return (
     <div className="space-y-5">
@@ -100,11 +113,15 @@ export function RunDetail({
       ) : tab === 'replay' ? (
         <ReplayPanel runRef={runRef} />
       ) : tab === 'timeline' ? (
-        <TimelinePanel runRef={runRef} />
+        <TimelinePanel runRef={runRef} transcript={transcript} />
       ) : tab === 'report' ? (
         <ReportPanel runRef={runRef} />
       ) : (
-        <TranscriptPanel runRef={runRef} />
+        <TranscriptPanel
+          transcript={transcript}
+          offset={transcriptOffset}
+          onOffset={setTranscriptOffset}
+        />
       )}
     </div>
   );
@@ -466,7 +483,13 @@ function ReplayPanel({ runRef }: { runRef: string }) {
   );
 }
 
-function TimelinePanel({ runRef }: { runRef: string }) {
+function TimelinePanel({
+  runRef,
+  transcript,
+}: {
+  runRef: string;
+  transcript: Resource<TranscriptView>;
+}) {
   const timeline = useResource<TimelineView>(
     () => api.getTimeline(runRef),
     [runRef],
@@ -476,56 +499,59 @@ function TimelinePanel({ runRef }: { runRef: string }) {
     (entry) => kind === 'all' || entry.kind === kind,
   );
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Timeline</CardTitle>
-        <CardDescription>Chronological day logs and events.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <select
-          className="rounded border bg-background px-2 py-1 text-sm"
-          value={kind}
-          onChange={(event) =>
-            setKind(event.target.value as 'all' | 'day_log' | 'event')
-          }
-        >
-          <option value="all">All entries</option>
-          <option value="day_log">Day logs</option>
-          <option value="event">Events</option>
-        </select>
-        <ErrorState error={timeline.error} />
-        {timeline.loading ? (
-          <p className="text-sm text-muted-foreground">Loading timeline…</p>
-        ) : entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No entries.</p>
-        ) : (
-          <ol className="space-y-2 text-sm">
-            {entries.map((entry) => (
-              <li
-                key={`${entry.kind}-${entry.seq}`}
-                className="flex gap-3 border-b pb-2 last:border-b-0"
-              >
-                <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">
-                  t{entry.tick}
-                </span>
-                <Badge variant="outline">{entry.kind}</Badge>
-                <span>
-                  {entry.day === undefined
-                    ? ''
-                    : `day ${entry.day} ${entry.phase ?? ''} · `}
-                  {entry.summary}
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
-        {(timeline.data?.diagnostics ?? []).map((diagnostic) => (
-          <p key={diagnostic} className="text-xs text-muted-foreground">
-            {diagnostic}
-          </p>
-        ))}
-      </CardContent>
-    </Card>
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Timeline</CardTitle>
+          <CardDescription>Chronological day logs and events.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <select
+            className="rounded border bg-background px-2 py-1 text-sm"
+            value={kind}
+            onChange={(event) =>
+              setKind(event.target.value as 'all' | 'day_log' | 'event')
+            }
+          >
+            <option value="all">All entries</option>
+            <option value="day_log">Day logs</option>
+            <option value="event">Events</option>
+          </select>
+          <ErrorState error={timeline.error} />
+          {timeline.loading ? (
+            <p className="text-sm text-muted-foreground">Loading timeline…</p>
+          ) : entries.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No entries.</p>
+          ) : (
+            <ol className="space-y-2 text-sm">
+              {entries.map((entry) => (
+                <li
+                  key={`${entry.kind}-${entry.seq}`}
+                  className="flex gap-3 border-b pb-2 last:border-b-0"
+                >
+                  <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">
+                    t{entry.tick}
+                  </span>
+                  <Badge variant="outline">{entry.kind}</Badge>
+                  <span>
+                    {entry.day === undefined
+                      ? ''
+                      : `day ${entry.day} ${entry.phase ?? ''} · `}
+                    {entry.summary}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {(timeline.data?.diagnostics ?? []).map((diagnostic) => (
+            <p key={diagnostic} className="text-xs text-muted-foreground">
+              {diagnostic}
+            </p>
+          ))}
+        </CardContent>
+      </Card>
+      <DecisionTracePanel entries={transcript.data?.entries ?? []} />
+    </div>
   );
 }
 
@@ -542,59 +568,23 @@ function ReportPanel({ runRef }: { runRef: string }) {
         {report.loading ? (
           <p className="text-muted-foreground">Loading report…</p>
         ) : report.data === undefined ? null : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="outline">{report.data.item.runId}</Badge>
-              <Badge variant="secondary">
-                {report.data.score?.outcome ?? 'no score'}
-              </Badge>
-              <Badge variant="outline">
-                {money(report.data.score?.profitCents)}
-              </Badge>
-            </div>
-            {report.data.provenance === undefined ? null : (
-              <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
-                {Object.entries(report.data.provenance).map(([key, value]) => (
-                  <div key={key} className="contents">
-                    <dt className="text-muted-foreground">{titleCase(key)}</dt>
-                    <dd className="break-all font-mono text-xs">
-                      {String(value)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                const blob = new Blob([JSON.stringify(report.data, null, 2)], {
-                  type: 'application/json',
-                });
-                const url = URL.createObjectURL(blob);
-                const anchor = document.createElement('a');
-                anchor.href = url;
-                anchor.download = `run-report-${runRef.slice(0, 12)}.json`;
-                anchor.click();
-                URL.revokeObjectURL(url);
-              }}
-            >
-              Download JSON
-            </Button>
-          </>
+          <EvidenceCard report={report.data} />
         )}
       </CardContent>
     </Card>
   );
 }
 
-function TranscriptPanel({ runRef }: { runRef: string }) {
-  const [offset, setOffset] = useState(0);
-  const limit = 50;
-  const transcript = useResource<TranscriptView>(
-    () => api.getTranscript(runRef, { offset, limit }),
-    [runRef, offset],
-  );
+function TranscriptPanel({
+  transcript,
+  offset,
+  onOffset,
+}: {
+  transcript: Resource<TranscriptView>;
+  offset: number;
+  onOffset: (offset: number) => void;
+}) {
+  const limit = TRANSCRIPT_LIMIT;
   return (
     <Card>
       <CardHeader>
@@ -637,7 +627,7 @@ function TranscriptPanel({ runRef }: { runRef: string }) {
                 size="sm"
                 variant="outline"
                 disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - limit))}
+                onClick={() => onOffset(Math.max(0, offset - limit))}
               >
                 Previous
               </Button>
@@ -645,7 +635,7 @@ function TranscriptPanel({ runRef }: { runRef: string }) {
                 size="sm"
                 variant="outline"
                 disabled={offset + limit >= transcript.data.total}
-                onClick={() => setOffset(offset + limit)}
+                onClick={() => onOffset(offset + limit)}
               >
                 Next
               </Button>

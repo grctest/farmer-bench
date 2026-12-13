@@ -187,7 +187,10 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: application.feeCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: application.feeCents,
+            },
           };
         }
         const ledger = postLedgerEntry(

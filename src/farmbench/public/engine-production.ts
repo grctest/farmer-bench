@@ -2,6 +2,11 @@
 /** Generated public engine facet: production. */
 export { createAgronomySystem } from '../engine/agronomy.ts';
 export { applyCropWorkOrderCompletion } from '../engine/crop-completion.ts';
+export type { RotationAcceptance } from '../engine/field-history.ts';
+export {
+  rotationAcceptance,
+  rotationDiversityAdvisory,
+} from '../engine/field-history.ts';
 export type {
   CropHarvestReport,
   HarvestLotInput,
@@ -27,8 +32,16 @@ export {
   type UnderwriterInspection,
   underwriterInspection,
 } from '../engine/non-crop-insurance.ts';
-export type { PestPressure, PestUpdate } from '../engine/pests.ts';
-export { advancePestPressure, pestQuality } from '../engine/pests.ts';
+export type {
+  PestPressure,
+  PestProfile,
+  PestUpdate,
+} from '../engine/pests.ts';
+export {
+  advancePestPressure,
+  PEST_PROFILES,
+  pestQuality,
+} from '../engine/pests.ts';
 export type {
   CropStage,
   CropStand,

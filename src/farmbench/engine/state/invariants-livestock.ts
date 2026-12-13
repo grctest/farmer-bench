@@ -21,6 +21,35 @@ function validOptionalDate(
   );
 }
 
+/** Retained vaccination records per herd; the writer keeps the latest five. */
+const MAX_HERD_VACCINATIONS = 5;
+
+/** Validates bounded vaccination records: dates, efficacy and expiry order. */
+function assertVaccinationRecords(herd: FarmState['livestock'][number]): void {
+  const records = herd.vaccinations ?? [];
+  if (records.length > MAX_HERD_VACCINATIONS) {
+    throw new TypeError(`herd ${herd.id} has too many vaccination records`);
+  }
+  for (const record of records) {
+    const issuedAbsoluteDay = record.yearIndex * 365 + record.day;
+    const expiresAbsoluteDay =
+      record.expiresYearIndex * 365 + record.expiresDay;
+    if (
+      typeof record.pathogen !== 'string' ||
+      record.pathogen.length === 0 ||
+      !validOptionalDate(record.yearIndex, record.day) ||
+      !validOptionalDate(record.expiresYearIndex, record.expiresDay) ||
+      expiresAbsoluteDay < issuedAbsoluteDay ||
+      (record.efficacy !== undefined &&
+        (!Number.isFinite(record.efficacy) ||
+          record.efficacy < 0 ||
+          record.efficacy > 1))
+    ) {
+      throw new TypeError(`herd ${herd.id} has an invalid vaccination record`);
+    }
+  }
+}
+
 /** Validates optional husbandry-depth fields retained on a herd. */
 function assertHerdDepth(herd: FarmState['livestock'][number]): void {
   if (
@@ -342,6 +371,7 @@ export function assertLivestock(state: FarmState): void {
         `herd ${herd.id} sow count must be 0..${MAX_SOW_HEAD}`,
       );
     }
+    assertVaccinationRecords(herd);
     assertHerdDepth(herd);
   }
   for (const apiary of state.apiary) {
@@ -481,8 +511,8 @@ function assertApiaryDepth(apiary: FarmState['apiary'][number]): void {
       (!Number.isSafeInteger(apiary.lastHoneyHarvestDay) ||
         apiary.lastHoneyHarvestDay < 1 ||
         apiary.lastHoneyHarvestDay > 365)) ||
-    ((apiary.lastHoneyHarvestYearIndex === undefined) !==
-      (apiary.lastHoneyHarvestDay === undefined))
+    (apiary.lastHoneyHarvestYearIndex === undefined) !==
+      (apiary.lastHoneyHarvestDay === undefined)
   ) {
     throw new TypeError(`colony ${apiary.colony.id} has invalid quality state`);
   }
@@ -555,11 +585,15 @@ export function assertApiaryContracts(state: FarmState): void {
       throw new TypeError(`pollination contract ${contract.id} is invalid`);
     }
     for (const colonyId of contract.colonyIds) {
-      if (
-        colonyId.length === 0 ||
-        selectedColonies.has(colonyId) ||
-        !colonyIds.has(colonyId)
-      ) {
+      if (colonyId.length === 0 || selectedColonies.has(colonyId)) {
+        throw new TypeError(
+          `pollination contract ${contract.id} has an invalid colony`,
+        );
+      }
+      // Accepted contracts must name live colonies: the apiary system
+      // reconciles them when a colony is lost. Settled contracts are history
+      // and may retain ids of colonies that departed after settlement.
+      if (contract.status === 'accepted' && !colonyIds.has(colonyId)) {
         throw new TypeError(
           `pollination contract ${contract.id} has an invalid colony`,
         );

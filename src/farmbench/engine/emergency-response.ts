@@ -7,7 +7,11 @@
  */
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import {
   dealerRepairQuoteCents,
   MACHINE_FIRE_OBSERVATION_CODE,
@@ -421,6 +425,17 @@ export function openIncident(
   };
 }
 
+/** Stable ledger marker binding one incident playbook action to its charge. */
+export function incidentResponseOnceKey(
+  incidentId: string,
+  action: string,
+): string {
+  if (incidentId.length === 0 || action.length === 0) {
+    throw new RangeError('incident id and action must not be empty');
+  }
+  return `settlement:incident-response:${incidentId}:${action}`;
+}
+
 /** Performs one playbook action, charging its cost to the farm. */
 export function respondToIncident(
   state: FarmState,
@@ -439,14 +454,31 @@ export function respondToIncident(
   const step = profile.actions.find((entry) => entry.id === action);
   if (step === undefined) return { ok: false, code: 'VALIDATION_ERROR' };
   const late = incident.status === 'escalated';
-  const chargedCents = late ? Math.round(step.costCents * 1.5) : step.costCents;
   if (incident.actions.some((entry) => entry.action === action)) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (incident.actions.length >= MAX_INCIDENT_ACTIONS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  if (state.finance.cashCents < chargedCents) {
+  // One playbook action settles once per incident. The persisted action list
+  // is the observation record; the ledger once-key is authoritative, so a
+  // dropped record heals instead of charging the action a second time.
+  const onceKey = incidentResponseOnceKey(incident.id, action);
+  const priorPosting = state.ledger.postings.find(
+    (posting) => posting.onceKey === onceKey,
+  );
+  const chargedCents =
+    priorPosting === undefined
+      ? late
+        ? Math.round(step.costCents * 1.5)
+        : step.costCents
+      : priorPosting.entries
+          .filter(
+            (entry) =>
+              entry.accountId === 'repairs' && entry.direction === 'debit',
+          )
+          .reduce((total, entry) => total + entry.amountCents, 0);
+  if (priorPosting === undefined && state.finance.cashCents < chargedCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const actions = [
@@ -465,23 +497,28 @@ export function respondToIncident(
     status: contained ? 'contained' : 'open',
     respondedByTick: clock.ticks,
   };
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Incident response: ${action} on ${incident.kind}`,
-    [
-      {
-        accountId: 'repairs',
-        direction: 'debit',
-        amountCents: chargedCents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: chargedCents,
-      },
-    ],
-  );
+  const settlement =
+    priorPosting === undefined
+      ? postOnceKeyedLedgerEntry(
+          state.ledger,
+          clock,
+          `Incident response: ${action} on ${incident.kind}`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: chargedCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: chargedCents,
+            },
+          ],
+          onceKey,
+        )
+      : { ledger: state.ledger, posted: false };
+  const ledger = settlement.ledger;
   const nextIncidents = [...incidents];
   nextIncidents[index] = updated;
   const withAssets = applyPlaybookAssetEffect(
@@ -497,7 +534,9 @@ export function respondToIncident(
       ledger,
       finance: {
         ...withAssets.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
+        cashCents: settlement.posted
+          ? accountBalanceCents(ledger, 'cash')
+          : withAssets.finance.cashCents,
       },
       extendedSystems: {
         ...withAssets.extendedSystems,
@@ -530,6 +569,18 @@ export function respondToIncident(
 }
 
 /**
+ * Stable ledger marker binding one machine fire's paid cleanup to its fire.
+ * Purpose: keeps the retained journal spelling while routing every caller
+ * through the canonical once-key helpers. Owner: emergency response.
+ */
+export function machineFireCleanupOnceKey(fireEventId: string): string {
+  if (fireEventId.length === 0) {
+    throw new RangeError('fire event id must not be empty');
+  }
+  return `machine-fire-cleanup:${fireEventId}`;
+}
+
+/**
  * Settles paid fire-site cleanup for every stamped machine fire at Night.
  * The per-fire `onceKey` in `settleMachineFireCleanup` keeps one posting across
  * replays; the fire history stamp stays on the machine for later repair.
@@ -551,6 +602,17 @@ export function settleMachineFireCleanupsAtNight(
     if (settled.ok) next = settled.state;
   }
   return next;
+}
+
+/** Stable ledger marker binding one unmitigated-incident loss to its deadline. */
+export function incidentLossOnceKey(
+  incidentId: string,
+  deadlineKey: string,
+): string {
+  if (incidentId.length === 0 || deadlineKey.length === 0) {
+    throw new RangeError('incident id and deadline key must not be empty');
+  }
+  return `settlement:incident-loss:${incidentId}:${deadlineKey}`;
 }
 
 /** Posts one unmitigated-loss charge per overdue open incident at Night. */
@@ -599,7 +661,23 @@ export function advanceIncidentsNight(
       Math.floor((elapsed - 1) / profile.deadlineDays) + 1,
     );
     const deadlineKey = `${incident.kind}:${opened + profile.deadlineDays * deadlineIndex}`;
-    if ((incident.lossDeadlineKeys ?? []).includes(deadlineKey)) {
+    const onceKey = incidentLossOnceKey(incident.id, deadlineKey);
+    const marked = (incident.lossDeadlineKeys ?? []).includes(deadlineKey);
+    if (hasLedgerOnceKey(ledger, onceKey)) {
+      if (marked) return incident;
+      // The journal already posted this deadline: heal the dropped marker
+      // instead of charging again.
+      changed = true;
+      return {
+        ...incident,
+        lossPosted: true,
+        lossDeadlineKeys: [
+          ...(incident.lossDeadlineKeys ?? []),
+          deadlineKey,
+        ].slice(-MAX_UNMITIGATED_LOSSES),
+      } as IncidentState;
+    }
+    if (marked) {
       return incident;
     }
     changed = true;
@@ -607,7 +685,7 @@ export function advanceIncidentsNight(
     const lossCents = Math.round(
       profile.lossPerDayCents * (1 - containment * 0.75) * compoundFactor,
     );
-    ledger = postLedgerEntry(
+    const settlement = postOnceKeyedLedgerEntry(
       ledger,
       clock,
       `Unmitigated incident loss: ${incident.kind}`,
@@ -623,7 +701,10 @@ export function advanceIncidentsNight(
           amountCents: lossCents,
         },
       ],
+      onceKey,
     );
+    ledger = settlement.ledger;
+    if (!settlement.posted) return incident;
     return {
       ...incident,
       status: 'escalated' as const,
@@ -754,21 +835,22 @@ export function settleMachineFireCleanup(
   const machine = state.machinery.machines.find(
     (candidate) => candidate.machineId === machineId,
   );
-  if (machine === undefined) return { state, ok: false, code: 'UNKNOWN_MACHINE' };
+  if (machine === undefined)
+    return { state, ok: false, code: 'UNKNOWN_MACHINE' };
   if (
     machine.lastFireEventId !== undefined &&
     machine.lastFireEventId !== fireEventId
   ) {
     return { state, ok: false, code: 'PRECONDITION_FAILED' };
   }
-  const onceKey = `machine-fire-cleanup:${fireEventId}`;
-  if (state.ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+  const onceKey = machineFireCleanupOnceKey(fireEventId);
+  if (hasLedgerOnceKey(state.ledger, onceKey)) {
     return { state, ok: true };
   }
   if (state.finance.cashCents < MACHINE_FIRE_CLEANUP_COST_CENTS) {
     return { state, ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const ledger = postLedgerEntry(
+  const settlement = postOnceKeyedLedgerEntry(
     state.ledger,
     clock,
     `Machine fire cleanup: ${machineId}`,
@@ -786,6 +868,10 @@ export function settleMachineFireCleanup(
     ],
     onceKey,
   );
+  if (!settlement.posted) {
+    return { state, ok: true };
+  }
+  const ledger = settlement.ledger;
   return {
     state: {
       ...state,

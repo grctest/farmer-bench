@@ -11,9 +11,11 @@ import {
   applicationRecordMatchesHistory,
   complianceFiledDay,
   complianceFiledKey,
+  complianceRequirements,
   filingPenaltyCents,
   latestAnnualNitrogenApplicationFiling,
   nitrogenApplicationsForYear,
+  recordConstructionReview,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../../engine/compliance.ts';
 import {
@@ -147,6 +149,7 @@ function fileManureManagementPlan(
       state,
       code: 'INSUFFICIENT_FUNDS',
       data: {
+        enablingTool: 'borrow_operating_line',
         requiredCents: feeCents,
         cashCents: state.finance.cashCents,
         filingKind,
@@ -481,7 +484,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_report',
       phase: 'M/A/E',
       description:
-        'File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. Query get_mmp_status for applicability and fee status.',
+        'File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. For report_type construction_review, record a passed construction review for the given year_index (default the current crop year). Query get_mmp_status for applicability and fee status.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const reportType = stringArgAny(input, 'report_type', 'reportType')
@@ -504,6 +507,45 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (reportType === 'mmp_initial') {
           return fileManureManagementPlan(state, 'initial', context);
+        }
+        // The construction-review notices advertise `file_report`; record the
+        // passed review here so following the notice actually clears the duty.
+        if (
+          reportType === 'construction_review' ||
+          reportType === 'construction_review_passed'
+        ) {
+          const rawYear = input['year_index'] ?? input['yearIndex'];
+          const yearIndex =
+            rawYear === undefined
+              ? state.clock.yearIndex
+              : Math.round(typeof rawYear === 'number' ? rawYear : Number.NaN);
+          if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { yearIndex: rawYear },
+            };
+          }
+          const applications = state.programsState?.applications ?? [];
+          const nextApplications = recordConstructionReview(
+            applications,
+            yearIndex,
+          );
+          return {
+            state: {
+              ...state,
+              programsState: {
+                applications: nextApplications,
+                funds: state.programsState?.funds ?? {},
+              },
+            },
+            code: 'OK',
+            data: {
+              yearIndex,
+              passed: true,
+              alreadyRecorded: nextApplications.length === applications.length,
+            },
+          };
         }
         // Named-requirement filings: one report_type per
         // COMPLIANCE_FILING_REQUIREMENTS id records the filed day on the
@@ -616,6 +658,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: penalty,
               cashCents: state.finance.cashCents,
             },
@@ -657,7 +700,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_nmp_status',
       phase: '*',
       description:
-        'Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, and a pointer to get_mmp_status for manure-plan applicability.',
+        'Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, the active compliance requirement list read from engine records, and a pointer to get_mmp_status for manure-plan applicability.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedYear =
@@ -704,6 +747,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             thresholdEnforcement: 'disabled',
             annualRecordDeadlineEnforcement: 'unconfigured',
             manureMmpEvaluation: 'see_get_mmp_status',
+            requirements: complianceRequirements(state),
             annualApplicationHistory: {
               queryable: true,
               tool: 'get_fertilizer_applications',
@@ -944,29 +988,46 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Report filed employment records, filing deadlines and annual liability previews, PPE allocation and the current hazard multiplier.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          requirements: LABOUR_FILING_REQUIREMENTS,
-          filings: state.extendedSystems?.labourCompliance?.filings ?? [],
-          ppe: state.extendedSystems?.labourCompliance?.ppe ?? [],
-          ppeAllocation: ppeStatus(state),
-          ppeHazardFactor: ppeHazardFactor(state),
-          liabilityPreviews: LABOUR_FILING_REQUIREMENTS.map((requirement) => {
-            const lateDays = Math.max(0, state.clock.day - requirement.dueDay);
-            return {
-              filingId: requirement.id,
-              lateDays,
-              followUpCents: labourFollowUpPenaltyCents(requirement),
-              annualLiabilityCents: labourFilingAnnualLiabilityCents(
-                requirement,
+      invoke: (state) => {
+        const obligations =
+          state.extendedSystems?.labourCompliance?.obligations ?? [];
+        return {
+          state,
+          code: 'OK',
+          data: {
+            requirements: LABOUR_FILING_REQUIREMENTS,
+            filings: state.extendedSystems?.labourCompliance?.filings ?? [],
+            ppe: state.extendedSystems?.labourCompliance?.ppe ?? [],
+            ppeAllocation: ppeStatus(state),
+            ppeHazardFactor: ppeHazardFactor(state),
+            // Night-charged unfiled penalties are otherwise invisible to the
+            // agent, which can only see them in the alert surface.
+            unfiledMarkers: (state.programsState?.applications ?? []).filter(
+              (marker) => marker.startsWith('labour_filing_unfiled:'),
+            ),
+            obligations,
+            chargedUnfiledPenaltyCents: obligations.reduce(
+              (sum, obligation) => sum + obligation.chargedCents,
+              0,
+            ),
+            liabilityPreviews: LABOUR_FILING_REQUIREMENTS.map((requirement) => {
+              const lateDays = Math.max(
+                0,
+                state.clock.day - requirement.dueDay,
+              );
+              return {
+                filingId: requirement.id,
                 lateDays,
-              ),
-            };
-          }),
-        },
-      }),
+                followUpCents: labourFollowUpPenaltyCents(requirement),
+                annualLiabilityCents: labourFilingAnnualLiabilityCents(
+                  requirement,
+                  lateDays,
+                ),
+              };
+            }),
+          },
+        };
+      },
     },
   },
   {
@@ -1053,6 +1114,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: feeCents,
               cashCents: state.finance.cashCents,
             },

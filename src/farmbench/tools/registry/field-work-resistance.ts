@@ -109,9 +109,7 @@ function sprayGuild(productId: string | undefined): PestKind | undefined {
   return undefined;
 }
 
-function scoutingGuild(
-  profileId: string | undefined,
-): PestKind | undefined {
+function scoutingGuild(profileId: string | undefined): PestKind | undefined {
   if (profileId === undefined) return undefined;
   return PEST_PROFILES[profileId]?.kind;
 }
@@ -125,7 +123,9 @@ export function sprayThresholdBlock(
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined || field.cropStand === undefined) return null;
   const guild = sprayGuild(productId);
-  const matchingScout = (entry: NonNullable<typeof field.scoutingHistory>[number]) => {
+  const matchingScout = (
+    entry: NonNullable<typeof field.scoutingHistory>[number],
+  ) => {
     const profileId = entry.treatment?.profileId;
     const recordedGuild = scoutingGuild(profileId ?? undefined);
     const focus =
@@ -143,7 +143,11 @@ export function sprayThresholdBlock(
     if (guild === 'weed' ? focus !== 'weed' : focus !== 'pest') {
       return false;
     }
-    return guild === undefined || recordedGuild === undefined || guild === recordedGuild;
+    return (
+      guild === undefined ||
+      recordedGuild === undefined ||
+      guild === recordedGuild
+    );
   };
   // Scouting is a pest-threshold decision. On a crop with no published pest
   // profile there is no economic threshold a scout read could decide, so the
@@ -159,8 +163,7 @@ export function sprayThresholdBlock(
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const latest = (field.scoutingHistory ?? []).find(
     (entry) =>
-      matchingScout(entry) &&
-      now - (entry.yearIndex * 365 + entry.day) >= 0,
+      matchingScout(entry) && now - (entry.yearIndex * 365 + entry.day) >= 0,
   );
   if (latest === undefined && scoutingApplicable) {
     return {

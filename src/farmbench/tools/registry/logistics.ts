@@ -32,6 +32,7 @@ import {
 import {
   effectiveGradeForLot,
   MYCOTOXIN_RISK_COEFFICIENT,
+  mycotoxinRiskContextForLot,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
@@ -40,7 +41,6 @@ import {
   assertLotSaleable,
   BIN_GRADE_LADDER,
   binGradeAfterMixing,
-  binMixingDockageCents,
   buildSettlementTicket,
   crackedGrainDockageCents,
   destinationRealizedPriceCents,
@@ -67,14 +67,15 @@ import {
   unifiedElevatorQueueBu,
   unifiedQueueIdleCostCents,
 } from '../../engine/elevator.ts';
+import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { lienSaleGuard } from '../../engine/lender.ts';
+import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import {
   cropShareReservedQuantity,
+  gradeDiscountFromPriceCents,
   hasOpenBuyerContract,
   haulReservedQuantity,
-  gradeDiscountFromPriceCents,
   lotQualityPricingInputs,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
@@ -642,7 +643,8 @@ export function scheduleHaulBooking(
         availableHaulBushels,
         reservedHaulBushels,
         reason: 'part of this lot is already committed to a pending haul',
-        enablingTool: 'activate_work_order or cancel_work_order',
+        enablingTool: 'activate_work_order',
+        alternativeTool: 'cancel_work_order',
       },
     };
   }
@@ -845,10 +847,24 @@ const getElevatorMatrix: OrderedToolDefinition = {
         moisturePct,
       );
       const requested = stringArgAny(input, 'dest', 'destination');
+      const requestedOffer =
+        requested.length > 0
+          ? ranked.find((offer) => offer.buyerId === requested)
+          : undefined;
+      if (requested.length > 0 && requestedOffer === undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'dest',
+            dest: requested,
+            available: ranked.map((offer) => offer.buyerId),
+          },
+        };
+      }
       const rankingBypassed =
-        requested.length > 0 && requested !== ranked[0]?.buyerId;
-      const chosen =
-        ranked.find((offer) => offer.buyerId === requested) ?? ranked[0];
+        requestedOffer !== undefined && requested !== ranked[0]?.buyerId;
+      const chosen = requestedOffer ?? ranked[0];
       const market = state.market ?? createMarketState();
       const quoteCents = marketPrice(market, marketCrop(cropId)) ?? 0;
       const realized = destinationRealizedPriceCents(
@@ -880,7 +896,7 @@ const getElevatorMatrix: OrderedToolDefinition = {
           quantityBu,
           moisturePct,
           ...(input['moisturePct'] === undefined ||
-          lot?.moisturePct !== undefined
+          input['moisturePct'] === moisturePct
             ? {}
             : { ignoredArgs: ['moisturePct'] }),
           dest: chosen?.buyerId ?? null,
@@ -1001,7 +1017,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               availableHaulBushels,
               reservedHaulBushels,
               reason: 'part of this lot is already committed to a pending haul',
-              enablingTool: 'activate_work_order or cancel_work_order',
+              enablingTool: 'activate_work_order',
+              alternativeTool: 'cancel_work_order',
             },
           };
         }
@@ -1016,8 +1033,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               lotId: lot.id,
               reservedCropShareBushels,
-              reason:
-                'the lot is reserved for a pending crop-share settlement',
+              reason: 'the lot is reserved for a pending crop-share settlement',
               enablingTool: 'settle_crop_share',
             },
           };
@@ -1032,9 +1048,33 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           bushels,
           typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
         );
+        // A same-day delivery booking is this load's own reservation, so name
+        // the buyer it was booked with before falling back to the ranking.
+        const coveringBooking = state.scheduled.find(
+          (item) =>
+            item.kind === 'delivery' &&
+            item.dueDay === state.clock.day &&
+            (item.dueYearIndex ?? state.clock.yearIndex) ===
+              state.clock.yearIndex &&
+            (item.quantity ?? 0) >= bushels - 1e-9,
+        );
+        const declaredBookingBuyer = (
+          coveringBooking as { rankedBuyerId?: unknown } | undefined
+        )?.rankedBuyerId;
+        const bookedBuyerId =
+          typeof declaredBookingBuyer === 'string' &&
+          declaredBookingBuyer.length > 0
+            ? declaredBookingBuyer
+            : coveringBooking === undefined
+              ? undefined
+              : (context?.catalog?.markets.channels.find(
+                  (channel) =>
+                    canonicalDeliveryDest(channel.id) ===
+                    coveringBooking.productId,
+                )?.id ?? coveringBooking.productId);
         const dest = rankingBypassed
           ? requestedDest
-          : (ranked[0]?.buyerId ?? 'elevator');
+          : (bookedBuyerId ?? ranked[0]?.buyerId ?? 'elevator');
         const booked = bookedDeliveryBu(
           state,
           dest,
@@ -1061,7 +1101,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: freightCents, freightCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: freightCents,
+              freightCents,
+            },
           };
         }
         const receiving = unifiedReceivingQueue(state, dest, bushels, bushels);
@@ -1372,7 +1416,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_elevator',
       phase: 'M/A/E',
       description:
-        'Settle an elevator ticket: pass lot_id for a hauled lot (applies drying, shrink, grade and mycotoxin dockage at the market price; inspect=true adds a seeded defect reveal that can only downgrade), or quantityBu/priceCentsPerBu for the legacy calculator.',
+        'Settle an elevator ticket: pass lot_id for a hauled lot (applies drying, shrink, grade and mycotoxin dockage at the market price; incoming inspection always runs and inspect=true only surfaces the seeded defect detail in the result, which can only downgrade), or quantityBu/priceCentsPerBu for the legacy calculator.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const suppliedTicketId = stringArgAny(input, 'ticketId');
@@ -1445,17 +1489,14 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             data: { lotId, ...saleGate },
           };
         }
-        const lien = lienSaleGuard(
-          state.programsState?.applications ?? [],
-          lotId,
-        );
-        if (!lien.allowed) {
+        const lien = lienSaleStatusForLot(state, lotId);
+        if (lien.saleBlocked) {
           return {
             state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
-            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            code: lien.code,
             data: {
               lotId,
-              reason: lien.reason,
+              reason: 'lender is co-payee on pledged proceeds',
               enablingTool: lien.enablingTool,
             },
           };
@@ -1580,7 +1621,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             code: 'DELIVERY_DEFERRED',
             data: {
               lotId,
-              dest: queueDest,
+              dest,
+              storageStructureId: queueDest,
               quantity,
               queuedBu,
               deferredBu: queue.throughput.deferredOfferedBu,
@@ -1670,10 +1712,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           typeof lot.harvestReport?.crackedGrainPct === 'number'
             ? lot.harvestReport.crackedGrainPct
             : 0;
+        // One risk readout: the lot's recorded bin temperature and the shared
+        // catalog/DON/aeration context, never a neutral 20 C re-derivation.
         const risk = mycotoxinRiskIndex(
           moisturePct ?? 14,
-          20,
+          lotBinTemperatureC(lot),
           lot.wetHoldingHours ?? 0,
+          mycotoxinRiskContextForLot(lot),
         );
         const suspect = risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD;
         // Inspection-defect reveal runs before grade resolution so a revealed
@@ -1741,10 +1786,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           deliveryMissPenaltyCents: deliveryMissCents,
           ...lotQualityPricingInputs(
             lot,
-            hasOpenBuyerContract(
-              state.market?.contracts,
-              lot.productId,
-            ),
+            hasOpenBuyerContract(state.market?.contracts, lot.productId),
           ),
         });
         if (settledPricing.refusal !== undefined) {
@@ -1771,11 +1813,6 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           settlement.paidQuantityBu,
           price,
           crackedPct,
-        );
-        const mixingDockage = binMixingDockageCents(
-          settlement.paidQuantityBu,
-          price,
-          moistureSpreadPts,
         );
         // Malting settlement wiring: in-spec barley earns the contract premium,
         // failed spec falls back to a lower feed price. The premium rides the
@@ -1855,8 +1892,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ticketShrinkCents -
             Math.round(settlement.paidQuantityBu * priceBeforeCertification),
         );
-        const extraDockageCents =
-          crackedDockage + mixingDockage + inspectionDockage;
+        const extraDockageCents = crackedDockage + inspectionDockage;
         const moisturePreview =
           moisturePct === null
             ? null
@@ -1876,6 +1912,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           settlement.paidQuantityBu,
           `Elevator settlement: ${lot.id}`,
           'cash',
+          false,
+          // The price is the canonical lot settlement plus the documented
+          // malting and certification stages, never a caller mark, so the
+          // anti-mint clamp must not re-derive a second base.
+          true,
         );
         const adjustment = Math.min(extraDockageCents, sale.revenueCents);
         const finalRevenue = sale.revenueCents - adjustment;
@@ -1935,7 +1976,6 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           dryingFeeCents,
           gradeDiscountCents: gradeHaircutCents,
           crackedDockageCents: crackedDockage,
-          mixingDockageCents: mixingDockage,
           inspectionDockageCents: inspectionDockage,
           queueCostCents,
         };
@@ -2064,7 +2104,6 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             crackedGrainPct: crackedPct,
             crackedDockageCents: crackedDockage,
             moistureSpreadPts,
-            binMixingDockageCents: mixingDockage,
             ...(maltingApplied
               ? {
                   maltingApplied: true,
@@ -2138,6 +2177,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           !Number.isSafeInteger(lossDay) ||
           lossDay < 1 ||
           lossDay > 365 ||
+          lossDay > state.clock.day ||
           !Number.isFinite(acres) ||
           acres <= 0 ||
           documents.some(
@@ -2180,11 +2220,18 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             eventId,
             yearIndex: state.clock.yearIndex,
             lossDay,
+            filedDay: state.clock.day,
             acres,
             documents,
           }),
           code: 'OK',
-          data: { eventId, lossDay, acres, documents },
+          data: {
+            eventId,
+            lossDay,
+            filedDay: state.clock.day,
+            acres,
+            documents,
+          },
         };
       },
     },

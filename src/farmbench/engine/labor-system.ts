@@ -13,10 +13,10 @@ import { resignationRisk } from './crew-morale.ts';
 import { advanceDelegationNight, ORG_OWNER_ID } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
 import { isFlowerCropId } from './flower-contract.ts';
+import { advanceFlowerEnterpriseNight } from './flower-enterprise.ts';
 import { advanceForageNight } from './forage.ts';
 import { advanceGreenhouseNight } from './greenhouse-climate.ts';
 import { advanceHerdWorkNight } from './herd-work.ts';
-import { advanceTransplantNight } from './transplants.ts';
 import type {
   WorkerIllnessState,
   WorkerInjuryState,
@@ -63,6 +63,10 @@ import {
   safetyIncidentRate,
 } from './safety-system.ts';
 import {
+  ownerHoursAfterBinding,
+  ownerHoursForState,
+} from './scheduler/capacity.ts';
+import {
   advanceHerdIncidentsNight,
   advanceSpeciesChoresNight,
 } from './species-husbandry.ts';
@@ -73,6 +77,7 @@ import {
   rollWorkerReliabilityNight,
 } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
+import { advanceTransplantNight } from './transplants.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
 import { advanceWaterOpsNight } from './water-operations.ts';
 import { burstActive } from './water-rights.ts';
@@ -119,6 +124,40 @@ export interface DailyLaborCycle {
   readonly overtimePremiumCents: number;
   readonly cappedHours: number;
   readonly excessHoursIgnored: number;
+}
+
+/** Owner day readout: used, remaining and the next-binding projection. */
+export interface OwnerHoursStatus {
+  readonly ownerHoursBudget: number;
+  readonly ownerHoursUsed: number;
+  readonly ownerHoursCap: number;
+  readonly ownerOvertimeMultiplier: number;
+  readonly ownerOvertimeHours: number;
+  readonly remainingHours: number;
+  readonly remainingSustainableHours: number;
+  readonly projectedHoursAfterBinding: number;
+}
+
+/**
+ * Publishes the owner's day in hours against the scheduler capacity read.
+ *
+ * Purpose: the scheduler's `ownerHoursForState` is the one authority for hours
+ * used today, the sustainable budget and the hard cap; this adds only the
+ * remaining hours and the projection after binding one more order, so a
+ * labour status can show them without recomputing the band. Owner:
+ * labor-system; Sync: reads scheduler/capacity, never a caller figure.
+ */
+export function ownerHoursStatusForState(state: FarmState): OwnerHoursStatus {
+  const readout = ownerHoursForState(state);
+  return {
+    ...readout,
+    remainingHours: Math.max(0, readout.ownerHoursCap - readout.ownerHoursUsed),
+    remainingSustainableHours: Math.max(
+      0,
+      readout.ownerHoursBudget - readout.ownerHoursUsed,
+    ),
+    projectedHoursAfterBinding: ownerHoursAfterBinding(state),
+  };
 }
 
 /**
@@ -185,10 +224,12 @@ export function beeChoreWorkerAvailable(
   chore: BeeChore,
 ): boolean {
   const hours = BEE_CHORE_HOURS[chore];
-  if (state.labour?.workers.some((worker) => workerAvailable(worker, hours))) {
-    return true;
+  const workers = state.labour?.workers ?? [];
+  if (workers.length === 0) {
+    // Owner-only farm: mirror repair_machine and gate on persisted wellbeing.
+    return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
   }
-  return true;
+  return workers.some((worker) => workerAvailable(worker, hours));
 }
 
 /** Returns the worker's provisional stress input for job satisfaction. */
@@ -299,7 +340,12 @@ function rollWorkerIllness(
     seed,
     'labor',
     day,
-    rngPhaseCoordinate(yearIndex, 'night', 'worker-illness-duration', worker.id),
+    rngPhaseCoordinate(
+      yearIndex,
+      'night',
+      'worker-illness-duration',
+      worker.id,
+    ),
     0,
   );
   return {
@@ -498,6 +544,7 @@ function runNightDomainPasses(
   next = advanceIncidentsNight(next, clock);
   next = advanceReproductionNight(next, clock, seed);
   next = advanceProcessingNight(next, clock);
+  next = advanceFlowerEnterpriseNight(next, clock);
   next = advancePostharvestNight(next, clock);
   next = advanceForageNight(next, clock, seed);
   next = advanceHatcheryNight(next, clock, seed);
@@ -591,11 +638,7 @@ export function createLaborSystem(
       if (state.labour === undefined) {
         // Owner-only farms skip the wage paths below (no hired hands), but at
         // night still advance every domain pass the hired-labour path runs.
-        let alone = advanceOwnerWellbeingTick(
-          state,
-          clock,
-          hoursByOperator,
-        );
+        let alone = advanceOwnerWellbeingTick(state, clock, hoursByOperator);
         if (isNight) {
           alone = runNightDomainPasses(
             alone,
@@ -663,6 +706,7 @@ export function createLaborSystem(
         readonly covered: boolean;
       }[] = [];
       const delegationLabour = delegationNight.labour ?? state.labour;
+      const recoveredNightExposureWorkerIds = new Set<string>();
       const workers = delegationLabour.workers.map((worker) => {
         if (worker.id === ORG_OWNER_ID) {
           return {
@@ -834,12 +878,7 @@ export function createLaborSystem(
         }
         const rolledIllness =
           isNight && injury === undefined && illness === undefined
-            ? rollWorkerIllness(
-                updated,
-                seed,
-                clock.day,
-                clock.yearIndex,
-              )
+            ? rollWorkerIllness(updated, seed, clock.day, clock.yearIndex)
             : undefined;
         if (rolledIllness !== undefined) {
           illness = rolledIllness;
@@ -900,7 +939,14 @@ export function createLaborSystem(
         const nightExposure = nightWorkAllowed
           ? (worker.nightWorkExposure ?? 0)
           : 0;
-        const recoveryDue = isNight && (worker.nightWorkRecoveryDays ?? 0) > 0;
+        const recoveryDays = worker.nightWorkRecoveryDays ?? 0;
+        const recoveryDue = isNight && recoveryDays > 0;
+        const remainingRecoveryDays = recoveryDue
+          ? Math.max(0, recoveryDays - 1)
+          : recoveryDays;
+        if (recoveryDue && remainingRecoveryDays === 0) {
+          recoveredNightExposureWorkerIds.add(worker.id);
+        }
         const next: WorkerState = {
           ...workerRest,
           ...(isNight && employed
@@ -912,7 +958,10 @@ export function createLaborSystem(
               }
             : {}),
           ...(recoveryDue
-            ? { nightWorkRecoveryDays: (worker.nightWorkRecoveryDays ?? 1) - 1 }
+            ? { nightWorkRecoveryDays: remainingRecoveryDays }
+            : {}),
+          ...(recoveryDue && remainingRecoveryDays === 0
+            ? { nightWorkExposure: 0 }
             : {}),
           morale,
           employed,
@@ -1099,8 +1148,19 @@ export function createLaborSystem(
               compClaimsCents,
             };
 
+      const clearedSeams =
+        recoveredNightExposureWorkerIds.size === 0 ||
+        delegationNight.workerSeams === undefined
+          ? undefined
+          : delegationNight.workerSeams.map((seam) =>
+              recoveredNightExposureWorkerIds.has(seam.workerId) &&
+              (seam.nightExposureCount ?? 0) > 0
+                ? { ...seam, nightExposureCount: 0 }
+                : seam,
+            );
       let next: FarmState = {
         ...delegationNight,
+        ...(clearedSeams === undefined ? {} : { workerSeams: clearedSeams }),
         labour: {
           workers,
           wagesPayableCents: wagesPayable,

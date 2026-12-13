@@ -845,7 +845,12 @@ export function advanceHerdForTick(
     const predationHeadLost = Math.max(0, herd.head - headAfterFox);
     const recordedKillHead = (herd.predation?.events ?? []).reduce(
       (total, event) =>
-        total + (event.kind === 'kill' ? Math.max(0, event.head) : 0),
+        total +
+        (event.kind === 'kill' &&
+        event.yearIndex === context.completedClock.yearIndex &&
+        event.day === context.completedClock.day
+          ? Math.max(0, event.head)
+          : 0),
       0,
     );
     const predationLossCents = night
@@ -1808,6 +1813,10 @@ export function advanceHerdForTick(
     // Death bookkeeping is unconditional: a carcass must be visible to the
     // disposal clock even when the herd has never had a care task.
     const deaths = Math.max(0, headAfterFox - updated.head);
+    // Per-head records must retire every aggregate loss, not just the
+    // mortality share: fox raids and husbandry losses also leave the herd,
+    // and a lagging table would keep them as active animals forever.
+    const detailDeaths = Math.max(deaths, herd.head - updated.head);
     const withDeaths =
       night && deaths > 0
         ? appendHerdMovement(base, {
@@ -1878,7 +1887,7 @@ export function advanceHerdForTick(
         newInfection: diseaseAdvance.newInfection !== null,
         birthGain: gain,
         stillborn,
-        deaths,
+        deaths: detailDeaths,
         milkingsPerDay: milkings,
         currentTick: state.clock.ticks,
         ...(herd.breedingInputs?.sireId === undefined

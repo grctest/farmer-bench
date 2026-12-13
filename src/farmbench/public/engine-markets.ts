@@ -56,6 +56,7 @@ export type {
 export {
   applyStorageShrink,
   createMarketState,
+  futuresQuoteCents,
   marketCrop,
   marketPrice,
   seasonalMarketFactor,

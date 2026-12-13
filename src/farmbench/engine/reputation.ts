@@ -177,9 +177,12 @@ export function landlordReputationKey(
   const agreements = state.leases?.agreements ?? [];
   if (leaseId === undefined) {
     // NAV and generic readers have no lease argument; resolve the named lessor
-    // of the first agreement so the priced bucket cannot silently read the
-    // abstract fallback while every lease writer uses the named id.
-    return agreements[0]?.landlordId ?? COUNTERPARTY.landlord;
+    // of the first active agreement so the priced bucket cannot silently read
+    // a terminated lease while every lease writer uses the named id.
+    const active = agreements.find(
+      (agreement) => agreement.terminated !== true,
+    );
+    return active?.landlordId ?? COUNTERPARTY.landlord;
   }
   const lease = agreements.find((candidate) => candidate.leaseId === leaseId);
   return lease?.landlordId ?? COUNTERPARTY.landlord;
@@ -233,10 +236,15 @@ export function adjustReputation(
   }
   const current = getCounterpartyReputation(state, counterpartyId);
   const nextScore = clampScore(current.score + Math.round(delta));
+  const regulatorViolation =
+    counterpartyId === COUNTERPARTY.regulator &&
+    delta < 0 &&
+    reason.startsWith('violation:');
+  const violationDelta = regulatorViolation ? 1 : 0;
   const next: CounterpartyReputationState = {
     score: nextScore,
     defaults: current.defaults + (reason.includes('default') ? 1 : 0),
-    violations: current.violations + (delta < 0 ? 1 : 0),
+    violations: current.violations + violationDelta,
     lastUpdateYearIndex: clock.yearIndex,
     lastUpdateDay: clock.day,
     lastReason: reason,
@@ -307,14 +315,40 @@ export function recordViolationReputation(
  * Single authority for processor standing. Purpose: every welfare, clawback
  * and processor-facing consequence writes the same keyed record, so callers
  * cannot bypass the score by inlining a raw adjustment. Owner: reputation
- * domain. Sync: uses COUNTERPARTY.processor and the bounded adjustReputation.
+ * domain. Sync: uses COUNTERPARTY.processor and the bounded adjustReputation;
+ * a supplied processor id is seeded from the base record and mirrored into the
+ * base key so per-id and shared readers agree.
  */
 export function recordProcessorStanding(
   state: FarmState,
   delta: number,
   reason: string,
+  processorId?: string,
 ): FarmState {
-  return adjustReputation(state, COUNTERPARTY.processor, delta, reason);
+  const key = processorReputationKey(processorId);
+  if (key === COUNTERPARTY.processor) {
+    return adjustReputation(state, key, delta, reason);
+  }
+  const baseline =
+    state.reputation?.counterparties[key] ??
+    state.reputation?.counterparties[COUNTERPARTY.processor] ??
+    defaultCounterpartyReputation();
+  const seeded: FarmState = {
+    ...state,
+    reputation: {
+      counterparties: {
+        ...(state.reputation?.counterparties ?? {}),
+        [key]: baseline,
+      },
+    },
+  };
+  return adjustReputation(
+    adjustReputation(seeded, key, delta, reason, state.clock),
+    COUNTERPARTY.processor,
+    delta,
+    reason,
+    state.clock,
+  );
 }
 
 export function processorReputationKey(processorId?: string): string {
@@ -407,7 +441,12 @@ export function recordWelfareReputation(
   welfareScore: number,
 ): FarmState {
   if (welfareScore >= 50) {
-    return recordProcessorStanding(state, 1, `welfare standard met: ${herdId}`);
+    const gain = Math.min(3, 1 + Math.floor((welfareScore - 50) / 20));
+    return recordProcessorStanding(
+      state,
+      gain,
+      `welfare standard met: ${herdId}`,
+    );
   }
   return recordProcessorStanding(
     state,
@@ -422,8 +461,15 @@ export function recordCommunityReputation(
   neighbourId: string,
   delta: number,
   reason: string,
+  clock: SimClock = state.clock,
 ): FarmState {
-  return adjustReputation(state, `neighbour:${neighbourId}`, delta, reason);
+  return adjustReputation(
+    state,
+    `neighbour:${neighbourId}`,
+    delta,
+    reason,
+    clock,
+  );
 }
 
 /** Returns a stable, sorted report of every counterparty score. */
@@ -468,7 +514,11 @@ export function regulatorStandingView(state: FarmState): {
 } {
   const record = getCounterpartyReputation(state, COUNTERPARTY.regulator);
   const compliance = state.extendedSystems?.compliance;
-  const openViolations = compliance?.violations?.length ?? 0;
+  const violations = compliance?.violations ?? [];
+  const uninspected = violations.filter(
+    (violation) => violation.inspected !== true,
+  );
+  const openViolations = uninspected.length;
   return {
     id: COUNTERPARTY.regulator,
     score: record.score,

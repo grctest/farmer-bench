@@ -61,7 +61,50 @@ describe('futures mark authority', () => {
     expect(closed.code).toBe('OK');
     const pnlCents = (closed.data as { pnlCents: number }).pnlCents;
     expect(Math.abs(pnlCents)).toBeLessThanOrEqual(100);
-    expect(closed.state.finance.cashCents).toBe(state.finance.cashCents);
+    // The mark is flat, so the only cash movement is the two exchange fees.
+    const openFeeCents = (opened.data as { feeCents: number }).feeCents;
+    const closeFeeCents = (closed.data as { feeCents: number }).feeCents;
+    expect(openFeeCents).toBeGreaterThan(0);
+    expect(closeFeeCents).toBeGreaterThan(0);
+    expect(closed.state.finance.cashCents).toBe(
+      state.finance.cashCents - openFeeCents - closeFeeCents,
+    );
+  });
+
+  test('same-instant round trips are flat at every days-to-expiry', async () => {
+    for (const day of [1, 30, 90, 200, 330, 365]) {
+      const state = await marketState(500, day);
+      for (const deliveryDay of [1, 30, 60, 90, 120, 180, 270, 365]) {
+        for (const side of ['short', 'long'] as const) {
+          const opened = tool('buy_futures').invoke(state, {
+            crop: 'corn',
+            qty: 100,
+            side,
+            deliveryDay,
+          });
+          expect(opened.code).toBe('OK');
+          const position = (opened.state.market?.positions ?? [])[0];
+          if (position === undefined) throw new Error('futures not opened');
+          expect(position.expiryYearIndex).toBe(
+            deliveryDay < day
+              ? state.clock.yearIndex + 1
+              : state.clock.yearIndex,
+          );
+          const closed = tool('close_position').invoke(opened.state, {
+            positionId: position.id,
+          });
+          expect(closed.code).toBe('OK');
+          expect(Math.abs((closed.data as { pnlCents: number }).pnlCents)).toBe(
+            0,
+          );
+          const openFeeCents = (opened.data as { feeCents: number }).feeCents;
+          const closeFeeCents = (closed.data as { feeCents: number }).feeCents;
+          expect(closed.state.finance.cashCents).toBe(
+            state.finance.cashCents - openFeeCents - closeFeeCents,
+          );
+        }
+      }
+    }
   });
 
   test('holding a short 60 days realizes carry while the long mirrors the loss', async () => {

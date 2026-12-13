@@ -6,15 +6,22 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { GLOSSARY } from '@/game/glossary';
 import type { GameSuggestion } from '@/game/suggestions';
 
 export function SuggestionsPanel({
   suggestions,
   onOpen,
+  day = 0,
 }: {
   suggestions: readonly GameSuggestion[];
   onOpen: (actionId: string) => void;
+  day?: number;
 }) {
+  const tip =
+    GLOSSARY[
+      (((day * 13) % GLOSSARY.length) + GLOSSARY.length) % GLOSSARY.length
+    ];
   return (
     <Card>
       <CardHeader>
@@ -47,6 +54,14 @@ export function SuggestionsPanel({
             </li>
           ))}
         </ul>
+        {tip === undefined ? null : (
+          <details className="mt-2 rounded border border-dashed p-2 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">
+              Tip: {tip.term}
+            </summary>
+            <p className="mt-1">{tip.definition}</p>
+          </details>
+        )}
       </CardContent>
     </Card>
   );

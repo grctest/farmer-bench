@@ -14,6 +14,10 @@ import {
 import type { SimClock } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
+import {
+  DISASTER_AID_NOTICE_DAYS,
+  FORAGE_DISASTER_EVENTS,
+} from './disaster-aid.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
@@ -37,7 +41,8 @@ export function cropPolicyActiveFor(
     (policy) =>
       cropPolicyCoversDay(policy, state.clock.yearIndex, state.clock.day) &&
       policy.settledYear !== state.clock.yearIndex &&
-      state.clock.day <= policy.premiumDueDay,
+      (state.clock.day <= policy.premiumDueDay ||
+        policy.premiumBilledYearIndex === state.clock.yearIndex),
   );
   if (cropId === undefined) return activePolicies.length > 0;
   // Ornamental bunches have no RMA bushel policy. Purpose: a policy label
@@ -99,6 +104,98 @@ export const PREVENTED_PLANTING_EVENT_IDS: readonly string[] = [
   'heat_wave',
 ] as const;
 
+/**
+ * Natural events the insurance and disaster-aid engines accept as force
+ * majeure. Purpose: one event authority shared by the prevented-planting and
+ * forage-aid paths. Owner: insurance-engine. Sync: the union of
+ * PREVENTED_PLANTING_EVENT_IDS and FORAGE_DISASTER_EVENTS; HPAI stays a
+ * livestock engine event with indemnity and blocked-sale state, not a waiver.
+ * Read lazily because the insurance and disaster-aid modules already cycle
+ * through the state graph, so no top-level read may run before both init.
+ */
+export function insuranceForceMajeureEventIds(): readonly string[] {
+  return [
+    ...new Set([...PREVENTED_PLANTING_EVENT_IDS, ...FORAGE_DISASTER_EVENTS]),
+  ];
+}
+
+/**
+ * What insurance and disaster aid treat as force majeure.
+ * Purpose: the claim flow describes the same event set and gates the engine
+ * enforces instead of inventing UI copy. Owner: insurance-engine. Sync:
+ * `eventIds` is the shared event authority, prevented planting gates on the
+ * policy's final-planting and Dec 10 dates, and disaster aid reuses its
+ * published notice window.
+ */
+export function insuranceForceMajeurePolicy() {
+  return {
+    eventIds: insuranceForceMajeureEventIds(),
+    qualifiesWhen:
+      'a catalog event in eventIds is active on the claimed loss day for the current crop year',
+    preventedPlanting: {
+      eventIds: PREVENTED_PLANTING_EVENT_IDS,
+      finalPlantingGate: true,
+      claimCutoff: 'policy.dec10CutoffDay',
+    },
+    disasterAid: {
+      eventIds: FORAGE_DISASTER_EVENTS,
+      noticeDays: DISASTER_AID_NOTICE_DAYS,
+    },
+    hpai: {
+      classification: 'engine_event',
+      states: ['indemnity', 'blocked_sale'],
+    },
+  } as const;
+}
+
+/** Human-readable force-majeure policy derived from the engine event set. */
+export function insuranceForceMajeurePolicyText(): string {
+  const policy = insuranceForceMajeurePolicy();
+  return [
+    `Force majeure in insurance and disaster aid covers ${policy.eventIds.join(', ')}.`,
+    `It qualifies when ${policy.qualifiesWhen}.`,
+    `Prevented planting also requires the event to start by the policy final planting day and the claim to be filed by the policy's own Dec 10 cutoff; disaster aid requires a state-backed filing within ${policy.disasterAid.noticeDays} days of the loss.`,
+    'HPAI draws and control zones stay engine events carrying indemnity and blocked-sale state; they are not a force-majeure waiver.',
+  ].join(' ');
+}
+
+/**
+ * What an accepted crop-insurance appeal restores.
+ * Purpose: the claim flow and its help copy must describe the same remedy the
+ * decision function applies. Owner: insurance-engine. Sync:
+ * `insuranceAppealDecision` reads `windowDays` and pays `deniedCents` as
+ * other-income indemnity only when a denial is recorded, the appeal is inside
+ * the window and the claim documents are complete.
+ */
+export const INSURANCE_APPEAL_POLICY = {
+  windowDays: 60,
+  windowStarts: 'loss_day',
+  restores: ['denied_indemnity'],
+  doesNotRestore: [
+    'policy_status',
+    'coverage_year',
+    'prevented_planting_acres',
+    'non_crop_policy',
+    'a_new_claim',
+  ],
+  requires: [
+    'recorded_denial',
+    'appeal_inside_window',
+    'complete_claim_documents',
+  ],
+  paysAs: 'other_income',
+} as const;
+
+/** Human-readable appeal policy derived from INSURANCE_APPEAL_POLICY. */
+export function insuranceAppealPolicyText(): string {
+  return [
+    `A crop-insurance appeal has ${INSURANCE_APPEAL_POLICY.windowDays} days from the loss day.`,
+    `It restores only the ${INSURANCE_APPEAL_POLICY.restores.join(', ')} already denied on a recorded claim, paid as ${INSURANCE_APPEAL_POLICY.paysAs}.`,
+    `It does not restore ${INSURANCE_APPEAL_POLICY.doesNotRestore.join(', ')}.`,
+    `It requires ${INSURANCE_APPEAL_POLICY.requires.join(', ')}.`,
+  ].join(' ');
+}
+
 /** Structured insurance policy terms. */
 export interface InsurancePolicy {
   readonly policyId: string;
@@ -145,6 +242,8 @@ export interface InsurancePolicy {
   readonly coverageStartDay?: number;
   /** Crop year for which the premium due day was already billed. */
   readonly premiumBilledYearIndex?: number;
+  /** Crop years of harvest history averaged into `aph`, when derived. */
+  readonly aphHistoryYears?: number;
 }
 
 /** True when a policy's persisted status and effective day cover this date. */
@@ -159,6 +258,30 @@ export function cropPolicyCoversDay(
       policy.coverageYearIndex === yearIndex) &&
     (policy.coverageStartDay === undefined || day >= policy.coverageStartDay)
   );
+}
+
+/** Calendar deadline fields a persisted crop policy owns. */
+export type InsurancePolicyDeadlineField =
+  | 'salesClosingDay'
+  | 'acreageReportDay'
+  | 'premiumDueDay'
+  | 'dec10CutoffDay';
+
+/**
+ * Reads one deadline from the persisted policy record.
+ * Purpose: the policy is the only authority for its own calendar. A missing
+ * optional field returns null instead of borrowing a current catalog date the
+ * policy was never enrolled under. Owner: insurance-engine. Sync:
+ * `createInsurancePolicy` writes every supplied deadline onto the record.
+ */
+export function policyDeadlineDay(
+  policy: InsurancePolicy,
+  field: InsurancePolicyDeadlineField,
+): number | null {
+  const value = policy[field];
+  return typeof value === 'number' && Number.isSafeInteger(value)
+    ? value
+    : null;
 }
 
 // @lat: [[information-programs#Information, programs, and insurance#Insurance]]
@@ -194,11 +317,7 @@ export function createInsurancePolicy(input: {
     input.insuredAcres;
   const premiumCents =
     input.premiumCents ?? Math.round(liability * input.premiumRate * 100);
-  const deadlines = input.deadlines ?? {
-    salesClosingDay: 15,
-    acreageReportDay: 137,
-    premiumDueDay: 200,
-  };
+  const deadlines = input.deadlines ?? RMA_DEADLINES;
   const calibratedCrop =
     input.cropId !== undefined && Object.hasOwn(RMA_CROP_PROFILES, input.cropId)
       ? (input.cropId as RmaCropId)
@@ -352,6 +471,36 @@ export function aphYieldFromHistory(
         1000,
     ) / 1000
   );
+}
+
+/**
+ * Per-year actual yield from harvest history recorded before `yearIndex`.
+ * Purpose: APH must come from past production, never from the current crop
+ * year or a caller argument. Owner: insurance-engine. Sync: reads the same
+ * `harvestLog` records `indemnityCentsFromPolicy` treats as harvested acres.
+ */
+export function harvestYieldsBefore(
+  state: FarmState,
+  cropId: string,
+  yearIndex: number,
+): number[] {
+  const totalsByYear = new Map<number, { bushels: number; acres: number }>();
+  for (const entry of state.harvestLog ?? []) {
+    if (entry.cropId !== cropId || entry.yearIndex >= yearIndex) continue;
+    if (!Number.isFinite(entry.acres) || entry.acres <= 0) continue;
+    if (!Number.isFinite(entry.bushels) || entry.bushels < 0) continue;
+    const totals = totalsByYear.get(entry.yearIndex) ?? {
+      bushels: 0,
+      acres: 0,
+    };
+    totalsByYear.set(entry.yearIndex, {
+      bushels: totals.bushels + entry.bushels,
+      acres: totals.acres + entry.acres,
+    });
+  }
+  return [...totalsByYear.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, totals]) => totals.bushels / totals.acres);
 }
 
 /** Subsidised premium paid by the producer after the federal share. */
@@ -550,8 +699,7 @@ export function settleDuePreventedPlanting(
     const alreadyPaid =
       dedupeKey !== null &&
       (paidClaimKeys.has(dedupeKey) ||
-        (paidKey !== null &&
-          (next.programsState?.funds?.[paidKey] ?? 0) > 0));
+        (paidKey !== null && (next.programsState?.funds?.[paidKey] ?? 0) > 0));
     if (alreadyPaid) {
       // Same policy/event/year already paid (this pass or a persisted earlier
       // posting): the claim key was consumed, so this replayed or re-filed
@@ -585,9 +733,8 @@ export function settleDuePreventedPlanting(
     const persistedAcres =
       dedupeKey === null
         ? item.quantity
-        : (next.programsState?.funds?.[
-            preventedPlantingAcresKey(dedupeKey)
-          ] ?? item.quantity);
+        : (next.programsState?.funds?.[preventedPlantingAcresKey(dedupeKey)] ??
+          item.quantity);
     if (
       blocked !== null ||
       persistedAcres === undefined ||
@@ -692,7 +839,7 @@ export function insuranceAppealDecision(input: {
   if (!Number.isFinite(input.deniedCents) || input.deniedCents < 0) {
     throw new RangeError('denied claim amount must be non-negative');
   }
-  const windowDays = input.windowDays ?? 60;
+  const windowDays = input.windowDays ?? INSURANCE_APPEAL_POLICY.windowDays;
   const deadlineDay = input.lossDay + windowDays;
   const audit =
     input.denialDay === undefined ? {} : { denialDay: input.denialDay };
@@ -903,6 +1050,25 @@ export interface CropLossReport {
 }
 
 /**
+ * Crop named by a canonical proof-of-loss document id, or null.
+ * Purpose: an underscore-joined id such as `proof_of_loss_corn` is not a
+ * document naming a crop, so it cannot self-attest a covered loss. Owner:
+ * insurance-engine. Sync: accepts `proof_of_loss[:/]<crop>` and the legacy
+ * `<crop>[:/]proof_of_loss` form persisted by older filings.
+ */
+export function proofOfLossCrop(document: string): string | null {
+  const tokens = document.split(/[:/]/);
+  const index = tokens.indexOf('proof_of_loss');
+  if (index < 0) return null;
+  const isCropToken = (token: string | undefined): token is string =>
+    token !== undefined && /^[a-z][a-z0-9_]*$/.test(token);
+  const after = tokens[index + 1];
+  if (isCropToken(after)) return after;
+  const before = index > 0 ? tokens[index - 1] : undefined;
+  return isCropToken(before) ? before : null;
+}
+
+/**
  * Derives crop-claim document completeness from filed state: a current-year
  * acreage report plus a filed proof-of-loss/program document for the crop.
  * Caller attestations are never accepted as evidence.
@@ -918,9 +1084,9 @@ export function claimDocumentsFiledForCrop(
   return applications.some((entry) => {
     if (!entry.startsWith(PROGRAM_DOC_FILED_PREFIX)) return false;
     const document = entry.slice(PROGRAM_DOC_FILED_PREFIX.length);
+    const documented = proofOfLossCrop(document);
     return (
-      document.includes('proof_of_loss') &&
-      (document.includes(crop) || document.includes(cropId))
+      documented !== null && (documented === crop || documented === cropId)
     );
   });
 }
@@ -998,11 +1164,7 @@ export function cropClaimReadiness(
   documentsFiled?: boolean,
 ): CropClaimReadiness {
   if (
-    !cropPolicyCoversDay(
-      policy,
-      yearIndex,
-      policy.claimLossDay ?? day,
-    ) ||
+    !cropPolicyCoversDay(policy, yearIndex, policy.claimLossDay ?? day) ||
     policy.claimYearIndex !== yearIndex ||
     policy.claimLossDay === undefined ||
     policy.claimReportedDay === undefined
@@ -1011,7 +1173,7 @@ export function cropClaimReadiness(
   }
   if (policy.claimNoticeMet !== true)
     return { ready: false, reason: 'late_notice' };
-  if ((documentsFiled ?? policy.claimDocumentsComplete) !== true) {
+  if (policy.claimDocumentsComplete !== true || documentsFiled === false) {
     return { ready: false, reason: 'missing_documents' };
   }
   if (

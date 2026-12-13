@@ -18,6 +18,7 @@ import {
   heatDomeArmedForYear,
   heatDomeLiveBand,
   hotDayStreak,
+  isEventActive,
 } from '../../engine/events.ts';
 import {
   eventStage,
@@ -118,43 +119,54 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           state.climate?.enabledExtremePack ??
           state.runConfig?.enabledExtremePack ??
           DEFAULT_ENABLED_EXTREME_PACK;
-        const dome = state.events.find(
-          (event) => event.eventId === 'heat_dome',
+        const heatDome = eventId === 'heat_dome';
+        const matchingEvent = state.events.find(
+          (event) => event.eventId === eventId,
         );
-        const triggered = dome !== undefined;
+        const triggered = isEventActive(
+          state.events,
+          eventId,
+          state.clock.ticks,
+        );
         return {
           state,
           code: 'OK',
           data: {
             eventId,
             enabled: extremeEnabled(eventId, enabledPack),
-            armedThisYear: heatDomeArmedForYear(
-              seed,
-              state.clock.yearIndex,
-              enabledPack,
-            ),
-            triggerTempC: HEAT_DOME_TRIGGER_TEMP_C,
-            requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
-            minDurationTicks: HEAT_DOME_MIN_DURATION_TICKS,
-            hotDayStreak: hotDayStreak(
-              seed,
-              state.climate,
-              state.clock.yearIndex,
-              state.clock.day,
-            ),
             annualProbability: extremeAnnualProbability(eventId),
-            pollinationLossPerDayPct: extremeSeverityMidpoint(
-              'heat_dome',
-              'cornPollinationLossPerDay',
-            ),
-            ...(dome?.impactBandMidpoint === undefined
-              ? {}
-              : { impactBandMidpoint: dome.impactBandMidpoint }),
-            ...(dome?.tMaxUpliftC === undefined
-              ? {}
-              : { tMaxUpliftC: dome.tMaxUpliftC }),
             triggered,
             enablingTool: 'get_events',
+            ...(heatDome
+              ? {
+                  armedThisYear: heatDomeArmedForYear(
+                    seed,
+                    state.clock.yearIndex,
+                    enabledPack,
+                  ),
+                  triggerTempC: HEAT_DOME_TRIGGER_TEMP_C,
+                  requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
+                  minDurationTicks: HEAT_DOME_MIN_DURATION_TICKS,
+                  hotDayStreak: hotDayStreak(
+                    seed,
+                    state.climate,
+                    state.clock.yearIndex,
+                    state.clock.day,
+                  ),
+                  pollinationLossPerDayPct: extremeSeverityMidpoint(
+                    'heat_dome',
+                    'cornPollinationLossPerDay',
+                  ),
+                  ...(matchingEvent?.impactBandMidpoint === undefined
+                    ? {}
+                    : {
+                        impactBandMidpoint: matchingEvent.impactBandMidpoint,
+                      }),
+                  ...(matchingEvent?.tMaxUpliftC === undefined
+                    ? {}
+                    : { tMaxUpliftC: matchingEvent.tMaxUpliftC }),
+                }
+              : {}),
             ...(declaredBasis === undefined
               ? {}
               : {
@@ -289,6 +301,38 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
               enablingTool: 'get_events',
             },
           };
+        }
+        // The tool promises a single active campaign. Refuse a second arm
+        // while the persisted campaign is still running, before it charges
+        // another retainer or overwrites the active record. An expired
+        // campaign no longer blocks a new one.
+        const existingCampaign = state.runConfig?.activeDisasterCampaign;
+        if (
+          existingCampaign !== undefined &&
+          COMPOUND_DISASTER_CAMPAIGNS[existingCampaign.campaignId] !== undefined
+        ) {
+          const existingSchedule = compoundDisasterSchedule(
+            existingCampaign.campaignId,
+            existingCampaign.startDay,
+          );
+          const lastStep = existingSchedule[existingSchedule.length - 1];
+          const stillRunning =
+            lastStep !== undefined && state.clock.day <= lastStep.endDay;
+          const sameRequest =
+            existingCampaign.campaignId === campaignId &&
+            existingCampaign.startDay === startDay;
+          if (stillRunning && !sameRequest) {
+            return {
+              state,
+              code: 'ALREADY_ACTIVE',
+              data: {
+                campaignId,
+                startDay,
+                activeCampaignId: existingCampaign.campaignId,
+                activeStartDay: existingCampaign.startDay,
+              },
+            };
+          }
         }
         const result = armDisasterCampaign(state, campaignId, startDay);
         if (!result.ok) {

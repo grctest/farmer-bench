@@ -8,6 +8,7 @@ describe('child process environment', () => {
       HOME: '/home/user',
       SECRET_TOKEN: 'do-not-pass',
       OPENROUTER_API_KEY: 'key',
+      OPENCODE_API_KEY: 'opencode-key',
       FARMBENCH_LOG_LEVEL: 'debug',
       OLLAMA_HOST: 'http://localhost:11434',
     });
@@ -15,6 +16,7 @@ describe('child process environment', () => {
       PATH: '/bin',
       HOME: '/home/user',
       OPENROUTER_API_KEY: 'key',
+      OPENCODE_API_KEY: 'opencode-key',
       FARMBENCH_LOG_LEVEL: 'debug',
       OLLAMA_HOST: 'http://localhost:11434',
       FARMBENCH_DATA_DIR: '/data',

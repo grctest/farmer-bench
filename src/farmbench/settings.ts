@@ -29,6 +29,8 @@ const RawSettingsSchema = Type.Object(
       ]),
     ),
     openRouterApiKey: Type.Optional(Type.String({ minLength: 1 })),
+    opencodeApiKey: Type.Optional(Type.String({ minLength: 1 })),
+    opencodeBaseUrl: Type.Optional(Type.String({ minLength: 1 })),
     ollamaBaseUrl: Type.Optional(Type.String({ minLength: 1 })),
     maxParallelRuns: Type.Optional(Type.String({ pattern: '^[1-9][0-9]*$' })),
     stance: Type.Optional(
@@ -57,6 +59,8 @@ export interface FarmBenchSettings {
   readonly seedMode: 'random' | 'fixed';
   readonly logLevel: LogLevel;
   readonly openRouterApiKey?: string;
+  readonly opencodeApiKey?: string;
+  readonly opencodeBaseUrl: string;
   readonly ollamaBaseUrl: string;
   readonly maxParallelRuns: number;
   /** Resolve engine invariant validation on every tick (env at settings load). */
@@ -80,6 +84,18 @@ export function resolveSeed(
   return settings.seedMode === 'random' ? randomUUID() : fallback;
 }
 
+/** Configured provider credentials that must never appear in diagnostics. */
+export function providerSecrets(
+  settings: Pick<FarmBenchSettings, 'openRouterApiKey' | 'opencodeApiKey'>,
+): string[] {
+  return [
+    ...(settings.openRouterApiKey === undefined
+      ? []
+      : [settings.openRouterApiKey]),
+    ...(settings.opencodeApiKey === undefined ? [] : [settings.opencodeApiKey]),
+  ];
+}
+
 /** Converts process environment values into validated, normalized settings. */
 export function loadSettings(
   env: FarmBenchEnvironment = process.env,
@@ -96,6 +112,12 @@ export function loadSettings(
   }
   if (env['OPENROUTER_API_KEY'] !== undefined) {
     raw.openRouterApiKey = env['OPENROUTER_API_KEY'];
+  }
+  if (env['OPENCODE_API_KEY'] !== undefined) {
+    raw.opencodeApiKey = env['OPENCODE_API_KEY'];
+  }
+  if (env['FARMBENCH_OPENCODE_BASE_URL'] !== undefined) {
+    raw.opencodeBaseUrl = env['FARMBENCH_OPENCODE_BASE_URL'];
   }
   if (env['FARMBENCH_OLLAMA_BASE_URL'] !== undefined) {
     raw.ollamaBaseUrl = env['FARMBENCH_OLLAMA_BASE_URL'];
@@ -144,6 +166,14 @@ export function loadSettings(
       'OPENROUTER_API_KEY must not contain surrounding whitespace',
     );
   }
+  if (
+    raw.opencodeApiKey !== undefined &&
+    raw.opencodeApiKey.trim() !== raw.opencodeApiKey
+  ) {
+    throw new TypeError(
+      'OPENCODE_API_KEY must not contain surrounding whitespace',
+    );
+  }
 
   return {
     dataDir: resolve(dataDir),
@@ -152,8 +182,16 @@ export function loadSettings(
     ...(raw.openRouterApiKey === undefined
       ? {}
       : { openRouterApiKey: raw.openRouterApiKey }),
-    ollamaBaseUrl: normalizeOllamaBaseUrl(
+    ...(raw.opencodeApiKey === undefined
+      ? {}
+      : { opencodeApiKey: raw.opencodeApiKey }),
+    opencodeBaseUrl: normalizeProviderBaseUrl(
+      raw.opencodeBaseUrl ?? 'https://opencode.ai/inference/openai/v1',
+      'FARMBENCH_OPENCODE_BASE_URL',
+    ),
+    ollamaBaseUrl: normalizeProviderBaseUrl(
       raw.ollamaBaseUrl ?? 'http://localhost:11434',
+      'FARMBENCH_OLLAMA_BASE_URL',
     ),
     maxParallelRuns: parseMaxParallelRuns(raw.maxParallelRuns),
     validateAlways: env['FARMBENCH_VALIDATE'] === 'always',
@@ -230,15 +268,14 @@ function defaultDataDir(env: FarmBenchEnvironment): string {
   return join(home, '.local', 'share', 'farmbench');
 }
 
-/** Validates and canonicalizes the local Ollama endpoint without exposing credentials. */
-function normalizeOllamaBaseUrl(value: string): string {
+/** Validates and canonicalizes a provider endpoint without exposing credentials. */
+function normalizeProviderBaseUrl(value: string, variable: string): string {
+  const message = `${variable} must be an absolute HTTP(S) URL without credentials, query, or fragment`;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new TypeError(
-      'FARMBENCH_OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials, query, or fragment',
-    );
+    throw new TypeError(message);
   }
 
   if (
@@ -248,9 +285,7 @@ function normalizeOllamaBaseUrl(value: string): string {
     url.search.length > 0 ||
     url.hash.length > 0
   ) {
-    throw new TypeError(
-      'FARMBENCH_OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials, query, or fragment',
-    );
+    throw new TypeError(message);
   }
 
   return url.href.endsWith('/') ? url.href.slice(0, -1) : url.href;

@@ -365,7 +365,10 @@ export function manageApiaryUpkeep(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: feeCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: feeCents,
+      },
     };
   }
   const ledger = postLedgerEntry(

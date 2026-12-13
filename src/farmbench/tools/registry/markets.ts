@@ -22,6 +22,11 @@ import {
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import { effectiveGradeForLot } from '../../engine/drying.ts';
+import { isFlowerLot } from '../../engine/flower-contract.ts';
+import {
+  isFlowerGrade,
+  persistedFlowerSaleGrade,
+} from '../../engine/flower-quality.ts';
 import {
   apiarySaleBlocked,
   honeyResidueViolationActive,
@@ -40,7 +45,6 @@ import { cullClassForHerd } from '../../engine/livestock-cohorts.ts';
 import { feedConversionAtWeight } from '../../engine/livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from '../../engine/livestock-health.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
-import { adviceBasisLockDecision } from '../../engine/market-advice.ts';
 import {
   applyLateSaleDiscountCents,
   beefCarcassGradeForHerd,
@@ -67,17 +71,21 @@ import {
   herdWelfare,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
+import { adviceBasisLockDecision } from '../../engine/market-advice.ts';
+import { marketRhythmStatus } from '../../engine/market-rhythm.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
   gradeMultiplier,
   hasOpenBuyerContract,
   lotQualityPricingInputs,
+  qualityAdjustedPriceCents,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
 import {
   depositFuturesMargin,
   futuresSettlementEntries,
+  marketEventReadout,
 } from '../../engine/market-system.ts';
 import {
   priceHtaContract,
@@ -85,6 +93,7 @@ import {
 } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
+  exchangeFeeCents,
   FUTURES_INITIAL_MARGIN_RATE,
   type FuturesPosition,
   futuresMarkPriceCents,
@@ -92,11 +101,10 @@ import {
   IGNORED_SALE_PRICE_ARGS,
   marketCrop as marketCropId,
   marketPrice,
+  postExchangeFee,
   sellSpotLot,
 } from '../../engine/markets.ts';
 import {
-  COUNTERPARTY,
-  getReputationScore,
   processorReputationKey,
   recordWelfareReputation,
 } from '../../engine/reputation.ts';
@@ -123,7 +131,10 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { inputMarketQuote } from './market-input-quote.ts';
-import { inputMarketExtras } from './market-input-read.ts';
+import {
+  ignoredMarketReadArgs,
+  inputMarketExtras,
+} from './market-input-read.ts';
 import { cropSaleRedirectFor } from './market-sale-redirect.ts';
 import { sellSpotToolEntries } from './markets-tool-sell-spot.ts';
 
@@ -154,10 +165,11 @@ function sellFinishedGoodLot(
       readonly lotId: string;
       readonly priceCentsPerKg: number;
       readonly revenueCents: number;
+      readonly grade?: string;
     }
   | { readonly ok: false; readonly code: string } {
-  const priceCentsPerKg = finishedGoodPriceCentsPerKg(product);
-  if (priceCentsPerKg === undefined) {
+  const registerPriceCentsPerKg = finishedGoodPriceCentsPerKg(product);
+  if (registerPriceCentsPerKg === undefined) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
   if (!Number.isFinite(quantity) || quantity <= 0) {
@@ -173,6 +185,19 @@ function sellFinishedGoodLot(
   if (lot === undefined || lot.quantity < quantity - 1e-9) {
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
+  // A finished flower good carries the florist grade stamped at processing.
+  // `sell_direct` already prices that grade, so the product outlet must apply
+  // the same persisted-grade haircut instead of paying the flat register
+  // price to every bouquet. Other finished goods stay grade-blind.
+  const flowerGood =
+    isFlowerLot(lot) ||
+    isFlowerGrade(lot.grade) ||
+    lot.storageQuality?.flowerQuality !== undefined;
+  const grade = flowerGood ? persistedFlowerSaleGrade(lot) : undefined;
+  const priceCentsPerKg =
+    grade === undefined
+      ? registerPriceCentsPerKg
+      : qualityAdjustedPriceCents(registerPriceCentsPerKg, grade);
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
     return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
@@ -247,11 +272,10 @@ function sellFinishedGoodLot(
     lotId: lot.id,
     priceCentsPerKg,
     revenueCents: sale.revenueCents,
+    ...(grade === undefined ? {} : { grade }),
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
-// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared markets tool entries constant used across markets calculations. */
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
   ...sellSpotToolEntries,
@@ -592,15 +616,48 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ? { floorPriceCentsPerUnit: Math.trunc(floorValue) }
             : {}),
         });
-        if (signed.code !== 'OK' || basisDecision?.ok !== true) return signed;
+        if (signed.code !== 'OK') return signed;
+        // A floor or basis term the chosen contract type never consumes must be
+        // disclosed, not silently dropped: echo the attempted keys so the agent
+        // knows the engine ignored them.
+        const ignoredContractArgs = [
+          ...(type === 'min_price'
+            ? []
+            : ['floorPriceCentsPerUnit', 'floor'].filter(
+                (key) => input[key] !== undefined,
+              )),
+          ...(type === 'basis'
+            ? []
+            : ['basisCentsPerUnit', 'basis'].filter(
+                (key) => input[key] !== undefined,
+              )),
+        ];
+        const signedData = asRecord(signed.data);
+        const engineIgnored = Array.isArray(signedData['ignoredArgs'])
+          ? signedData['ignoredArgs'].filter(
+              (key): key is string => typeof key === 'string',
+            )
+          : [];
+        const mergedIgnored = [
+          ...new Set([...engineIgnored, ...ignoredContractArgs]),
+        ];
+        const ignoredData =
+          mergedIgnored.length === 0 ? {} : { ignoredArgs: mergedIgnored };
+        if (basisDecision?.ok !== true) {
+          return {
+            ...signed,
+            data: { ...signedData, ...ignoredData },
+          };
+        }
         return {
           ...signed,
           data: {
-            ...asRecord(signed.data),
+            ...signedData,
             signalRef,
             basisSignalAppliedValue: basisDecision.appliedValue,
             basisSignalAccuracy: basisDecision.accuracy,
             basisSignalCapBps: basisDecision.capBps,
+            ...ignoredData,
           },
         };
       },
@@ -758,14 +815,14 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: settled.refusal.code,
             data: {
-                product,
-                lotId: lot.id,
-                reason: settled.refusal.reason,
-                payableCents: 0,
-                settlementCents: 0,
-                ...(settled.disposal === undefined
-                  ? {}
-                  : { disposal: settled.disposal }),
+              product,
+              lotId: lot.id,
+              reason: settled.refusal.reason,
+              payableCents: 0,
+              settlementCents: 0,
+              ...(settled.disposal === undefined
+                ? {}
+                : { disposal: settled.disposal }),
             },
           };
         }
@@ -807,6 +864,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           0,
           quantity,
           `Forage sale: ${product}`,
+          'cash',
+          false,
+          // Price comes from the canonical lot reader plus the certification
+          // stage; the settlement clamp must not substitute a second quote.
+          true,
         );
         return {
           state: sold.state,
@@ -880,6 +942,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               quantity,
               priceCentsPerKg: sold.priceCentsPerKg,
               revenueCents: sold.revenueCents,
+              ...(sold.grade === undefined ? {} : { grade: sold.grade }),
               ignoredArgs,
             },
           };
@@ -1113,11 +1176,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           1,
           Math.round(notional * FUTURES_INITIAL_MARGIN_RATE),
         );
-        if (state.finance.cashCents < marginCents) {
+        const feeCents = exchangeFeeCents(notional);
+        if (state.finance.cashCents < marginCents + feeCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: marginCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: marginCents + feeCents,
+            },
           };
         }
         const deliveryDay = numberArg(input, 'deliveryDay', state.clock.day);
@@ -1146,7 +1213,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           entryPriceCents: entryPrice,
           marginCents,
         };
-        const ledger = postLedgerEntry(
+        const marginLedger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Futures margin: ${id}`,
@@ -1163,6 +1230,14 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
         );
+        const fee = postExchangeFee(
+          marginLedger,
+          state.clock,
+          `Futures exchange fee: ${id}`,
+          `futures-exchange-fee:${id}:open`,
+          notional,
+        );
+        const ledger = fee.ledger;
         return {
           state: {
             ...state,
@@ -1180,6 +1255,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...position,
             notionalCents: notional,
+            feeCents: fee.feeCents,
             quoteSource: 'engine-term-structure',
             spotPriceCents: marketPrice(market, marketCrop),
           },
@@ -1230,12 +1306,20 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           position.marginCents,
           pnlCents,
         );
-        const ledger = postLedgerEntry(
+        const settlementLedger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Close futures: ${position.id}`,
           entries,
         );
+        const fee = postExchangeFee(
+          settlementLedger,
+          state.clock,
+          `Futures exchange fee: ${position.id}`,
+          `futures-exchange-fee:${position.id}:close`,
+          Math.round(exitPrice * position.quantityBu),
+        );
+        const ledger = fee.ledger;
         void context;
         return {
           state: {
@@ -1259,6 +1343,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             markSource: 'engine-futures-mark',
             spotPriceCents: marketPrice(market, position.crop),
             pnlCents,
+            feeCents: fee.feeCents,
             marginReleasedCents: position.marginCents,
           },
         };
@@ -1767,6 +1852,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           quantity: headCount,
           unit: 'head',
         };
+        // One entry per account: the ledger rejects a posting that repeats an
+        // account, so the payout credit and the book-value debit on
+        // `livestock_sales` net into a single side (the account's net movement
+        // is unchanged).
+        const bookValueEntries = livestockSaleBookValueEntries(
+          removal.valueRemovedCents,
+        );
+        const netLivestockSalesCents =
+          settledPayoutCents - removal.valueRemovedCents;
         const ledger = postLedgerEntry(
           // Base on the gate's state: an unreported-movement evasion fine is
           // posted there, and dropping it would lose the consequence.
@@ -1779,12 +1873,26 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'debit',
               amountCents: settledPayoutCents,
             },
-            {
-              accountId: 'livestock_sales',
-              direction: 'credit',
-              amountCents: settledPayoutCents,
-            },
-            ...livestockSaleBookValueEntries(removal.valueRemovedCents),
+            ...bookValueEntries.filter(
+              (entry) => entry.accountId !== 'livestock_sales',
+            ),
+            ...(netLivestockSalesCents > 0
+              ? [
+                  {
+                    accountId: 'livestock_sales' as const,
+                    direction: 'credit' as const,
+                    amountCents: netLivestockSalesCents,
+                  },
+                ]
+              : netLivestockSalesCents < 0
+                ? [
+                    {
+                      accountId: 'livestock_sales' as const,
+                      direction: 'debit' as const,
+                      amountCents: -netLivestockSalesCents,
+                    },
+                  ]
+                : []),
           ],
         );
         const processorStandingBefore = processorStanding.score;
@@ -1793,10 +1901,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           herd.id,
           welfare.score,
         );
-        const processorStandingAfter = getReputationScore(
+        // Same scale as the "before" read: the blended buyer-standing score,
+        // not the raw reputation, so the published delta cannot mix scales.
+        const processorStandingAfter = getBuyerStanding(
           standingState,
-          COUNTERPARTY.processor,
-        );
+          processorStandingKey,
+        ).score;
         return {
           state: {
             ...standingState,
@@ -1887,8 +1997,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_input_market',
       phase: '*',
       description:
-        'Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers and active shock rationing.',
+        'Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout.',
       invoke: (state, _args, context) => {
+        const input = asRecord(_args);
+        // Declared read filters the handler does not apply: echo them so a
+        // caller never believes a supplier/product filter narrowed the board.
+        const ignoredArgs = ignoredMarketReadArgs(input);
         const products = context?.catalog?.products.products ?? [];
         const suppliers = context?.catalog?.products.supplier_policies ?? [];
         const activeShocks = activeSupplyShocks(state.supplyShocks?.records, {
@@ -1927,6 +2041,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ),
             products: quotes,
             activeShocks,
+            marketStatus: {
+              rhythm: marketRhythmStatus(state),
+              events: marketEventReadout(state),
+            },
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
             ...inputMarketExtras(state),
           },
         };

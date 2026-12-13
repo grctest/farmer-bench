@@ -1,8 +1,8 @@
 /** Acceptance regressions for processing sale gates, profiles and caller-proof inputs. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { neighbourSaleBlock } from '../../src/farmbench/engine/community.ts';
+import { createRun } from '../../src/farmbench/engine/facade.ts';
 import {
   COLLATERAL_PLEDGE_PREFIX,
   LIEN_PAYOFF_PREFIX,
@@ -171,7 +171,7 @@ describe('processing fixes: lien guard keys on the sale lot', () => {
     expect(blocked.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
     expect(blocked.data).toMatchObject({
       lotId: 'L-FINISHED',
-      enablingTool: 'release_lien',
+      enablingTool: 'pay_off_lien',
     });
     expect(session.run.state.finance.cashCents).toBe(cashBefore);
   });

@@ -46,7 +46,7 @@ import {
   WORK_ORDER_OPERATIONS,
   type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
-import { prescriptionRatePerAcre } from '../engine/soil.ts';
+import { isTrafficable, prescriptionRatePerAcre } from '../engine/soil.ts';
 import { stoneCeilingByCrop } from '../engine/soil-grading.ts';
 import {
   soilTestNitrateCredit,
@@ -653,7 +653,7 @@ export function createOperationWorkOrder(
   const windowGate = workWindowGateForOrder(
     state,
     operation,
-    field.trafficable || trafficOverride,
+    isTrafficable(field.soil) || trafficOverride,
   );
   if (windowGate.code !== 'OK') {
     return {
@@ -2342,6 +2342,7 @@ export function createWinteriseIrrigationWorkOrder(
       state,
       code: 'INSUFFICIENT_FUNDS',
       data: {
+        enablingTool: 'borrow_operating_line',
         fieldId,
         requiredCents: WINTERISATION_COST_CENTS,
         cashCents: state.finance.cashCents,

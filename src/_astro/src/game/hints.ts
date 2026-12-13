@@ -37,8 +37,11 @@ export function actionHint(action: {
 }): string | undefined {
   const direct = ACTION_HINTS[action.id];
   if (direct !== undefined) return direct;
-  const byTool = ACTION_HINTS[action.toolName];
-  if (byTool !== undefined) return byTool;
+  const segments = action.toolName.split('_');
+  for (let length = segments.length; length > 0; length -= 1) {
+    const byTool = ACTION_HINTS[segments.slice(0, length).join('_')];
+    if (byTool !== undefined) return byTool;
+  }
   if (/^get_|^list_|^inspect_|^view_|^read_/.test(action.toolName)) {
     return 'This is a read-only check. It will not change the farm.';
   }

@@ -66,6 +66,7 @@ import {
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
+import { withdrawalCauseView } from '../../engine/observe-views.ts';
 import type { GeneticsRecordState } from '../../engine/state/advanced-systems-state.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { dailyWeather } from '../../engine/weather.ts';
@@ -302,6 +303,16 @@ export function manageLivestockDepth(
             : {}),
           withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
           blockingTreatmentId: gate.blockingTreatmentId,
+          ...(gate.withdrawalTicksRemaining > 0 &&
+          gate.code.includes('WITHDRAWAL')
+            ? {
+                withdrawalCause: withdrawalCauseView(
+                  herd,
+                  gate.withdrawalTicksRemaining,
+                  gate.blockingTreatmentId,
+                ),
+              }
+            : {}),
         },
       };
     }
@@ -534,6 +545,17 @@ export function manageLivestockDepth(
             ? { pathogen: gate.pathogen }
             : {}),
           withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+          blockingTreatmentId: gate.blockingTreatmentId,
+          ...(gate.withdrawalTicksRemaining > 0 &&
+          gate.code.includes('WITHDRAWAL')
+            ? {
+                withdrawalCause: withdrawalCauseView(
+                  herd,
+                  gate.withdrawalTicksRemaining,
+                  gate.blockingTreatmentId,
+                ),
+              }
+            : {}),
         },
       };
     }

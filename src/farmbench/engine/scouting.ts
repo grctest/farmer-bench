@@ -125,10 +125,17 @@ export function scoutingTruth(
       precipitationMm += weather.precipMm;
       et0Mm += weather.et0Mm;
     }
+    const waterContent =
+      field.soil.fieldCapacityMm > 0
+        ? Math.max(
+            0,
+            Math.min(1, field.soil.waterMm / field.soil.fieldCapacityMm),
+          )
+        : 0;
     return {
       precipitationMm7d: Math.round(precipitationMm * 10) / 10,
       et0Mm7d: Math.round(et0Mm * 10) / 10,
-      soilWaterIndex: Math.round((field.soil.organicMatterPct / 5) * 100) / 100,
+      soilWaterIndex: Math.round(waterContent * 100) / 100,
       soilWaterIndexWfps: soilWaterIndexFromState(field),
     };
   }

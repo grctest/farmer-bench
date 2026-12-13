@@ -148,6 +148,19 @@ describe('models, season and play CLI entrypoints', () => {
     ).toBe(1);
     expect(errors[1]).toContain('OPENROUTER_API_KEY');
   });
+
+  test('rejects opencode seasons without a configured key', async () => {
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['season', '--provider', 'opencode'],
+        () => {},
+        (text) => errors.push(text),
+        {},
+      ),
+    ).toBe(1);
+    expect(errors.some((text) => text.includes('OPENCODE_API_KEY'))).toBe(true);
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

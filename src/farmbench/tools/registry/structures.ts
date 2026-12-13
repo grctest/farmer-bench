@@ -237,10 +237,9 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           AUCTION_TRANSPORT_CENTS,
         );
         const proceedsCents = settlement.netCents;
-        const bookValueCents = Math.max(
-          0,
-          Math.round(structure.resaleValueCents),
-        );
+        // Book value is the same condition-scaled basis the quote uses, so a
+        // stale persisted resale cannot misprice the reported gain or loss.
+        const bookValueCents = Math.max(0, Math.round(grossCents));
         const gainCents = Math.max(0, proceedsCents - bookValueCents);
         const lossCents = Math.max(0, bookValueCents - proceedsCents);
         const entries = [
@@ -377,7 +376,14 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           }
           const costCents = FLOWER_COOLER_BUILD_SPEC.costCents;
           if (state.finance.cashCents < costCents) {
-            return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+            return {
+              state,
+              code: 'INSUFFICIENT_CASH',
+              data: {
+                enablingTool: 'borrow_operating_line',
+                costCents,
+              },
+            };
           }
           const built = buildFlowerCoolerStructure(state, {
             id: structureId,
@@ -444,7 +450,14 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             (800_000 * capacityBu) / 1_000,
           );
           if (state.finance.cashCents < costCents) {
-            return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+            return {
+              state,
+              code: 'INSUFFICIENT_CASH',
+              data: {
+                enablingTool: 'borrow_operating_line',
+                costCents,
+              },
+            };
           }
           const built = buildGrainBinStructure(state, {
             id: structureId,
@@ -497,7 +510,14 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           spec.fullResaleValueCents * share,
         );
         if (state.finance.cashCents < costCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+            },
+          };
         }
         const contractorId = stringArg(input, 'contractorId');
         const contractor =

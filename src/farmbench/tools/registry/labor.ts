@@ -14,6 +14,7 @@ import {
   OWNER_SPAN_OF_CONTROL,
 } from '../../engine/delegation.ts';
 import type { WorkerState } from '../../engine/labor.ts';
+import { ownerHoursStatusForState } from '../../engine/labor-system.ts';
 import { ppeStatus } from '../../engine/labour-compliance.ts';
 import {
   applyCertificationInspection,
@@ -79,8 +80,11 @@ import { dailyWeather } from '../../engine/weather.ts';
 import { workerPerformanceReport } from '../../engine/worker-performance.ts';
 import {
   crewHoursAfterReserve,
+  crewPoolStatus,
+  recordedOnlyContractorBookingsForState,
   reserveHoursForState,
   workerSkillFactor,
+  workWindowLabourStatus,
 } from '../../engine/workforce.ts';
 import {
   asRecord,
@@ -394,25 +398,29 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 marketIndex,
               );
         // A declared skill must stay inside the band the seeded market actually
-        // publishes for this week. Without this an agent could synthesize a
-        // nominal high-skill operator for the role's specialty floor at no
-        // market cost; the discarded value is echoed as `ignoredArgs`.
+        // publishes for this week, and a named candidate binds its own skill.
+        // Without this an agent could synthesize a nominal high-skill operator
+        // for the role's specialty floor at no market cost, or name a weak pool
+        // slot while declaring a better hand; the discarded value is echoed as
+        // `ignoredArgs`.
         const declaredSkillRaw = input['skill'];
         const marketSkillCeiling =
-          marketCandidate === undefined && declaredSkillRaw !== undefined
-            ? Math.max(
-                ...Array.from(
-                  { length: marketPoolSize },
-                  (_, slot) =>
-                    hireMarketCandidate(
-                      marketSeed,
-                      seasonPhase,
-                      marketWeek,
-                      slot,
-                    ).skill,
-                ),
-              )
-            : undefined;
+          declaredSkillRaw === undefined
+            ? undefined
+            : marketCandidate !== undefined
+              ? marketCandidate.skill
+              : Math.max(
+                  ...Array.from(
+                    { length: marketPoolSize },
+                    (_, slot) =>
+                      hireMarketCandidate(
+                        marketSeed,
+                        seasonPhase,
+                        marketWeek,
+                        slot,
+                      ).skill,
+                  ),
+                );
         const requestedSkill = numberArg(input, 'skill', 1);
         const skill =
           marketCandidate !== undefined && declaredSkillRaw === undefined
@@ -512,43 +520,62 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         }
         const certifications: string[] = [];
         // Reliability pricing: cheap-but-unreliable hires name their odds up
-        // front; the seam records them instead of hiding them in morale.
-        const reliabilityScore =
-          marketCandidate !== undefined &&
-          input['reliabilityScore'] === undefined &&
-          input['reliability_score'] === undefined
-            ? marketCandidate.reliabilityScore
-            : numberArg(
-                input,
-                'reliabilityScore',
-                numberArg(input, 'reliability_score', 0.85),
-              );
+        // front; the seam records them instead of hiding them in morale. A
+        // named market candidate is the authority: a declared score can lower
+        // its reliability but never raise it, and no-show cannot be declared
+        // below the odds the candidate's reliability implies.
+        const declaredReliabilityRaw =
+          input['reliabilityScore'] ?? input['reliability_score'];
+        const requestedReliability = numberArg(
+          input,
+          'reliabilityScore',
+          numberArg(
+            input,
+            'reliability_score',
+            marketCandidate?.reliabilityScore ?? 0.85,
+          ),
+        );
         if (
-          !Number.isFinite(reliabilityScore) ||
-          reliabilityScore < 0.6 ||
-          reliabilityScore > 0.98
+          !Number.isFinite(requestedReliability) ||
+          requestedReliability < 0.6 ||
+          requestedReliability > 0.98
         ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { reliabilityScore, range: [0.6, 0.98] },
+            data: {
+              reliabilityScore: requestedReliability,
+              range: [0.6, 0.98],
+            },
           };
         }
+        const reliabilityScore =
+          marketCandidate === undefined
+            ? requestedReliability
+            : Math.min(requestedReliability, marketCandidate.reliabilityScore);
+        const marketNoShowFloor =
+          marketCandidate === undefined
+            ? undefined
+            : 1 - marketCandidate.reliabilityScore;
         const noShowRaw =
           input['noShowProb'] ?? input['no_show_prob'] ?? 1 - reliabilityScore;
-        const noShowProb =
+        const requestedNoShow =
           typeof noShowRaw === 'number' ? noShowRaw : 1 - reliabilityScore;
         if (
-          !Number.isFinite(noShowProb) ||
-          noShowProb < 0 ||
-          noShowProb > 0.4
+          !Number.isFinite(requestedNoShow) ||
+          requestedNoShow < 0 ||
+          requestedNoShow > 0.4
         ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { noShowProb, range: [0, 0.4] },
+            data: { noShowProb: requestedNoShow, range: [0, 0.4] },
           };
         }
+        const noShowProb =
+          marketNoShowFloor === undefined
+            ? requestedNoShow
+            : Math.max(requestedNoShow, marketNoShowFloor);
         const escalationContact =
           stringArg(input, 'escalationContact') ||
           stringArg(input, 'escalation_contact');
@@ -599,7 +626,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: HIRING_COST_CENTS },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: HIRING_COST_CENTS,
+            },
           };
         }
         const worker: WorkerState = {
@@ -652,6 +682,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           ...(marketSkillCeiling !== undefined &&
           requestedSkill > marketSkillCeiling
             ? { skill: requestedSkill }
+            : {}),
+          ...(marketCandidate !== undefined &&
+          declaredReliabilityRaw !== undefined &&
+          requestedReliability > marketCandidate.reliabilityScore
+            ? { reliabilityScore: requestedReliability }
+            : {}),
+          ...(marketNoShowFloor !== undefined &&
+          typeof noShowRaw === 'number' &&
+          requestedNoShow < marketNoShowFloor
+            ? { noShowProb: requestedNoShow }
             : {}),
         };
         const ledger = postLedgerEntry(
@@ -1069,8 +1109,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               ...state.labour,
               workers,
               wagesPayableCents,
-              ...(finalPayCents > 0 &&
-              state.labour?.payrollDueDay === undefined
+              ...(finalPayCents > 0 && state.labour?.payrollDueDay === undefined
                 ? {
                     payrollDueDay: state.clock.day,
                     payrollDueYearIndex: state.clock.yearIndex,
@@ -1350,7 +1389,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         }
         const nightChore = kind === 'night_check' || kind === 'lambing_watch';
         const workerBearsNight = nightChore && worker.id !== 'W-owner';
-        if (nightChore) {
+        if (workerBearsNight) {
           if (plan.attendance !== 'no_show') {
             next = upsertWorkerSeam(next, {
               workerId: worker.id,
@@ -1534,7 +1573,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: reserve.bondCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: reserve.bondCents,
+            },
           };
         }
         const nextState = {
@@ -1963,7 +2005,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: bonusCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: bonusCents,
+            },
           };
         }
         let moraleGain = 0;
@@ -2086,7 +2131,12 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               crewHours,
               reserveHours,
               schedulableCrewHours: crewHoursAfterReserve(state, crewHours),
+              ownerHours: ownerHoursStatusForState(state),
+              crewPool: crewPoolStatus(state, seed),
+              workWindow: workWindowLabourStatus(state),
             },
+            recordedOnlyContractorBookings:
+              recordedOnlyContractorBookingsForState(state),
             performance: workerPerformanceReport(state, workerId),
           },
         };
@@ -2116,7 +2166,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: SAFETY_INSPECTION_COST_CENTS },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: SAFETY_INSPECTION_COST_CENTS,
+            },
           };
         }
         const next = scheduleSafetyInspection(

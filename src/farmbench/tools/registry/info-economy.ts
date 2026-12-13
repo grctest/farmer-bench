@@ -1,13 +1,12 @@
 /** Defines the information-economy tools: sensors, scouting, trials, plans and forecasts. */
 
 import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
-import { errorMessage, ToolInputError } from '../../core/errors.ts';
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   FARM_EVENT_OFFERS,
   PUBLISHED_ADVICE_SOURCES,
 } from '../../engine/info-network.ts';
-import { marketPriceUnit } from '../../engine/markets.ts';
 import {
   activeSensors,
   createInstalledSensor,
@@ -45,6 +44,12 @@ import {
   type MarketingPlanEvaluation,
   priceForecastSubjects,
 } from '../../engine/marketing-plan.ts';
+import { marketPriceUnit } from '../../engine/markets.ts';
+import {
+  pestCropValueCentsPerAcre,
+  pestTreatmentDecision,
+  profileForCropState,
+} from '../../engine/pests.ts';
 import {
   appendScoutingRecord,
   createScoutingRecord,
@@ -54,11 +59,6 @@ import {
   scoutingOwnerHours,
   summarizeScoutingHistory,
 } from '../../engine/scouting.ts';
-import {
-  pestCropValueCentsPerAcre,
-  pestTreatmentDecision,
-  profileForCropState,
-} from '../../engine/pests.ts';
 import type {
   FarmState,
   ScoutingObservationState,
@@ -181,16 +181,16 @@ export function informationNetworkSnapshot(state: FarmState) {
   };
 }
 
-/** Parse marketing plan crops. */
+/** Parse marketing plan crops, or report the caller-input reason it failed. */
 function parseMarketingPlanCrops(
   input: Record<string, unknown>,
   state: FarmState,
-) {
+): { readonly crops: MarketingPlanCrop[] } | { readonly reason: string } {
   const raw = input['crops'] ?? input['targets'];
   if (!Array.isArray(raw) || raw.length === 0) {
-    throw new ToolInputError('crops or targets must be a non-empty array');
+    return { reason: 'crops or targets must be a non-empty array' };
   }
-  return raw.map((value) => {
+  const crops = raw.map((value) => {
     const item = asRecord(value);
     const cropId = stringArgAny(item, 'cropId', 'crop', 'crop_id');
     const plantedAcres = state.fields
@@ -233,6 +233,7 @@ function parseMarketingPlanCrops(
     };
     return crop;
   });
+  return { crops };
 }
 
 /** Parse forecast variable. */
@@ -353,6 +354,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: costCents,
               cashCents: state.finance.cashCents,
             },
@@ -506,6 +508,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: offer.costCents,
               cashCents: state.finance.cashCents,
             },
@@ -630,6 +633,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: costCents,
               cashCents: state.finance.cashCents,
             },
@@ -707,8 +711,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           const economic = pestTreatmentDecision({
             profile,
             pressure,
-            cropValueCentsPerAcre:
-              cropValueCentsPerAcre ?? 0,
+            cropValueCentsPerAcre: cropValueCentsPerAcre ?? 0,
             stageSusceptible:
               profile.susceptibleStages === undefined ||
               profile.susceptibleStages.includes(stand.stage),
@@ -735,7 +738,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               candidate.id === field.id
                 ? appendFieldScoutingObservation(
                     candidate,
-                  toScoutingObservationState(record, treatment),
+                    toScoutingObservationState(record, treatment),
                   )
                 : candidate,
             ),
@@ -978,6 +981,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: trial.costCents,
               cashCents: state.finance.cashCents,
             },
@@ -1085,12 +1089,20 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         const notes =
           typeof input['notes'] === 'string' ? input['notes'] : undefined;
         const info = readInfo(state);
+        const parsedCrops = parseMarketingPlanCrops(input, state);
+        if ('reason' in parsedCrops) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'crops', reason: parsedCrops.reason },
+          };
+        }
         let plan: ReturnType<typeof createMarketingPlanRecord>;
         try {
           plan = createMarketingPlanRecord({
             clock: state.clock,
             strategy,
-            crops: parseMarketingPlanCrops(input, state),
+            crops: parsedCrops.crops,
             ...(notes === undefined ? {} : { notes }),
             previous: info.marketingPlan ?? null,
           });
@@ -1220,7 +1232,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         const info = readInfo(state);
         const p10Arg = input['p10'];
         const p90Arg = input['p90'];
-        let interval: { readonly p10: number; readonly p90: number } | undefined;
+        let interval:
+          | { readonly p10: number; readonly p90: number }
+          | undefined;
         if (p10Arg !== undefined || p90Arg !== undefined) {
           if (
             typeof p10Arg !== 'number' ||

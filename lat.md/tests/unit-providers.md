@@ -78,6 +78,12 @@ Verifies Ollama adapter contract: normalizes chat, tool calls, effective context
 
 Covers [[tests/unit/providers/provider-contract.test.ts]] with 2 tests.
 
+## opencode adapter contract
+
+Verifies opencode adapter contract: normalizes OpenAI-compatible text, tool calls, usage and preflight; maps tools into the request; lists models; classifies errors and fails closed without credentials.
+
+Covers [[tests/unit/providers/opencode-contract.test.ts]] with 4 tests.
+
 ## scripted provider and preflight matrix
 
 Verifies scripted provider and preflight matrix: mock provider reports deterministic model and preflight metadata; replays scripted turns and fails explicit provider errors.

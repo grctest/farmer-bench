@@ -35,6 +35,7 @@ import {
   leaseImprovementCompensationCents,
   leaseStructureSettlement,
   nextLeaseSequenceId,
+  pendingLeaseSettlements,
 } from '../../engine/lease-engine.ts';
 import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
 import {
@@ -223,23 +224,39 @@ function startingLeaseBuyoutPricePerAcreCents(
  * notice observable without changing the auto-renewal rule. Owner: this tool
  * domain; sync with the engine notice and recurrence day helpers.
  */
-function leaseNoticeStatus(agreement: {
-  readonly noticeDay?: number;
-  readonly noticeYearIndex?: number;
-  readonly noticeFiledDay?: number | null;
-}): {
+function leaseNoticeStatus(
+  agreement: {
+    readonly noticeDay?: number;
+    readonly noticeYearIndex?: number;
+    readonly renewalDay?: number;
+    readonly renewalYearIndex?: number;
+    readonly noticeFiledDay?: number | null;
+    readonly noticeFiledYearIndex?: number;
+  },
+  currentYearIndex: number,
+): {
   readonly noticeRequiredDay: number;
   readonly noticeRecurrenceDay: number;
+  readonly noticeRecurrenceYearIndex: number;
   readonly noticeMissed: boolean;
 } {
   const noticeRequiredDay = leaseNoticeRequiredDay();
-  const noticeRecurrenceDay = missedNoticeRecurrenceDay(
-    agreement.noticeDay ?? noticeRequiredDay,
-  );
+  const termYearIndex = agreement.noticeYearIndex ?? currentYearIndex;
+  // The recurrence deadline belongs to the term that follows: report the
+  // persisted renewal day/year so a renewed lease does not look overdue now.
+  const noticeRecurrenceDay =
+    agreement.renewalDay ??
+    missedNoticeRecurrenceDay(agreement.noticeDay ?? noticeRequiredDay);
+  const noticeRecurrenceYearIndex = agreement.renewalYearIndex ?? termYearIndex;
+  const noticeForCurrentTerm =
+    agreement.noticeFiledYearIndex === undefined ||
+    agreement.noticeFiledYearIndex === termYearIndex;
   return {
     noticeRequiredDay,
     noticeRecurrenceDay,
+    noticeRecurrenceYearIndex,
     noticeMissed:
+      !noticeForCurrentTerm ||
       agreement.noticeFiledDay === null ||
       agreement.noticeFiledDay === undefined ||
       agreement.noticeFiledDay > noticeRequiredDay,
@@ -885,6 +902,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: downPaymentCents,
               cashCents: state.finance.cashCents,
             },
@@ -1067,7 +1085,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               parcelId,
               reason: lien.reason,
-              enablingTool: 'release_lien',
+              enablingTool: lien.enablingTool ?? 'release_lien',
             },
           };
         }
@@ -1177,6 +1195,22 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         const paidLoanIds = new Set(mortgageLoans.map((loan) => loan.id));
         const cashProceedsCents = netCashCents - mortgagePayoffCents;
+        // The parcel is gone, so its CRP election and any CRP cover duty must
+        // go with it; otherwise a later re-purchase would collect rental from
+        // a stale key and a fresh enroll_crp would be refused.
+        const crpKey = `crp:${parcelId}`;
+        const crpApplications = state.programsState?.applications ?? [];
+        const crpEnrolled = crpApplications.includes(crpKey);
+        const agreementsBeforeSale = state.leases?.agreements ?? [];
+        const saleAgreements = agreementsBeforeSale.map((lease) =>
+          (lease.parcelId ?? lease.leaseId) === parcelId &&
+          lease.conservationRestriction?.code === 'CRP_COVER'
+            ? withoutConservationRestriction(lease)
+            : lease,
+        );
+        const crpDutyCleared = saleAgreements.some(
+          (lease, index) => lease !== agreementsBeforeSale[index],
+        );
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -1249,6 +1283,19 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               ),
             },
             fields: state.fields.filter((field) => field.parcelId !== parcelId),
+            ...(crpEnrolled
+              ? {
+                  programsState: {
+                    applications: crpApplications.filter(
+                      (entry) => entry !== crpKey,
+                    ),
+                    funds: state.programsState?.funds ?? {},
+                  },
+                }
+              : {}),
+            ...(crpDutyCleared
+              ? { leases: { agreements: saleAgreements } }
+              : {}),
           },
           code: 'OK',
           data: {
@@ -1295,11 +1342,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const rawAum = input['animalUnitMonths'] ?? input['animal_unit_months'];
         const rawRateAum =
           input['rateCentsPerAum'] ?? input['rate_cents_per_aum'];
-        const ignoredArgs = [
-          ...(rawRateAcre === undefined ? [] : ['rateCentsPerAcre']),
-          ...(rawRateAum === undefined ? [] : ['rateCentsPerAum']),
-          ...(rawAum === undefined ? [] : ['animalUnitMonths']),
-        ];
+        const ignoredArgs: string[] = [];
         let ratePerAcre: number | undefined;
         let ratePerAum: number | undefined;
         try {
@@ -1322,6 +1365,24 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const boundField = state.fields.find(
           (field) => field.id === requestedFieldId,
         );
+        // A bound field is the capacity authority: pricing caller acres above
+        // it would charge rent for land the lease does not cover.
+        if (
+          boundField !== undefined &&
+          typeof rawAcres === 'number' &&
+          rawAcres > boundField.acres
+        ) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              fieldId: boundField.id,
+              acres: rawAcres,
+              fieldAcres: boundField.acres,
+              reason: 'requested grazing acres exceed the bound field',
+            },
+          };
+        }
         const perAum =
           typeof rawAum === 'number' &&
           rawAum > 0 &&
@@ -1339,7 +1400,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           try {
             boundedAum = clampAnimalUnitMonths(
               rawAum,
-              Math.max(quotedAcres, boundField?.acres ?? 0),
+              boundField?.acres ?? quotedAcres,
             );
           } catch {
             return {
@@ -1363,10 +1424,22 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'grazing lease needs positive acres or AUM' },
           };
         }
+        // Price the acres the lease actually records, never a larger caller
+        // figure that the bound field cannot carry.
+        const pricedAcres =
+          boundField !== undefined
+            ? perAum
+              ? typeof rawAcres === 'number'
+                ? rawAcres
+                : undefined
+              : boundField.acres
+            : typeof rawAcres === 'number'
+              ? rawAcres
+              : undefined;
         let annualRentCents: number;
         try {
           annualRentCents = grazingLeaseCents({
-            ...(typeof rawAcres === 'number' ? { acres: rawAcres } : {}),
+            ...(pricedAcres === undefined ? {} : { acres: pricedAcres }),
             ...(ratePerAcre === undefined
               ? {}
               : { rateCentsPerAcre: ratePerAcre }),
@@ -1854,9 +1927,13 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         }
         const applications = state.programsState?.applications ?? [];
         const leases = agreements.map((agreement) => {
-          const notice = applications.find((entry) =>
-            entry.startsWith(`lease_notice:${agreement.leaseId}:`),
-          );
+          const noticePrefix = `lease_notice:${agreement.leaseId}:`;
+          const notice =
+            applications.find(
+              (entry) =>
+                entry.startsWith(noticePrefix) &&
+                entry.split(':')[3] !== undefined,
+            ) ?? applications.find((entry) => entry.startsWith(noticePrefix));
           const upcoming = LEASE_INSTALLMENT_DAYS.map((day, index) => ({
             day,
             amountCents: agreement.installments[index] ?? 0,
@@ -1866,17 +1943,30 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               (agreement.structure ?? 'fixed') !== 'crop_share' &&
               day >= state.clock.day,
           }));
+          const noticeParts = notice === undefined ? [] : notice.split(':');
           const noticeFiledDay =
-            notice === undefined ? null : Number(notice.split(':')[2]);
+            noticeParts[2] === undefined ? null : Number(noticeParts[2]);
+          const noticeFiledYearIndex =
+            noticeParts[3] === undefined ? undefined : Number(noticeParts[3]);
           return {
             ...agreement,
             structure: agreement.structure ?? 'fixed',
             noticeFiledDay,
-            ...leaseNoticeStatus({
-              ...agreement,
-              noticeFiledDay,
-            }),
+            ...(noticeFiledYearIndex === undefined
+              ? {}
+              : { noticeFiledYearIndex }),
+            ...leaseNoticeStatus(
+              {
+                ...agreement,
+                noticeFiledDay,
+                ...(noticeFiledYearIndex === undefined
+                  ? {}
+                  : { noticeFiledYearIndex }),
+              },
+              state.clock.yearIndex,
+            ),
             upcomingRent: upcoming,
+            settlements: pendingLeaseSettlements(state, agreement.leaseId),
           };
         });
         return { state, code: 'OK', data: { leases } };

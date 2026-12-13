@@ -49,7 +49,6 @@ import {
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
-import { HERD_MOVEMENT_CAP } from './livestock-movements.ts';
 import {
   normalizeNeedsToTotals,
   rollupCohortsHungerThirst,
@@ -70,8 +69,14 @@ export const SENTINEL_SAMPLE_CAP = 250;
 export const ANIMAL_IDS_PER_OP_CAP = 100;
 /** Default observation page size for animals/movements. */
 export const ANIMAL_PAGE_LIMIT = 50;
-/** Max movement records retained per herd (single shared authority). */
-export const MOVEMENT_RECORD_CAP = HERD_MOVEMENT_CAP;
+/**
+ * Max movement records retained per herd.
+ * Mirrors HERD_MOVEMENT_CAP in livestock-movements.ts, the single authority.
+ * Kept as a local literal because importing that module closes an engine
+ * module cycle (cohorts -> movements -> ... -> cohorts) that reads this
+ * constant before movements has initialised.
+ */
+export const MOVEMENT_RECORD_CAP = 256;
 /** Genetics ledger cap (bounded; dead records archived first). */
 export const GENETICS_LEDGER_CAP = 400;
 /** Withdrawal block error codes for individual ops. */

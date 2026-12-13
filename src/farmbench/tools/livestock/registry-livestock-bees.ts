@@ -293,7 +293,10 @@ function manageBeesCore(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: rules.hive_value_cents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: rules.hive_value_cents,
+      },
     };
   }
 

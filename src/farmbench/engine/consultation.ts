@@ -365,18 +365,18 @@ export function requestConsultation(
     };
   }
   const requestedAbsolute = clock.yearIndex * 365 + clock.day;
-  const duplicate = requests.find(
-    (item) =>
-      item.specialistId === specialistId &&
-      item.topic === topic &&
-      item.brief === trimmed.slice(0, 500) &&
-      Math.abs(
-        requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay),
-      ) >= 0 &&
-      Math.abs(
-        requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay),
-      ) <= DUPLICATE_BRIEF_WINDOW_DAYS,
-  );
+  const duplicate = requests.find((item) => {
+    if (
+      item.specialistId !== specialistId ||
+      item.topic !== topic ||
+      item.brief !== trimmed.slice(0, 500)
+    ) {
+      return false;
+    }
+    const delta =
+      requestedAbsolute - (item.requestedYearIndex * 365 + item.requestedDay);
+    return delta >= 0 && delta <= DUPLICATE_BRIEF_WINDOW_DAYS;
+  });
   if (duplicate !== undefined) {
     return {
       ok: false,

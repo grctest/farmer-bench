@@ -56,6 +56,12 @@ const STANDING_WEIGHT: Readonly<Record<StandingBand, number>> = {
   poor: 1.5,
 };
 
+const STANDING_SEVERITY: Readonly<Record<StandingBand, number>> = {
+  good: 0,
+  watch: 1,
+  poor: 2,
+};
+
 /** Derives the advisor guidance lines for the settled position. */
 export function advisorAdvice(state: {
   readonly cashCents: number;
@@ -66,13 +72,16 @@ export function advisorAdvice(state: {
 }): AdvisorReport {
   const cashCents = state.cashCents;
   const band = cashBand(cashCents);
+  const derived = standingRating({
+    cashCents,
+    debtCents: state.debtCents ?? 0,
+    operatingLineCents: state.operatingLineCents ?? 0,
+  }).standing;
   const standing =
-    state.standing ??
-    standingRating({
-      cashCents,
-      debtCents: state.debtCents ?? 0,
-      operatingLineCents: state.operatingLineCents ?? 0,
-    }).standing;
+    state.standing !== undefined &&
+    STANDING_SEVERITY[state.standing] > STANDING_SEVERITY[derived]
+      ? state.standing
+      : derived;
   const weight = STANDING_WEIGHT[standing];
   const qualifier =
     standing === 'good'

@@ -1,13 +1,30 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
+import {
+  DateWindow,
+  type LedgerRow,
+  LedgerTable,
+  StatusCard,
+  Timeline,
+  type TimelineItem,
+  type Tone,
+} from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { asRecord } from '@/game/format.ts';
+import {
+  certificationAudit,
+  navDelta,
+  programFinancials,
+  programTimeline,
+  spotCheckStatus,
+} from '@/game/program-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
-import { titleCase } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { ProgramApplicationWizard } from './program-application-wizard';
 
 const PROGRAM_KIND =
   /program|application|certif|lease|easement|policy|audit|chain/i;
@@ -65,9 +82,369 @@ function FieldList({
   );
 }
 
+const MUTED = 'text-muted-foreground';
+
+function EmptyNote({ children }: { children: ReactNode }) {
+  return <p className={`text-xs ${MUTED}`}>{children}</p>;
+}
+
+function dayTone(daysLeft: number | undefined): Tone {
+  if (daysLeft === undefined) return 'info';
+  if (daysLeft <= 0) return 'danger';
+  if (daysLeft <= 14) return 'warning';
+  return 'info';
+}
+
+function timelineTone(entry: {
+  daysLeft?: number;
+  consequence?: string;
+}): Tone {
+  if (entry.consequence !== undefined) return 'warning';
+  return dayTone(entry.daysLeft);
+}
+
+function FinancialsSection({
+  financials,
+}: {
+  financials: ReturnType<typeof programFinancials>;
+}) {
+  const rows: LedgerRow[] = financials.map((row) => {
+    const note =
+      row.estimate === true
+        ? 'Estimate · limit − payment'
+        : row.cents === undefined
+          ? row.value
+          : row.sourceKey === undefined
+            ? undefined
+            : `from ${row.sourceKey}`;
+    return {
+      label: row.label,
+      ...(row.cents === undefined
+        ? {}
+        : /^clawback|repay/i.test(row.label)
+          ? { debitCents: Math.abs(row.cents) }
+          : /^payment|^premium/i.test(row.label)
+            ? { creditCents: row.cents }
+            : { balanceCents: row.cents }),
+      ...(note === undefined ? {} : { note }),
+    };
+  });
+  return (
+    <StatusCard
+      title="Financials"
+      status={
+        financials.some((row) => row.estimate === true)
+          ? 'has estimate'
+          : undefined
+      }
+      tone="info"
+      hint="Only amounts this record reports are shown; remaining is an estimate."
+    >
+      {rows.length === 0 ? (
+        <EmptyNote>
+          No payment, AGI, limit, premium or clawback reported.
+        </EmptyNote>
+      ) : (
+        <LedgerTable rows={rows} emptyLabel="No financial rows." />
+      )}
+    </StatusCard>
+  );
+}
+
+function TimelineSection({
+  entries,
+  currentDay,
+}: {
+  entries: ReturnType<typeof programTimeline>;
+  currentDay: number;
+}) {
+  const atFor = (entry: (typeof entries)[number]): string | undefined => {
+    if (entry.daysLeft !== undefined) {
+      return entry.daysLeft < 0
+        ? `${Math.abs(entry.daysLeft)} days ago`
+        : `${entry.daysLeft} days left`;
+    }
+    return entry.day === undefined ? undefined : `day ${entry.day}`;
+  };
+  const items: TimelineItem[] = entries.map((entry, index) => {
+    const at = atFor(entry);
+    return {
+      id: `${entry.label}-${index}`,
+      title: entry.label,
+      ...(at === undefined ? {} : { at }),
+      ...(entry.consequence === undefined ? {} : { detail: entry.consequence }),
+      tone: timelineTone(entry),
+    };
+  });
+  const window = entries.find((entry) => entry.day !== undefined);
+  return (
+    <StatusCard
+      title="Timeline"
+      status={window === undefined ? undefined : `day ${window.day}`}
+      tone={dayTone(window?.daysLeft)}
+      hint="Deadline, end-day, spot-check and audit dates with any named consequence."
+    >
+      {entries.length === 0 ? (
+        <EmptyNote>
+          No deadline, end day, spot-check or audit day reported.
+        </EmptyNote>
+      ) : (
+        <>
+          {window?.day === undefined ? null : (
+            <DateWindow
+              label={window.label}
+              startDay={Math.min(currentDay, window.day)}
+              endDay={Math.max(currentDay, window.day)}
+              currentDay={currentDay}
+            />
+          )}
+          <Timeline items={items} emptyLabel="No dated entries." />
+        </>
+      )}
+    </StatusCard>
+  );
+}
+
+function SpotCheckSection({
+  spot,
+}: {
+  spot: ReturnType<typeof spotCheckStatus>;
+}) {
+  const empty =
+    spot.dueDay === undefined &&
+    spot.daysLeft === undefined &&
+    spot.passed === undefined &&
+    spot.failed === undefined &&
+    spot.note === undefined;
+  const status =
+    spot.failed === true
+      ? 'failed'
+      : spot.passed === true
+        ? 'passed'
+        : undefined;
+  return (
+    <StatusCard
+      title="Spot check"
+      status={status}
+      tone={
+        spot.failed === true
+          ? 'danger'
+          : spot.passed === true
+            ? 'success'
+            : 'muted'
+      }
+      hint="Acreage spot checks compare reported acres with on-the-ground evidence."
+    >
+      {empty ? (
+        <EmptyNote>No spot-check day, result or note reported.</EmptyNote>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+          {spot.dueDay === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Due day</dt>
+              <dd className="text-right tabular-nums">{spot.dueDay}</dd>
+            </div>
+          )}
+          {spot.daysLeft === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Days left</dt>
+              <dd className="text-right tabular-nums">{spot.daysLeft}</dd>
+            </div>
+          )}
+          {spot.note === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Note</dt>
+              <dd className="text-right">{spot.note}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </StatusCard>
+  );
+}
+
+function AuditSection({
+  audit,
+}: {
+  audit: ReturnType<typeof certificationAudit>;
+}) {
+  const complete = audit.recordsComplete;
+  return (
+    <StatusCard
+      title="Certification audit"
+      status={
+        audit.status ??
+        (complete === undefined
+          ? undefined
+          : complete
+            ? 'records complete'
+            : 'records missing')
+      }
+      tone={
+        complete === false
+          ? 'warning'
+          : complete === true
+            ? 'success'
+            : audit.status === undefined
+              ? 'muted'
+              : 'info'
+      }
+      hint="Audit readiness comes from the record's own counts; missing records is expected minus filed."
+    >
+      {audit.status === undefined &&
+      audit.recordsComplete === undefined &&
+      audit.expectedRecords === undefined &&
+      audit.missingRecords === undefined &&
+      audit.premiumPct === undefined &&
+      audit.feeCentsPerAcre === undefined &&
+      audit.auditDueDay === undefined &&
+      audit.daysLeft === undefined ? (
+        <EmptyNote>No audit status, records or premium reported.</EmptyNote>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+          {audit.status === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Status</dt>
+              <dd className="text-right">{audit.status}</dd>
+            </div>
+          )}
+          {audit.recordsComplete === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Records complete</dt>
+              <dd className="text-right">
+                {audit.recordsComplete ? 'yes' : 'no'}
+              </dd>
+            </div>
+          )}
+          {audit.expectedRecords === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Expected records</dt>
+              <dd className="text-right tabular-nums">
+                {audit.expectedRecords}
+              </dd>
+            </div>
+          )}
+          {audit.missingRecords === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Missing records</dt>
+              <dd className="text-right tabular-nums">
+                {audit.missingRecords}
+              </dd>
+            </div>
+          )}
+          {audit.premiumPct === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Premium</dt>
+              <dd className="text-right tabular-nums">{audit.premiumPct}%</dd>
+            </div>
+          )}
+          {audit.feeCentsPerAcre === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Fee per acre</dt>
+              <dd className="text-right tabular-nums">
+                {money(audit.feeCentsPerAcre)}
+              </dd>
+            </div>
+          )}
+          {audit.auditDueDay === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Audit due day</dt>
+              <dd className="text-right tabular-nums">{audit.auditDueDay}</dd>
+            </div>
+          )}
+          {audit.daysLeft === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Days left</dt>
+              <dd className="text-right tabular-nums">{audit.daysLeft}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </StatusCard>
+  );
+}
+
+function NavDeltaSection({ delta }: { delta: ReturnType<typeof navDelta> }) {
+  const empty =
+    delta.beforeCents === undefined &&
+    delta.afterCents === undefined &&
+    delta.deltaCents === undefined;
+  return (
+    <StatusCard
+      title="NAV delta"
+      status={delta.deltaCents === undefined ? undefined : 'estimate'}
+      tone={
+        delta.deltaCents === undefined
+          ? 'muted'
+          : delta.deltaCents < 0
+            ? 'danger'
+            : 'success'
+      }
+      hint="Delta is after − before when both are reported."
+    >
+      {empty ? (
+        <EmptyNote>No NAV before, after or delta reported.</EmptyNote>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+          {delta.beforeCents === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Before</dt>
+              <dd className="text-right tabular-nums">
+                {money(delta.beforeCents)}
+              </dd>
+            </div>
+          )}
+          {delta.afterCents === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>After</dt>
+              <dd className="text-right tabular-nums">
+                {money(delta.afterCents)}
+              </dd>
+            </div>
+          )}
+          {delta.deltaCents === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Delta</dt>
+              <dd className="text-right tabular-nums">
+                {money(delta.deltaCents)}
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </StatusCard>
+  );
+}
+
+/** Financials, timeline, spot-check, audit and NAV sections for one record. */
+export function ProgramRecordSections({
+  record,
+  currentDay,
+}: {
+  record: EntityRecordView;
+  currentDay: number;
+}) {
+  const fields = record.fields;
+  const financials = programFinancials(fields);
+  const timeline = programTimeline(record);
+  const spot = spotCheckStatus(fields);
+  const audit = certificationAudit(record);
+  const delta = navDelta(fields);
+  return (
+    <div className="space-y-2">
+      <FinancialsSection financials={financials} />
+      <TimelineSection entries={timeline} currentDay={currentDay} />
+      <SpotCheckSection spot={spot} />
+      <AuditSection audit={audit} />
+      <NavDeltaSection delta={delta} />
+    </div>
+  );
+}
+
 export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   const programRecords = context.records.filter((record) =>
     PROGRAM_KIND.test(record.kind),
@@ -135,6 +512,21 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
 
   return (
     <div className="space-y-4">
+      {wizardOpen ? (
+        <ProgramApplicationWizard
+          context={context}
+          actions={actions}
+          onOpenAction={onOpenAction}
+          onClose={() => setWizardOpen(false)}
+        />
+      ) : (
+        <div>
+          <Button size="sm" onClick={() => setWizardOpen(true)}>
+            Guided application
+          </Button>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <StatChip label="Applications" value={applications} />
         <StatChip label="Certifications" value={certifications} />
@@ -240,6 +632,10 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
                     <FieldList entries={liveMetrics} />
                   </div>
                 )}
+                <ProgramRecordSections
+                  record={selected}
+                  currentDay={context.session.day}
+                />
                 <div>
                   <h4 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Related deadlines ({relatedDeadlines.length})

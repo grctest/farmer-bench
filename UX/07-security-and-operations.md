@@ -122,7 +122,7 @@ Rules:
 - Every value is validated by type, length, and allowed characters before argv construction.
 - Provider and model values come from typed enums or bounded strings.
 - The child working directory is the repository root or the server's current directory; it is never client-controlled.
-- Environment: inherit the server environment minus nothing? Prefer an explicit allowlist: `PATH`, `HOME`, `TMPDIR`, `FARMBENCH_*`, `OPENROUTER_API_KEY`, `OLLAMA_*`, locale. Do not pass unrelated secrets.
+- Environment: inherit the server environment minus nothing? Prefer an explicit allowlist: `PATH`, `HOME`, `TMPDIR`, `FARMBENCH_*`, `OPENROUTER_API_KEY`, `OPENCODE_API_KEY`, `OLLAMA_*`, locale. Do not pass unrelated secrets.
 - stdout and stderr are captured with a maximum ring buffer (default 2 MB per job, 5000 lines).
 - Cancellation sends `SIGTERM` to the child, waits 5 seconds, then `SIGKILL`.
 - Exit codes are recorded; a non-zero exit is `failed` unless cancellation was requested.
@@ -130,8 +130,8 @@ Rules:
 
 ## 7. Secrets
 
-- `FarmBenchSettings.openRouterApiKey` is never included in an API response.
-- `/api/config` exposes only `providerConfigured.openrouter: boolean`.
+- `FarmBenchSettings.openRouterApiKey` and `opencodeApiKey` are never included in an API response.
+- `/api/config` exposes only `providerConfigured.openrouter` and `providerConfigured.opencode` booleans.
 - Logs use `createLogger` with the key in the secrets list, which replaces it with `[REDACTED]`.
 - Child process `argvSummary` is redacted; seeds are hidden in public views.
 - No endpoint accepts a new provider key. Configuration comes from the environment.

@@ -8,6 +8,7 @@ import { createLogger } from '../../logging.ts';
 import {
   type FarmBenchEnvironment,
   loadSettings,
+  providerSecrets,
   resolveSeed,
 } from '../../settings.ts';
 import {
@@ -232,10 +233,7 @@ export async function runRunCommand(
     const settings = loadSettings(environment);
     const logger = createLogger({
       level: settings.logLevel,
-      secrets:
-        settings.openRouterApiKey === undefined
-          ? []
-          : [settings.openRouterApiKey],
+      secrets: providerSecrets(settings),
       writeLine: (line: string) => console.error(line),
     });
     const seed =

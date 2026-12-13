@@ -5,11 +5,11 @@
  * code must stay registered in `tool-codes.ts`. */
 // @lat: [[crops#Greenhouse climate and IPM]]
 import {
-  MAX_BENEFICIAL_RELEASES_PER_FIELD,
+  type BeneficialId,
   beneficialReleasedToday,
   beneficialTargetsCrop,
-  type BeneficialId,
   isBeneficialId,
+  MAX_BENEFICIAL_RELEASES_PER_FIELD,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import {
@@ -174,7 +174,8 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                   fieldId,
                   beneficialId,
                   code: 'DUPLICATE_RELEASE',
-                  reason: 'a release of this beneficial is already recorded today',
+                  reason:
+                    'a release of this beneficial is already recorded today',
                 },
               };
             }

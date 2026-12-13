@@ -285,6 +285,13 @@ export function closeDayCell(
     'physical',
     'management',
   ];
+  const sensitivityTotal = channels.reduce(
+    (sum, channel) => sum + (sensitivities[channel] ?? 0),
+    0,
+  );
+  if (Math.abs(sensitivityTotal - 1) > 1e-6) {
+    throw new RangeError('quality sensitivities must sum to 1');
+  }
   let qDay = 1;
   for (const channel of channels) {
     const sum = running[channel] ?? 0;

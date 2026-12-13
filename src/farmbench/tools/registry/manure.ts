@@ -9,9 +9,13 @@ import {
   isManureApplicationMethod,
   isWithinProvisionalWinterManureBan,
   MANURE_PROFILES,
+  MANURE_SETBACK_FT,
+  MANURE_SETBACK_M,
+  MANURE_WINTER_RULES,
   type ManureNutrientCalculation,
   manureIncorporationTiming,
   manureSetbackCheck,
+  manureSetbackMetres,
   manureVarianceActive,
   manureWinterSpreadAssessment,
   validateManureApplicationRecordUnits,
@@ -321,13 +325,13 @@ function applyManure(
   // Animal units are state-derived from the herd and catalog; a caller value
   // can never choose the winter-ban branch. An echoed ignoredArgs keeps the
   // substitution visible to the agent instead of silently changing the rule.
-  const animalUnitCapacity = Math.max(
-    0,
+  // The same status read answers the plan-required question below, so the
+  // threshold is never recomputed here.
+  const mmpStatus =
     context?.catalog?.animals === undefined
-      ? 0
-      : (manureManagementStatus(state, context.catalog.animals)
-          .animalUnitCapacity ?? 0),
-  );
+      ? undefined
+      : manureManagementStatus(state, context.catalog.animals);
+  const animalUnitCapacity = Math.max(0, mmpStatus?.animalUnitCapacity ?? 0);
   const ignoredCapacityArgs = hasArg(
     'animalUnitCapacity',
     'animal_unit_capacity',
@@ -452,6 +456,10 @@ function applyManure(
     ...((ignoredCapacityArgs as { ignoredArgs?: readonly string[] })
       .ignoredArgs ?? []),
   ];
+  // Snow cover and ground state are recomputed from weather and soil below;
+  // a supplied value never chooses the winter branch, so echo it as ignored.
+  if (hasArg('snowCoverCm', 'snow_cover_cm')) ignoredArgs.push('snowCoverCm');
+  if (hasArg('groundFrozen', 'ground_frozen')) ignoredArgs.push('groundFrozen');
   let efficacyFactor = 1;
   const winterWeather = dailyWeather(
     context?.seed ?? 'farmbench',
@@ -486,17 +494,20 @@ function applyManure(
       ...(groundFrozen === undefined ? {} : { groundFrozen }),
       ...(emergencyDnrVariance ? { emergencyDnrVariance: true } : {}),
     });
-    if (winterAssessment.prohibited) {
-      manureWarnings.push(`winter_rule:${winterAssessment.reasons.join('+')}`);
-      efficacyFactor *= 0.5;
-      flagged = recordViolation(flagged, {
-        kind: 'manure_window',
-        fieldId,
-        herdId,
-      });
-    }
-  } else if (isWithinProvisionalWinterManureBan(state.clock.day)) {
-    manureWarnings.push('winter_ban_window:Dec21-Apr1');
+  }
+  // One winter verdict: the calibrated rule when it applies, otherwise the
+  // provisional calendar ban. This keeps the boundary (exactly 500 AU, where
+  // the calibrated assessment is not applicable) from skipping both rules.
+  const winterProhibited =
+    winterAssessment?.applicable === true
+      ? winterAssessment.prohibited
+      : isWithinProvisionalWinterManureBan(state.clock.day);
+  if (winterProhibited) {
+    manureWarnings.push(
+      winterAssessment?.applicable === true
+        ? `winter_rule:${winterAssessment.reasons.join('+')}`
+        : 'winter_ban_window:Dec21-Apr1',
+    );
     efficacyFactor *= 0.5;
     flagged = recordViolation(flagged, {
       kind: 'manure_window',
@@ -710,6 +721,83 @@ function applyManure(
     };
   }
   const drawn = drawManureFromStorage(poolDraw.state, manureKg);
+  // Display-only projection of the engine's application rules. Every number
+  // here is read from manure-application/manure-management (or the same
+  // engine helpers the spread above already called); the tool never derives
+  // its own setback, winter window or plan threshold.
+  const requiredWaterSetbackM =
+    waterClass === undefined
+      ? MANURE_SETBACK_M.waterM
+      : manureSetbackMetres({
+          waterClass,
+          ...(incorporatedWithin24hSameDate === undefined
+            ? {}
+            : { incorporatedWithin24hSameDate }),
+          ...(fieldBufferFt === undefined
+            ? {}
+            : { permanentVegetatedBufferFt: fieldBufferFt }),
+        });
+  const planRequired =
+    mmpStatus === undefined
+      ? {
+          available: false as const,
+          reason: 'animal facility catalog is unavailable',
+          source: 'manure-management' as const,
+        }
+      : {
+          available: true as const,
+          required: mmpStatus.mmpRequired,
+          classification: mmpStatus.classification,
+          effectiveAnimalUnits: mmpStatus.effectiveAnimalUnits,
+          thresholdAu: mmpStatus.thresholdAu,
+          reason: mmpStatus.mmpRequired
+            ? `effective ${mmpStatus.effectiveAnimalUnits} AU is at or above the ${mmpStatus.thresholdAu} AU threshold`
+            : `effective ${mmpStatus.effectiveAnimalUnits} AU is below the ${mmpStatus.thresholdAu} AU threshold`,
+          facilities: mmpStatus.facilities,
+          facilityRead:
+            mmpStatus.facilities.length === 0
+              ? 'not_exposed_barn_card_only'
+              : 'exposed',
+          source: 'manure-management' as const,
+        };
+  const applicationRules = {
+    setbacks: {
+      waterClass: waterClass ?? null,
+      requiredWaterM: requiredWaterSetbackM,
+      requiredWellM: MANURE_SETBACK_M.wellM,
+      requiredHouseM: MANURE_SETBACK_M.houseM,
+      calibratedFeet: MANURE_SETBACK_FT,
+      check: setback,
+      source: 'manure-application' as const,
+    },
+    winterSpread: {
+      snowCovered: MANURE_WINTER_RULES.snowCovered,
+      frozenGround: MANURE_WINTER_RULES.frozenGround,
+      appliesTo: MANURE_WINTER_RULES.appliesTo,
+      exemption: MANURE_WINTER_RULES.exemption,
+      provisionalCalendarBan: isWithinProvisionalWinterManureBan(
+        state.clock.day,
+      ),
+      assessment: winterAssessment,
+      source: 'manure-application' as const,
+    },
+    planRequired,
+    nutrientEffects: {
+      gross: {
+        totalNitrogenLb: calculation.totalNitrogenLb,
+        yearOneAvailableNitrogenLb: calculation.yearOneAvailableNitrogenLb,
+        volatilizedNitrogenLb: calculation.volatilizedNitrogenLb,
+        appliedNitrogenLb: calculation.appliedNitrogenLb,
+        phosphorusP2o5Lb: calculation.phosphorusP2o5Lb,
+        potassiumK2oLb: calculation.potassiumK2oLb,
+      },
+      efficacyFactor,
+      applied: scaled,
+      basis:
+        'gross engine calculation recorded; efficacy factor applied once to soil',
+      source: 'manure-application' as const,
+    },
+  };
   // The herd pool and storage level are the same mass, so both views are
   // debited synchronously before the application record is committed.
   return {
@@ -737,6 +825,7 @@ function applyManure(
       ...(winterAssessment === null
         ? {}
         : { winterRuleAssessment: winterAssessment }),
+      applicationRules,
       evidenceStatus: 'provisional',
       nutrientEvidenceStatus: evidenceStatusFor(
         'manure-profile-nutrient-bands',
@@ -794,7 +883,11 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_CASH',
-            data: { premiumCents, cashCents: state.finance.cashCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              premiumCents,
+              cashCents: state.finance.cashCents,
+            },
           };
         }
         const ledger = postLedgerEntry(

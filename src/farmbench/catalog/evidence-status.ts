@@ -14,7 +14,8 @@ export type EvidenceStatus =
   | 'provisional'
   | 'sourced'
   | 'verified'
-  | 'operator-supplied';
+  | 'operator-supplied'
+  | 'untracked';
 
 const PROVISIONAL_IDS: ReadonlySet<string> = new Set(
   PROVISIONAL_REGISTER.map((estimate) => estimate.constantId),
@@ -49,7 +50,7 @@ function isDocumentedOperatorRow(record: SourceRecord): boolean {
 
 export function evidenceStatusFor(constantId: string): EvidenceStatus {
   const record = SOURCE_BY_ID.get(constantId);
-  if (record === undefined) return 'provisional';
+  if (record === undefined) return 'untracked';
   if (isDocumentedOperatorRow(record)) return 'operator-supplied';
   if (record.confidence === 'low') return 'provisional';
   if (record.url === null || record.retrievedAtIso === null)
@@ -66,6 +67,7 @@ export function evidenceStatusReport(): EvidenceStatusReport {
     sourced: 0,
     verified: 0,
     'operator-supplied': 0,
+    untracked: 0,
   };
   const sourced: string[] = [];
   const verified: string[] = [];

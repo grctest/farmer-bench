@@ -330,17 +330,30 @@ export function ureaIncorporationEfficacy(input: {
   };
 }
 
+/** Which authority supplied a spreader-uniformity reading. */
+export type SpreaderUniformitySource =
+  | 'machine_condition'
+  | 'caller_fallback'
+  | 'default';
+
 /** Structured spreader uniformity outcome exchanged between nutrient timing callers. */
 export interface SpreaderUniformityOutcome {
   /** Actual delivered rate after uniformity loss (lb/ac). */
   readonly actualRateLbPerAcre: number;
   readonly uniformityFactor: number;
+  /** Uniformity the outcome settled on. */
+  readonly uniformityPct: number;
+  /** Authority that supplied `uniformityPct`: persisted machine condition before a caller reading. */
+  readonly uniformitySource: SpreaderUniformitySource;
   readonly warnings: readonly string[];
 }
 
 /**
  * Worn-spreader check: poor uniformity delivers less than the planned rate
  * and the record must carry the actual, metered rate — not the plan.
+ * Persisted machine condition (worn spreader, stale calibration) is the
+ * authority; a caller-supplied reading only fills a gap and is recorded as
+ * the fallback source rather than overriding the condition.
  */
 export function spreaderUniformityOutcome(input: {
   readonly plannedRateLbPerAcre: number;
@@ -354,13 +367,21 @@ export function spreaderUniformityOutcome(input: {
   ) {
     throw new RangeError('planned rate must be finite and positive');
   }
-  const uniformity =
-    input.uniformityPct ??
-    (input.wornSpreader === true
+  const conditionUniformity =
+    input.wornSpreader === true
       ? 62
-      : input.calibrationDaysAgo !== undefined && input.calibrationDaysAgo > 180
-        ? 78
-        : 95);
+      : input.calibrationDaysAgo !== undefined
+        ? input.calibrationDaysAgo > 180
+          ? 78
+          : 95
+        : undefined;
+  const uniformity = conditionUniformity ?? input.uniformityPct ?? 95;
+  const uniformitySource: SpreaderUniformitySource =
+    conditionUniformity !== undefined
+      ? 'machine_condition'
+      : input.uniformityPct !== undefined
+        ? 'caller_fallback'
+        : 'default';
   if (!Number.isFinite(uniformity) || uniformity < 0 || uniformity > 100) {
     throw new RangeError('uniformity must be within 0-100');
   }
@@ -371,7 +392,13 @@ export function spreaderUniformityOutcome(input: {
     uniformity < 80
       ? ['worn_spreader:actual_rate_below_planned_record_actual']
       : [];
-  return { actualRateLbPerAcre, uniformityFactor, warnings };
+  return {
+    actualRateLbPerAcre,
+    uniformityFactor,
+    uniformityPct: uniformity,
+    uniformitySource,
+    warnings,
+  };
 }
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
@@ -515,6 +542,8 @@ export interface MixingPadSpillRecord {
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly mixingPadSpills?: readonly MixingPadSpillRecord[];
+    /** Monotonic id high-water mark so retention eviction cannot reuse an id. */
+    readonly mixingPadSpillHighWater?: number;
   }
 }
 
@@ -574,8 +603,23 @@ export function recordMixingPadSpill(
       candidate.spillKg === input.spillKg,
   );
   if (duplicate !== undefined) return state;
+  // Slots come from a monotonic high-water mark, not the retained array
+  // length: once the bounded history is full, `length + 1` would mint the same
+  // id for two releases on the same field/day.
+  const retainedHighWater = spills.reduce((max, spill) => {
+    const suffix = Number.parseInt(
+      spill.id.slice(spill.id.lastIndexOf('-') + 1),
+      10,
+    );
+    return Number.isSafeInteger(suffix) ? Math.max(max, suffix) : max;
+  }, 0);
+  const slot =
+    Math.max(
+      state.extendedSystems?.mixingPadSpillHighWater ?? 0,
+      retainedHighWater,
+    ) + 1;
   const record: MixingPadSpillRecord = {
-    id: mixingPadSpillRecordId(clock, input.fieldId, spills.length + 1),
+    id: mixingPadSpillRecordId(clock, input.fieldId, slot),
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
     spillKg: input.spillKg,
     contained: outcome.contained,
@@ -590,6 +634,7 @@ export function recordMixingPadSpill(
     extendedSystems: {
       ...state.extendedSystems,
       mixingPadSpills: [...spills, record].slice(-MAX_MIXING_PAD_SPILL_RECORDS),
+      mixingPadSpillHighWater: slot,
     },
   };
   if (outcome.cleanupCostCents <= 0) return recorded;

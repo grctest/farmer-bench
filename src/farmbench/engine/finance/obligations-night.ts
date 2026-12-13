@@ -16,6 +16,11 @@ import {
   payableLeaseInstallmentCents,
 } from '../lease-engine.ts';
 import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postOnceKeyedLedgerEntry,
+} from '../ledger.ts';
+import {
   decodeNonCropPolicy,
   nonCropPremiumCents,
   nonCropReEnrolledDay,
@@ -285,6 +290,14 @@ function paymentShortfallCents(state: FarmState, amountCents: number): number {
 /** Application marker prefix for a once-per-year uncovered-amount posting. */
 export const UNCOVERED_OBLIGATION_PREFIX = 'uncovered_obligation:';
 
+/** Stable ledger once key for one uncovered obligation source and crop year. */
+export function uncoveredObligationOnceKey(
+  source: string,
+  yearIndex: number,
+): string {
+  return `settlement:uncovered:${source}:${yearIndex}`;
+}
+
 /** The single producer of uncovered clawback, shortfall, theft and filing liabilities. */
 export function postUncoveredObligation(
   state: FarmState,
@@ -296,34 +309,41 @@ export function postUncoveredObligation(
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return state;
   const applications = state.programsState?.applications ?? [];
   const marker = `${UNCOVERED_OBLIGATION_PREFIX}${source}:${clock.yearIndex}`;
-  if (applications.includes(marker)) return state;
-  const next = applyEffects(
-    state,
+  const onceKey = uncoveredObligationOnceKey(source, clock.yearIndex);
+  if (
+    applications.includes(marker) ||
+    hasLedgerOnceKey(state.ledger, onceKey)
+  ) {
+    return state;
+  }
+  const posted = postOnceKeyedLedgerEntry(
+    state.ledger,
+    clock,
+    `Uncovered ${source}`,
     [
       {
-        type: 'post',
-        memo: `Uncovered ${source}`,
-        entries: [
-          {
-            accountId: expenseAccount,
-            direction: 'debit',
-            amountCents,
-          },
-          {
-            accountId: 'accounts_payable',
-            direction: 'credit',
-            amountCents,
-          },
-        ],
+        accountId: expenseAccount,
+        direction: 'debit',
+        amountCents,
+      },
+      {
+        accountId: 'accounts_payable',
+        direction: 'credit',
+        amountCents,
       },
     ],
-    clock,
+    onceKey,
   );
   return {
-    ...next,
+    ...state,
+    ledger: posted.ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(posted.ledger, 'cash'),
+    },
     programsState: {
       applications: [...applications, marker],
-      funds: next.programsState?.funds ?? {},
+      funds: state.programsState?.funds ?? {},
     },
   };
 }
@@ -347,6 +367,20 @@ export function leaseRentNight(
     if (clock.day === 1 || clock.day === 215) {
       const amount = payableLeaseInstallmentCents(agreement, clock.day);
       if (!Number.isSafeInteger(amount) || amount <= 0) {
+        continue;
+      }
+      // One installment per lease and due day: the rent posting and the
+      // uncovered-shortfall posting each stamp a stable once key, so a
+      // replayed Night cannot post or dock standing twice.
+      const rentOnceKey = `settlement:lease-rent:${agreement.leaseId}:${clock.yearIndex}:${clock.day}`;
+      const uncoveredOnceKey = uncoveredObligationOnceKey(
+        `lease_rent:${agreement.leaseId}:${clock.day}`,
+        clock.yearIndex,
+      );
+      if (
+        hasLedgerOnceKey(next.ledger, rentOnceKey) ||
+        hasLedgerOnceKey(next.ledger, uncoveredOnceKey)
+      ) {
         continue;
       }
       const shortfallCents = paymentShortfallCents(next, amount);
@@ -383,28 +417,32 @@ export function leaseRentNight(
       }
       const coveredCents = amount - shortfallCents;
       if (coveredCents > 0) {
-        next = applyEffects(
-          next,
+        const posted = postOnceKeyedLedgerEntry(
+          next.ledger,
+          clock,
+          `Lease rent ${agreement.leaseId}`,
           [
             {
-              type: 'post',
-              memo: `Lease rent ${agreement.leaseId}`,
-              entries: [
-                {
-                  accountId: 'rent',
-                  direction: 'debit',
-                  amountCents: coveredCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: coveredCents,
-                },
-              ],
+              accountId: 'rent',
+              direction: 'debit',
+              amountCents: coveredCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: coveredCents,
             },
           ],
-          clock,
+          rentOnceKey,
         );
+        next = {
+          ...next,
+          ledger: posted.ledger,
+          finance: {
+            ...next.finance,
+            cashCents: accountBalanceCents(posted.ledger, 'cash'),
+          },
+        };
       }
       if (shortfallCents > 0) {
         // The day is part of the marker: a lease has two installments a year,
@@ -440,28 +478,32 @@ export function machineryLeaseNight(
   for (const item of dueLease) {
     const amount = item.amountCents ?? 0;
     if (amount > 0) {
-      next = applyEffects(
-        next,
+      const posted = postOnceKeyedLedgerEntry(
+        next.ledger,
+        clock,
+        `Equipment lease ${item.productId ?? ''} (${item.id})`,
         [
           {
-            type: 'post',
-            memo: `Equipment lease ${item.productId ?? ''} (${item.id})`,
-            entries: [
-              {
-                accountId: 'rent',
-                direction: 'debit',
-                amountCents: amount,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: amount,
-              },
-            ],
+            accountId: 'rent',
+            direction: 'debit',
+            amountCents: amount,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: amount,
           },
         ],
-        clock,
+        `settlement:machinery-lease:${item.id}:${clock.yearIndex}`,
       );
+      next = {
+        ...next,
+        ledger: posted.ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(posted.ledger, 'cash'),
+        },
+      };
     }
     next = {
       ...next,

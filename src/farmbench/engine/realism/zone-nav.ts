@@ -12,7 +12,6 @@ import {
   growingCropValueCents,
   perennialStandValueCents,
 } from '../crop-valuation.ts';
-import { fieldZonesYieldFactor } from '../field-zones.ts';
 import type { CropStand } from '../phenology.ts';
 import type { FarmState } from '../state/types.ts';
 
@@ -67,9 +66,8 @@ export function zoneCropValues(
       growing += Math.round(growingCropValueCents(priced, zone.acres) * factor);
     }
   }
-  const yieldFactor = fieldZonesYieldFactor(zones);
-  return {
-    growing: Math.round(growing * yieldFactor),
-    perennial,
-  };
+  // Each zone stand's yieldPotentialPerAcre already embeds its zone's
+  // yieldPotentialPct at planting (plantZone), so the acres-weighted zone
+  // roll-up factor must never be applied again here: one authority, one count.
+  return { growing, perennial };
 }

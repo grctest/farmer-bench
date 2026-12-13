@@ -67,6 +67,7 @@ import {
   realisticResaleValueCents,
   resaleValueAtCondition,
   resolveFactoryOptions,
+  sprayerWaterFreezeRisk,
   USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
@@ -86,7 +87,10 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
-import { auctionToolEntries } from './machinery-auction.ts';
+import {
+  auctionToolEntries,
+  closeMachineAuctionListings,
+} from './machinery-auction.ts';
 import { configureMachineToolEntry } from './machinery-configure.ts';
 
 /**
@@ -624,6 +628,25 @@ function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
 
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
+/**
+ * Caller price labels a direct machine sale never reads. Purpose: echo them
+ * back as `ignoredArgs` so an agent can tell its economics were discarded,
+ * matching the auction tools. Owner: tools machinery sale. Sync: the list must
+ * stay aligned with the price-like keys `equipmentDealerQuote` ignores.
+ */
+const IGNORED_SELL_MACHINE_PRICE_KEYS = [
+  'priceCents',
+  'price_cents',
+  'price',
+  'rateBps',
+  'rate_bps',
+  'rate',
+  'newPriceCents',
+  'usedPriceCents',
+  'relistFeeCents',
+  'repairQuoteCents',
+] as const;
+
 /** Shared machinery tool entries constant used across machinery calculations. */
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -634,7 +657,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank are exempt from cold soak), the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
+        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
       invoke: (state, _args, context) => {
         const seed = context?.seed ?? 'farmbench';
         let temperatureC: number | undefined;
@@ -714,6 +737,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               partsStatus: machine.partsStatus ?? null,
               repairTimeDays: machine.repairTimeDays ?? null,
               repairVendor: machine.repairVendor ?? null,
+              // Persisted resume-on-repair list (B489): the browser reads it,
+              // never infers it from paused orders.
+              repairResumeWorkOrderIds:
+                machine.repairResumeWorkOrderIds ?? [],
               fuelTankL: machine.fuelTankL ?? null,
               fuelCapacityL: machine.fuelCapacityL ?? null,
               winterDiesel: machine.winterDiesel === true,
@@ -739,13 +766,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               freezingBasis:
                 temperatureC === undefined ? 'calendar' : 'temperature',
               coldStartRiskPct:
-                machine.fuelTankL === undefined
-                  ? null
-                  : (machine.coldStartRiskPct ??
-                    coldStartFailureRisk(
+                machine.fuelTankL !== undefined
+                  ? coldStartFailureRisk(
                       machine.winterDiesel === true,
                       freezing,
-                    ) * 100),
+                    ) * 100
+                  : machine.winterExposureEligible === true
+                    ? sprayerWaterFreezeRisk(freezing) * 100
+                    : null,
               leased: machine.leased === true,
               leaseExpiryYearIndex: machine.leaseExpiryYearIndex ?? null,
               leaseExpiryDay: machine.leaseExpiryDay ?? null,
@@ -1136,7 +1164,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_CASH',
-            data: { costCents, financed },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+              financed,
+            },
           };
         }
         // Lead-time kit ordered late arrives next year; used kit is immediate.
@@ -1447,9 +1479,12 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell',
       phase: 'M/A/E',
       description:
-        'Sell a machine at its engine-calculated resale quote, net of the 3% auction commission and flat transport cost.',
+        'Sell a machine at its engine-calculated resale quote, net of the 3% auction commission and flat transport cost. Caller-supplied price labels are ignored and echoed in ignoredArgs; an open auction listing for the machine is closed.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const ignoredArgs = IGNORED_SELL_MACHINE_PRICE_KEYS.filter(
+          (key) => input[key] !== undefined,
+        );
         const machineId = stringArg(input, 'machineId');
         const machine = state.machinery.machines.find(
           (item) => item.machineId === machineId,
@@ -1464,7 +1499,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               machineId,
               reason: 'leased kit cannot be sold; return it at lease expiry',
-              enablingTool: 'end_lease',
+              enablingTool: 'terminate_lease',
             },
           };
         }
@@ -1554,7 +1589,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           cashAlreadyPosted: true,
         });
         return {
-          state: sold,
+          state: closeMachineAuctionListings(sold, machineId),
           code: 'OK',
           data: {
             machineId,
@@ -1571,6 +1606,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ageYears: machineAgeYearsAt(machine, state.clock),
             gainCents,
             lossCents,
+            ignoredArgs,
           },
         };
       },
@@ -1777,7 +1813,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_CASH',
-            data: { requiredCents: monthlyCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: monthlyCents,
+            },
           };
         }
         const posted = applyEffects(state, [
@@ -1977,7 +2016,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: penaltyCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: penaltyCents,
+            },
           };
         }
         const forfeiture = settleBookingForfeiture(

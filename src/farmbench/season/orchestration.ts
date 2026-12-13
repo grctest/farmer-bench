@@ -7,6 +7,7 @@ import type { FarmState } from '../engine/state/types.ts';
 import { preflightProvider } from '../providers/preflight.ts';
 import type { ProviderDayOptions } from '../providers/session.ts';
 import type { ProviderAdapter, ProviderUsage } from '../providers/types.ts';
+import { redactProviderText } from '../providers/types.ts';
 import type { ConductProfile } from '../runner/conduct.ts';
 import type { sessionOperatorTelemetry } from '../runner/dispatcher.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
@@ -140,6 +141,8 @@ export interface OrchestrationOptions
   /** Reuse terminal attempts recorded in the season progress journal. */
   readonly resume?: boolean;
   readonly archiveContentReader?: (path: string) => Promise<Uint8Array>;
+  /** Configured provider credentials kept out of preflight diagnostics. */
+  readonly providerSecrets?: readonly string[];
 }
 
 /** Preflight evidence recorded once per model before the season matrix. */
@@ -239,6 +242,7 @@ export async function orchestrateSeason(
     options.preflight !== false,
     preflightTimeoutMs,
     options.signal,
+    options.providerSecrets ?? [],
   );
   const failedPreflight = Object.values(preflight).filter((entry) => !entry.ok);
   if (failedPreflight.length > 0) {
@@ -524,6 +528,7 @@ async function preflightModels(
   enabled: boolean,
   timeoutMs: number,
   signal: AbortSignal | undefined,
+  secrets: readonly string[] = [],
 ): Promise<Record<string, SeasonModelPreflight>> {
   if (!enabled) return {};
   const models = [...new Set(attempts.map((attempt) => attempt.modelKey))];
@@ -541,6 +546,7 @@ async function preflightModels(
       const report = await preflightProvider(adapter, modelKey, undefined, {
         probe: false,
         timeoutMs,
+        secrets,
         ...(signal === undefined ? {} : { signal }),
       });
       results[modelKey] = {
@@ -558,7 +564,12 @@ async function preflightModels(
         provider: adapter.name,
         modelKey,
         ok: false,
-        errors: [error instanceof Error ? error.message : String(error)],
+        errors: [
+          redactProviderText(
+            error instanceof Error ? error.message : String(error),
+            secrets,
+          ),
+        ],
         warnings: [],
         contextTokens: null,
         contextSource: 'unknown',

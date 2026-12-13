@@ -13,6 +13,31 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Canonical names of supplied declared args the amendment handlers do not read. */
+function ignoredAmendmentArgs(
+  input: Record<string, unknown>,
+  groups: readonly (readonly string[])[],
+): readonly string[] {
+  return groups
+    .filter((group) => group.some((key) => input[key] !== undefined))
+    .map((group) => group[0] as string);
+}
+
+const AMENDMENT_UNMODELLED_ARG_GROUPS: readonly (readonly string[])[] = [
+  ['soilMoistureMm', 'soil_moisture_mm'],
+  ['soilNSupplyLbAc', 'soil_n_supply_lb_ac'],
+  ['soilTempC', 'soil_temp_c'],
+  ['weatherRecord', 'weather_record'],
+];
+
+const AMENDMENT_STATUS_UNMODELLED_ARG_GROUPS: readonly (readonly string[])[] = [
+  ['fromDay', 'from_day'],
+  ['toDay', 'to_day'],
+  ['limit'],
+  ['yearIndex', 'year_index'],
+  ['zoneId', 'zone_id'],
+];
+
 /** Tool entries for the optional soil-amendment surface. */
 export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -28,6 +53,10 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const amendmentId = stringArgAny(input, 'amendmentId', 'amendment_id');
+        const ignoredArgs = ignoredAmendmentArgs(
+          input,
+          AMENDMENT_UNMODELLED_ARG_GROUPS,
+        );
         if (!isAmendmentId(amendmentId)) {
           return { state, code: 'UNKNOWN_PRODUCT', data: { fieldId } };
         }
@@ -38,7 +67,14 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...result.data,
+                ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+              },
+            }
           : { state, code: result.code, data: { fieldId, amendmentId } };
       },
     },
@@ -56,6 +92,10 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const ignoredArgs = ignoredAmendmentArgs(
+          input,
+          AMENDMENT_STATUS_UNMODELLED_ARG_GROUPS,
+        );
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
@@ -69,6 +109,7 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
             uptakeFactor: amendmentUptakeFactor(field, state.clock),
             waterFactor: amendmentWaterFactor(field, state.clock),
             nitrogenCreditKgHa: amendmentNitrogenCredit(field, state.clock),
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       },

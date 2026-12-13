@@ -105,7 +105,11 @@ export function createActiveSubscription(input: {
   readonly startedAt: InfoDate;
 }): ActiveSubscription {
   const offer = subscriptionDefinition(input.subscriptionId);
-  const expires = addInfoDays(input.startedAt, offer.durationDays);
+  // Expiry is inclusive, so a 365-day term lasts exactly 365 calendar days.
+  const expires = addInfoDays(
+    input.startedAt,
+    Math.max(0, offer.durationDays - 1),
+  );
   return {
     subscriptionId: offer.id,
     kind: offer.kind,
@@ -273,6 +277,11 @@ export function adviceSubscriptionMultiplier(
       'advisory',
     ]);
   }
+  if (sourceKind === 'lender') {
+    return coveredNoiseMultiplier(subscriptions, sourceId, current, [
+      'advisory',
+    ]);
+  }
   if (
     sourceKind === 'agronomist' ||
     sourceKind === 'extension' ||
@@ -283,5 +292,5 @@ export function adviceSubscriptionMultiplier(
       'agronomy',
     ]);
   }
-  return coveredNoiseMultiplier(subscriptions, sourceId, current, ['advisory']);
+  return 1;
 }

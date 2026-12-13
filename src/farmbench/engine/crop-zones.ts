@@ -29,6 +29,17 @@ import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
 };
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { ToolInputError } from '../core/errors.ts';
+import { AMES_ANCHOR } from './calibrated-weather.ts';
+import {
+  dayLengthHours,
+  nightChillHoursForSoilTemp,
+  WINTER_WHEAT_CRITICAL_DAY_HOURS,
+  WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+} from './chill-photoperiod.ts';
+import {
+  evaluateCropKillGates,
+  type FloweringHeatGroup,
+} from './crop-kill-gates.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {
   type FieldHistoryRecord,
@@ -55,22 +66,25 @@ import {
 import {
   diseaseInfectionPressure,
   leafWetnessHours,
-  profileForCropState,
   type PestKind,
+  profileForCropState,
 } from './pests.ts';
 import {
   advanceCropStandTick,
   type CropStand,
   createCropStand,
   type DailyQualityInputs,
+  effectiveGddForDay,
   flowerCutCycleForYear,
   flowerStandHarvestReady,
   gddForDay,
+  VERNALIZATION_REQUIRED_CHILLING_HOURS,
+  vernalizationProgress,
 } from './phenology.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
-import { productMode } from './sprayer-hygiene.ts';
 import {
   calibratedPlantingCropForCrop,
   calibratedPlantingSoilTempGate,
@@ -296,6 +310,7 @@ export interface ZonePlantInput {
   readonly yieldPotentialPct?: number;
   readonly gddTarget?: number;
   readonly baseTempC?: number;
+  readonly upperTempC?: number;
   /** Catalog cutting plan for repeat-cut flowers; never caller-authored. */
   readonly cuttingPlan?: {
     readonly expected_cuts_per_year: number;
@@ -525,6 +540,7 @@ export function plantZone(
     cropId: input.cropId,
     ...(input.varietyId === undefined ? {} : { varietyId: input.varietyId }),
     baseTempC,
+    ...(input.upperTempC === undefined ? {} : { upperTempC: input.upperTempC }),
     gddTarget,
     plantingDay: input.day,
     plantingYear: input.yearIndex,
@@ -652,7 +668,30 @@ export function applyTraitChemistryKill(
   );
 }
 
-/** Advances one zone stand by a single tick (GDD + quality sample). */
+/**
+ * Advances one zone stand by a single tick (GDD + quality sample).
+ *
+ * Vernalizing (long-day) stands mirror the whole-field agronomy path: Night
+ * chilling is credited from the soil-temperature band and development runs
+ * through `effectiveGddForDay` (vernalization x photoperiod), so an
+ * un-vernalized winter stand is held at `vegetative` by `stageForStandGdd`.
+ *
+ * Kill gates: the shared crop-kill-gates evaluator runs with the same
+ * precedence as the whole-field tick. Frost uses `frostMinC` (the field's
+ * frost-adjusted minimum) plus the field's shelter/guard buffer; drown uses
+ * the field's settled water-filled pore space, ponding and flood flag; hail
+ * uses the field swath intensity; heat uses `tMaxC` plus the stand's persisted
+ * flowering hot days. A killed stand is stamped `stage: 'failed'` and
+ * `standStatus: 'failed'` with its death cause, and stops accruing.
+ *
+ * Remaining gap: a zone carries no water-quality channel of its own, so the
+ * drought kill (which needs five consecutive near-zero water-quality days)
+ * can only fire when the caller supplies low `quality.waterQuality`; the
+ * agronomy tick currently passes none. Graded hail damage to quality and the
+ * compound-loss factor stay whole-field-only, and the zone contract has no
+ * per-zone hail swath, ponding or soil water, so the field's settled values
+ * apply to every zone on it.
+ */
 export function advanceZoneTick(
   zone: ZoneWithCrop,
   input: {
@@ -664,17 +703,122 @@ export function advanceZoneTick(
     /** Fraction of the day's GDD to apply for one tick (default 1 = one day). */
     readonly gddScale?: number;
     readonly quality?: Partial<Omit<DailyQualityInputs, 'sensitivities'>>;
+    /**
+     * Soil temperature for this tick's chilling band (°C). When supplied
+     * without an explicit delta, a Night credits the same 24 h x band rate as
+     * the whole-field path.
+     */
+    readonly soilTempC?: number;
+    /** Chilling hours credited at Night; takes precedence over `soilTempC`. */
+    readonly vernalizationHoursDelta?: number;
+    /** Frost-adjusted minimum temperature (°C); absent skips the frost gate. */
+    readonly frostMinC?: number;
+    /** Shelter/protection buffer added to the frost minimum (°C). */
+    readonly protectedBufferC?: number;
+    /** True when a frost-protection pass guarded the previous night. */
+    readonly guardedLastNight?: boolean;
+    readonly frostGuardSurvivalFactor?: number;
+    /** Field pre-drain water-filled pore space (0..1). */
+    readonly wfps?: number;
+    readonly pondDepthMm?: number;
+    readonly floodActive?: boolean;
+    /** Field hail intensity (0..1). */
+    readonly hailIntensity?: number;
+    readonly droughtActive?: boolean;
+    /** Heat-dome daily impact band (0..1), when a dome is active. */
+    readonly domeLossPerDay?: number;
   },
 ): ZoneWithCrop {
   const stand = zone.cropStand;
   if (stand === undefined || stand.stage === 'failed') return zone;
-  const gdd =
+  const heatGroup = floweringHeatGroup(stand.cropId);
+  const kill = evaluateCropKillGates({
+    stage: stand.stage,
+    cropId: stand.cropId,
+    phase: input.phase,
+    ...(input.frostMinC === undefined ? {} : { frostMinC: input.frostMinC }),
+    ...(input.protectedBufferC === undefined
+      ? {}
+      : { protectedBufferC: input.protectedBufferC }),
+    guardedLastNight: input.guardedLastNight === true,
+    ...(input.frostGuardSurvivalFactor === undefined
+      ? {}
+      : { frostGuardSurvivalFactor: input.frostGuardSurvivalFactor }),
+    ...(input.wfps === undefined ? {} : { wfps: input.wfps }),
+    ...(input.pondDepthMm === undefined
+      ? {}
+      : { pondDepthMm: input.pondDepthMm }),
+    ...(input.floodActive === true ? { floodActive: true } : {}),
+    ...(input.hailIntensity === undefined
+      ? {}
+      : { hailIntensity: input.hailIntensity }),
+    daysSincePlanting:
+      (input.yearIndex - stand.plantingYear) * 365 +
+      (input.day - stand.plantingDay),
+    ...(input.droughtActive === true ? { droughtActive: true } : {}),
+    recentWaterQuality: stand.qualityHistory
+      .slice(-5)
+      .map((record) => record.waterQuality),
+    tMaxC: input.tMaxC,
+    ...(heatGroup === undefined ? {} : { heatGroup }),
+    floweringHotDays: stand.floweringHotDays ?? 0,
+    ...(input.domeLossPerDay === undefined
+      ? {}
+      : { domeLossPerDay: input.domeLossPerDay }),
+  });
+  if (kill.killCause !== null) {
+    // Mirror the whole-field kill settlement: the stand keeps its history for
+    // audit but stops accruing and is valued at ~0.
+    return {
+      ...zone,
+      standStatus: 'failed',
+      cropStand: {
+        ...stand,
+        stage: 'failed',
+        dailyQuality: 0,
+        deathCause: kill.killCause,
+        cumulativeQuality: Math.min(stand.cumulativeQuality, 0.02),
+      },
+    };
+  }
+  const thermalGdd =
     gddForDay(stand.baseTempC, input.tMinC, input.tMaxC, stand.upperTempC) *
     (input.gddScale ?? 1);
+  // Mirrors agronomy's photoperiodResponseClassForStand: long-day stands are
+  // those that vernalize (catalog flag, with the winter-wheat id as fallback).
+  const longDay =
+    stand.vernalizationIncluded ?? stand.cropId === 'winter_wheat';
+  const gdd = longDay
+    ? effectiveGddForDay(thermalGdd, undefined, {
+        dayLengthHours: dayLengthHours(input.day, AMES_ANCHOR.latitudeDeg),
+        criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
+        sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+      }) *
+      vernalizationProgress(
+        stand.vernalizationHours ?? 0,
+        VERNALIZATION_REQUIRED_CHILLING_HOURS,
+      )
+    : thermalGdd;
+  const chillHoursDelta =
+    input.vernalizationHoursDelta ??
+    (input.soilTempC === undefined ||
+    input.phase !== 'night' ||
+    stand.vernalizationIncluded !== true
+      ? undefined
+      : nightChillHoursForSoilTemp(input.soilTempC));
   const quality: DailyQualityInputs = {
     waterQuality: input.quality?.waterQuality ?? 1,
     nutrientQuality: input.quality?.nutrientQuality ?? 1,
-    thermalQuality: input.quality?.thermalQuality ?? 1,
+    thermalQuality: Math.max(
+      0,
+      Math.min(
+        1,
+        (input.quality?.thermalQuality ?? 1) *
+          kill.frostSurvivalFactor *
+          kill.gradedFrostFactor *
+          kill.floweringHeatFactor,
+      ),
+    ),
     pestQuality: input.quality?.pestQuality ?? 1,
     physicalQuality: input.quality?.physicalQuality ?? 1,
     managementQuality: input.quality?.managementQuality ?? 1,
@@ -683,30 +827,74 @@ export function advanceZoneTick(
       : { pollinationFactor: input.quality.pollinationFactor }),
     sensitivities: stand.sensitivities,
   };
+  const advanced = advanceCropStandTick(stand, {
+    day: input.day,
+    yearIndex: input.yearIndex,
+    phase: input.phase,
+    gdd,
+    ...(chillHoursDelta === undefined
+      ? {}
+      : { vernalizationHoursDelta: chillHoursDelta }),
+    quality,
+  });
   return {
     ...zone,
-    cropStand: advanceCropStandTick(stand, {
-      day: input.day,
-      yearIndex: input.yearIndex,
-      phase: input.phase,
-      gdd,
-      quality,
-    }),
+    cropStand: {
+      ...advanced,
+      ...(kill.floweringHotDays > 0
+        ? { floweringHotDays: kill.floweringHotDays }
+        : {}),
+      ...(kill.gradedFrostFactor < 1
+        ? { frostDamagePct: (1 - kill.gradedFrostFactor) * 100 }
+        : {}),
+    },
   };
 }
 
-/** Advances every zone with a stand; failed/fallow zones are skipped. */
+/**
+ * Advances every zone with a stand; failed/fallow zones are skipped.
+ *
+ * Supplies the per-Night chilling delta the whole-field agronomy tick derives
+ * from soil temperature. Zones carry no soil state, so an absent `soilTempC`
+ * falls back to the air-temperature band midpoint. Kill-gate inputs (frost
+ * minimum, water state, hail intensity, drought flag, dome band) are forwarded
+ * verbatim to {@link advanceZoneTick}; absent channels skip their gate.
+ */
 export function advanceAllZones(
   zones: readonly ZoneWithCrop[],
   input: Parameters<typeof advanceZoneTick>[1],
 ): ZoneWithCrop[] {
-  return zones.map((zone) => advanceZoneTick(zone, input));
+  const soilTempC = input.soilTempC ?? (input.tMinC + input.tMaxC) / 2;
+  const vernalizationHoursDelta =
+    input.vernalizationHoursDelta ??
+    (input.phase === 'night'
+      ? nightChillHoursForSoilTemp(soilTempC)
+      : undefined);
+  return zones.map((zone) =>
+    advanceZoneTick(zone, {
+      ...input,
+      soilTempC,
+      ...(vernalizationHoursDelta === undefined ||
+      zone.cropStand?.vernalizationIncluded !== true
+        ? {}
+        : { vernalizationHoursDelta }),
+    }),
+  );
 }
 
-/** True when a zone stand has completed GDD and reached mature stage. */
+/**
+ * True when a zone stand has completed GDD and reached mature stage.
+ * Vernalizing stands must actually reach `mature`: stage is held at
+ * `vegetative` until chilling is satisfied, so the 95% GDD fallback would
+ * otherwise declare an un-vernalized winter stand harvest-ready. Non-
+ * vernalizing crops keep the fallback so zoned corn behavior is unchanged.
+ */
 export function isZoneMature(zone: ZoneWithCrop): boolean {
   const stand = zone.cropStand;
   if (stand === undefined) return false;
+  if (stand.vernalizationIncluded === true) {
+    return stand.stage === 'mature';
+  }
   return stand.stage === 'mature' || stand.gddAccrued >= stand.gddTarget * 0.95;
 }
 
@@ -1028,7 +1216,8 @@ export function zoneHarvestYieldPerAcre(
   const efficiency = input.harvestEfficiency ?? 0.97;
   const spoilage = isFlowerCropId(stand.cropId)
     ? 0
-    : (input.delaySpoilageBuPerDay ?? 0.5) * Math.max(0, input.daysDelayed ?? 0);
+    : (input.delaySpoilageBuPerDay ?? 0.5) *
+      Math.max(0, input.daysDelayed ?? 0);
   const biologicalYieldPerAcre =
     stand.biologicalYieldPerAcre ??
     biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
@@ -1210,8 +1399,9 @@ export function harvestZone(
   const valueFactor = Math.max(0, input.valueFactor ?? 1);
   const valueCentsPerUnit = Math.max(
     0,
-    Math.round(input.referencePriceCentsPerUnit * (1 - dockRate) * valueFactor) -
-      Math.max(0, Math.round(input.dockageCentsPerUnit ?? 0)),
+    Math.round(
+      input.referencePriceCentsPerUnit * (1 - dockRate) * valueFactor,
+    ) - Math.max(0, Math.round(input.dockageCentsPerUnit ?? 0)),
   );
   const cutSuffix = cutNumber === undefined ? '' : `-cut${cutNumber}`;
   const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}-Y${input.yearIndex}${cutSuffix}`;
@@ -1230,9 +1420,7 @@ export function harvestZone(
         }),
     grade,
     valueCentsPerUnit,
-    ...(input.combineLossPct === undefined
-      ? {}
-      : { combineLossApplied: true }),
+    ...(input.combineLossPct === undefined ? {} : { combineLossApplied: true }),
     ...(storageQuality === undefined ? {} : { storageQuality }),
     ...(input.sproutDamagePct === undefined
       ? {}
@@ -1569,9 +1757,7 @@ export function microclimateForField(
 /** Calibrated flowering-heat crop group and target stage for a catalog id. */
 export function floweringHeatGroup(
   cropId: string,
-):
-  | { readonly crop: keyof typeof FLOWERING_HEAT_RULES; readonly stage: string }
-  | undefined {
+): FloweringHeatGroup | undefined {
   if (cropId === 'corn' || cropId === 'corn_early') {
     return { crop: 'corn', stage: FLOWERING_HEAT_RULES.corn.stage };
   }
@@ -1654,6 +1840,22 @@ export interface CropWeatherStress {
   readonly infectionPressure: number;
   readonly recentFungicide: boolean;
 }
+
+/**
+ * Stage share of canopy susceptibility for disease infection. A closed,
+ * flowering canopy intercepts and holds far more inoculum than a seedling or
+ * a finished stand, so the term the pressure model defaulted to 1 follows the
+ * stand's own stage. Owner: crop-zones; Sync: bounded 0..1 keyed by CropStage.
+ */
+const CANOPY_SUSCEPTIBILITY_BY_STAGE: Readonly<Record<string, number>> = {
+  planted: 0,
+  emergence: 0.35,
+  vegetative: 0.65,
+  flowering: 1,
+  grain_fill: 0.9,
+  mature: 0.45,
+  failed: 0,
+};
 
 /** Computes crusting/replant, leaf-wetness infection and fungicide coverage. */
 export function cropWeatherStress(input: {
@@ -1746,6 +1948,8 @@ export function cropWeatherStress(input: {
           profile: diseaseProfile,
           degreeDays: stand.gddAccrued,
           leafWetnessHours: leafWetnessHoursValue,
+          canopySusceptibility:
+            CANOPY_SUSCEPTIBILITY_BY_STAGE[stand.stage] ?? 0.65,
           inoculum: Math.min(
             1,
             (field.fieldHistory ?? []).filter(

@@ -81,7 +81,20 @@
       "product_categories": ["crop_protection"],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
-      "bulk_discounts": [],
+      "bulk_discounts": [
+        {
+          "minimum_units": 10,
+          "discount_basis_points": 400
+        },
+        {
+          "minimum_units": 25,
+          "discount_basis_points": 700
+        },
+        {
+          "minimum_units": 50,
+          "discount_basis_points": 1000
+        }
+      ],
       "strike_exposure": null,
       "cash_on_delivery_below_rating": null,
       "price_shock_events": null
@@ -101,7 +114,16 @@
       "product_categories": ["fuel"],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
-      "bulk_discounts": [],
+      "bulk_discounts": [
+        {
+          "minimum_units": 500,
+          "discount_basis_points": 200
+        },
+        {
+          "minimum_units": 1000,
+          "discount_basis_points": 500
+        }
+      ],
       "strike_exposure": null,
       "cash_on_delivery_below_rating": null,
       "price_shock_events": true

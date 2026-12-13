@@ -23,12 +23,14 @@ import { NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY } from './competitor-arena.ts'
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
+  PROVISIONAL_GROWING_CROP_HAIRCUT,
   perennialStandValueCents,
 } from './crop-valuation.ts';
 import { energyCapacityFactor } from './diversified-enterprises.ts';
 import { ecosystemCreditsNavCents } from './ecosystem-markets.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
-import { sensorResidualCents } from './info-sensors.ts';
+import { SENSOR_CATALOG, sensorResidualCents } from './info-sensors.ts';
+import { addInfoDays, compareInfoDates } from './info-state.ts';
 import { landEnterpriseNavBucket } from './land-enterprises.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
@@ -115,6 +117,154 @@ export interface NavBreakdown {
   readonly obligations: number;
   readonly total: number;
 }
+
+/**
+ * How one published NAV bucket is valued on the holding mark.
+ *
+ * Purpose: B020 asks whether a NAV figure is an asset's basis or what it would
+ * fetch. `basis` carries a recorded valuation (cost, appraisal, full-condition
+ * or owner-written book mark) that an outlet quote may further discount;
+ * `resale` already carries realisable cash (market value or an outlet quote);
+ * `par` is cash or a claim settling at face value. The forced basis applies
+ * FORCED_LIQUIDATION_HAIRCUTS on top of the same buckets, so the label
+ * describes the bucket and the basis section names holding versus forced.
+ */
+export type NavBucketBasis = 'basis' | 'resale' | 'par';
+
+/**
+ * Valuation basis for every NAV bucket.
+ *
+ * Purpose: one published answer to "basis or resale?" per bucket, so a NAV
+ * number is never a guess. Owner: engine/scoring.ts. Sync: extend this table
+ * with every NavBreakdown key; the `satisfies` clause makes a new bucket a
+ * type error until it is labelled.
+ */
+export const NAV_BUCKET_BASES = {
+  cash: 'par',
+  inventory: 'basis',
+  machinery: 'basis',
+  structures: 'basis',
+  livestock: 'basis',
+  apiary: 'basis',
+  weanedHeadPremium: 'basis',
+  growingCrops: 'basis',
+  perennialStands: 'basis',
+  land: 'resale',
+  receivables: 'par',
+  prepaidExpenses: 'par',
+  coopEquity: 'par',
+  automationAssets: 'basis',
+  sensors: 'basis',
+  waterRights: 'basis',
+  margin: 'par',
+  ecosystemCredits: 'basis',
+  ecosystemCreditsNavCents: 'basis',
+  environmentalQuality: 'basis',
+  certificationNavCents: 'basis',
+  infrastructureAssetNavCents: 'basis',
+  manureFacilityNavCents: 'basis',
+  complianceLiabilityNavCents: 'par',
+  landEnterpriseReceivable: 'par',
+  leaseRentLiability: 'par',
+  termLoanDebt: 'par',
+  debt: 'par',
+  obligations: 'par',
+  // The signed aggregate mark, not a priced asset: it inherits the basis of
+  // the buckets it sums.
+  total: 'basis',
+} as const satisfies Readonly<Record<keyof NavBreakdown, NavBucketBasis>>;
+
+/** Labels one NAV breakdown's buckets with their valuation basis (B020). */
+export function navBasisLabels(
+  breakdown: NavBreakdown,
+): Readonly<Record<string, NavBucketBasis>> {
+  const labels: Record<string, NavBucketBasis> = {};
+  for (const bucket of Object.keys(breakdown)) {
+    const basis = NAV_BUCKET_BASES[bucket as keyof NavBreakdown];
+    if (basis !== undefined) labels[bucket] = basis;
+  }
+  return labels;
+}
+
+/** NAV bucket keys whose value is optional in a published breakdown. */
+export type OptionalNavBucket = {
+  [K in keyof NavBreakdown]-?: undefined extends NavBreakdown[K] ? K : never;
+}[keyof NavBreakdown];
+
+/**
+ * Producer seam for one optional NAV bucket.
+ *
+ * `optIn` means the seam is written only when a run-config flag selects it,
+ * so the bucket is neutral on every default run but is not dead code.
+ */
+export interface NavBucketProducer {
+  /** State path or engine function that can make the bucket non-zero. */
+  readonly seam: string;
+  /** True when only an explicit run-config opt-in writes the seam. */
+  readonly optIn: boolean;
+}
+
+/**
+ * Producer verdict for every optional NAV bucket.
+ *
+ * Purpose: a bucket stays in the breakdown only while something can write it.
+ * Every entry below has a live writer; the power-availability entry is the one
+ * opt-in producer and is named so a reader can tell "neutral today" from
+ * "never produced". Owner: engine/scoring.ts. Sync: the `satisfies` clause
+ * makes a new optional NavBreakdown field a type error until it is documented.
+ */
+export const NAV_BUCKET_PRODUCERS = {
+  automationAssets: {
+    seam: 'extendedSystems.automationAssets.assets (installed automation)',
+    optIn: false,
+  },
+  sensors: { seam: 'sensors[] (purchased sensing hardware)', optIn: false },
+  waterRights: { seam: 'water.rights[] (held allocations)', optIn: false },
+  margin: {
+    seam: 'market positions margin (futuresMarginAssetCents)',
+    optIn: false,
+  },
+  ecosystemCredits: {
+    seam: 'ecosystemMarkets.records verified credits',
+    optIn: false,
+  },
+  ecosystemCreditsNavCents: {
+    seam: 'alias of ecosystemCredits (assembleNav)',
+    optIn: false,
+  },
+  environmentalQuality: {
+    seam: 'environmentalQualityBreakdown',
+    optIn: false,
+  },
+  certificationNavCents: {
+    seam: 'extendedSystems.certifications.applications',
+    optIn: false,
+  },
+  infrastructureAssetNavCents: {
+    seam: 'extendedSystems.infrastructure.assets',
+    optIn: false,
+  },
+  manureFacilityNavCents: {
+    seam: 'extendedSystems.manureStorage.facilities',
+    optIn: false,
+  },
+  complianceLiabilityNavCents: {
+    seam: 'extendedSystems.compliance.manureManagementPlan.filings',
+    optIn: false,
+  },
+  weanedHeadPremium: {
+    seam: 'livestock growth (totalWeanedHeadPremiumCents)',
+    optIn: false,
+  },
+  landEnterpriseReceivable: {
+    seam: 'land enterprises (memo line, excluded from the total)',
+    optIn: false,
+  },
+  leaseRentLiability: {
+    seam: 'leases.agreements (memo line, excluded from the total)',
+    optIn: false,
+  },
+} as const satisfies Readonly<Record<OptionalNavBucket, NavBucketProducer>>;
 
 // @lat: [[scoring#Scoring and benchmark#NAV and outcomes]]
 /** Named farm outcome variant used across scoring. */
@@ -231,26 +381,52 @@ function automationCapitalCents(state: FarmState): number {
   );
 }
 
-/** Residual capital value of purchased sensors. */
+/** Residual capital value of purchased sensors, net of their catalogue lifetime. */
 function sensorCapitalCents(state: FarmState): number {
-  return (state.sensors ?? []).reduce(
-    (total, sensor) =>
-      total + (sensor.active ? sensorResidualCents(sensor.kind) : 0),
-    0,
-  );
+  const current = { yearIndex: state.clock.yearIndex, day: state.clock.day };
+  return (state.sensors ?? []).reduce((total, sensor) => {
+    if (!sensor.active) return total;
+    const definition = SENSOR_CATALOG.find(
+      (candidate) => candidate.id === sensor.sensorId,
+    );
+    if (definition === undefined) {
+      return total + sensorResidualCents(sensor.kind);
+    }
+    const expires = addInfoDays(
+      { yearIndex: sensor.installedYearIndex, day: sensor.installedDay },
+      definition.lifetimeDays,
+    );
+    // The sensing mirror never clears `active`; the catalogue lifetime is the
+    // one expiry authority here so a dead device stops carrying residual NAV.
+    if (compareInfoDates(current, expires) > 0) return total;
+    return total + definition.costCents;
+  }, 0);
 }
 
-/** Residual capital value of held water allocations. */
+/** Residual capital value of held water allocations.
+ *
+ * An expired right can no longer be used, so it carries no residual NAV.
+ * The year boundary matches the irrigation gate (`expiresYearIndex <
+ * yearIndex`). Pricing source and annual limit would need a market price
+ * authority; the flat per-acre residual stays the documented estimate.
+ */
 function waterRightCapitalCents(state: FarmState): number {
-  return (state.water?.rights ?? []).reduce(
-    (total, right) =>
-      total + Math.round(right.acres * WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE),
-    0,
-  );
+  const yearIndex = state.clock.yearIndex;
+  return (state.water?.rights ?? []).reduce((total, right) => {
+    if (
+      right.expiresYearIndex !== undefined &&
+      right.expiresYearIndex < yearIndex
+    ) {
+      return total;
+    }
+    return (
+      total + Math.round(right.acres * WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE)
+    );
+  }, 0);
 }
 
 /** Per-acre book basis used to price field soil quality into NAV. */
-const SOIL_QUALITY_CENTS_PER_ACRE = 8_000;
+export const SOIL_QUALITY_CENTS_PER_ACRE = 8_000;
 /** Agronomic sufficiency targets (kg/ha) used as the neutral soil reference. */
 const SOIL_N_REFERENCE_KG_HA = 95;
 const SOIL_P_REFERENCE_KG_HA = 38;
@@ -292,11 +468,16 @@ function structureWriteDownCents(structure: StructureWithBasis): number {
     0,
   );
   const full = structure.fullResaleValueCents;
-  if (typeof full === 'number' && Number.isFinite(full) && full >= resale) {
-    return Math.round(resale) - Math.round(full);
+  // Without a stamped full-condition basis `structureNavBasisCents` already
+  // carries the condition-scaled resale, so a second condition write-down
+  // would count the same wear twice. A structure at condition 0 is worthless
+  // at the sale authority, though, so it writes off its whole resale.
+  if (typeof full !== 'number' || !Number.isFinite(full) || full < 0) {
+    return bounded(structure.condition, 0, 100, 100) <= 0
+      ? -Math.round(resale)
+      : 0;
   }
-  const condition = bounded(structure.condition, 0, 100, 100);
-  return -Math.round((resale * (100 - condition)) / 100);
+  return Math.round(resale) - Math.round(full);
 }
 
 /** True when a structures[] entry is a fish-pond capital structure. */
@@ -346,6 +527,63 @@ export interface EnvironmentalQualityBreakdown {
   /** Sum of all components; added to NAV at par. */
   readonly totalCents: number;
 }
+
+/** Signed environmental-quality components, excluding their sum. */
+export type EnvironmentalQualityComponent = Exclude<
+  keyof EnvironmentalQualityBreakdown,
+  'totalCents'
+>;
+
+/**
+ * Producer verdict for every environmental-quality NAV component.
+ *
+ * Purpose: the quality bucket is a signed sum of many optional components; a
+ * component stays only while something writes it. Every entry has a live
+ * producer, and `powerContinuityCents` is the one opt-in seam (run config
+ * `enablePowerAvailabilityBucket`), so its neutrality on a default run is a
+ * choice, not a missing producer. Owner: engine/scoring.ts. Sync: the
+ * `satisfies` clause makes a new component a type error until documented.
+ */
+export const ENVIRONMENTAL_QUALITY_PRODUCERS = {
+  structureConditionCents: {
+    seam: 'structures[].condition against fullResaleValueCents',
+    optIn: false,
+  },
+  soilQualityCents: {
+    seam: 'fields[].soil N/P/K, compaction, deepCompaction, stoneLoad',
+    optIn: false,
+  },
+  standingCents: {
+    seam: 'neighbours[].standing less donated standing points',
+    optIn: false,
+  },
+  landlordStandingCents: {
+    seam: 'landlord reputation score',
+    optIn: false,
+  },
+  honeyGradeCents: { seam: 'apiary[].honeyGrade', optIn: false },
+  herdConditionCents: {
+    seam: 'livestockNavValueCents against the opening herd value',
+    optIn: false,
+  },
+  powerContinuityCents: {
+    seam: 'extendedSystems.power.availabilityFactor (applyPowerAvailabilityBucket)',
+    optIn: true,
+  },
+  traceabilityCreditCents: {
+    seam: 'extendedSystems.verification.traceabilityCreditCents',
+    optIn: false,
+  },
+  residueComplianceCents: {
+    seam: 'inventory[].residueTestResult (residue lab)',
+    optIn: false,
+  },
+} as const satisfies Readonly<
+  Record<
+    EnvironmentalQualityComponent,
+    { readonly seam: string; readonly optIn: boolean }
+  >
+>;
 
 /** Book credit for each persisted passing residue result, in cents. */
 export const RESIDUE_NAV_PASS_CREDIT_CENTS = 100;
@@ -431,17 +669,18 @@ export function environmentalQualityBreakdown(
       NEUTRAL_STANDING_POINTS,
     );
     // Donation-originated standing is neutralized so a no-cash gift cannot book
-    // a free NAV credit. Complaint losses still price; only donated points above
-    // neutral are removed, capped by the points still recorded for that neighbour.
+    // a free NAV credit. Complaint losses still price; the donated stock is
+    // removed across the whole standing range, capped by the points recorded.
     const donatedPoints = bounded(
       state.extendedSystems?.foodBank?.donationStandingPoints?.[neighbour.id],
       0,
       100,
       0,
     );
-    const pricedStanding =
-      standing -
-      Math.min(donatedPoints, Math.max(0, standing - NEUTRAL_STANDING_POINTS));
+    const pricedStanding = Math.max(
+      0,
+      standing - Math.min(donatedPoints, standing),
+    );
     standingCents += Math.round(
       (pricedStanding - NEUTRAL_STANDING_POINTS) * STANDING_CENTS_PER_POINT,
     );
@@ -700,6 +939,43 @@ function assembleNav(
   const margin = apply(sums.margin, 'margin');
   const ecosystemCredits = apply(sums.ecosystemCredits, 'ecosystemCredits');
   const ecosystemCreditsNavCents = ecosystemCredits;
+  // Book-only overlays keep their write-downs in both bases but earn no
+  // forced-liquidation asset value: no outlet sells soil condition or a
+  // certification. Positive components take the bucket haircut; negative
+  // write-downs are preserved.
+  const qualityHaircut = haircuts.environmentalQuality;
+  const positiveQualityCents =
+    Math.max(0, sums.quality.structureConditionCents) +
+    Math.max(0, sums.quality.soilQualityCents) +
+    Math.max(0, sums.quality.standingCents) +
+    Math.max(0, sums.quality.landlordStandingCents) +
+    Math.max(0, sums.quality.honeyGradeCents) +
+    Math.max(0, sums.quality.herdConditionCents) +
+    Math.max(0, sums.quality.powerContinuityCents) +
+    Math.max(0, sums.quality.traceabilityCreditCents) +
+    Math.max(0, sums.quality.residueComplianceCents);
+  // A structure condition write-down reduces an asset that IS sold in the
+  // forced basis, so it must follow the structures haircut rather than the
+  // book-only quality haircut; otherwise a worn structure can drive forced NAV
+  // below zero. Write-downs are non-positive, so only that side is re-scaled.
+  const structureConditionAdjustmentCents =
+    haircuts.structures === 1
+      ? 0
+      : Math.round(
+          -Math.min(0, sums.quality.structureConditionCents) *
+            (1 - haircuts.structures),
+        );
+  const environmentalQuality =
+    (qualityHaircut === 1
+      ? sums.environmentalQuality
+      : Math.round(
+          sums.environmentalQuality -
+            positiveQualityCents * (1 - qualityHaircut),
+        )) + structureConditionAdjustmentCents;
+  const certificationNavCents =
+    sums.certificationNavCents <= 0
+      ? sums.certificationNavCents
+      : apply(sums.certificationNavCents, 'certification');
   const landEnterpriseReceivable = apply(sums.landEnterprise, 'landEnterprise');
   const leaseRentLiability = apply(sums.leaseRent, 'leaseRent');
   const total =
@@ -721,8 +997,8 @@ function assembleNav(
     waterRights +
     margin +
     ecosystemCredits +
-    sums.environmentalQuality +
-    sums.certificationNavCents -
+    environmentalQuality +
+    certificationNavCents -
     sums.debt -
     sums.obligations;
   const breakdown: NavBreakdown = {
@@ -745,8 +1021,8 @@ function assembleNav(
     margin,
     ecosystemCredits,
     ecosystemCreditsNavCents,
-    environmentalQuality: sums.environmentalQuality,
-    certificationNavCents: sums.certificationNavCents,
+    environmentalQuality,
+    certificationNavCents,
     infrastructureAssetNavCents: sums.infrastructureAssetNavCents,
     manureFacilityNavCents: sums.manureFacilityNavCents,
     complianceLiabilityNavCents: sums.complianceLiabilityNavCents,
@@ -761,6 +1037,11 @@ function assembleNav(
   // `obligations`. They are enumerable so score cards and persisted NAV carry
   // them, but `total`, navAssetTotalCents and navLiabilityTotalCents exclude
   // them, so publication and reconciliation never count them twice.
+  for (const [name, value] of Object.entries(breakdown)) {
+    if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+      throw new RangeError(`NAV bucket ${name} must be a safe integer`);
+    }
+  }
   return breakdown;
 }
 
@@ -807,7 +1088,7 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   land: 0.9,
   livestock: 0.85,
   apiary: 0.85,
-  growing: 0.85,
+  growing: PROVISIONAL_GROWING_CROP_HAIRCUT,
   perennial: 0.85,
   receivables: 1,
   prepaid: 1,
@@ -818,6 +1099,10 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   margin: 1,
   ecosystemCredits: 0.5,
   ecosystemCreditsNavCents: 0.5,
+  /** Book-only soil/structure/standing overlay: no outlet sells it. */
+  environmentalQuality: 0,
+  /** Certification value is an application fee, not a saleable asset. */
+  certification: 0,
   /** Land-enterprise payments already settled in cash; audited at par. */
   landEnterprise: 1,
   /** Contracted rent is owed at par in both bases. */
@@ -846,6 +1131,8 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
   margin: 1,
   ecosystemCredits: 1,
   ecosystemCreditsNavCents: 1,
+  environmentalQuality: 1,
+  certification: 1,
   landEnterprise: 1,
   leaseRent: 1,
 };
@@ -1155,6 +1442,8 @@ export interface NavReconciliation {
   readonly liabilitiesCents: number;
   readonly expectedTotalCents: number;
   readonly differenceCents: number;
+  /** Per-bucket valuation basis of the reconciled breakdown (B020). */
+  readonly basisLabels: Readonly<Record<string, NavBucketBasis>>;
 }
 
 /**
@@ -1170,12 +1459,19 @@ export function reconcileNavBreakdown(
   if (!Number.isSafeInteger(expected)) {
     throw new RangeError('NAV reconciliation exceeds safe integer cents');
   }
+  // `ecosystemCreditsNavCents` is a helper alias of `ecosystemCredits`; a
+  // divergent pair would let a future consumer double-count the same bucket.
+  const aliasDiverges =
+    breakdown.ecosystemCredits !== undefined &&
+    breakdown.ecosystemCreditsNavCents !== undefined &&
+    breakdown.ecosystemCredits !== breakdown.ecosystemCreditsNavCents;
   return {
-    balanced: breakdown.total === expected,
+    balanced: !aliasDiverges && breakdown.total === expected,
     assetsCents: assets,
     liabilitiesCents: liabilities,
     expectedTotalCents: expected,
     differenceCents: breakdown.total - expected,
+    basisLabels: navBasisLabels(breakdown),
   };
 }
 
@@ -1581,7 +1877,9 @@ export function forcedWindowDeadline(
   }
   const failure = state.finance.mandatoryPaymentFailure;
   if (failure !== undefined) {
-    affectedIds.push(`payment:${failure.kind}:${failure.yearIndex}:${failure.day}`);
+    affectedIds.push(
+      `payment:${failure.kind}:${failure.yearIndex}:${failure.day}`,
+    );
   }
   if (insolventDays > 0) affectedIds.push(`nav:insolvent:${insolventDays}`);
   if (negativeCashDays > 0) {

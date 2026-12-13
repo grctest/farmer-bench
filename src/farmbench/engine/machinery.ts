@@ -124,6 +124,17 @@ declare module './state/land-state.ts' {
     readonly lastRepairKey?: string;
     readonly lastRepairTick?: number;
     /**
+     * Resume-on-repair list persisted with the repair job (B489).
+     *
+     * Purpose: the paused operator-held work-order ids captured when the
+     * repair was booked are stored on the machine that owns the job, and the
+     * machinery completion pass resumes exactly these ids. Owner: the
+     * `repair_machine` tool writes it from persisted scheduler state;
+     * `completeReadyRepairs` consumes and clears it. Sync: absent or empty
+     * means nothing resumes; the browser never infers the list.
+     */
+    readonly repairResumeWorkOrderIds?: readonly string[];
+    /**
      * Bounded spill-release state for this machine (fuel, hydraulic or
      * implement-break). Purpose: a leak is contained then cleaned as two
      * priced steps, not silently erased. Owner: machinery; writers are
@@ -325,8 +336,8 @@ export function applyMachineWear(
  * Purpose: the condition/hours hazard layer consumed by the Night failure roll.
  * Owner: machinery domain; the engine adds neglect and cold uplift afterwards
  * and applies its own combined cap. Sync: this helper's standalone cap is 0.25
- * while `createMachinerySystem` caps the uplifted combined probability at 0.6 —
- * the two limits are distinct layers and are not interchangeable.
+ * while `machineBreakdownProbability` caps the uplifted combined probability at
+ * 0.6 — the two limits are distinct layers and are not interchangeable.
  */
 export function breakdownHazard(machine: MachineState, hours: number): number {
   if (!Number.isFinite(hours) || hours < 0) {
@@ -338,6 +349,34 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
   const conditionFactor = (100 - machine.condition) / 100;
   const hoursFactor = Math.min(1, hours / 10);
   return Math.min(0.25, 0.01 + 0.15 * conditionFactor * hoursFactor);
+}
+
+/**
+ * Layers the neglect and cold-start uplifts onto a base breakdown hazard.
+ * Purpose: one place decides which uplifts apply, so a tractor-fed implement
+ * with no fuel tank still takes the cold-start uplift it computed, while the
+ * neglect uplift stays gated on the fuel/calibration regime. Owner: machinery
+ * domain. Sync: `createMachinerySystem` is the only caller; the combined cap is
+ * 0.6 and a zero cold risk leaves the base (and legacy behaviour) untouched.
+ */
+export function machineBreakdownProbability(
+  baseProbability: number,
+  uplift: {
+    readonly inRegime: boolean;
+    readonly neglectUplift: number;
+    readonly coldRisk: number;
+  },
+): number {
+  let probability = baseProbability;
+  if (uplift.inRegime) {
+    probability += uplift.neglectUplift;
+    probability = Math.min(0.6, probability);
+  }
+  if (uplift.coldRisk > 0) {
+    probability += uplift.coldRisk;
+    probability = Math.min(0.6, probability);
+  }
+  return probability;
 }
 
 /** Equipment-id fragment identifying separately inventoried harvest headers. */
@@ -1101,6 +1140,116 @@ export function repairNetNavCents(
   return (
     repairValueGainCents(machine, conditionGainApplied) - Math.max(0, costCents)
   );
+}
+
+/**
+ * One priced repair record: the single quote authority shared by the
+ * `repair_machine` tool's published quote and its ledger posting.
+ *
+ * Purpose: the tool used to publish a full-condition audit quote and charge a
+ * different resale-basis quote, so "the quote shown" and "the posting after"
+ * were two computations. This record is the one computation: `partsCents` is
+ * the stocked-parts leg credited to inventory (yard only; a dealer quote is
+ * all-in cash), `labourCents` is the cash service charge, and
+ * `partsCents + labourCents` is exactly the repairs-account debit the tool
+ * posts. Owner: machinery valuation. Sync: `resumeWorkOrderIds` is the
+ * persisted resume-on-repair list stored with the repair job on the machine,
+ * so the browser never infers which paused orders come back.
+ */
+export interface MachineRepairQuoteRecord {
+  readonly machineId: string;
+  readonly partsCents: number;
+  readonly labourCents: number;
+  readonly days: number;
+  readonly vendor: 'yard' | 'dealer';
+  readonly resumeWorkOrderIds: readonly string[];
+}
+
+/** Repair quote record plus the applied gain and total expense it prices. */
+export interface MachineRepairQuote extends MachineRepairQuoteRecord {
+  readonly conditionGainApplied: number;
+  /** Repairs-account debit: parts plus labour. */
+  readonly totalCents: number;
+}
+
+/**
+ * Prices one repair as the tool will post it: the NAV-consistent cash quote
+ * (yard labour is half price plus the stocked part), downtime days, vendor and
+ * the persisted resume list in one record.
+ */
+export function machineRepairQuote(input: {
+  readonly machine: MachineState;
+  readonly conditionGain: number;
+  readonly express: boolean;
+  readonly partsInStock: boolean;
+  readonly peakSeason: boolean;
+  readonly vendor: 'yard' | 'dealer';
+  readonly partsCents?: number;
+  readonly resumeWorkOrderIds?: readonly string[];
+}): MachineRepairQuote {
+  const {
+    machine,
+    conditionGain,
+    express,
+    partsInStock,
+    peakSeason,
+    vendor,
+  } = input;
+  if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
+    throw new RangeError('repair gain must be finite and positive');
+  }
+  const conditionGainApplied =
+    Math.min(100, machine.condition + conditionGain) - machine.condition;
+  const days = repairDowntimeDays({
+    conditionGain: Math.max(1, conditionGainApplied),
+    express,
+    partsInStock,
+    peakSeason,
+    vendor,
+  });
+  const quotedCents = dealerRepairQuoteCents(
+    machine,
+    conditionGainApplied,
+    express,
+  );
+  const labourCents =
+    vendor === 'yard' ? Math.max(1, Math.round(quotedCents / 2)) : quotedCents;
+  const partsCents =
+    vendor === 'yard' ? Math.max(0, Math.round(input.partsCents ?? 0)) : 0;
+  return {
+    machineId: machine.machineId,
+    partsCents,
+    labourCents,
+    days,
+    vendor,
+    resumeWorkOrderIds: [...(input.resumeWorkOrderIds ?? [])],
+    conditionGainApplied,
+    totalCents: partsCents + labourCents,
+  };
+}
+
+/**
+ * Paused operator-held work-order ids bound to one machine.
+ *
+ * Purpose: the resume-on-repair list is read from persisted scheduler state at
+ * repair time, never inferred by the caller. Only `paused_operator` orders are
+ * collected: a weather or zone pause is not caused by the machine and keeps its
+ * own resume gates.
+ */
+export function pausedWorkOrderIdsForMachine(
+  workOrders: readonly {
+    readonly id: string;
+    readonly machineId: string | null;
+    readonly status: string;
+  }[],
+  machineId: string,
+): string[] {
+  return workOrders
+    .filter(
+      (order) =>
+        order.machineId === machineId && order.status === 'paused_operator',
+    )
+    .map((order) => order.id);
 }
 
 /** Ready tick for downtime measured in whole days (4 phases per day). */

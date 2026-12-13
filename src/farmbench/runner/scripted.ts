@@ -534,14 +534,15 @@ export async function runScriptedFarmYears(
       }
       const dailyWaterL = afterFeed.head * layerAnimal.daily_water_l_per_head;
       if ((afterFeed.waterReserveL ?? 0) < dailyWaterL * 2) {
-        await waterScriptedHerd(
-          invoke,
-          layerHerd.id,
-          Math.ceil(
-            afterFeed.head * layerAnimal.daily_water_l_per_head * 7 -
-              (afterFeed.waterReserveL ?? 0),
-          ),
+        // The water tool caps one fill at the herd's current-day need and
+        // requires whole litres, so the driver tops the reserve to one day
+        // with a floored amount instead of requesting a week.
+        const fillL = Math.floor(
+          dailyWaterL - (afterFeed.waterReserveL ?? 0),
         );
+        if (fillL > 0) {
+          await waterScriptedHerd(invoke, layerHerd.id, fillL);
+        }
       }
 
       const beforeCollection = session.run.state.livestock.find(
@@ -700,6 +701,11 @@ export async function runScriptedFarmYears(
         }
       }
 
+      if (session.run.state.clock.phase !== 'afternoon') {
+        throw new TypeError(
+          `scripted day ${day} expected afternoon after morning end, got ${session.run.state.clock.phase}`,
+        );
+      }
       const offFarmIncome = await invoke('record_ancillary_income', {
         offFarmHours: 1,
         wageCentsPerHour: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
@@ -752,6 +758,29 @@ export async function runScriptedFarmYears(
         }
       }
 
+      // Deadstock blocks every wholesale outlet until it is disposed of, so
+      // the driver clears the yard before selling eggs (the disposal duty the
+      // sale gate points at).
+      const flockHasDeadstock = session.run.state.livestock.some(
+        (item) =>
+          item.id === layerHerd.id &&
+          (item.individuals ?? []).some(
+            (animal) =>
+              animal.status === 'dead' || animal.healthStatus === 'dead',
+          ),
+      );
+      if (flockHasDeadstock) {
+        const disposed = await invoke('husbandry_task', {
+          herdId: layerHerd.id,
+          task: 'dispose',
+          method: 'render',
+        });
+        if (!disposed.ok && disposed.code !== 'COMPOST_COLD') {
+          throw new Error(
+            `scripted deadstock disposal failed: ${disposed.code}`,
+          );
+        }
+      }
       const eggLots = session.run.state.inventory.filter(
         (lot) =>
           lot.productId === 'eggs' && lot.unit === 'egg' && lot.quantity > 0,
@@ -764,20 +793,32 @@ export async function runScriptedFarmYears(
         if (
           !sale.ok &&
           sale.code !== 'QUARANTINE_BLOCK' &&
+          sale.code !== 'CLINICAL_SICK' &&
           sale.code !== 'NO_MARKET' &&
           sale.code !== 'PHASE_NOT_ALLOWED' &&
           sale.code !== 'LIMIT_REACHED'
         ) {
           throw new Error(
-            `scripted egg sale failed: ${sale.code} at ${session.run.state.clock.phase}`,
+            `scripted egg sale failed: ${sale.code} at ${session.run.state.clock.phase}: ${JSON.stringify((sale as { data?: unknown }).data).slice(0, 800)}`,
           );
+        }
+        // A blocked flock rejects every later lot the same way and each
+        // rejection burns a phase round, so stop at the first block instead
+        // of exhausting the phase.
+        if (
+          !sale.ok &&
+          (sale.code === 'CLINICAL_SICK' ||
+            sale.code === 'QUARANTINE_BLOCK' ||
+            sale.code === 'NO_MARKET')
+        ) {
+          break;
         }
       }
 
       const afternoonEnd = await invoke('end_phase');
       if (!afternoonEnd.ok) {
         throw new Error(
-          `scripted afternoon ${day} failed: ${afternoonEnd.code}`,
+          `scripted afternoon ${day} failed: ${afternoonEnd.code} at ${session.run.state.clock.phase}`,
         );
       }
 

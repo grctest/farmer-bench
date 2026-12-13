@@ -3,13 +3,16 @@
 export type DifficultyTier = 'standard' | 'hard' | 'stress';
 /** Named observability level variant used across advanced systems state. */
 export type ObservabilityLevel = 'full' | 'noisy' | 'delayed';
+/** Every perturbation profile id, as the single authority for the union. */
+export const PERTURBATION_PROFILE_IDS = [
+  'baseline',
+  'reworded',
+  'renamed',
+  'reordered',
+  'units',
+] as const;
 /** Named perturbation profile id variant used across advanced systems state. */
-export type PerturbationProfileId =
-  | 'baseline'
-  | 'reworded'
-  | 'renamed'
-  | 'reordered'
-  | 'units';
+export type PerturbationProfileId = (typeof PERTURBATION_PROFILE_IDS)[number];
 
 /** Single realism ruleset selector; no legacy standard mode remains. */
 export type RulesetId = 'realism_v1';

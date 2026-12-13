@@ -1,65 +1,45 @@
 # FarmBench
 
-FarmBench is a long-horizon farming simulation benchmark for AI agents. The repository contains deterministic core primitives, validated catalogs, a farm state model, phase-based simulation systems, work orders, a tool dispatcher, SQLite run storage, and provider adapters. The published 365-day reference result (`docs/reference/scripted-year-baseline.json`) shows the shipped scripted driver unprofitable on seeds 1–3 (seeds 1–3: −23,045,970 / −27,508,202 / −16,597,981 cents); the published `profitable` flags are checked against recomputed profit, so false profitability claims fail closed. `bun run reference:check` re-verifies the committed NAVs, lot counts, profitability flags and hashes on every `check`. FarmBench is still a partial benchmark: the scripted driver is a deterministic regression driver, not a general agent evaluation or a complete playability proof.
+FarmBench is a long-horizon farming simulation benchmark for AI agents — and a farming game you can play yourself. One engine, one scoring rule, two ways in.
 
-`farmbench run` defaults to advancing a no-op run through the dispatcher for one 365-day year. `farmbench run --driver scripted_farm_year` runs the existing deterministic crop-and-layer script through public tools and reports its score. This scripted driver is a partial lifecycle test—not the full canonical `survivalist` driver, a completed benchmark, or an AI evaluation. A reproducible 365-day result for fixed seeds is published in `docs/reference/scripted-year-baseline.json` (`bun run reference:year` regenerates it); it is reproducibility evidence with profitability flags checked against recomputed profit, not an AI-evaluation result. The separate `smoke` command only checks CLI and phase-clock plumbing. `farmbench run --driver ai --provider <id> --model <key>` delegates a one-attempt model season to `farmbench season`; the deterministic drivers stay provider-free.
+A model gets a working 365-day farm and has to run it through a real tool interface: plant, spray, breed, borrow, sell, and survive four seasons of weather, markets and paperwork. The same engine can be played by hand from a local dashboard. Every decision settles through the same deterministic simulation, whether a person or an LLM made it.
 
-The engine now has an initial catalog-backed seasonal crop lifecycle through the public planting and harvest tools. Its crop quality and yield factors are intentionally partial and uncalibrated; the no-op CLI run does not exercise this lifecycle.
+## Why a farm
 
-Implementation status and acceptance gates are tracked in the [programming plan](plans/18-programming-todo-plan.md); [canonical-spec.md](plans/24-canonical-spec.md) is authoritative for engine behavior. See the [planning index](plans/README.md) for the design and evaluation protocol.
+A farm is a long-horizon system. A decision in March settles in October, a missed repair compounds for weeks, and a market move can erase a season. That is exactly the shape of problem agents need to get good at: planning under uncertainty, managing real resources, and living with yesterday's choices.
 
-## Rulesets
+- **Deterministic and replayable** — seeded draws across isolated random streams; the same seed produces the same farm, byte for byte.
+- **A real economy, not points** — double-entry books, credit lines, tax, leases, futures and one net-asset-value score.
+- **A full year, not a single answer** — 365 days, 4 phases a day, 1,460 ticks and thousands of tool calls in one continuous context.
+- **One realism mode** — a 1 m raster grid, 1–6 management zones per field and individual livestock detail. Difficulty and observability change what you see, never the rules.
 
-- **Single mode only:** FarmBench runs one ruleset — the former `realism_v1` physics are now the baseline (1 m grid, 1–6 zones, individual livestock detail, per-cell weather and kernels, plus debt-driven breakdown, automatic lay-up, deferred upkeep, disposal compounding, supply shocks, strict zone label gates and natural HPAI). There is no secondary tier and no `--ruleset` flag; see [docs/rulesets.md](docs/rulesets.md).
+## Two ways in
 
-## Requirements
+- **AI mode** — the benchmark. An LLM plays a full crop year through the tool registry, with no hidden state and no free oracle. Seasons share one committed seed set across models and providers, and only attempts with clean outcomes and passing evidence can rank.
+- **Game mode** — the benchmark you can play. Guided Farm or full manual play over the same scored session, with the whole farm office: fields, animals, markets, people, books and paperwork. Human results are labelled and stay off the AI leaderboard.
 
-- Bun 1.3.14 (the pinned version in `package.json`)
+## Scoring
 
-## Configuration
+A run is scored on the farm's net asset value at the end of the year, and it always carries both a holding mark and a forced-liquidation mark. Bankruptcy forces the liquidation basis. Models are ranked by their median attempt across shared seeds, keyed by provider and model; a board needs at least five ranked attempts before it is publishable.
 
-FarmBench reads configuration from environment variables through its validated settings module:
+## Quickstart
 
-| Variable | Default |
-|---|---|
-| `FARMBENCH_DATA_DIR` | Platform user data directory |
-| `FARMBENCH_SEED_MODE` | `random` |
-| `FARMBENCH_LOG_LEVEL` | `info` |
-| `OPENROUTER_API_KEY` | Unset; required only for OpenRouter inference |
-| `FARMBENCH_OLLAMA_BASE_URL` | `http://localhost:11434` |
-| `FARMBENCH_MAX_PARALLEL_RUNS` | `1` |
-
-Settings validate the data directory, seed mode, logging level, provider configuration, and run concurrency. Structured logging redacts configured provider credentials. The persistence layer provides managed run directories and exclusive writer locks; the current no-op `run` CLI command does not create a scored run archive.
-
-## Operator dashboard
-
-The local dashboard serves the persisted evidence and the human-play loop over HTTP and SSE.
+FarmBench needs Bun 1.3.14. With dependencies installed, one command starts the local dashboard:
 
 ```sh
-bun run dev        # Elysia API + Astro dev server
-bun run serve      # Elysia API serving the built Astro dashboard
-bun run web:check  # astro check, biome, and astro build
-bun run serve:types
-bun run serve:test
+bun run dev
 ```
 
-The root page is a launch chooser between Guided Farm (`/game`), manual play (`/play`) and the AI cockpit (`/ai`). Run the Astro project through Bun (`bun run web:dev`, `bun run web:build`): under Node on Windows, Tailwind v4 registers an ESM loader hook that can intercept Astro's virtual build modules and fail with `Cannot find module .../astroDist/renderers.mjs`. The server binds `127.0.0.1:4310` by default. Binding a non-loopback interface requires `--token`, and provider keys are never sent to the browser. Human results carry a separate label and stay off the AI leaderboard.
+That launches the Elysia API and the Astro web client in development. Open <http://127.0.0.1:4310> — no account, no signup, everything runs locally. Provider keys stay in the environment and are never sent to the browser.
 
-## Development
+The public site lives in `_website/`; the design documentation and knowledge graph live in `docs/` and `lat.md/`.
 
-```sh
-bun install --frozen-lockfile
-bun run check
-bun run farmbench --help
-bun run farmbench catalog check
-bun run farmbench smoke --seed 1
-bun run farmbench run --seed 1
-bun run farmbench run --driver scripted_farm_year --seed 1
-bun run farmbench run --driver scripted_farm_year --seed 1 --years 2
-```
+## Status
 
-`bun run check` runs the full gate chain defined in `package.json#scripts.check`: lint, file/function-size, types, architecture, orphan/unused-export/floating-promise/cycle checks, catalog validation, realities and checklist audits, security, methodology, API and release checks, the reference-year check, and tests. These commands do not invoke model providers. `farmbench catalog check` validates catalog cross-references and prints the content hash. The `noop_loop` and `scripted_farm_year` `farmbench run` drivers are deterministic simulation/regression tools, not AI evaluations. `farmbench season` runs committed model seasons and `farmbench run --driver ai` delegates a single attempt to it, but provider adapters are not yet integrated into a complete N×M evaluation workflow. Do not run live model evaluations without explicit operator authorization.
+FarmBench is an active, partial benchmark. The engine, the tool surface and the evidence plumbing are deep; the public AI leaderboard is not yet open. No AI results have been published, and nothing here should be read as a model ranking. The deterministic scripted driver is a regression tool, not a general agent evaluation or a complete playability proof. Catalog values carry explicit provisional tags where calibration is still open.
 
-When changing `tests/golden/**`, include the commit trailer `Golden-Update: true` and add an Unreleased `CHANGELOG.md` bullet stating the comparability impact, for example `Comparability: unchanged`. The golden update gate checks both requirements on pull requests.
+FarmBench is a simulation for research, evaluation and play. Its agronomy and economics are models, not farming advice.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development conventions, the [ADR template](docs/adr/0000-template.md) for design decisions, and the [changelog](CHANGELOG.md) for recent changes.
+## Built with
+
+The FarmBench knowledge graph is the project's map of itself: engine, catalog, runner, season, validity and dashboard. This work was built with [SubQ Savant](https://subq.ai) in OpenCode for The Contextmaxxing Competition, reading the whole graph in one working context — a fitting model for a benchmark about long horizons.

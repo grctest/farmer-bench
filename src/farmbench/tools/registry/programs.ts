@@ -1,10 +1,6 @@
 /** Defines agent tools for applying to and managing farm support programs. */
 import { errorMessage } from '../../core/errors.ts';
 import {
-  complianceFiledDay,
-  complianceFiledKey,
-} from '../../engine/compliance.ts';
-import {
   CALIBRATED_PROGRAMS,
   eqipCoverCropRateCentsPerAcre,
   FSA_CALIBRATED_REFERENCE_CENTS,
@@ -12,6 +8,10 @@ import {
   fsaElectionDeadlineFor,
   fsaSignupOpen,
 } from '../../engine/calibrated-finance.ts';
+import {
+  complianceFiledDay,
+  complianceFiledKey,
+} from '../../engine/compliance.ts';
 import {
   aidFilingFor,
   DISASTER_AID_POOLS_CENTS,
@@ -28,8 +28,13 @@ import {
   ecosystemFieldPracticeEligible,
   ecosystemShortTermProgram,
   ecosystemStackingConflict,
+  ecosystemYearsHeld,
 } from '../../engine/ecosystem-markets.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  CHART_OF_ACCOUNTS,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import {
   acreageReportDayFor,
   acreageReportKey,
@@ -40,6 +45,7 @@ import {
   FSA_PAYMENT_DAY,
   filedAcreageFor,
   filedProgramDocuments,
+  filedProgramPracticeCostCents,
   fsaCropKey,
   fsaElectionDayFor,
   fsaEligibility,
@@ -199,9 +205,246 @@ const NON_PROGRAM_PREFIXES = [
   'eqip_preapproval:',
 ] as const;
 
-/** Application marker for an EQIP practice preapproval in one crop year. */
-function eqipPreapprovalKey(yearIndex: number): string {
-  return `eqip_preapproval:${yearIndex}`;
+/**
+ * Application marker for an EQIP practice preapproval bound to one field and
+ * practice. The binding is what makes a later claim verifiable: a bare year
+ * marker would authorize any field and any practice.
+ */
+function eqipPreapprovalKey(
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): string {
+  return `eqip_preapproval:${yearIndex}:${fieldId}:${practice}`;
+}
+
+/** Funds key marking one paid EQIP claim for a field and practice in a year. */
+function eqipPaidKey(
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): string {
+  return `eqip_paid:${yearIndex}:${fieldId}:${practice}`;
+}
+
+/** Application marker for a paid EQIP claim, kept out of EQIP's own stack set. */
+function eqipClaimKey(
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): string {
+  return `eqip:${fieldId}:${practice}:${yearIndex}`;
+}
+
+/** True when an application entry names the year, field and practice. */
+function entryBinds(
+  application: string,
+  prefix: string,
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): boolean {
+  if (!application.startsWith(prefix)) return false;
+  const parts = application.slice(prefix.length).split(':');
+  return (
+    parts.includes(String(yearIndex)) &&
+    parts.includes(fieldId) &&
+    parts.includes(practice)
+  );
+}
+
+/** Persisted EQIP preapproval for this crop year, field and practice. */
+function eqipPreapproved(
+  applications: readonly string[],
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): boolean {
+  return applications.some((application) =>
+    entryBinds(application, 'eqip_preapproval:', yearIndex, fieldId, practice),
+  );
+}
+
+/** Practices preapproved on one field in a crop year, sorted for determinism. */
+function eqipPreapprovedPractices(
+  applications: readonly string[],
+  yearIndex: number,
+  fieldId: string,
+): string[] {
+  const practices = new Set<string>();
+  for (const application of applications) {
+    if (!application.startsWith('eqip_preapproval:')) continue;
+    const parts = application
+      .slice('eqip_preapproval:'.length)
+      .split(':')
+      .filter((part) => part.length > 0);
+    if (!parts.includes(String(yearIndex)) || !parts.includes(fieldId)) {
+      continue;
+    }
+    for (const part of parts) {
+      if (part !== String(yearIndex) && part !== fieldId) practices.add(part);
+    }
+  }
+  return [...practices].sort();
+}
+
+/** True when this field and practice was already paid in this crop year. */
+function eqipAlreadyPaid(
+  state: FarmState,
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): boolean {
+  const funds = state.programsState?.funds ?? {};
+  if ((funds[eqipPaidKey(yearIndex, fieldId, practice)] ?? 0) > 0) {
+    return true;
+  }
+  return (state.programsState?.applications ?? []).some(
+    (application) =>
+      entryBinds(application, 'eqip_paid:', yearIndex, fieldId, practice) ||
+      entryBinds(application, 'eqip:', yearIndex, fieldId, practice),
+  );
+}
+
+/** Persisted practice-cost evidence for this field and practice, if any. */
+function eqipPracticeCostCents(
+  applications: readonly string[],
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+): number | null {
+  for (const subject of [
+    `${fieldId}:${practice}`,
+    `${practice}:${fieldId}`,
+    practice,
+  ]) {
+    const cost = filedProgramPracticeCostCents(
+      applications,
+      'eqip',
+      yearIndex,
+      subject,
+    );
+    if (cost !== null && cost > 0) return cost;
+  }
+  return null;
+}
+
+/** Expense accounts whose debits are real costs paid for completed work. */
+const EXPENSE_ACCOUNT_IDS: ReadonlySet<string> = new Set(
+  CHART_OF_ACCOUNTS.filter((account) => account.type === 'expense').map(
+    (account) => account.id,
+  ),
+);
+
+/** True when the memo names this exact work order, not a longer id sharing a prefix. */
+function memoMentionsWorkOrder(memo: string, workOrderId: string): boolean {
+  const delimited = (char: string) => char === '' || !/[A-Za-z0-9]/.test(char);
+  let from = 0;
+  while (from <= memo.length) {
+    const at = memo.indexOf(workOrderId, from);
+    if (at < 0) return false;
+    if (
+      delimited(memo.charAt(at - 1)) &&
+      delimited(memo.charAt(at + workOrderId.length))
+    ) {
+      return true;
+    }
+    from = at + 1;
+  }
+  return false;
+}
+
+/**
+ * Real cost booked against completed work orders on the field. Work-order
+ * settlement posts expense debits with the order id in the memo, so the ledger
+ * is the persisted cost authority; null means no expense was ever booked.
+ */
+function eqipWorkOrderCostCents(
+  state: FarmState,
+  workOrderIds: readonly string[],
+): number | null {
+  if (workOrderIds.length === 0) return null;
+  let total = 0;
+  for (const posting of state.ledger.postings) {
+    if (!workOrderIds.some((id) => memoMentionsWorkOrder(posting.memo, id))) {
+      continue;
+    }
+    for (const entry of posting.entries) {
+      if (
+        entry.direction === 'debit' &&
+        EXPENSE_ACCOUNT_IDS.has(entry.accountId)
+      ) {
+        total += entry.amountCents;
+      }
+    }
+  }
+  return total > 0 ? total : null;
+}
+
+/** Where an EQIP eligible-cost figure came from. */
+type EqipCostBasis =
+  | 'state_bound_practice_cost'
+  | 'work_order_cost'
+  | 'calibrated_per_acre_fallback';
+
+interface EqipCostResolution {
+  readonly costCents: number;
+  readonly basis: EqipCostBasis;
+  readonly isFallback: boolean;
+}
+
+/**
+ * Resolves the cost EQIP shares. A recorded practice cost wins, then booked
+ * work-order expenses; the calibrated per-acre band is only a flagged
+ * fallback so a 50% payment is never silently applied to a synthesized cost.
+ */
+function resolveEqipCostBasis(
+  state: FarmState,
+  applications: readonly string[],
+  workOrderIds: readonly string[],
+  yearIndex: number,
+  fieldId: string,
+  practice: string,
+  acres: number,
+  rateCentsPerAcre: number,
+): EqipCostResolution {
+  const stateBound = eqipPracticeCostCents(
+    applications,
+    yearIndex,
+    fieldId,
+    practice,
+  );
+  if (stateBound !== null) {
+    return {
+      costCents: stateBound,
+      basis: 'state_bound_practice_cost',
+      isFallback: false,
+    };
+  }
+  const workOrderCost = eqipWorkOrderCostCents(state, workOrderIds);
+  if (workOrderCost !== null) {
+    return {
+      costCents: workOrderCost,
+      basis: 'work_order_cost',
+      isFallback: false,
+    };
+  }
+  return {
+    costCents: Math.round(acres * rateCentsPerAcre),
+    basis: 'calibrated_per_acre_fallback',
+    isFallback: true,
+  };
+}
+
+/**
+ * Applications that may conflict with a new EQIP claim. EQIP's own prior
+ * field/practice entries never conflict with each other; other programmes
+ * (notably CRP) stay in the set so their gate still fires.
+ */
+function eqipSiblings(applications: readonly string[]): string[] {
+  return stackableApplications(applications).filter(
+    (application) => application !== 'eqip' && !application.startsWith('eqip:'),
+  );
 }
 
 /** Application keys that can take part in a stacking conflict. */
@@ -231,7 +474,7 @@ function unbackedCropProofs(
   applications: readonly string[],
   documents: readonly string[],
 ): readonly string[] {
-  const proofPattern = /proof_of_loss[:/]([a-z][a-z0-9_]*)/;
+  const proofPattern = /proof_of_loss[:_/]?([a-z][a-z0-9_]*)/;
   const recordedFieldEvent = state.events.some(
     (event) =>
       event.yearIndex === state.clock.yearIndex &&
@@ -262,7 +505,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply',
       phase: 'M/A/E',
       description:
-        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres); the acreage-report day is read from state and the published Sep 16-Dec 11 signup window is enforced for elections after the legacy day-30 deadline. program_id crp returns UNSUPPORTED with enrollingTool:enroll_crp because CRP is parcel-scoped; the response discloses which held parcels are program_eligible. Disaster programs require a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance); missing prerequisites return DISASTER_PREREQUISITE_MISSING. Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
+        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres); the acreage-report day is read from state and the published Sep 16-Dec 11 signup window is enforced for elections after the legacy day-30 deadline. program_id crp returns UNSUPPORTED with enrollingTool:enroll_crp because CRP is parcel-scoped; the response discloses which held parcels are program_eligible. Disaster programs require a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance); missing prerequisites return DISASTER_PREREQUISITE_MISSING. Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. An EQIP claim must name fieldId and practice, stay within the field acreage, match a preapproval (apply_eqip_preapproval) for that field and practice, and show completed practice work or a recorded practice cost on the field; unbound or duplicate claims are refused. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
       inputSchema: schemaWithExtraArgs('apply_grant', 'programs', {
         approved: { type: 'boolean' },
         strict: { type: 'boolean' },
@@ -542,12 +785,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               data: { acres },
             };
           }
-          if (
-            !programStackingAllowed([
-              ...stackableApplications(applications),
-              baseProgram,
-            ])
-          ) {
+          const isEqip = baseProgram === 'eqip';
+          const conflictApplications = isEqip
+            ? eqipSiblings(applications)
+            : stackableApplications(applications);
+          if (!programStackingAllowed([...conflictApplications, baseProgram])) {
             return {
               state,
               code: 'PROGRAM_CONFLICT',
@@ -560,19 +802,189 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             'practiceStarted',
             'conservationCompliant',
           ].filter((key) => input[key] !== undefined);
-          const isEqip = baseProgram === 'eqip';
-          const eligibleCostCents = isEqip
-            ? Math.round(acres * definition.rateCentsPerAcre)
-            : numberArg(
-                input,
-                'eligibleCostCents',
-                Math.round(acres * definition.rateCentsPerAcre),
-              );
-          const preapproved = applications.includes(
-            eqipPreapprovalKey(state.clock.yearIndex),
-          );
+          const eqipFieldId = isEqip
+            ? stringArgAny(input, 'fieldId', 'field_id')
+            : '';
+          let eqipPractice = isEqip ? stringArg(input, 'practice') : '';
+          if (isEqip && eqipPractice === '') {
+            const preapprovedPractices = eqipPreapprovedPractices(
+              applications,
+              state.clock.yearIndex,
+              eqipFieldId,
+            );
+            if (preapprovedPractices.length === 1) {
+              eqipPractice = preapprovedPractices[0] ?? '';
+            }
+          }
+          const eqipField = isEqip
+            ? state.fields.find((field) => field.id === eqipFieldId)
+            : undefined;
+          const practiceWorkOrderIds = isEqip
+            ? state.workOrders
+                .filter(
+                  (order) =>
+                    order.fieldId === eqipFieldId &&
+                    order.status === 'complete',
+                )
+                .map((order) => order.id)
+            : [];
+          const practiceCostCents = isEqip
+            ? eqipPracticeCostCents(
+                applications,
+                state.clock.yearIndex,
+                eqipFieldId,
+                eqipPractice,
+              )
+            : null;
+          const preapproved = isEqip
+            ? eqipPreapproved(
+                applications,
+                state.clock.yearIndex,
+                eqipFieldId,
+                eqipPractice,
+              )
+            : false;
+          if (isEqip) {
+            if (eqipFieldId === '') {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  reason: 'EQIP requires fieldId',
+                  enablingTool: 'get_fields',
+                },
+              };
+            }
+            if (eqipField === undefined) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  reason: 'unknown field',
+                  enablingTool: 'get_fields',
+                },
+              };
+            }
+            if (acres > eqipField.acres) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  acres,
+                  fieldAcres: eqipField.acres,
+                  reason: 'acres exceed field size',
+                  enablingTool: 'get_fields',
+                },
+              };
+            }
+            if (eqipPractice === '') {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  reason: 'EQIP requires practice',
+                  enablingTool: 'apply_eqip_preapproval',
+                },
+              };
+            }
+            if (practiceWorkOrderIds.length > 0 && !preapproved) {
+              return {
+                state,
+                code: 'PRACTICE_BEFORE_APPROVAL',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  practice: eqipPractice,
+                  reason: 'practice work started before EQIP preapproval',
+                  enablingTool: 'apply_eqip_preapproval',
+                },
+              };
+            }
+            if (!preapproved) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  practice: eqipPractice,
+                  reason: 'EQIP practice is not preapproved for this field',
+                  enablingTool: 'apply_eqip_preapproval',
+                },
+              };
+            }
+            if (
+              practiceWorkOrderIds.length === 0 &&
+              practiceCostCents === null
+            ) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  practice: eqipPractice,
+                  reason:
+                    'no completed practice work or recorded practice cost on field',
+                  enablingTool: 'start_work_order',
+                },
+              };
+            }
+            if (
+              eqipAlreadyPaid(
+                state,
+                state.clock.yearIndex,
+                eqipFieldId,
+                eqipPractice,
+              )
+            ) {
+              return {
+                state,
+                code: 'ALREADY_APPLIED',
+                data: {
+                  programId: baseProgram,
+                  fieldId: eqipFieldId,
+                  practice: eqipPractice,
+                  yearIndex: state.clock.yearIndex,
+                  reason: 'EQIP already paid for this field and practice',
+                  enablingTool: 'get_programs',
+                },
+              };
+            }
+          }
+          const eqipCost = isEqip
+            ? resolveEqipCostBasis(
+                state,
+                applications,
+                practiceWorkOrderIds,
+                state.clock.yearIndex,
+                eqipFieldId,
+                eqipPractice,
+                acres,
+                definition.rateCentsPerAcre,
+              )
+            : null;
+          const eligibleCostCents =
+            eqipCost !== null
+              ? eqipCost.costCents
+              : numberArg(
+                  input,
+                  'eligibleCostCents',
+                  Math.round(acres * definition.rateCentsPerAcre),
+                );
+          const stateBoundCostCents =
+            eqipCost !== null && !eqipCost.isFallback
+              ? eqipCost.costCents
+              : undefined;
           const practiceStarted = isEqip
-            ? state.workOrders.some((order) => order.status === 'complete')
+            ? practiceWorkOrderIds.length > 0
             : input['practiceStarted'] === true;
           const approved = isEqip ? preapproved : input['approved'] === true;
           const conservationCompliant = isEqip
@@ -589,13 +1001,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               applicationDay: state.clock.day,
               acres,
               eligibleCostCents,
+              ...(stateBoundCostCents === undefined
+                ? {}
+                : { stateBoundCostCents }),
               filedDocuments: Array.isArray(input['filedDocuments'])
                 ? input['filedDocuments'].filter(
                     (document): document is string =>
                       typeof document === 'string',
                   )
                 : [],
-              activeProgramIds: applications,
+              activeProgramIds: isEqip ? conflictApplications : applications,
               practiceStarted,
               approved,
               conservationCompliant,
@@ -661,10 +1076,28 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               ...state,
               ledger,
               programsState: {
-                applications: [...applications, programId],
+                applications: [
+                  ...applications,
+                  isEqip
+                    ? eqipClaimKey(
+                        state.clock.yearIndex,
+                        eqipFieldId,
+                        eqipPractice,
+                      )
+                    : programId,
+                ],
                 funds: {
                   ...(state.programsState?.funds ?? {}),
                   [baseProgram]: decision.poolRemainingAfterCents,
+                  ...(isEqip
+                    ? {
+                        [eqipPaidKey(
+                          state.clock.yearIndex,
+                          eqipFieldId,
+                          eqipPractice,
+                        )]: 1,
+                      }
+                    : {}),
                 },
               },
               scheduled: [...state.scheduled, item],
@@ -680,13 +1113,37 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               costSharePct: definition.costSharePct,
               rateCentsPerAcre: definition.rateCentsPerAcre,
               eligibleCostCents,
+              ...(stateBoundCostCents === undefined
+                ? {}
+                : { stateBoundCostCents }),
+              ...(eqipCost === null
+                ? {}
+                : {
+                    costBasis: eqipCost.basis,
+                    costBasisIsFallback: eqipCost.isFallback,
+                    ...(eqipCost.isFallback
+                      ? {
+                          costBasisNote:
+                            'no recorded practice or work-order cost; payment uses the calibrated per-acre band, not an actual practice cost',
+                        }
+                      : {}),
+                  }),
               advertisedPaymentCents: Math.round(
                 acres * definition.rateCentsPerAcre,
               ),
               paymentBasis:
-                'payment = min(eligibleCostCents * costSharePct/100, acres * rateCentsPerAcre)',
+                eqipCost?.isFallback === true
+                  ? 'payment = min(acres * rateCentsPerAcre * costSharePct/100, acres * rateCentsPerAcre); cost basis is the calibrated per-acre band fallback'
+                  : 'payment = min(eligibleCostCents * costSharePct/100, acres * rateCentsPerAcre)',
               reimbursementLagDays: definition.paymentLagDays,
-              preapproved: isEqip ? preapproved : undefined,
+              ...(isEqip
+                ? {
+                    fieldId: eqipFieldId,
+                    practice: eqipPractice,
+                    practiceWorkOrderIds,
+                    preapproved,
+                  }
+                : {}),
               ...(ignoredEconomics.length > 0
                 ? { ignoredArgs: ignoredEconomics }
                 : {}),
@@ -769,8 +1226,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const enrolledDay =
           fsaElectionDayFor(applications, programYearIndex, crop) ??
           state.clock.day;
-        const reportDay =
-          acreageReportDayFor(applications, programYearIndex, crop);
+        const reportDay = acreageReportDayFor(
+          applications,
+          programYearIndex,
+          crop,
+        );
         // A signup-window election is made for the next crop year: the legacy
         // day-30 election and day-137 report deadlines are the eligibility
         // basis for that coming year, not the September filing day itself.
@@ -882,10 +1342,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               : Math.min(filedDay, priorComplianceFiledDay);
           nextApplications = nextApplications.filter((application) => {
             const parsed = parseAcreageReportKey(application);
-            const markerPrefix =
-              `fsa_acreage_day:${filingYearIndex}:${crop}:`;
-            const complianceMarkerPrefix =
-              `filed:acreage_report:${filingYearIndex}:`;
+            const markerPrefix = `fsa_acreage_day:${filingYearIndex}:${crop}:`;
+            const complianceMarkerPrefix = `filed:acreage_report:${filingYearIndex}:`;
             return !(
               (parsed !== null &&
                 parsed.yearIndex === filingYearIndex &&
@@ -949,19 +1407,62 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_eqip_preapproval',
       phase: 'M/A/E',
       description:
-        'Record EQIP practice preapproval for the current crop year from state-derived conservation eligibility. Preapproval must precede practice work; caller cost and acres do not change the approval.',
+        'Record EQIP practice preapproval for one field and practice in the current crop year from state-derived conservation eligibility. The preapproval is bound to the field and practice named in the call; preapproval must precede practice work, and caller cost and acres do not change the approval.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const ignoredArgs = ['eligibleCostCents', 'acres', 'approved'].filter(
           (key) => input[key] !== undefined,
         );
-        const key = eqipPreapprovalKey(state.clock.yearIndex);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const practice = stringArg(input, 'practice');
+        if (
+          fieldId === '' ||
+          !state.fields.some((field) => field.id === fieldId)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              reason: 'EQIP preapproval requires a known fieldId',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
+        if (practice === '') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              reason: 'EQIP preapproval requires practice',
+              enablingTool: 'get_programs',
+            },
+          };
+        }
+        const key = eqipPreapprovalKey(
+          state.clock.yearIndex,
+          fieldId,
+          practice,
+        );
         const applications = state.programsState?.applications ?? [];
-        if (applications.includes(key)) {
+        if (
+          eqipPreapproved(
+            applications,
+            state.clock.yearIndex,
+            fieldId,
+            practice,
+          )
+        ) {
           return {
             state,
             code: 'ALREADY_PREAPPROVED',
-            data: { key, yearIndex: state.clock.yearIndex },
+            data: {
+              key,
+              fieldId,
+              practice,
+              yearIndex: state.clock.yearIndex,
+            },
           };
         }
         const violations = state.extendedSystems?.compliance?.violations ?? [];
@@ -975,12 +1476,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        if (
-          !programStackingAllowed([
-            ...stackableApplications(applications),
-            'eqip',
-          ])
-        ) {
+        if (!programStackingAllowed([...eqipSiblings(applications), 'eqip'])) {
           return {
             state,
             code: 'PROGRAM_CONFLICT',
@@ -999,6 +1495,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             key,
             programId: 'eqip',
+            fieldId,
+            practice,
             yearIndex: state.clock.yearIndex,
             preapproved: true,
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
@@ -1039,16 +1537,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const cropId = stringArg(input, 'cropId');
         const practice = stringArg(input, 'practice');
         const acres = numberArg(input, 'acres', 0);
-        const loggedActions = Array.isArray(input['loggedActions'])
-          ? (input['loggedActions'] as unknown[]).filter(
-              (action): action is string => typeof action === 'string',
-            )
-          : [];
         const eligibility = ecosystemFieldPracticeEligible(state, {
           fieldId,
           acres,
           practice,
-          loggedActions,
         });
         if (!eligibility.ok) {
           return {
@@ -1058,6 +1550,20 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const records = state.ecosystemMarkets?.records ?? [];
+        const requestedRecordId = stringArg(input, 'recordId');
+        if (
+          requestedRecordId !== '' &&
+          records.some((candidate) => candidate.id === requestedRecordId)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              recordId: requestedRecordId,
+              reason: 'record id already exists',
+            },
+          };
+        }
         const duplicate = ecosystemEnrollmentDuplicate(
           records,
           programId,
@@ -1094,7 +1600,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const recordId =
-          stringArg(input, 'recordId') ||
+          requestedRecordId ||
           `ECO-${state.clock.yearIndex}-${state.clock.day}-${records.length + 1}`;
         let record: EcosystemMarketRecordState;
         try {
@@ -1107,9 +1613,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             acres,
             yearIndex: state.clock.yearIndex,
             day: state.clock.day,
-            measurementUncertaintyPct: clampEcosystemPercentage(
-              input['measurementUncertaintyPct'],
-            ),
+            ...(typeof input['measurementUncertaintyPct'] === 'number'
+              ? {
+                  measurementUncertaintyPct: clampEcosystemPercentage(
+                    input['measurementUncertaintyPct'],
+                  ),
+                }
+              : {}),
           });
         } catch (error) {
           return {
@@ -1124,6 +1634,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: feeCents,
               cashCents: state.finance.cashCents,
             },
@@ -1205,10 +1716,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             data: { recordId, programId: record.programId },
           };
         }
-        const yearsHeld = Math.max(
-          0,
-          state.clock.yearIndex - record.startedYearIndex,
-        );
+        const yearsHeld = ecosystemYearsHeld(record, state.clock);
         const cancellation = cancelEcosystemEnrollmentRecord({
           record,
           program,
@@ -1230,6 +1738,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           COUNTERPARTY.processor,
         );
         if (clawbackCents > 0) {
+          const paidCents = Math.min(
+            Math.max(0, next.finance.cashCents),
+            clawbackCents,
+          );
+          const unpaidCents = clawbackCents - paidCents;
           const ledger = postLedgerEntry(
             next.ledger,
             next.clock,
@@ -1240,11 +1753,24 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 direction: 'debit',
                 amountCents: clawbackCents,
               },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: clawbackCents,
-              },
+              ...(paidCents > 0
+                ? [
+                    {
+                      accountId: 'cash' as const,
+                      direction: 'credit' as const,
+                      amountCents: paidCents,
+                    },
+                  ]
+                : []),
+              ...(unpaidCents > 0
+                ? [
+                    {
+                      accountId: 'accounts_payable' as const,
+                      direction: 'credit' as const,
+                      amountCents: unpaidCents,
+                    },
+                  ]
+                : []),
             ],
           );
           next = {
@@ -1271,7 +1797,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             recordId,
             programId: record.programId,
-            cancelled: true,
+            cancelled: cancellation.record.status === 'cancelled',
+            recordStatus: cancellation.record.status,
             yearsHeld,
             clawbackCents,
             reason: cancellation.clawback.reason,
@@ -1301,12 +1828,18 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           DISASTER_PROGRAMS[programId] ??
           COST_SHARE_DEFINITIONS[programId] ??
           FSA_PROGRAM_DEFINITION[programId];
-        const requiredDocuments = Array.isArray(input['requiredDocuments'])
+        const callerRequiredDocuments = Array.isArray(
+          input['requiredDocuments'],
+        )
           ? (input['requiredDocuments'] as unknown[]).filter(
               (entry): entry is string =>
                 typeof entry === 'string' && entry.length > 0,
             )
-          : (definition?.requiredDocuments ?? []);
+          : [];
+        const requiredDocuments =
+          definition === undefined
+            ? callerRequiredDocuments
+            : definition.requiredDocuments;
         if (requiredDocuments.length === 0) {
           return {
             state,
@@ -1345,14 +1878,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const hasCurrentYearAcreageReport = applications.some((application) => {
           const report = parseAcreageReportKey(application);
-          return (
-            report !== null && report.yearIndex === state.clock.yearIndex
-          );
+          return report !== null && report.yearIndex === state.clock.yearIndex;
         });
         const submittedDocuments = documents.filter(
           (document) =>
-            document !== 'acreage_report' ||
-            hasCurrentYearAcreageReport,
+            document !== 'acreage_report' || hasCurrentYearAcreageReport,
         );
         const unbacked = unbackedCropProofs(state, applications, [
           ...submittedDocuments,
@@ -1372,8 +1902,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const filedDocuments = [
           ...filedProgramDocuments(applications).filter(
             (document) =>
-              document !== 'acreage_report' ||
-              hasCurrentYearAcreageReport,
+              document !== 'acreage_report' || hasCurrentYearAcreageReport,
           ),
           ...(requiredClosure.includes('acreage_report') &&
           hasCurrentYearAcreageReport
@@ -1396,6 +1925,29 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               missing: status.missing,
               filedDocuments,
               closed: false,
+            },
+          };
+        }
+        const closesFsaMarker =
+          programId === 'fsa' ||
+          programId === 'arc_plc' ||
+          programId.startsWith('arc_plc:');
+        if (
+          closesFsaMarker &&
+          (!requiredClosure.includes('acreage_report') ||
+            !hasCurrentYearAcreageReport)
+        ) {
+          return {
+            state,
+            code: 'MISSING_DOCUMENT',
+            data: {
+              programId: programId || null,
+              required: requiredClosure,
+              missing: ['acreage_report'],
+              filedDocuments,
+              closed: false,
+              reason:
+                'FSA document closure requires a current-year acreage report',
             },
           };
         }

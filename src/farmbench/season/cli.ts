@@ -15,15 +15,20 @@ import { createLogger } from '../logging.ts';
 import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
 import { MockProvider } from '../providers/mock.ts';
 import { OllamaProvider } from '../providers/ollama.ts';
+import { OpencodeProvider } from '../providers/opencode.ts';
 import { OpenRouterProvider } from '../providers/openrouter.ts';
 import { ScriptedProvider } from '../providers/scripted.ts';
 import type { ProviderAdapter } from '../providers/types.ts';
 import type { BatchCall } from '../runner/dispatcher.ts';
-import { writeLeaderboard } from '../runner/results.ts';
+import {
+  loadRunResultRecords,
+  writeLeaderboard,
+} from '../runner/results.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
   loadSettings,
+  providerSecrets,
   resolveSeed,
 } from '../settings.ts';
 import {
@@ -66,9 +71,20 @@ import {
   type PilotCapabilityEvidence,
   pilotAttemptsFromManifests,
 } from './pilot.ts';
-import { buildSeasonReport, writeSeasonReport } from './reports.ts';
+import {
+  buildSeasonReport,
+  collectSeasonEvidence,
+  seasonArchiveEvidenceInputs,
+  seasonErrataAnnotations,
+  writeSeasonReport,
+} from './reports.ts';
 
-type SeasonProvider = 'mock' | 'scripted' | 'openrouter' | 'ollama';
+type SeasonProvider =
+  | 'mock'
+  | 'scripted'
+  | 'openrouter'
+  | 'opencode'
+  | 'ollama';
 
 interface SeasonCliOptions {
   readonly seasonId: string;
@@ -90,11 +106,15 @@ interface SeasonCliOptions {
   readonly perturbation?: import('../runner/perturbation.ts').PerturbationProfileId;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
   readonly resume?: boolean;
+  /** Keep the annotated small-sample board instead of refusing to publish it. */
+  readonly allowSmallSample?: boolean;
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--max-rounds-per-phase <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--max-rounds-per-phase <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume] [--allow-small-sample]
+       farmbench season evidence [--season <id>] [--data-dir <path>] [--manifest <path>] [--dominance-seeds <n>]
 
-Runs a committed model season and writes the manifest and report automatically.`;
+Runs a committed model season and writes the manifest and report automatically.
+\`season evidence\` collects archive, exploit and dominance evidence for a finished season.`;
 
 // @lat: [[cli-and-operations#CLI and operations#Command surface]]
 /** Runs a committed season matrix and writes its manifest and report. */
@@ -116,6 +136,14 @@ export async function runSeasonCli(
       writeError,
     );
   }
+  if (args[0] === 'evidence') {
+    return runSeasonEvidenceCli(
+      args.slice(1),
+      environment,
+      writeOutput,
+      writeError,
+    );
+  }
   const options = parseSeasonOptions(args, writeError);
   if (options === null) return 2;
   const settings = loadSettingsOrReport(environment, writeError);
@@ -130,17 +158,23 @@ export async function runSeasonCli(
     writeError('--provider openrouter requires OPENROUTER_API_KEY.');
     return 1;
   }
+  if (
+    options.provider === 'opencode' &&
+    (settings.opencodeApiKey === undefined ||
+      settings.opencodeApiKey.length === 0)
+  ) {
+    writeError('--provider opencode requires OPENCODE_API_KEY.');
+    return 1;
+  }
   const models =
     options.models.length > 0
       ? options.models
       : defaultModels(options.provider, writeError);
   if (models === null) return 2;
+  const secrets = providerSecrets(settings);
   const logger = createLogger({
     level: settings.logLevel,
-    secrets:
-      settings.openRouterApiKey === undefined
-        ? []
-        : [settings.openRouterApiKey],
+    secrets,
     writeLine: (line: string) => console.error(line),
   });
   const dataDir = options.dataDir ?? settings.dataDir;
@@ -205,6 +239,7 @@ export async function runSeasonCli(
       ? {}
       : { difficulty: options.difficulty }),
     ...(options.resume === true ? { resume: true } : {}),
+    ...(secrets.length === 0 ? {} : { providerSecrets: secrets }),
   };
   logger.log('info', 'season started', { tool: options.seasonId });
   let result: Awaited<ReturnType<typeof orchestrateSeason>>;
@@ -240,6 +275,7 @@ export async function runSeasonCli(
     options.priceCentsPerToken === undefined
       ? {}
       : { priceCentsPerToken: options.priceCentsPerToken };
+  const errata = seasonErrataAnnotations(result.attempts);
   let report: ReturnType<typeof buildSeasonReport>;
   try {
     report = buildSeasonReport(result.manifests, {
@@ -247,6 +283,8 @@ export async function runSeasonCli(
       ...(options.manifestAt === undefined
         ? {}
         : { generatedAt: options.manifestAt }),
+      ...(errata.length === 0 ? {} : { errata }),
+      ...(options.allowSmallSample === true ? {} : { publication: true }),
     });
   } catch (error) {
     writeError(
@@ -272,7 +310,9 @@ export async function runSeasonCli(
   const reportPath =
     options.reportPath ?? join(dirname(result.manifestPath), 'report.json');
   try {
-    await writeSeasonReport(reportPath, report);
+    await writeSeasonReport(reportPath, report, undefined, {
+      attempts: result.attempts,
+    });
     if (report.leaderboard !== null) {
       await writeLeaderboard(dataDir, report.leaderboard, options.seasonId);
     }
@@ -378,6 +418,99 @@ export async function runPilotReportCli(
     writeError(error instanceof Error ? error.message : 'Pilot report failed.');
     return 1;
   }
+}
+
+interface SeasonEvidenceOptions {
+  readonly seasonId: string;
+  readonly dataDir?: string;
+  readonly manifestPath?: string;
+  readonly dominanceSeeds?: number;
+}
+
+/** Collects deterministic archive/exploit/dominance evidence for a finished season. */
+export async function runSeasonEvidenceCli(
+  args: readonly string[],
+  environment: FarmBenchEnvironment,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const options = parseSeasonEvidenceOptions(args, writeError);
+  if (options === null) return 2;
+  const settings = loadSettingsOrReport(environment, writeError);
+  if (settings === null) return 2;
+  const dataDir = options.dataDir ?? settings.dataDir;
+  try {
+    const bundle =
+      options.manifestPath === undefined
+        ? await readSeasonManifest(dataDir, options.seasonId, {
+            verifyArchives: false,
+          })
+        : readManifestBundle(
+            await readFile(options.manifestPath, 'utf8'),
+            options.manifestPath,
+          );
+    const savedRecords = await loadRunResultRecords(dataDir, options.seasonId);
+    const evidence = await collectSeasonEvidence(
+      seasonArchiveEvidenceInputs(bundle.attempts, savedRecords),
+      options.dominanceSeeds,
+    );
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'season_evidence',
+          schemaVersion: 1,
+          seasonId: options.seasonId,
+          evidence,
+        },
+        null,
+        2,
+      ),
+    );
+    return evidence.pass ? 0 : 1;
+  } catch (error) {
+    writeError(
+      error instanceof Error
+        ? error.message
+        : 'Season evidence collection failed.',
+    );
+    return 1;
+  }
+}
+
+function parseSeasonEvidenceOptions(
+  args: readonly string[],
+  writeError: (text: string) => void,
+): SeasonEvidenceOptions | null {
+  let parsed: Record<string, string | number>;
+  try {
+    parsed = parseCliOptions(args, 'season evidence', [
+      stringFlag('--season', 'seasonId', 256, '--season is too long.'),
+      stringFlag('--season-id', 'seasonId', 256, '--season-id is too long.'),
+      stringFlag('--data-dir', 'dataDir', 4096, '--data-dir is too long.'),
+      stringFlag('--manifest', 'manifestPath', 4096, '--manifest is too long.'),
+      intFlag('--dominance-seeds', 'dominanceSeeds', 4, 1000),
+    ]);
+  } catch (error) {
+    writeError(
+      error instanceof Error
+        ? error.message
+        : 'Invalid season evidence options.',
+    );
+    return null;
+  }
+  return {
+    seasonId:
+      typeof parsed['seasonId'] === 'string' ? parsed['seasonId'] : 'cli-season',
+    ...(typeof parsed['dataDir'] === 'string'
+      ? { dataDir: parsed['dataDir'] }
+      : {}),
+    ...(typeof parsed['manifestPath'] === 'string'
+      ? { manifestPath: parsed['manifestPath'] }
+      : {}),
+    ...(typeof parsed['dominanceSeeds'] === 'number'
+      ? { dominanceSeeds: parsed['dominanceSeeds'] }
+      : {}),
+  };
 }
 
 function readManifestBundle(text: string, label: string): SeasonManifestBundle {
@@ -522,6 +655,14 @@ function createSeasonAdapter(
     }
     return new OpenRouterProvider(settings.openRouterApiKey);
   }
+  if (provider === 'opencode') {
+    if (settings.opencodeApiKey === undefined) {
+      writeError('opencode API key is not configured.');
+    }
+    return new OpencodeProvider(settings.opencodeApiKey, {
+      baseUrl: settings.opencodeBaseUrl,
+    });
+  }
   return new OllamaProvider(settings.ollamaBaseUrl);
 }
 
@@ -570,10 +711,11 @@ function parseSeasonOptions(
           value !== 'mock' &&
           value !== 'scripted' &&
           value !== 'openrouter' &&
+          value !== 'opencode' &&
           value !== 'ollama'
         ) {
           throw new TypeError(
-            '--provider must be one of mock, scripted, openrouter, or ollama.',
+            '--provider must be one of mock, scripted, openrouter, opencode, or ollama.',
           );
         }
         return value;
@@ -622,6 +764,7 @@ function parseSeasonOptions(
       '--manifest-at is too long.',
     ),
     switchFlag('--resume', 'resume'),
+    switchFlag('--allow-small-sample', 'allowSmallSample'),
     {
       flag: '--observability',
       key: 'observability',
@@ -754,6 +897,7 @@ function parseSeasonOptions(
         }
       : {}),
     ...(parsed['resume'] === 1 ? { resume: true } : {}),
+    ...(parsed['allowSmallSample'] === 1 ? { allowSmallSample: true } : {}),
   };
 }
 

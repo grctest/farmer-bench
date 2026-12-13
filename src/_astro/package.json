@@ -10,7 +10,8 @@
     "build": "bunx --bun astro build",
     "preview": "bunx --bun astro preview",
     "astro": "bunx --bun astro",
-    "test": "bun test"
+    "test": "bun test",
+    "ledger": "bun run scripts/support-ledger.ts"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",

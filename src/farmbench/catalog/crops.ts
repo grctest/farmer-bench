@@ -9,6 +9,7 @@ import {
   type CropCatalog,
   CropCatalogSchema,
   FLOWER_CROP_IDS,
+  isCatalogCropId,
 } from './schemas.ts';
 import { assertSeedPopulations } from './seed-populations.ts';
 import { validateCatalogValue } from './validate.ts';
@@ -227,11 +228,16 @@ export const SPECIALTY_CROP_IDS: readonly string[] = [
   ...FLOWER_CROP_IDS,
 ];
 
-/** Finds a crop definition by id. */
+/**
+ * Finds a crop definition by id. The canonical-id guard runs first so a
+ * non-catalog id (for example a perennial block id such as `apple`) can never
+ * match an annual-crop row, even if one were forged into the catalog.
+ */
 export function findCropDefinition(
   catalog: CropCatalog,
   cropId: string,
 ): CropCatalog['crops'][number] | undefined {
+  if (!isCatalogCropId(cropId)) return undefined;
   return catalog.crops.find((crop) => crop.id === cropId);
 }
 

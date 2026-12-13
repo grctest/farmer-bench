@@ -1,0 +1,252 @@
+/** Bounded per-field/crop-year harvest summaries that survive the year boundary.
+ *
+ * Purpose: one derived record per field/crop-year at harvest completion, so a
+ * December harvest is still readable in the year recap after rollover. The
+ * record is additive optional state (`FarmState.harvestSummaries`); an old save
+ * without it loads with an empty series.
+ * Owner: engine/harvest-summary.ts owns the shape helpers, the upsert/once-key
+ * and the invariant. Sync: the key is `fieldId:cropId:yearIndex`, retention
+ * matches the four-season field-history bound, and the record is a derived
+ * summary of settlement values, never a second authority for grade, price or
+ * cash.
+ */
+
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { worstGrade } from './grade-discounts.ts';
+import type { FarmState, HarvestSummaryRecord } from './state/types.ts';
+
+/** Harvest summaries retained per farm: the most recent four crop years. */
+export const HARVEST_SUMMARY_RETENTION_YEARS = 4;
+
+/** Canonical idempotency key for one field/crop-year summary. */
+function harvestSummaryKey(record: {
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly yearIndex: number;
+}): string {
+  return `${record.fieldId}:${record.cropId}:${record.yearIndex}`;
+}
+
+/** Settlement values one harvest completion contributes to its summary. */
+export interface HarvestSummaryInput {
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly orderId: string;
+  readonly acres: number;
+  readonly bushels: number;
+  readonly quantity: number;
+  readonly unit: string;
+  readonly moisturePct: number | null;
+  readonly grade: string | null;
+  readonly testWeightLbPerBu?: number | null;
+  readonly revenueCents: number;
+  readonly costCents: number;
+}
+
+function compareHarvestSummaries(
+  left: HarvestSummaryRecord,
+  right: HarvestSummaryRecord,
+): number {
+  if (left.yearIndex !== right.yearIndex)
+    return left.yearIndex - right.yearIndex;
+  if (left.fieldId !== right.fieldId)
+    return left.fieldId < right.fieldId ? -1 : 1;
+  if (left.cropId !== right.cropId) return left.cropId < right.cropId ? -1 : 1;
+  return left.day - right.day;
+}
+
+function mergeHarvestSummary(
+  prior: HarvestSummaryRecord,
+  input: HarvestSummaryInput,
+): HarvestSummaryRecord {
+  const revenueCents = prior.revenueCents + input.revenueCents;
+  const costCents = prior.costCents + input.costCents;
+  const testWeight =
+    input.testWeightLbPerBu ?? prior.testWeightLbPerBu ?? undefined;
+  return {
+    ...prior,
+    day: Math.max(prior.day, input.day),
+    bushels: prior.bushels + input.bushels,
+    quantity: prior.quantity + input.quantity,
+    unit: input.unit,
+    moisturePct: input.moisturePct,
+    grade: worstGrade([prior.grade, input.grade]),
+    ...(testWeight === undefined ? {} : { testWeightLbPerBu: testWeight }),
+    revenueCents,
+    costCents,
+    netCents: revenueCents - costCents,
+    completions: prior.completions + 1,
+    lastOrderId: input.orderId,
+  };
+}
+
+/**
+ * Writes one summary per field/crop-year, idempotently.
+ *
+ * A completion whose order id already owns the key is an exact replay and
+ * returns the input series unchanged (same reference, so callers can skip the
+ * state patch). A different completion for the same crop-year - a repeat cut or
+ * a zoned pass - aggregates into the existing row instead of appending a
+ * second one. Retention keeps the most recent four crop years, then records are
+ * sorted by year, field and crop so the persisted order is canonical.
+ */
+export function upsertHarvestSummary(
+  records: readonly HarvestSummaryRecord[],
+  input: HarvestSummaryInput,
+): readonly HarvestSummaryRecord[] {
+  const key = harvestSummaryKey(input);
+  const index = records.findIndex(
+    (record) => harvestSummaryKey(record) === key,
+  );
+  let next: readonly HarvestSummaryRecord[];
+  if (index >= 0) {
+    const prior = records[index];
+    if (prior === undefined || prior.lastOrderId === input.orderId) {
+      return records;
+    }
+    next = records.map((record, position) =>
+      position === index ? mergeHarvestSummary(prior, input) : record,
+    );
+  } else {
+    next = [
+      ...records,
+      {
+        fieldId: input.fieldId,
+        cropId: input.cropId,
+        yearIndex: input.yearIndex,
+        day: input.day,
+        acres: input.acres,
+        bushels: input.bushels,
+        quantity: input.quantity,
+        unit: input.unit,
+        moisturePct: input.moisturePct,
+        grade: input.grade,
+        ...(input.testWeightLbPerBu === undefined ||
+        input.testWeightLbPerBu === null
+          ? {}
+          : { testWeightLbPerBu: input.testWeightLbPerBu }),
+        revenueCents: input.revenueCents,
+        costCents: input.costCents,
+        netCents: input.revenueCents - input.costCents,
+        completions: 1,
+        lastOrderId: input.orderId,
+      },
+    ];
+  }
+  const years = [...new Set(next.map((record) => record.yearIndex))].sort(
+    (left, right) => left - right,
+  );
+  const cutoff =
+    years.length > HARVEST_SUMMARY_RETENTION_YEARS
+      ? years[years.length - HARVEST_SUMMARY_RETENTION_YEARS]
+      : undefined;
+  return (
+    cutoff === undefined
+      ? [...next]
+      : next.filter((record) => record.yearIndex >= cutoff)
+  ).sort(compareHarvestSummaries);
+}
+
+/**
+ * Validates the harvest summary seam at every phase boundary.
+ *
+ * Purpose: a corrupt or forged summary must fail before it is read as a year
+ * recap. Checks the four-year bound, unique `fieldId:cropId:yearIndex` keys,
+ * ascending year order, a real field reference, a harvest day inside the crop
+ * year, and finite/non-negative quantities with reconciling money.
+ */
+export function assertHarvestSummaryState(state: FarmState): void {
+  const records = state.harvestSummaries ?? [];
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  const keys = new Set<string>();
+  const years = new Set<number>();
+  let previousYear = -1;
+  for (const record of records) {
+    const key = harvestSummaryKey(record);
+    if (keys.has(key)) {
+      throw new TypeError(`harvest summary ${key} is duplicated`);
+    }
+    keys.add(key);
+    if (record.fieldId.length === 0 || !fieldIds.has(record.fieldId)) {
+      throw new TypeError(`harvest summary ${key} names an unknown field`);
+    }
+    if (record.cropId.length === 0) {
+      throw new TypeError(`harvest summary ${key} has an empty crop id`);
+    }
+    if (
+      !Number.isSafeInteger(record.yearIndex) ||
+      record.yearIndex < 0 ||
+      record.yearIndex < previousYear ||
+      record.yearIndex > state.clock.yearIndex
+    ) {
+      throw new TypeError(`harvest summary ${key} has an invalid year`);
+    }
+    previousYear = record.yearIndex;
+    if (
+      !Number.isSafeInteger(record.day) ||
+      record.day < 1 ||
+      record.day > DAYS_PER_CROP_YEAR
+    ) {
+      throw new TypeError(`harvest summary ${key} has an invalid day`);
+    }
+    if (!Number.isFinite(record.acres) || record.acres <= 0) {
+      throw new TypeError(`harvest summary ${key} has invalid acres`);
+    }
+    if (!Number.isFinite(record.bushels) || record.bushels < 0) {
+      throw new TypeError(`harvest summary ${key} has negative bushels`);
+    }
+    if (!Number.isFinite(record.quantity) || record.quantity < 0) {
+      throw new TypeError(`harvest summary ${key} has a negative quantity`);
+    }
+    if (record.unit.length === 0) {
+      throw new TypeError(`harvest summary ${key} has an empty unit`);
+    }
+    if (
+      record.moisturePct !== null &&
+      (!Number.isFinite(record.moisturePct) ||
+        record.moisturePct < 0 ||
+        record.moisturePct > 100)
+    ) {
+      throw new TypeError(`harvest summary ${key} has invalid moisture`);
+    }
+    if (record.grade !== null && record.grade.length === 0) {
+      throw new TypeError(`harvest summary ${key} has an empty grade`);
+    }
+    if (
+      record.testWeightLbPerBu !== undefined &&
+      record.testWeightLbPerBu !== null &&
+      (!Number.isFinite(record.testWeightLbPerBu) ||
+        record.testWeightLbPerBu < 0)
+    ) {
+      throw new TypeError(`harvest summary ${key} has invalid test weight`);
+    }
+    if (
+      !Number.isSafeInteger(record.revenueCents) ||
+      record.revenueCents < 0 ||
+      !Number.isSafeInteger(record.costCents) ||
+      record.costCents < 0
+    ) {
+      throw new TypeError(`harvest summary ${key} has invalid money`);
+    }
+    if (
+      !Number.isSafeInteger(record.netCents) ||
+      record.netCents !== record.revenueCents - record.costCents
+    ) {
+      throw new TypeError(`harvest summary ${key} has inconsistent net cents`);
+    }
+    if (!Number.isSafeInteger(record.completions) || record.completions < 1) {
+      throw new TypeError(`harvest summary ${key} has invalid completions`);
+    }
+    if (record.lastOrderId.length === 0) {
+      throw new TypeError(`harvest summary ${key} has an empty order id`);
+    }
+    years.add(record.yearIndex);
+  }
+  if (years.size > HARVEST_SUMMARY_RETENTION_YEARS) {
+    throw new TypeError(
+      `harvest summaries exceed the ${HARVEST_SUMMARY_RETENTION_YEARS}-year retention`,
+    );
+  }
+}

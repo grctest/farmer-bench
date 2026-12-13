@@ -19,7 +19,7 @@ import {
   sharedOutletLotBlock,
 } from './food-safety.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
-import { adjustReputation } from './reputation.ts';
+import { adjustReputation, recordCommunityReputation } from './reputation.ts';
 import type {
   DonationRecord,
   FarmState,
@@ -622,6 +622,31 @@ export function postCustomWorkStanding(
   return adjustNeighbourStanding(withReputation, neighbourId, delta, clock);
 }
 
+/**
+ * Mirrors an applied neighbour standing delta into the reputation graph.
+ * Purpose: `get_community` reads the neighbour row while the observation
+ * reputation list and `get_reputation` without an id read the graph, so a
+ * complaint must move both by the same amount. Owner: community engine.
+ * Sync: only mirrors when the caller's state actually carries a reputation
+ * graph; the delta is the applied (post-clamp) row delta, never the nominal one.
+ */
+function mirrorNeighbourReputation<T>(
+  state: T,
+  neighbourId: string,
+  delta: number,
+  reason: string,
+  clock: SimClock,
+): T {
+  if (delta === 0 || !('reputation' in (state as object))) return state;
+  return recordCommunityReputation(
+    state as unknown as FarmState,
+    neighbourId,
+    delta,
+    reason,
+    clock,
+  ) as unknown as T;
+}
+
 export function recordNeighbourComplaint<
   T extends { readonly neighbours?: readonly NeighbourState[] },
 >(state: T, neighbourId: string, clock: SimClock, detail?: ComplaintDetail): T {
@@ -629,10 +654,21 @@ export function recordNeighbourComplaint<
     detail === undefined
       ? -12
       : complaintStandingDelta(detail.kind, detail.magnitude ?? 1);
+  const before = findNeighbour(state, neighbourId)?.standing;
   const adjusted = adjustNeighbourStanding(state, neighbourId, delta, clock);
-  const neighbours = adjusted.neighbours ?? [];
+  const after = findNeighbour(adjusted, neighbourId)?.standing;
+  const appliedDelta =
+    before === undefined || after === undefined ? 0 : after - before;
+  const mirrored = mirrorNeighbourReputation(
+    adjusted,
+    neighbourId,
+    appliedDelta,
+    detail === undefined ? 'complaint' : `complaint: ${detail.kind}`,
+    clock,
+  );
+  const neighbours = mirrored.neighbours ?? [];
   return {
-    ...adjusted,
+    ...mirrored,
     neighbours: neighbours.map((neighbour) =>
       neighbour.id === neighbourId
         ? { ...neighbour, complaints: neighbour.complaints + 1 }
@@ -649,15 +685,17 @@ export const NEIGHBOUR_BEARING_DEG: Readonly<
 /** Published max distance (km) for a farm neighbour to be spray-adjacent. */
 export const DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM = 1.5;
 
+const DRIFT_ADJACENT_TOWN_MAX_DISTANCE_KM = 3;
+
 export const DRIFT_KIND_MAX_DISTANCE_KM: Readonly<
   Record<NeighbourKind, number>
 > = {
   farm: DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM,
   beekeeper: DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM,
   water_body: DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM,
-  town: 3,
-  food_bank: TOWN_DONATION_MAX_DISTANCE_KM,
-  coop: TOWN_DONATION_MAX_DISTANCE_KM,
+  town: DRIFT_ADJACENT_TOWN_MAX_DISTANCE_KM,
+  food_bank: DRIFT_ADJACENT_TOWN_MAX_DISTANCE_KM,
+  coop: DRIFT_ADJACENT_TOWN_MAX_DISTANCE_KM,
 };
 
 export function neighbourWithinDriftDistance(
@@ -739,6 +777,14 @@ export function waterSetbackGate(
   };
 }
 
+/**
+ * Directional alignment used when wind direction is unknown.
+ * Purpose: an unknown direction must not be treated as perfectly downwind;
+ * half weight is the neutral expectation between full alignment and none.
+ * Owner: community engine. Sync: bounded within the 0..1 alignment range.
+ */
+export const UNKNOWN_WIND_ALIGNMENT = 0.5;
+
 /** Continuous drift risk over wind speed, direction and neighbour geometry. */
 export function driftComplaintRisk(
   state: { readonly neighbours?: readonly NeighbourState[] },
@@ -767,7 +813,7 @@ export function driftComplaintRisk(
             ? 0.5
             : 0.7;
     const proximity = 1 / (1 + neighbour.distanceKm * neighbour.distanceKm);
-    let alignment = 1;
+    let alignment = UNKNOWN_WIND_ALIGNMENT;
     if (downwindDeg !== null) {
       const bearingDeg =
         NEIGHBOUR_BEARING_DEG[neighbour.bearing] ?? NEIGHBOUR_BEARING_DEG.north;

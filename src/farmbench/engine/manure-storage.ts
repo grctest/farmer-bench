@@ -45,7 +45,7 @@ import type { ManureApplicationRecord } from './state/manure-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { manureStorageSafe } from './waste-system.ts';
-import { dailyWeather } from './weather.ts';
+import { fieldWeatherProfileForField, weatherForField } from './weather.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -701,19 +701,23 @@ export function advanceManureStorageNight(
 
 /** Projects days until a facility is full at the current generation rate. */
 export function daysToFull(state: FarmState, facilityId: string): number {
-  const facility = manureStorageFor(state)?.facilities.find(
-    (item) => item.id === facilityId,
-  );
+  const facilities = manureStorageFor(state)?.facilities ?? [];
+  const facility = facilities.find((item) => item.id === facilityId);
   if (facility === undefined) return 0;
-  const pooled = manureReconciliation(state).fillKg;
-  const daily =
-    (pooled > 0 ? pooled : dailyManureKg(state)) /
-    Math.max(1, manureStorageFor(state)?.facilities.length ?? 1);
-  if (daily <= 0) return 365;
-  return Math.max(
+  const headroomKg = Math.max(0, facility.capacityKg - facility.levelKg);
+  if (headroomKg <= 0) return 0;
+  const totalHeadroomKg = facilities.reduce(
+    (sum, item) => sum + Math.max(0, item.capacityKg - item.levelKg),
     0,
-    Math.round((facility.capacityKg - facility.levelKg) / daily),
   );
+  const pooled = manureReconciliation(state).fillKg;
+  const totalDaily = pooled > 0 ? pooled : dailyManureKg(state);
+  // The Night fill is headroom-proportional, so the projection must use this
+  // facility's share of the daily fill rather than an equal split.
+  const daily =
+    totalHeadroomKg > 0 ? totalDaily * (headroomKg / totalHeadroomKg) : 0;
+  if (daily <= 0) return 365;
+  return Math.max(0, Math.round(headroomKg / daily));
 }
 
 /** Published provisional manure price when no catalog product is registered. */
@@ -759,10 +763,9 @@ export function haulManure(
   if (!Number.isSafeInteger(kg) || kg < 1) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
-  if (
-    kg > facility.levelKg ||
-    kg > herdManureKg(state)
-  ) {
+  // The facility level is the stored-mass authority: after the producing herd
+  // is sold the herd pool can be empty while the store still holds manure.
+  if (kg > facility.levelKg) {
     return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
   if (!Number.isFinite(distanceKm) || distanceKm < 0) {
@@ -793,10 +796,12 @@ export function haulManure(
     day: clock.day,
     saleSettled: sell,
   };
-  const poolDraw = removeManureFromPool(state, kg);
-  if (poolDraw.removedKg < kg) {
-    return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
-  }
+  // Keep the herd pool in sync for the kilograms it still holds; stored mass
+  // beyond the pool is drawn from the facility alone.
+  const poolDraw = removeManureFromPool(
+    state,
+    Math.min(kg, herdManureKg(state)),
+  );
   const storageDraw = drawManureFromStorage(
     poolDraw.state,
     kg,
@@ -870,7 +875,9 @@ export function buildCompostPile(
   if (!Number.isSafeInteger(feedstockKg) || feedstockKg < 1) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
-  if (feedstockKg > facility.levelKg || feedstockKg > herdManureKg(state)) {
+  // Stored mass is authoritative; the herd pool only has to cover what it
+  // still holds, so a sold-out herd cannot strand a full facility.
+  if (feedstockKg > facility.levelKg) {
     return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
   if (current.windrows.length >= MAX_COMPOST_WINDROWS) {
@@ -887,10 +894,10 @@ export function buildCompostPile(
     activeWindrowSequence,
   );
   const feedstockSpeciesId = dominantManureSpecies(state);
-  const poolDraw = removeManureFromPool(state, feedstockKg);
-  if (poolDraw.removedKg < feedstockKg) {
-    return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
-  }
+  const poolDraw = removeManureFromPool(
+    state,
+    Math.min(feedstockKg, herdManureKg(state)),
+  );
   const storageDraw = drawManureFromStorage(
     poolDraw.state,
     feedstockKg,
@@ -908,6 +915,7 @@ export function buildCompostPile(
     temperatureC: 38,
     cured: false,
     lastTurnDay: clock.day,
+    lastTurnYearIndex: clock.yearIndex,
     feedstockSpeciesId,
     finishedKg: Math.floor(feedstockKg * COMPOST_FINISHED_SHARE),
     lostKg: feedstockKg - Math.floor(feedstockKg * COMPOST_FINISHED_SHARE),
@@ -988,6 +996,12 @@ export function applyFinishedCompost(
   if (!windrow.cured) return { ok: false, state, code: 'NOT_READY' };
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
+  const profileId = manureProfileIdForSpecies(windrow.feedstockSpeciesId);
+  if (profileId === null) {
+    // No nutrient profile for this feedstock species: reject before charging
+    // the amendment or consuming the windrow, so mass and cash are preserved.
+    return { ok: false, state, code: 'UNSUPPORTED' };
+  }
   const applied = applySoilAmendment(state, fieldId, 'compost', clock);
   if (!applied.ok) return { ok: false, state, code: applied.code };
   // Compost is manure: the same state-derived setback and winter gates that
@@ -1024,7 +1038,29 @@ export function applyFinishedCompost(
             }
           ).waterClass,
         }),
+    ...(field.incorporatedWithin24hSameDate === undefined
+      ? {}
+      : {
+          incorporatedWithin24hSameDate:
+            field.incorporatedWithin24hSameDate,
+        }),
+    ...(field.permanentVegetatedBufferFt === undefined
+      ? {}
+      : { permanentVegetatedBufferFt: field.permanentVegetatedBufferFt }),
   });
+  // Unknown distances are not treated as compliant: `apply_manure` halves
+  // efficacy and records a runoff violation, so compost does the same.
+  const setbackDistancesUnknown =
+    field.distanceToWaterM === undefined ||
+    field.distanceToWellM === undefined ||
+    field.distanceToHouseM === undefined;
+  if (setbackDistancesUnknown) {
+    efficacyFactor *= 0.5;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_runoff',
+      fieldId,
+    });
+  }
   if (setback.breach) {
     efficacyFactor *= setback.efficacyFactor;
     flagged = recordViolation(flagged, {
@@ -1032,15 +1068,20 @@ export function applyFinishedCompost(
       fieldId,
     });
   }
-  const profileId = manureProfileIdForSpecies(windrow.feedstockSpeciesId);
   const varianceActive = manureVarianceActive(state, clock.yearIndex);
-  const winterWeather = dailyWeather(seed, clock.day);
+  // Field-local weather drives the snow/frozen inputs; the regional series
+  // alone ignores a frost pocket that decides whether compost is prohibited.
+  const winterWeather = weatherForField({
+    seed,
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    fieldId: field.id,
+    profile: fieldWeatherProfileForField(field),
+  });
   const winterAssessment = manureWinterSpreadAssessment({
     cropYearDay: clock.day,
-    nutrientBasis:
-      profileId === null
-        ? 'short_ton'
-        : MANURE_PROFILES[profileId].nutrientBasis,
+    nutrientBasis: MANURE_PROFILES[profileId].nutrientBasis,
     animalUnitCapacity: manureStorageAnimalUnits(state),
     snowCoverCm: winterWeather.precipMm > 0 && winterWeather.tMinC <= 0 ? 5 : 0,
     groundFrozen: winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0,
@@ -1151,7 +1192,10 @@ export function manureAlerts(state: FarmState): readonly {
         severity: fill >= 0.95 ? 'high' : 'medium',
         enablingTool: 'manage_manure',
       });
-    } else if (
+    }
+    // Freeboard is an independent safety condition: a near-capacity facility
+    // must still be told its freeboard is short, not only that it is filling.
+    if (
       !manureStorageSafe(
         facility.capacityKg,
         facility.levelKg,
@@ -1178,11 +1222,21 @@ export function manureAlerts(state: FarmState): readonly {
     });
   }
   const cadence = mmpCadenceView(state, state.clock);
-  if (cadence.overduePenaltyCents > 0) {
+  if (
+    cadence.overduePenaltyCents > 0 ||
+    cadence.penalizedUnpaidYears.length > 0
+  ) {
+    const outstandingYears = [
+      ...new Set([...cadence.overdueYears, ...cadence.penalizedUnpaidYears]),
+    ];
     alerts.push({
       id: 'manure:mmp_overdue',
       kind: 'event',
-      message: `MMP annual update overdue for ${cadence.overdueYears.join(',')} (${cadence.overduePenaltyCents}c)`,
+      message: `MMP annual update overdue for ${outstandingYears.join(',')} (${cadence.overduePenaltyCents}c${
+        cadence.penalizedUnpaidYears.length > 0
+          ? '; penalized, still unpaid'
+          : ''
+      })`,
       severity: 'high',
       enablingTool: 'file_report',
     });
@@ -1222,13 +1276,15 @@ export interface MmpCadenceView {
   readonly unpaidDueYears: readonly number[];
   readonly overdueYears: readonly number[];
   readonly overduePenaltyCents: number;
+  /** Due years already penalized whose annual update is still unpaid. */
+  readonly penalizedUnpaidYears: readonly number[];
 }
 
 /**
  * Computes MMP annual-update due flags and overdue penalties from stored
- * last-update years rather than a constant "unconfigured" status. Years
- * already paid or already penalized are excluded so a night sweep can post
- * each penalty once.
+ * last-update years rather than a constant "unconfigured" status. Paid years
+ * are excluded; penalized-but-unpaid years stay visible in
+ * `penalizedUnpaidYears` while `overdueYears` keeps each penalty postable once.
  */
 export function mmpCadenceView(
   state: FarmState,
@@ -1244,6 +1300,7 @@ export function mmpCadenceView(
       unpaidDueYears: [],
       overdueYears: [],
       overduePenaltyCents: 0,
+      penalizedUnpaidYears: [],
     };
   }
   const anniversary = window.anniversaryDayOfCropYear;
@@ -1266,6 +1323,7 @@ export function mmpCadenceView(
   );
   const unpaid: number[] = [];
   const overdue: number[] = [];
+  const penalizedUnpaid: number[] = [];
   let penalty = 0;
   for (const dueYear of window.dueYears) {
     if (
@@ -1274,7 +1332,14 @@ export function mmpCadenceView(
     ) {
       continue;
     }
-    if (applications.includes(`${MMP_PENALTY_PREFIX}${dueYear}`)) continue;
+    if (applications.includes(`${MMP_PENALTY_PREFIX}${dueYear}`)) {
+      // The penalty is posted, but the annual update is still unpaid: keep it
+      // visible to the alert surface while excluding it from the once-only
+      // penalty set the Night sweep relies on.
+      unpaid.push(dueYear);
+      penalizedUnpaid.push(dueYear);
+      continue;
+    }
     unpaid.push(dueYear);
     if (window.overdueYears.includes(dueYear)) {
       overdue.push(dueYear);
@@ -1289,6 +1354,7 @@ export function mmpCadenceView(
     unpaidDueYears: unpaid,
     overdueYears: overdue,
     overduePenaltyCents: penalty,
+    penalizedUnpaidYears: penalizedUnpaid,
   };
 }
 

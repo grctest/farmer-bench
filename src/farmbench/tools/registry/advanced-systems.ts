@@ -17,15 +17,6 @@ import {
 } from '../../engine/contractor-capacity.ts';
 import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
-  createFieldZones,
-  describeFieldZones,
-  FIELD_ZONES_MAX,
-  FIELD_ZONES_MIN,
-  type ZonePlanSpec,
-  type ZoneSample,
-  ZONE_ACRES_TOLERANCE,
-} from '../../engine/field-zones.ts';
-import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
   ecosystemFieldPracticeEligible,
@@ -33,6 +24,15 @@ import {
   ecosystemPendingClawbackCents,
   verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
+import {
+  createFieldZones,
+  describeFieldZones,
+  FIELD_ZONES_MAX,
+  FIELD_ZONES_MIN,
+  ZONE_ACRES_TOLERANCE,
+  type ZonePlanSpec,
+  type ZoneSample,
+} from '../../engine/field-zones.ts';
 import {
   ROLE_WAGE_BAND,
   type WorkerRole,
@@ -55,12 +55,15 @@ import {
 import {
   contractPricingType,
   createMarketState,
+  exchangeFeeCents,
   FUTURES_INITIAL_MARGIN_RATE,
+  FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   futuresQuoteCents,
   IGNORED_SALE_PRICE_ARGS,
   marketCrop,
   marketPrice,
+  postExchangeFee,
   sellSpotLot,
 } from '../../engine/markets.ts';
 import {
@@ -72,11 +75,15 @@ import {
   submitNegotiationOffer,
 } from '../../engine/negotiation.ts';
 import {
+  type OptionExpirySeries,
   openOptionPosition,
   optionCatalogPremiumCentsPerUnit,
+  optionContractExpirySeries,
   optionExpired,
   optionInTheMoney,
   optionIntrinsicValueCents,
+  optionMaintenanceMarginPct,
+  optionMarginCallCents,
   optionMarkValueCents,
   optionSettlementCashFlowCents,
   settleOptionPosition,
@@ -205,6 +212,13 @@ const optionsTool: OrderedToolDefinition = {
           (candidate) => candidate.id === position.contractId,
         );
         const isOpen = position.status === 'open';
+        // Same maintenance rate the Night margin passes use, so the published
+        // call matches what will actually be charged.
+        const maintenanceMarginPct = Math.max(
+          optionMaintenanceMarginPct(),
+          FUTURES_MAINTENANCE_MARGIN_RATE * 100,
+        );
+        const shortOpen = isOpen && position.side === 'short';
         return {
           ...position,
           underlyingPriceCents,
@@ -232,6 +246,23 @@ const optionsTool: OrderedToolDefinition = {
                   contract,
                   position.strikeCentsPerUnit,
                 ),
+          maintenanceMarginPct,
+          maintenanceRequiredCents: shortOpen
+            ? Math.round(
+                (underlyingPriceCents *
+                  position.quantity *
+                  maintenanceMarginPct) /
+                  100,
+              )
+            : 0,
+          marginCallCents: shortOpen
+            ? optionMarginCallCents({
+                position,
+                underlyingPriceCents,
+                maintenancePct: maintenanceMarginPct,
+              })
+            : 0,
+          enablingTool: 'settle_option',
         };
       });
       return {
@@ -353,7 +384,6 @@ const openNegotiationTool: OrderedToolDefinition = {
           data: { subjectKind },
         };
       }
-      const callerFairPriceCents = numberArg(input, 'fairPriceCents', 0);
       const market = state.market ?? createMarketState();
       const subjectId = stringArg(input, 'subjectId');
       const markedCrop =
@@ -414,7 +444,7 @@ const openNegotiationTool: OrderedToolDefinition = {
         callerCounterpartyId !== COUNTERPARTY.elevatorStaff
           ? ['counterpartyId']
           : []),
-        ...(callerFairPriceCents !== 0 ? ['fairPriceCents'] : []),
+        ...(input['fairPriceCents'] !== undefined ? ['fairPriceCents'] : []),
         ...(input['relationshipScore'] !== undefined
           ? ['relationshipScore']
           : []),
@@ -534,11 +564,9 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
         code: result.code,
         data: {
           counterOfferCents: result.counterOfferCents,
-          ignoredArgs:
-            Number.isFinite(callerFairPriceCents) &&
-            callerFairPriceCents !== fairPriceCents
-              ? ['fairPriceCents']
-              : [],
+          ignoredArgs: Number.isFinite(callerFairPriceCents)
+            ? ['fairPriceCents']
+            : [],
           session: publicNegotiationSessions(
             {
               ...state,
@@ -598,10 +626,49 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           data: { sessionId },
         };
       }
-      const lotId = stringArg(input, 'lotId') || session.subjectId || '';
+      const requestedLotId = stringArg(input, 'lotId');
+      const lotId = requestedLotId || session.subjectId || '';
       const lot = state.inventory.find((candidate) => candidate.id === lotId);
       if (lotId.length === 0 || lot === undefined || lot.quantity <= 0) {
         return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+      }
+      // The negotiated subject is the deal's identity: when it names a real
+      // inventory lot, a caller cannot swap in another lot at settlement.
+      const subjectLotId =
+        session.subjectId !== undefined &&
+        state.inventory.some((candidate) => candidate.id === session.subjectId)
+          ? session.subjectId
+          : undefined;
+      if (
+        requestedLotId.length > 0 &&
+        subjectLotId !== undefined &&
+        requestedLotId !== subjectLotId
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            lotId: requestedLotId,
+            expectedLotId: subjectLotId,
+            reason: 'settled lot must match the negotiated subject lot',
+          },
+        };
+      }
+      // A unit named in the accepted offer must agree with the lot consumed.
+      const offerUnit = acceptedOffer.unit;
+      if (offerUnit !== undefined && offerUnit !== lot.unit) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            lotId,
+            offerUnit,
+            lotUnit: lot.unit,
+            reason: 'offer unit must match the settled lot unit',
+          },
+        };
       }
       const quantity =
         acceptedOffer.quantity !== undefined && acceptedOffer.quantity > 0
@@ -624,13 +691,27 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
         (lot.quantity > 0 ? lot.valueCents / lot.quantity : 0);
       if (!negotiatedSalePriceWithinBand(markCents, agreedPriceCents)) {
         return {
-          state,
+          // An accepted session would otherwise be stranded: accepted
+          // sessions cannot reopen and the band only runs here. Return it to
+          // refused so `reopen_negotiation` can recover the deal.
+          state: {
+            ...state,
+            negotiation: {
+              ...state.negotiation,
+              sessions: sessions.map((candidate) =>
+                candidate.id === session.id
+                  ? { ...candidate, status: 'refused', note: 'out_of_band' }
+                  : candidate,
+              ),
+            },
+          },
           code: 'VALIDATION_ERROR',
           data: {
             sessionId,
             agreedPriceCents,
             marketMarkCents: markCents,
             reason: 'agreed price is outside the published engine-mark band',
+            enablingTool: 'reopen_negotiation',
           },
         };
       }
@@ -659,6 +740,13 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
         quantity,
         `Negotiated sale: ${session.id}`,
         'cash',
+        false,
+        // The agreed price is a persisted session term already bounded by the
+        // engine-mark band above; it is a contract stage, not a raw caller mark.
+        true,
+        // Hand that same mark to sellSpotLot as the authoritative reference so
+        // its anti-mint clamp cannot silently haircut an in-band price.
+        markCents,
       );
       const settled = recordBuyerSale(
         sale.state,
@@ -738,9 +826,7 @@ function takenPositionIds(state: FarmState): readonly TakenPositionId[] {
  * id, and a caller-supplied numeric id also advances the sequence. Allocating
  * above the high-water makes auto ids monotonic and immune to count-based reuse.
  */
-function nextOptionPositionSequence(
-  taken: readonly TakenPositionId[],
-): number {
+function nextOptionPositionSequence(taken: readonly TakenPositionId[]): number {
   let highest = 0;
   for (const position of taken) {
     const match = /^OPT-\d+-\d+-(\d+)$/.exec(position.id);
@@ -831,20 +917,69 @@ const openOptionTool: OrderedToolDefinition = {
         market,
         contract.underlying_crop_id,
       );
+      // The contract's catalog expiry is the only listed series. A caller may
+      // shorten the term, but never name a crop year beyond the series: the
+      // premium must be priced from engine terms, not a caller-chosen date.
+      let series: OptionExpirySeries;
+      try {
+        series = optionContractExpirySeries(
+          contract,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+      } catch (error) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            contractId,
+            message: errorMessage(error),
+            enablingTool: 'open_option',
+          },
+        };
+      }
+      const suppliedExpiresYearIndex = input['expiresYearIndex'] !== undefined;
+      const suppliedExpiresDay = input['expiresDay'] !== undefined;
       const expiresYearIndex = numberArg(
         input,
         'expiresYearIndex',
-        state.clock.yearIndex,
+        series.expiresYearIndex,
       );
-      const expiresDay = numberArg(input, 'expiresDay', contract.expiry_day);
-      const daysRemaining = Math.max(
-        0,
-        (expiresYearIndex - state.clock.yearIndex) * 365 +
-          (expiresDay - state.clock.day),
-      );
-      const ignoredArgs = IGNORED_SALE_PRICE_ARGS.filter(
-        (key) => input[key] !== undefined,
-      );
+      const expiresDay = numberArg(input, 'expiresDay', series.expiresDay);
+      if (suppliedExpiresYearIndex || suppliedExpiresDay) {
+        const yearIsListed =
+          Number.isSafeInteger(expiresYearIndex) &&
+          expiresYearIndex >= state.clock.yearIndex &&
+          expiresYearIndex <= series.expiresYearIndex;
+        const dayIsValid =
+          Number.isSafeInteger(expiresDay) &&
+          expiresDay >= 1 &&
+          expiresDay <= 365;
+        if (!yearIsListed || !dayIsValid) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              contractId,
+              reason: 'expiry is not a listed option series',
+              allowedSeries: [series],
+              suppliedSeries: { expiresYearIndex, expiresDay },
+              enablingTool: 'open_option',
+            },
+          };
+        }
+      }
+      // A price floor only prices structured marketing products (the
+      // min-price contract path); a plain call/put has no floor settlement, so
+      // a caller value is echoed, never stored on the position.
+      const ignoredArgs = [
+        ...IGNORED_SALE_PRICE_ARGS,
+        'floorPriceCentsPerUnit',
+        // Volatility would let a caller inflate the premium, and exercise is a
+        // settlement term, so both are echoed rather than silently dropped.
+        'volatilityPct',
+        'exercise',
+      ].filter((key) => input[key] !== undefined);
       const standingScore = getReputationScore(state, COUNTERPARTY.processor);
       let position: OptionsPositionState;
       try {
@@ -860,15 +995,6 @@ const openOptionTool: OrderedToolDefinition = {
           expiresDay,
           underlyingPriceCents,
           standingScore,
-          ...(input['floorPriceCentsPerUnit'] === undefined
-            ? {}
-            : {
-                floorPriceCentsPerUnit: numberArg(
-                  input,
-                  'floorPriceCentsPerUnit',
-                  0,
-                ),
-              }),
         });
       } catch (error) {
         return {
@@ -877,15 +1003,39 @@ const openOptionTool: OrderedToolDefinition = {
           data: { message: errorMessage(error) },
         };
       }
+      // Requested dates that the engine capped to the listed series are
+      // reported, never silently applied.
+      if (
+        position.expiresYearIndex !== expiresYearIndex &&
+        input['expiresYearIndex'] !== undefined
+      ) {
+        ignoredArgs.push('expiresYearIndex');
+      }
+      if (
+        position.expiresDay !== expiresDay &&
+        input['expiresDay'] !== undefined
+      ) {
+        ignoredArgs.push('expiresDay');
+      }
+      const daysRemaining = Math.max(
+        0,
+        (position.expiresYearIndex - state.clock.yearIndex) * 365 +
+          (position.expiresDay - state.clock.day),
+      );
       const premiumCents = position.premiumCentsPerUnit * quantity;
       const marginCents = position.marginCents ?? 0;
       const cashDeltaCents =
         side === 'long' ? -premiumCents : premiumCents - marginCents;
-      if (state.finance.cashCents + cashDeltaCents < 0) {
+      const feeNotionalCents = Math.round(underlyingPriceCents * quantity);
+      const feeCents = exchangeFeeCents(feeNotionalCents);
+      if (state.finance.cashCents + cashDeltaCents - feeCents < 0) {
         return {
           state,
           code: 'INSUFFICIENT_FUNDS',
-          data: { requiredCents: -cashDeltaCents },
+          data: {
+            enablingTool: 'borrow_operating_line',
+            requiredCents: -cashDeltaCents + feeCents,
+          },
         };
       }
       let ledger = state.ledger;
@@ -946,6 +1096,14 @@ const openOptionTool: OrderedToolDefinition = {
           ],
         );
       }
+      const fee = postExchangeFee(
+        ledger,
+        state.clock,
+        `Option exchange fee: ${positionId}`,
+        `option-exchange-fee:${positionId}:open`,
+        feeNotionalCents,
+      );
+      ledger = fee.ledger;
       return {
         state: {
           ...state,
@@ -965,9 +1123,11 @@ const openOptionTool: OrderedToolDefinition = {
           position,
           premiumCents,
           marginCents,
+          feeCents: fee.feeCents,
           underlyingPriceCents,
           premiumCentsPerUnit: position.premiumCentsPerUnit,
           daysRemaining,
+          listedSeries: series,
           priceSource: 'engine_close',
           ignoredArgs,
         },
@@ -1103,6 +1263,14 @@ const settleOptionTool: OrderedToolDefinition = {
           ],
         );
       }
+      const fee = postExchangeFee(
+        ledger,
+        state.clock,
+        `Option exchange fee: ${positionId}`,
+        `option-exchange-fee:${positionId}:settle`,
+        Math.round(underlyingPriceCents * position.quantity),
+      );
+      ledger = fee.ledger;
       return {
         state: {
           ...state,
@@ -1124,9 +1292,10 @@ const settleOptionTool: OrderedToolDefinition = {
         data: {
           reason: settlement.reason,
           cashCents: settlement.cashCents,
-          cashDeltaCents: flows.totalCashDeltaCents,
+          cashDeltaCents: flows.totalCashDeltaCents - fee.feeCents,
           settlementCashDeltaCents: flows.settlementCashDeltaCents,
           marginReleasedCents: flows.marginReleaseCents,
+          feeCents: fee.feeCents,
           realizedCents: settlement.realizedCents,
           ignoredArgs,
         },
@@ -1143,7 +1312,7 @@ const rollForwardContractTool: OrderedToolDefinition = {
     action: 'roll_contract',
     phase: '*',
     description:
-      'Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread. The new price is never caller-supplied.',
+      'Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread as unrealized until delivery settlement. The new price is never caller-supplied.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const contractId = stringArg(input, 'contractId');
@@ -1182,12 +1351,21 @@ const rollForwardContractTool: OrderedToolDefinition = {
         };
       }
       const feeCentsPerUnit = numberArg(input, 'feeCentsPerUnit', 0);
+      // A priced HTA is locked one-shot by price_hta: rolling may extend the
+      // delivery but must never re-price it at a favourable spot, or the lock
+      // becomes a free option. Unpriced HTAs also stay unpriced.
+      const pricingType = contractPricingType(contract);
+      const htaPriceLocked =
+        pricingType === 'hta' && contract.htaPriced === true;
+      const rollPriceCents = htaPriceLocked
+        ? contract.priceCentsPerUnit
+        : spotPriceCents;
       let outcome: ReturnType<typeof contractRollOutcome>;
       try {
         outcome = contractRollOutcome({
           quantity: remaining,
           oldPriceCentsPerUnit: contract.priceCentsPerUnit,
-          newPriceCentsPerUnit: spotPriceCents,
+          newPriceCentsPerUnit: rollPriceCents,
           ...(feeCentsPerUnit > 0 ? { feeCentsPerUnit } : {}),
         });
       } catch (error) {
@@ -1204,7 +1382,10 @@ const rollForwardContractTool: OrderedToolDefinition = {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: outcome.feeCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: outcome.feeCents,
+            },
           };
         }
         ledger = postLedgerEntry(
@@ -1244,10 +1425,9 @@ const rollForwardContractTool: OrderedToolDefinition = {
           : state.clock.yearIndex;
       const rolled = {
         ...contract,
-        priceCentsPerUnit: spotPriceCents,
+        priceCentsPerUnit: rollPriceCents,
         deliveryDay,
         deliveryYearIndex,
-        ...(contractPricingType(contract) === 'hta' ? { htaPriced: true } : {}),
       };
       return {
         state: {
@@ -1265,7 +1445,13 @@ const rollForwardContractTool: OrderedToolDefinition = {
         data: {
           ...outcome,
           contractId,
-          newPriceCentsPerUnit: spotPriceCents,
+          newPriceCentsPerUnit: rollPriceCents,
+          htaPriceLocked,
+          // The re-priced contract realizes the spread only when it settles;
+          // the fee is the only cash moved by the roll itself.
+          spreadSettled: false,
+          unrealizedSpreadCents: outcome.priceDeltaCents,
+          realizedCents: -outcome.feeCents,
           deliveryDay,
           deliveryYearIndex,
           structuredPayoffCents:
@@ -1358,46 +1544,75 @@ const rollFuturesTool: OrderedToolDefinition = {
           entryPriceCents * position.quantityBu * FUTURES_INITIAL_MARGIN_RATE,
         ),
       );
+      const feeCents = exchangeFeeCents(
+        Math.round(entryPriceCents * position.quantityBu),
+      );
       const cashBackCents = Math.max(0, position.marginCents + pnlCents);
-      if (
-        marginCents > cashBackCents &&
-        state.finance.cashCents < marginCents - cashBackCents
-      ) {
+      const requiredCents = Math.max(0, marginCents - cashBackCents) + feeCents;
+      if (state.finance.cashCents < requiredCents) {
         return {
           state,
           code: 'INSUFFICIENT_FUNDS',
-          data: { requiredCents: marginCents - cashBackCents },
+          data: {
+            enablingTool: 'borrow_operating_line',
+            requiredCents,
+          },
         };
       }
-      const entries = futuresSettlementEntries(position.marginCents, pnlCents);
-      entries.push({
-        accountId: 'margin',
-        direction: 'debit',
-        amountCents: marginCents,
-      });
-      entries.push({
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: marginCents,
-      });
-      const ledger = postLedgerEntry(
+      // Settle the near leg and post the deferred margin as two balanced
+      // postings: one posting cannot hold both the cash released by the old
+      // margin and the cash paid into the new one.
+      const settlementLedger = postLedgerEntry(
         state.ledger,
         state.clock,
-        `Futures roll: ${position.id}`,
-        entries,
+        `Futures roll settle: ${position.id}`,
+        futuresSettlementEntries(position.marginCents, pnlCents),
       );
+      const rollLedger = postLedgerEntry(
+        settlementLedger,
+        state.clock,
+        `Futures roll margin: ${position.id}`,
+        [
+          {
+            accountId: 'margin',
+            direction: 'debit',
+            amountCents: marginCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: marginCents,
+          },
+        ],
+      );
+      const fee = postExchangeFee(
+        rollLedger,
+        state.clock,
+        `Futures exchange fee: ${position.id}`,
+        `futures-exchange-fee:${position.id}:roll`,
+        Math.round(entryPriceCents * position.quantityBu),
+      );
+      const ledger = fee.ledger;
       const newId = `FUT-${state.clock.yearIndex}-${state.clock.day}-${String((market.positions ?? []).length + 1).padStart(3, '0')}`;
+      // The rolled position starts with no persisted mark: the next Night
+      // prices it, so the roll cannot claim an unrealized result it did not
+      // realize. A margin call on the old position does not carry over.
+      const {
+        markCents: _markCents,
+        unrealizedCents: _unrealizedCents,
+        lastMarkYearIndex: _lastMarkYearIndex,
+        lastMarkDay: _lastMarkDay,
+        marginCallDeadlineDay: _marginCallDeadlineDay,
+        marginCallYearIndex: _marginCallYearIndex,
+        ...rollBase
+      } = position;
       const rolled = {
-        ...position,
+        ...rollBase,
         id: newId,
         expiryDay: deliveryDay,
         expiryYearIndex,
         entryPriceCents,
         marginCents,
-        markCents: entryPriceCents,
-        unrealizedCents: 0,
-        lastMarkYearIndex: state.clock.yearIndex,
-        lastMarkDay: state.clock.day,
       };
       return {
         state: {
@@ -1426,6 +1641,7 @@ const rollFuturesTool: OrderedToolDefinition = {
           pnlCents,
           spreadCents,
           marginCents,
+          feeCents: fee.feeCents,
           markSource: 'engine-futures-mark',
           quoteSource: 'engine-term-structure',
         },
@@ -1490,37 +1706,44 @@ const cancelForwardContractTool: OrderedToolDefinition = {
         };
       }
       let ledger = state.ledger;
-      if (outcome.netCents > 0) {
+      if (outcome.netCents < 0 && state.finance.cashCents < -outcome.netCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: {
+            enablingTool: 'borrow_operating_line',
+            requiredCents: -outcome.netCents,
+          },
+        };
+      }
+      // Split the net into its two economic legs so the published
+      // cancellation fee is separately reconcilable in the ledger:
+      // spread = contracted - buyback, and spread - fee = net.
+      const spreadCents = outcome.netCents + outcome.feeCents;
+      if (spreadCents > 0) {
         ledger = postLedgerEntry(
           ledger,
           state.clock,
-          `Forward cancel gain: ${contractId}`,
+          `Forward cancel settlement: ${contractId}`,
           [
             {
               accountId: 'cash',
               direction: 'debit',
-              amountCents: outcome.netCents,
+              amountCents: spreadCents,
             },
             {
               accountId: 'marketing',
               direction: 'credit',
-              amountCents: outcome.netCents,
+              amountCents: spreadCents,
             },
           ],
         );
-      } else if (outcome.netCents < 0) {
-        const costCents = -outcome.netCents;
-        if (state.finance.cashCents < costCents) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: costCents },
-          };
-        }
+      } else if (spreadCents < 0) {
+        const costCents = -spreadCents;
         ledger = postLedgerEntry(
           ledger,
           state.clock,
-          `Forward cancel cost: ${contractId}`,
+          `Forward cancel settlement: ${contractId}`,
           [
             {
               accountId: 'marketing',
@@ -1528,6 +1751,25 @@ const cancelForwardContractTool: OrderedToolDefinition = {
               amountCents: costCents,
             },
             { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
+      }
+      if (outcome.feeCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          state.clock,
+          `Forward cancel fee: ${contractId}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: outcome.feeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: outcome.feeCents,
+            },
           ],
         );
       }
@@ -1753,7 +1995,10 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         return {
           state,
           code: 'INSUFFICIENT_FUNDS',
-          data: { requiredCents: feeCents },
+          data: {
+            enablingTool: 'borrow_operating_line',
+            requiredCents: feeCents,
+          },
         };
       }
       const ledger =
@@ -1985,8 +2230,7 @@ function zoneRows(
   if (!Array.isArray(value)) return undefined;
   if (
     value.some(
-      (row) =>
-        row === null || typeof row !== 'object' || Array.isArray(row),
+      (row) => row === null || typeof row !== 'object' || Array.isArray(row),
     )
   ) {
     return undefined;
@@ -2081,8 +2325,7 @@ function parseZoneDefinitions(
     const ids = new Set<string>();
     let acresThousandths = 0;
     const limitThousandths =
-      Math.round(field.acres * 1000) +
-      Math.round(ZONE_ACRES_TOLERANCE * 1000);
+      Math.round(field.acres * 1000) + Math.round(ZONE_ACRES_TOLERANCE * 1000);
     for (const [index, row] of planRows.entries()) {
       const expectedId = `Z-${String(index + 1).padStart(2, '0')}`;
       if (row['id'] !== expectedId || ids.has(expectedId)) {
@@ -2220,11 +2463,7 @@ function parseZoneDefinitions(
   };
 }
 
-function zoneDefinitionRefusal(
-  state: FarmState,
-  code: string,
-  reason: string,
-) {
+function zoneDefinitionRefusal(state: FarmState, code: string, reason: string) {
   return {
     state,
     code,

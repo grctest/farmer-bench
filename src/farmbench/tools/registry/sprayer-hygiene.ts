@@ -22,6 +22,24 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+/** Declared manage_sprayer arguments with no modelled effect on sprayer state. */
+const UNMODELLED_SPRAYER_ARG_GROUPS: readonly (readonly string[])[] = [
+  ['chemical'],
+  ['extraStorageKg', 'extra_storage_kg'],
+  ['hailRiskMultiplier', 'hail_risk_multiplier'],
+  ['moldRisk', 'mold_risk'],
+  ['storageBookedLb', 'storage_booked_lb'],
+];
+
+/** Canonical names of supplied args the handler accepts but does not model. */
+function unmodelledSprayerArgs(
+  input: Record<string, unknown>,
+): readonly string[] {
+  return UNMODELLED_SPRAYER_ARG_GROUPS.filter((group) =>
+    group.some((key) => input[key] !== undefined),
+  ).map((group) => group[0] as string);
+}
+
 /** Single entry point for the opt-in sprayer hygiene domain. */
 export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -39,9 +57,16 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
         context?: ToolInvocationContext,
       ): ToolInvocationResult => {
         const input = asRecord(args);
-        const action = stringArgAny(input, 'action', 'verb');
+        // Accepted-but-unmodelled keys are echoed, never silently dropped: the
+        // caller sees that no cleanout/storage control acted on them.
+        const ignoredArgs = unmodelledSprayerArgs(input);
+        const data = <T extends Record<string, unknown>>(
+          payload: T,
+        ): T & { ignoredArgs?: readonly string[] } =>
+          ignoredArgs.length === 0 ? payload : { ...payload, ignoredArgs };
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const action = stringArgAny(input, 'action', 'verb');
         switch (action) {
           case 'register': {
             const machineId = stringArgAny(input, 'machineId', 'machine_id');
@@ -50,7 +75,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { machineId },
+                  data: data({ machineId }),
                 }
               : {
                   state,
@@ -70,7 +95,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { machineId, costCents: result.data.costCents },
+                  data: data({ machineId, costCents: result.data.costCents }),
                 }
               : {
                   state,
@@ -97,11 +122,11 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: {
+                  data: data({
                     id: result.data.id,
                     legal,
                     costCents: result.data.costCents,
-                  },
+                  }),
                 }
               : {
                   state,
@@ -132,7 +157,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id, fieldId, apiaryId },
+                  data: data({ id: result.data.id, fieldId, apiaryId }),
                 }
               : {
                   state,
@@ -165,11 +190,11 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: {
+                  data: data({
                     productId,
                     quantityL,
                     costCents: result.data.costCents,
-                  },
+                  }),
                 }
               : {
                   state,
@@ -188,13 +213,13 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'OK' as const,
-              data: {
+              data: data({
                 lotId,
                 detected: result.detected,
                 probability: result.probability,
                 key: `residue-test:${lotId}:${seed}:${state.clock.day}`,
                 advisoryOnly: true,
-              },
+              }),
             };
           }
           case 'status': {
@@ -203,7 +228,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'OK' as const,
-              data: {
+              data: data({
                 enabled: hygiene !== undefined,
                 registered:
                   machineId.length === 0
@@ -245,7 +270,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                     state.clock,
                   ),
                 })),
-              },
+              }),
             };
           }
           default:

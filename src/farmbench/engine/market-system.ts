@@ -4,6 +4,7 @@ import { isStorageSensitiveCrop } from '../catalog/crops.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { ProductCatalog } from '../catalog/products.ts';
 import type { SupplyShockCatalog } from '../catalog/schemas.ts';
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
   buyerStandingBlock,
@@ -11,7 +12,7 @@ import {
   recordBuyerSale,
 } from './buyer-standing.ts';
 import type { SimClock } from './clock.ts';
-import { phaseWindow } from './clock.ts';
+import { clockAtTick, phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
 import {
   grainGradeAfterStorageDays,
@@ -50,6 +51,7 @@ import {
   postLedgerEntry,
 } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
+import { appendBoundedMarketNotices } from './market-rhythm.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
@@ -60,20 +62,22 @@ import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   _MAINTENANCE_MARGIN_RATE,
   createMarketState,
+  type FuturesPosition,
   futuresMarkPriceCents,
   grainGradeAfterAging,
   marketCrop,
   marketPrice,
   marketPriceUnit,
   recordMarketClose,
-  spotQuoteForLot,
   sellSpotLot,
+  spotQuoteForLot,
   stepMarketPrices,
 } from './markets.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import {
   optionMaintenanceMarginPct,
   optionMarginCallCents,
+  optionMarkValueCents,
   optionNightMark,
 } from './options.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
@@ -82,7 +86,7 @@ import {
   specialtyIdentityGates,
 } from './specialty-contracts.ts';
 import type { NoticeState } from './state/record-state.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, OptionsPositionState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
   binMixingSpreadPct,
@@ -96,6 +100,22 @@ import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { finishedGoodSaleGate } from './value-added-processing.ts';
+
+declare module './markets.ts' {
+  interface FuturesPosition {
+    /** Maintenance floor at the last nightly mark, in cents. */
+    readonly marginFloorCents?: number;
+  }
+}
+
+declare module './state/advanced-systems-state.ts' {
+  interface OptionsPositionState {
+    /** Unrealized P&L at the last nightly mark, in cents. */
+    readonly pnlCents?: number;
+    /** Maintenance floor at the last nightly mark, in cents. */
+    readonly marginFloorCents?: number;
+  }
+}
 
 // @lat: [[events-markets#Markets and risks#Markets and prices]]
 export const MARKET_REALIZED_LOSS_MEMO_PREFIX = 'Market realized loss';
@@ -300,6 +320,117 @@ export interface MarketSystemOptions {
   readonly supplyShockFrequencyMultiplier?: number;
 }
 
+/** One market event on the board with its persisted start and end. */
+export interface MarketEventReadout {
+  readonly id: string;
+  readonly eventId: string;
+  readonly name: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly active: boolean;
+  readonly startTick: number;
+  readonly startYearIndex: number;
+  readonly startDay: number;
+  readonly expiresAtTick: number;
+  readonly endYearIndex: number;
+  readonly endDay: number;
+  readonly daysRemaining: number;
+}
+
+/**
+ * Market events read from the persisted event records. Start and end come
+ * from `startTick`/`expiresAtTick`, so the board can show the start day as
+ * well as the days remaining instead of only a countdown.
+ */
+export function marketEventReadout(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): readonly MarketEventReadout[] {
+  return (state.events ?? [])
+    .filter(
+      (event) =>
+        event.eventId === 'price_spike' ||
+        event.affectedSystems.includes('markets'),
+    )
+    .map((event) => {
+      const start = clockAtTick(event.startTick);
+      const end = clockAtTick(event.expiresAtTick);
+      const active =
+        event.startTick <= clock.ticks && clock.ticks < event.expiresAtTick;
+      return {
+        id: event.id,
+        eventId: event.eventId,
+        name: event.name,
+        severity: event.severity,
+        active,
+        startTick: event.startTick,
+        startYearIndex: start.yearIndex,
+        startDay: start.day,
+        expiresAtTick: event.expiresAtTick,
+        endYearIndex: end.yearIndex,
+        endDay: end.day,
+        daysRemaining: active
+          ? Math.max(
+              0,
+              Math.ceil((event.expiresAtTick - clock.ticks) / PHASES_PER_DAY),
+            )
+          : 0,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.startTick - right.startTick ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    );
+}
+
+/**
+ * Stable start/end notices for price spikes. Start is announced once when the
+ * spike is first observed active; end is announced once after expiry, and only
+ * for a spike a start notice was actually published for.
+ */
+function priceSpikeLifecycleNotices(
+  events: FarmState['events'],
+  clock: SimClock,
+  notices: readonly NoticeState[],
+): NoticeState[] {
+  const ids = new Set(notices.map((notice) => notice.id));
+  const result: NoticeState[] = [];
+  for (const event of events) {
+    if (event.eventId !== 'price_spike') continue;
+    const startId = `NOTICE-PRICE-SPIKE-START-${event.id}`;
+    const endId = `NOTICE-PRICE-SPIKE-END-${event.id}`;
+    if (clock.ticks >= event.startTick && clock.ticks < event.expiresAtTick) {
+      if (ids.has(startId)) continue;
+      result.push({
+        id: startId,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'PRICE_SPIKE_START',
+        message: `${event.name} started; the price bump expires at tick ${event.expiresAtTick}`,
+      });
+      ids.add(startId);
+      continue;
+    }
+    if (
+      clock.ticks >= event.expiresAtTick &&
+      ids.has(startId) &&
+      !ids.has(endId)
+    ) {
+      result.push({
+        id: endId,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'PRICE_SPIKE_END',
+        message: `${event.name} ended; prices return to the unshocked close`,
+      });
+      ids.add(endId);
+    }
+  }
+  return result;
+}
+
 // @lat: [[events-markets#Markets and risks#Markets and prices]]
 /** Creates the system that updates prices, deliveries, storage, and contract settlements. */
 export function createMarketSystem(
@@ -391,25 +522,10 @@ export function createMarketSystem(
         ...source,
         market: marketWithHistory,
       };
-      if (priceSpike && newClose) {
-        next = {
-          ...next,
-          notices: [
-            ...next.notices,
-            {
-              id: uniqueNoticeId(
-                `NOTICE-PRICE-SPIKE-${clock.yearIndex}-${clock.day}`,
-                next.notices,
-              ),
-              day: clock.day,
-              yearIndex: clock.yearIndex,
-              phase: clock.phase,
-              code: 'PRICE_SPIKE_CLOSE',
-              message: `Price spike bumped the evening close by ${spikeMultiplier}x (bounded by EVENT_MAGNITUDE_CEILING)`,
-            },
-          ],
-        };
-      }
+      next = appendBoundedMarketNotices(
+        next,
+        priceSpikeLifecycleNotices(next.events, clock, next.notices),
+      );
       const window = phaseWindow(clock.phase);
       const elapsedHours = (window.endHour - window.startHour + 24) % 24;
       const wetHolding = advanceWetHoldingClocks(next.inventory, elapsedHours);
@@ -452,9 +568,8 @@ export function createMarketSystem(
         // Wet bins take the hourly wet-bin spoilage helper with the bin prep
         // multiplier, unprepped lots take calibrated grain-quality decay, and
         // staged lots outside a bushel bin take open-air exposure loss.
-        // Provisional warm-grain assumption for the heating predicate: moist
-        // grain held past its wet window is treated as warm, since lots carry
-        // no temperature probe.
+        // Warm-grain predicate: the lot's bin-entry temperature is the
+        // authority when recorded; otherwise use the provisional assumption.
         const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
         const structuresById = new Map(
           next.structures.map((structure) => [structure.id, structure]),
@@ -552,7 +667,7 @@ export function createMarketSystem(
             typeof lot.moisturePct === 'number' &&
             siloHeatingRisk(
               lot.moisturePct,
-              PROVISIONAL_WARM_GRAIN_TEMP_C,
+              lot.grainTemperatureC ?? PROVISIONAL_WARM_GRAIN_TEMP_C,
               lot.wetHoldingHours ?? 0,
               lot.storageQuality?.handlingClass === 'oilseed',
             );
@@ -611,11 +726,33 @@ export function createMarketSystem(
           );
           const grade = settlementGrade ?? lot.grade ?? null;
           const regraded = grade !== lot.grade;
+          // Persist the Night's physical loss on the lot's own storage record
+          // so processor/feed/forage outlets read the same cumulative loss the
+          // shrink ledger just priced instead of a stale zero. The crop-quality
+          // sweep stays the single writer for lots with a storability record.
+          const nextStorageQuality =
+            lot.storageQuality === undefined ||
+            lot.storageQuality.storability !== undefined
+              ? undefined
+              : {
+                  ...lot.storageQuality,
+                  storageLossPct: Math.min(
+                    0.95,
+                    Math.max(
+                      0,
+                      (lot.storageQuality.storageLossPct ?? 0) +
+                        (loss + heatingLossBu) / Math.max(1, lot.quantity),
+                    ),
+                  ),
+                };
           return {
             ...lot,
             quantity,
             valueCents,
             grade,
+            ...(nextStorageQuality === undefined
+              ? {}
+              : { storageQuality: nextStorageQuality }),
             ...(regraded ? { lastMarketGradeAgeOrdinal: currentOrdinal } : {}),
           } as FarmState['inventory'][number];
         });
@@ -1559,15 +1696,14 @@ export function settleLimitOrdersNight(
     const orderCrop = item.productId ?? '';
     const cropBlock = bushelOnlyCropBlock(orderCrop);
     if (cropBlock !== null) {
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
+      next = appendBoundedMarketNotices(
+        {
+          ...next,
+          scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+        },
+        [
           {
-            id: uniqueNoticeId(
-              `NOTICE-LIMIT-REJECTED-${clock.yearIndex}-${clock.day}`,
-              next.notices,
-            ),
+            id: `NOTICE-LIMIT-REJECTED-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
@@ -1575,8 +1711,7 @@ export function settleLimitOrdersNight(
             message: `Limit order ${item.id} rejected at Night close: ${cropBlock.reason}`,
           },
         ],
-        scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
-      };
+      );
       continue;
     }
     const market = next.market ?? createMarketState();
@@ -1585,8 +1720,7 @@ export function settleLimitOrdersNight(
         candidate.quantity -
           cropShareReservedQuantity(next, candidate.id) -
           haulReservedQuantity(next, candidate.id) >
-          1e-9 &&
-        candidate.unit === 'bu',
+          1e-9 && candidate.unit === 'bu',
     );
     const lot =
       (item.inventoryLotId === undefined
@@ -1635,15 +1769,14 @@ export function settleLimitOrdersNight(
       quoteCents >= limitCents;
     if (handling?.block !== undefined && handling.block !== null) {
       const block = handling.block;
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
+      next = appendBoundedMarketNotices(
+        {
+          ...next,
+          scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+        },
+        [
           {
-            id: uniqueNoticeId(
-              `NOTICE-LIMIT-REJECTED-${clock.yearIndex}-${clock.day}`,
-              next.notices,
-            ),
+            id: `NOTICE-LIMIT-REJECTED-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
@@ -1651,11 +1784,7 @@ export function settleLimitOrdersNight(
             message: `Limit order ${item.id} rejected at Night close: ${block.reason}; enablingTool: ${block.enablingTool}${block.action === undefined ? '' : `:${block.action}`}`,
           },
         ],
-      };
-      next = {
-        ...next,
-        scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
-      };
+      );
     } else if (canFill && lot !== undefined && crop !== undefined && handling) {
       const sold = sellSpotLot(
         next,
@@ -1668,43 +1797,33 @@ export function settleLimitOrdersNight(
         handling.paidQuantityBu,
         `Limit order fill: ${item.id}`,
         'cash',
+        false,
+        // quoteCents is spotQuoteForLot's canonical per-lot quote; the limit
+        // amount was only the crossing threshold.
+        true,
       );
-      next = {
-        ...sold.state,
-        notices: [
-          ...sold.state.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-LIMIT-FILLED-${clock.yearIndex}-${clock.day}`,
-              sold.state.notices,
-            ),
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'LIMIT_ORDER_FILLED',
-            message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)`,
-          },
-        ],
-      };
+      next = appendBoundedMarketNotices(sold.state, [
+        {
+          id: `NOTICE-LIMIT-FILLED-${item.id}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'LIMIT_ORDER_FILLED',
+          message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)`,
+        },
+      ]);
       next = recordBuyerSale(next, 'elevator', sold.revenueCents);
     } else if (due) {
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-LIMIT-EXPIRED-${clock.yearIndex}-${clock.day}`,
-              next.notices,
-            ),
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'LIMIT_ORDER_EXPIRED',
-            message: `Limit order ${item.id} expired unfilled at the ${clock.phase} close`,
-          },
-        ],
-      };
+      next = appendBoundedMarketNotices(next, [
+        {
+          id: `NOTICE-LIMIT-EXPIRED-${item.id}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'LIMIT_ORDER_EXPIRED',
+          message: `Limit order ${item.id} expired unfilled at the ${clock.phase} close`,
+        },
+      ]);
     }
     if (canFill || due) {
       next = {
@@ -1714,6 +1833,132 @@ export function settleLimitOrdersNight(
     }
   }
   return next;
+}
+
+/** One position's nightly mark: P&L, margin balance and maintenance floor. */
+export interface PositionNightMark {
+  readonly positionId: string;
+  readonly pnlCents: number;
+  readonly marginBalanceCents: number;
+  readonly marginFloorCents: number;
+}
+
+/** Mark, unrealized P&L and maintenance floor for one futures position. */
+function futuresMarkOf(
+  state: FarmState,
+  market: NonNullable<FarmState['market']>,
+  position: FuturesPosition,
+  clock: SimClock,
+): {
+  readonly markCents: number;
+  readonly pnlCents: number;
+  readonly marginFloorCents: number;
+} {
+  const markCents = futuresMarkPriceCents(
+    market,
+    position,
+    clock.yearIndex,
+    clock.day,
+  );
+  const direction = position.side === 'long' ? 1 : -1;
+  return {
+    markCents,
+    pnlCents: Math.round(
+      (markCents - position.entryPriceCents) * position.quantityBu * direction,
+    ),
+    marginFloorCents: futuresMaintenanceFloorCents(state, position, markCents),
+  };
+}
+
+/** Structured nightly marks for every futures position. */
+export function futuresPositionMarks(
+  state: FarmState,
+  clock: SimClock,
+): readonly PositionNightMark[] {
+  const market = state.market ?? createMarketState();
+  return (market.positions ?? []).map((position) => {
+    const mark = futuresMarkOf(state, market, position, clock);
+    return {
+      positionId: position.id,
+      pnlCents: mark.pnlCents,
+      marginBalanceCents: position.marginCents,
+      marginFloorCents: mark.marginFloorCents,
+    };
+  });
+}
+
+/** Mark value, unrealized P&L and maintenance floor for one open option. */
+function optionMarkOf(
+  market: NonNullable<FarmState['market']>,
+  position: OptionsPositionState,
+  clock: SimClock,
+): {
+  readonly markValueCents: number;
+  readonly pnlCents: number;
+  readonly marginFloorCents: number;
+} {
+  const underlyingPriceCents = marketPrice(market, position.underlyingCropId);
+  const markValueCents = optionMarkValueCents(
+    position,
+    underlyingPriceCents,
+    clock.yearIndex,
+    clock.day,
+  );
+  const premiumTotalCents = position.premiumCentsPerUnit * position.quantity;
+  // Lifetime basis matches settlement: a long paid the premium, a short
+  // received it, so the signed mark is netted against that cash.
+  const entryValueCents =
+    position.side === 'long' ? premiumTotalCents : -premiumTotalCents;
+  return {
+    markValueCents,
+    pnlCents: Math.round(markValueCents - entryValueCents),
+    marginFloorCents:
+      position.side === 'short'
+        ? Math.round(
+            (underlyingPriceCents *
+              position.quantity *
+              optionMaintenanceMarginPct()) /
+              100,
+          )
+        : 0,
+  };
+}
+
+/** Structured nightly marks for every open option position. */
+export function optionPositionMarks(
+  state: FarmState,
+  clock: SimClock,
+): readonly PositionNightMark[] {
+  const market = state.market ?? createMarketState();
+  return (state.options?.positions ?? [])
+    .filter((position) => position.status === 'open')
+    .map((position) => {
+      const mark = optionMarkOf(market, position, clock);
+      return {
+        positionId: position.id,
+        pnlCents: mark.pnlCents,
+        marginBalanceCents: Math.max(0, Math.round(position.marginCents ?? 0)),
+        marginFloorCents: mark.marginFloorCents,
+      };
+    });
+}
+
+/**
+ * Combined nightly mark report: one `{positionId, pnlCents,
+ * marginBalanceCents, marginFloorCents}` row per futures and open option
+ * position. Purpose: exposes the mark, margin and floor the Night pass
+ * persists so a caller can reconcile them without re-deriving the maths.
+ * Owner: market-system. Sync: read-only; the same authorities price the
+ * persisted marks below.
+ */
+export function nightlyPositionMarks(
+  state: FarmState,
+  clock: SimClock,
+): readonly PositionNightMark[] {
+  return [
+    ...futuresPositionMarks(state, clock),
+    ...optionPositionMarks(state, clock),
+  ];
 }
 
 /**
@@ -1730,21 +1975,12 @@ export function markFuturesToMarket(
   const positions = market.positions ?? [];
   if (positions.length === 0) return state;
   const marked = positions.map((position) => {
-    const markCents = futuresMarkPriceCents(
-      market,
-      position,
-      clock.yearIndex,
-      clock.day,
-    );
-    const direction = position.side === 'long' ? 1 : -1;
+    const mark = futuresMarkOf(state, market, position, clock);
     return {
       ...position,
-      markCents,
-      unrealizedCents: Math.round(
-        (markCents - position.entryPriceCents) *
-          position.quantityBu *
-          direction,
-      ),
+      markCents: mark.markCents,
+      unrealizedCents: mark.pnlCents,
+      marginFloorCents: mark.marginFloorCents,
       lastMarkYearIndex: clock.yearIndex,
       lastMarkDay: clock.day,
     };
@@ -1858,22 +2094,21 @@ export function markOptionsToMarket(
   const positions = state.options?.positions ?? [];
   if (positions.length === 0) return state;
   const market = state.market ?? createMarketState();
-  const marked = positions.map((position) =>
-    position.status === 'open'
-      ? {
-          ...position,
-          ...optionNightMark({
-            position,
-            underlyingPriceCents: marketPrice(
-              market,
-              position.underlyingCropId,
-            ),
-            yearIndex: clock.yearIndex,
-            day: clock.day,
-          }),
-        }
-      : position,
-  );
+  const marked = positions.map((position) => {
+    if (position.status !== 'open') return position;
+    const mark = optionMarkOf(market, position, clock);
+    return {
+      ...position,
+      ...optionNightMark({
+        position,
+        underlyingPriceCents: marketPrice(market, position.underlyingCropId),
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+      }),
+      pnlCents: mark.pnlCents,
+      marginFloorCents: mark.marginFloorCents,
+    };
+  });
   return {
     ...state,
     options: { ...state.options, positions: marked },

@@ -4,7 +4,7 @@ import { accountBalanceCents } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   AUCTION_RELIST_COST_CENTS,
-  auctionHammerWithReserve,
+  auctionMeetsReserve,
   auctionRealisedGrossCents,
   auctionSettlement,
   fullConditionValueCents,
@@ -13,6 +13,7 @@ import {
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -31,7 +32,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       action: 'list_auction',
       phase: 'M/A/E',
       description:
-        'List a machine at auction with an optional reserve in cents. Settle via settle_machine_auction: the hammer price is book × condition × hours × age × market-day noise (machinery.auction stream), net of the 3% commission and transport. A reserve above the hammer fails as not_sold; relist_machine_auction then posts the flat 7,500¢ fee once.',
+        'List a machine at auction with an optional reserve in cents. The hammer price is book × condition × hours × age × market-day noise (machinery.auction stream); the reserve is compared against that gross hammer, not the net after the 3% commission and transport. A reserve above the hammer fails as not_sold; relist_machine_auction then posts the flat 7,500¢ fee once.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
@@ -58,7 +59,9 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         const alreadyOpen = (state.machineAuctions ?? []).find(
           (listing) =>
             listing.machineId === machineId &&
-            (listing.status === 'open' || listing.status === 'relisted'),
+            (listing.status === 'open' ||
+              listing.status === 'relisted' ||
+              listing.status === 'not_sold'),
         );
         if (alreadyOpen !== undefined) {
           return {
@@ -111,6 +114,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             listing,
             dealerQuote,
+            reserveBasis: 'gross',
             ignoredArgs: dealerQuote.ignoredArgs,
           },
         };
@@ -125,7 +129,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_auction',
       phase: 'M/A/E',
       description:
-        'Settle an open machinery auction listing: draws the hammer price, pays commission and transport on a sale, or records not_sold when the reserve fails. No guaranteed book value; relist_machine_auction charges the flat 7,500¢ fee once.',
+        'Settle an open machinery auction listing: draws the hammer price, pays commission and transport on a sale, or records not_sold when the gross hammer fails the reserve. No guaranteed book value; relist_machine_auction charges the flat 7,500¢ fee once.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
@@ -161,8 +165,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           (item) => item.machineId === listing.machineId,
         );
         if (machine === undefined) {
+          // The machine left the fleet through another outlet: close the
+          // listing instead of leaving an unsettleable row in an auction slot.
           return {
-            state,
+            state: closeMachineAuctionListings(state, listing.machineId),
             code: 'UNKNOWN_MACHINE',
             data: { machineId: listing.machineId },
           };
@@ -212,24 +218,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
                 acquisitionDay: machine.acquisitionDay,
               }),
         });
-        const hammer = auctionHammerWithReserve({
-          bookCents,
-          condition: machine.condition,
-          engineHours: machine.engineHours,
-          seed,
-          yearIndex: state.clock.yearIndex,
-          day: state.clock.day,
-          machineId: machine.machineId,
-          ...(machine.acquisitionYearIndex === undefined ||
-          machine.acquisitionDay === undefined
-            ? {}
-            : {
-                acquisitionYearIndex: machine.acquisitionYearIndex,
-                acquisitionDay: machine.acquisitionDay,
-              }),
-          reservePriceCents: listing.reservePriceCents ?? null,
-        });
-        if (!hammer.reserveMet) {
+        const reserveMet = auctionMeetsReserve(
+          realised.grossCents,
+          listing.reservePriceCents ?? null,
+        );
+        if (!reserveMet) {
           const listings = [...(state.machineAuctions ?? [])];
           listings[index] = {
             ...listing,
@@ -247,6 +240,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               grossCents: realised.grossCents,
               noisePct: realised.noisePct,
               reservePriceCents: listing.reservePriceCents ?? null,
+              reserveBasis: 'gross',
               reserveMet: false,
               relistFeeCents: 0,
               relistCostCents: listing.relistCostCents ?? 0,
@@ -337,7 +331,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             bookCents,
             grossCents: settlement.grossCents,
             noisePct: realised.noisePct,
-            reserveMet: hammer.reserveMet,
+            reserveMet,
+            reserveBasis: 'gross',
             commissionCents: settlement.commissionCents,
             transportCents: settlement.transportCents,
             proceedsCents: proceeds,
@@ -389,7 +384,15 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         const machine = state.machinery.machines.find(
           (item) => item.machineId === listing.machineId,
         );
-        if (machine?.leased === true) {
+        if (machine === undefined) {
+          // A ghost listing buys nothing: close it before any fee logic.
+          return {
+            state: closeMachineAuctionListings(state, listing.machineId),
+            code: 'UNKNOWN_MACHINE',
+            data: { listingId, machineId: listing.machineId },
+          };
+        }
+        if (machine.leased === true) {
           return {
             state,
             code: 'LEASED_MACHINE',
@@ -398,7 +401,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               machineId: listing.machineId,
               reason:
                 'leased kit cannot be relisted; return it at lease expiry',
-              enablingTool: 'end_lease',
+              enablingTool: 'terminate_lease',
             },
           };
         }
@@ -450,7 +453,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_CASH',
-              data: { costCents: dealerRelistFeeCents },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                costCents: dealerRelistFeeCents,
+              },
             };
           }
           relistFeeCents = dealerRelistFeeCents;
@@ -498,3 +504,31 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
 ];
+
+/**
+ * Closes every non-terminal auction listing for a machine that left the fleet.
+ * Purpose: a direct sale or a ghost settlement must not leave an unsettleable
+ * listing occupying one of the bounded auction slots. Owner: machinery
+ * auction. Sync: `sell_machine` and the settle/relist unknown-machine paths
+ * share this one write so listing state cannot diverge by outlet.
+ */
+export function closeMachineAuctionListings(
+  state: FarmState,
+  machineId: string,
+): FarmState {
+  const listings = state.machineAuctions ?? [];
+  let changed = false;
+  const closed = listings.map((listing) => {
+    if (
+      listing.machineId !== machineId ||
+      (listing.status !== 'open' &&
+        listing.status !== 'relisted' &&
+        listing.status !== 'not_sold')
+    ) {
+      return listing;
+    }
+    changed = true;
+    return { ...listing, status: 'withdrawn' as const };
+  });
+  return changed ? { ...state, machineAuctions: closed } : state;
+}

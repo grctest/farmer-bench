@@ -17,18 +17,20 @@ import { runDayFromCalendarDate } from '../../core/calendar.ts';
 import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
-import { MARKET_CLOSE_HISTORY_LIMIT } from '../markets.ts';
 import {
   LEGACY_NMP_FILING_FEE_CENTS,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../compliance-constants.ts';
+import { assertDryingBatchState } from '../drying.ts';
 import {
   isFertilizerProductId,
   isNitrogenFertilizerProductId,
 } from '../fertilizer.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
+import { assertHarvestSummaryState } from '../harvest-summary.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
+import { MARKET_CLOSE_HISTORY_LIMIT } from '../markets.ts';
 import {
   isMemorySection,
   MEMORY_ARCHIVE_ENTRY_LIMIT,
@@ -60,6 +62,7 @@ import {
 } from './invariants-community.ts';
 import {
   assertAdviceState,
+  assertAidFilings,
   assertCertifications,
   assertConditions,
   assertConsultationState,
@@ -82,6 +85,7 @@ import {
   assertMarketRhythmState,
   assertOperationsLogState,
   assertPowerAvailabilityParity,
+  assertProgramsState,
   assertScheduledItems,
   assertSecurityState,
   assertShopState,
@@ -132,6 +136,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertPowerAvailabilityParity(state);
   assertDrainageState(state);
   assertHistoryAndGradedLots(state);
+  assertHarvestSummaryState(state);
   assertLeverageState(state);
   assertDiversifiedState(state);
   assertExpansionState(state);
@@ -139,6 +144,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertFarmPlanState(state);
   assertImageryState(state);
   assertLandEnterpriseState(state);
+  assertProgramsState(state);
   assertIncidentState(state);
   assertSprayerHygieneState(state);
   assertStandingDutiesState(state);
@@ -161,6 +167,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertComplianceState(state);
   assertWasteState(state);
   assertScheduledItems(state);
+  assertAidFilings(state);
   assertWorkOrders(state);
   for (const order of state.workOrders) {
     if (order.coverage === undefined) continue;
@@ -199,6 +206,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertAdvancedSystemsState(state);
   assertInfrastructureState(state);
   assertBinEntryState(state);
+  assertDryingBatchState(state);
   assertCoopState(state);
 }
 
@@ -1610,9 +1618,8 @@ function assertMarket(state: FarmState): void {
   const closeHistory = market.closeHistory ?? [];
   if (
     closeHistory.length > MARKET_CLOSE_HISTORY_LIMIT ||
-    new Set(
-      closeHistory.map((entry) => `${entry.yearIndex}:${entry.day}`),
-    ).size !== closeHistory.length
+    new Set(closeHistory.map((entry) => `${entry.yearIndex}:${entry.day}`))
+      .size !== closeHistory.length
   ) {
     throw new TypeError('market close history must be unique and bounded');
   }

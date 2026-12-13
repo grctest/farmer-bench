@@ -165,6 +165,11 @@ export type LandEnterpriseResult =
     }
   | { readonly ok: false; readonly code: string };
 
+function firstDutyDueDay(dutyDueDay: number, enrolledDay: number): number {
+  if (enrolledDay <= dutyDueDay) return dutyDueDay;
+  return Math.min(365, enrolledDay + Math.max(1, dutyDueDay - 1));
+}
+
 /** Enrolls field acres for one year and books the annual payment. */
 export function enrollLandEnterprise(
   state: FarmState,
@@ -193,17 +198,12 @@ export function enrollLandEnterprise(
   ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
-  if (
-    profile.restrictsCropping &&
-    state.fields.some(
-      (candidate) =>
-        candidate.id === fieldId && candidate.enterpriseUse !== undefined,
-    )
-  ) {
+  if (profile.restrictsCropping && field.enterpriseUse !== undefined) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
+  const remainingDays = Math.max(1, 365 - clock.day + 1);
   const annualPaymentCents = Math.round(
-    acres * profile.annualPaymentCentsPerAcre,
+    (acres * profile.annualPaymentCentsPerAcre * remainingDays) / 365,
   );
   const enrolledAcres = Math.round(acres * 100) / 100;
   const sequence = nextLandEnrollmentSequence(swept);
@@ -221,7 +221,7 @@ export function enrollLandEnterprise(
       {
         code: profile.notice,
         dueYearIndex: clock.yearIndex,
-        dueDay: profile.dutyDueDay,
+        dueDay: firstDutyDueDay(profile.dutyDueDay, clock.day),
         breached: false,
       },
     ],
@@ -337,7 +337,14 @@ export function sweepExpiredLandEnterprises(
   };
 }
 
-/** Ends an enrollment early, clawing back part of the annual payment. */
+/**
+ * Ends an enrollment early, clawing back part of the annual payment.
+ * Purpose: frees the field while booking the full clawback to the enterprise
+ * account; cash pays what it can and the remainder becomes an
+ * `accounts_payable` liability instead of being forgiven or blocking the exit.
+ * Owner: engine/land-enterprises.ts. Sync: mirrors the other fine paths
+ * (certification fraud, lease clawback) that never drive cash below zero.
+ */
 export function terminateLandEnterprise(
   state: FarmState,
   enrollmentId: string,
@@ -353,26 +360,44 @@ export function terminateLandEnterprise(
   const clawbackCents = Math.round(
     enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE,
   );
-  if (state.finance.cashCents < clawbackCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
-  }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Land enterprise early exit: ${enrollment.kind}`,
-    [
-      {
-        accountId: profile.accountId,
-        direction: 'debit',
-        amountCents: clawbackCents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: clawbackCents,
-      },
-    ],
+  const paidCents = Math.min(
+    Math.max(0, state.finance.cashCents),
+    clawbackCents,
   );
+  const unpaidCents = clawbackCents - paidCents;
+  const ledger =
+    clawbackCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Land enterprise early exit: ${enrollment.kind}`,
+          [
+            {
+              accountId: profile.accountId,
+              direction: 'debit',
+              amountCents: clawbackCents,
+            },
+            ...(paidCents > 0
+              ? [
+                  {
+                    accountId: 'cash' as const,
+                    direction: 'credit' as const,
+                    amountCents: paidCents,
+                  },
+                ]
+              : []),
+            ...(unpaidCents > 0
+              ? [
+                  {
+                    accountId: 'accounts_payable' as const,
+                    direction: 'credit' as const,
+                    amountCents: unpaidCents,
+                  },
+                ]
+              : []),
+          ],
+        )
+      : state.ledger;
   const remaining = enrollments.filter((entry) => entry.id !== enrollmentId);
   const fields = profile.restrictsCropping
     ? state.fields.map((candidate) => {
@@ -470,7 +495,12 @@ export function honourLandEnterpriseDuty(
   };
 }
 
-/** Sweeps expired terms and claws back any duty left unhonoured past due. */
+/**
+ * Sweeps expired terms and claws back any duty left unhonoured past due.
+ * Purpose: books the full duty clawback once per enrollment; cash pays what it
+ * can and the remainder is carried to `accounts_payable` rather than silently
+ * capped to available cash. Owner: engine/land-enterprises.ts.
+ */
 export function advanceLandEnterpriseNight(
   state: FarmState,
   clock: SimClock,
@@ -489,15 +519,17 @@ export function advanceLandEnterpriseNight(
     );
     if (breached.length === 0) continue;
     const profile = LAND_ENTERPRISES[enrollment.kind];
-    const clawbackCents = Math.min(
-      next.finance.cashCents,
-      Math.round(
-        (enrollment.annualPaymentCents *
-          EARLY_EXIT_CLAWBACK_SHARE *
-          breached.length) /
-          Math.max(1, enrollment.duties.length),
-      ),
+    const clawbackCents = Math.round(
+      (enrollment.annualPaymentCents *
+        EARLY_EXIT_CLAWBACK_SHARE *
+        breached.length) /
+        Math.max(1, enrollment.duties.length),
     );
+    const paidCents = Math.min(
+      Math.max(0, next.finance.cashCents),
+      clawbackCents,
+    );
+    const unpaidCents = clawbackCents - paidCents;
     const breachedCodes = new Set(breached.map((duty) => duty.code));
     const revised: LandEnrollment = {
       ...enrollment,
@@ -520,11 +552,24 @@ export function advanceLandEnterpriseNight(
                 direction: 'debit',
                 amountCents: clawbackCents,
               },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: clawbackCents,
-              },
+              ...(paidCents > 0
+                ? [
+                    {
+                      accountId: 'cash' as const,
+                      direction: 'credit' as const,
+                      amountCents: paidCents,
+                    },
+                  ]
+                : []),
+              ...(unpaidCents > 0
+                ? [
+                    {
+                      accountId: 'accounts_payable' as const,
+                      direction: 'credit' as const,
+                      amountCents: unpaidCents,
+                    },
+                  ]
+                : []),
             ],
           )
         : next.ledger;
@@ -546,7 +591,7 @@ export function advanceLandEnterpriseNight(
           day: clock.day,
           phase: clock.phase,
           code: 'LAND_ENTERPRISE_BREACH',
-          message: `${profile.label}: ${[...breachedCodes].join(', ')} unhonoured; ${clawbackCents}c clawed back`,
+          message: `${profile.label}: ${[...breachedCodes].join(', ')} unhonoured; ${clawbackCents}c clawed back${unpaidCents > 0 ? ` (${unpaidCents}c payable)` : ''}`,
         },
       ],
     };
@@ -671,7 +716,7 @@ export function landEnterpriseStatusView(
         enrolledAcres: entry.acres,
         croppableAcres: croppingAcresForLandEnterprise({
           acres: field?.acres ?? entry.acres,
-          enrolledAcres: entry.acres,
+          enrolledAcres: field?.enrolledAcres ?? 0,
         }),
       };
     }),

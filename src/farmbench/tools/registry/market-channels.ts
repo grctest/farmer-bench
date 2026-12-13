@@ -34,15 +34,14 @@ import {
   isCullChannel,
 } from '../../engine/direct-channels.ts';
 import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
-import {
-  effectiveGradeForLot,
-  mycotoxinRiskIndex,
-  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
-} from '../../engine/drying.ts';
+import { effectiveGradeForLot } from '../../engine/drying.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
 import { isFlowerCropId, isFlowerLot } from '../../engine/flower-contract.ts';
 import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
-import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
+import {
+  isFlowerGrade,
+  persistedFlowerSaleGrade,
+} from '../../engine/flower-quality.ts';
 import {
   apiarySaleBlocked,
   disposeRefusedLot,
@@ -56,7 +55,7 @@ import {
 import { fuelLotOutletGate } from '../../engine/fuel-pricing.ts';
 import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { lienSaleGuard } from '../../engine/lender.ts';
+import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import {
   bushelOnlyLotBlock,
   hasOpenBuyerContract,
@@ -110,16 +109,16 @@ import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
  */
 function pledgedLotRefusal(
   state: FarmState,
-  lien: ReturnType<typeof lienSaleGuard>,
+  lien: ReturnType<typeof lienSaleStatusForLot>,
   data: Record<string, unknown>,
 ) {
   return {
     state,
-    code: 'SALE_REQUIRES_LIEN_RELEASE',
+    code: lien.code,
     data: {
       ...data,
-      reason: lien.reason ?? 'lender is co-payee on pledged proceeds',
-      enablingTool: lien.enablingTool ?? 'pay_off_lien',
+      reason: 'lender is co-payee on pledged proceeds',
+      enablingTool: lien.enablingTool,
     },
   };
 }
@@ -140,6 +139,28 @@ function clearReputationViolations(state: FarmState, buyer: string): FarmState {
 }
 
 /**
+ * Persisted grade for a finished good. Purpose: a finished flower good is
+ * priced from the florist grade stamped on the lot at processing (or its
+ * flower-quality snapshot), never from the raw input's market label; other
+ * finished goods keep their lot grade. Owner: tools/registry/market-channels.ts.
+ * Sync: `persistedFlowerSaleGrade` is the single flower-grade authority.
+ */
+function finishedGoodSaleGrade(lot: {
+  readonly grade?: string | null;
+  readonly productId?: string;
+  readonly storageQuality?: {
+    readonly handlingClass?: string | null;
+    readonly flowerQuality?: { readonly grade?: string | null } | null;
+  } | null;
+}): string {
+  const flowerGood =
+    isFlowerLot(lot) ||
+    isFlowerGrade(lot.grade) ||
+    lot.storageQuality?.flowerQuality !== undefined;
+  return flowerGood ? persistedFlowerSaleGrade(lot) : (lot.grade ?? '');
+}
+
+/**
  * State-derived grade used by direct settlement. Purpose: a caller `grade`
  * alias can never upgrade a cull bunch or launder a mycotoxin downgrade into
  * a premium florist grade. Owner: tools/registry/market-channels.ts.
@@ -151,24 +172,31 @@ function directSaleEffectiveGrade(
     readonly moisturePct?: number | null;
     readonly wetHoldingHours?: number;
     readonly donRiskPct?: number | null;
+    readonly storageQuality?: {
+      readonly handlingClass?: string | null;
+      readonly flowerQuality?: { readonly grade?: string | null } | null;
+    } | null;
   },
   finishedPrice?: number,
 ): string {
-  const risk =
-    finishedPrice === undefined
-      ? mycotoxinRiskIndex(
-          typeof lot.moisturePct === 'number' ? lot.moisturePct : 14,
-          20,
-          lot.wetHoldingHours ?? 0,
-          { donRiskPct: lot.donRiskPct },
-        )
-      : 0;
-  return finishedPrice === undefined &&
-    (lot.fusariumRejected === true ||
-      effectiveGradeForLot(lot) === 'sample' ||
-      risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD)
+  if (finishedPrice !== undefined) return finishedGoodSaleGrade(lot);
+  // One sale-grade authority: the shared gate already scores the lot's bin
+  // temperature, aeration equilibrium, catalog profile and field DON. A local
+  // 20 C re-derivation here ignored all of that and disagreed with every other
+  // outlet on the same lot.
+  const effectiveGrade = effectiveGradeForLot(lot);
+  // A flower lot may carry its grade only in the persisted flower-quality
+  // snapshot; use the canonical flower reader so eligibility agrees with the
+  // florist-demand and cull paths instead of reading a missing lot label.
+  const flowerGrade =
+    isFlowerLot(lot) ||
+    isFlowerGrade(lot.grade) ||
+    lot.storageQuality?.flowerQuality !== undefined
+      ? persistedFlowerSaleGrade(lot)
+      : undefined;
+  return lot.fusariumRejected === true || effectiveGrade === 'sample'
     ? 'sample'
-    : (lot.grade ?? '');
+    : (flowerGrade ?? effectiveGrade);
 }
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
@@ -281,7 +309,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: feeCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: feeCents,
+            },
           };
         }
         const seed =
@@ -680,11 +711,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           if (refusedCandidate !== undefined) {
             // The forced-sale disposal permanently removes the lot, so a
             // pledged lot is refused here exactly like a cash sale.
-            const lien = lienSaleGuard(
-              state.programsState?.applications ?? [],
-              refusedCandidate.id,
-            );
-            if (!lien.allowed) {
+            const lien = lienSaleStatusForLot(state, refusedCandidate.id);
+            if (lien.saleBlocked) {
               return pledgedLotRefusal(state, lien, {
                 channel: channelId,
                 crop,
@@ -750,11 +778,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         if (!gradeAccepted(lot)) {
           // Disposal below removes the lot and posts its cost, so the lien
           // lock applies before the outlet decides it is unsaleable.
-          const lien = lienSaleGuard(
-            state.programsState?.applications ?? [],
-            lot.id,
-          );
-          if (!lien.allowed) {
+          const lien = lienSaleStatusForLot(state, lot.id);
+          if (lien.saleBlocked) {
             return pledgedLotRefusal(state, lien, {
               channel: channelId,
               crop,
@@ -787,22 +812,13 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         // Lien lock: collateral is pledged by lot id, so the resolved sale lot
         // (not the descriptive product id) is the only correct guard key. A
         // pledged finished/graded lot can no longer slip through this outlet.
-        const lien = lienSaleGuard(
-          state.programsState?.applications ?? [],
-          lot.id,
-        );
-        if (!lien.allowed) {
-          return {
-            state,
-            code: 'SALE_REQUIRES_LIEN_RELEASE',
-            data: {
-              channel: channelId,
-              crop,
-              lotId: lot.id,
-              reason: lien.reason,
-              enablingTool: 'release_lien',
-            },
-          };
+        const lien = lienSaleStatusForLot(state, lot.id);
+        if (lien.saleBlocked) {
+          return pledgedLotRefusal(state, lien, {
+            channel: channelId,
+            crop,
+            lotId: lot.id,
+          });
         }
         const moistureSaleGate = assertLotSaleable(
           lot,
@@ -964,7 +980,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { requiredCents: labourCents, labourCents },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                requiredCents: labourCents,
+                labourCents,
+              },
             };
           }
           // sellLivestockProduct draws from every matching product lot, not
@@ -981,15 +1001,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             (candidate) =>
               candidate.productId === crop &&
               candidate.quantity > 0 &&
-              (inventoryUnit === undefined ||
-                candidate.unit === inventoryUnit),
+              (inventoryUnit === undefined || candidate.unit === inventoryUnit),
           );
           for (const settlementLot of settlementLots) {
-            const lien = lienSaleGuard(
-              state.programsState?.applications ?? [],
-              settlementLot.id,
-            );
-            if (!lien.allowed) {
+            const lien = lienSaleStatusForLot(state, settlementLot.id);
+            if (lien.saleBlocked) {
               return pledgedLotRefusal(state, lien, {
                 channel: channelId,
                 crop,
@@ -1175,10 +1191,21 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           channelPremiumPct(channel.price_premium_pct),
           standing,
         );
+        // A finished flower good prices from its persisted florist grade. The
+        // booked lot value is input value plus labour, below the register
+        // quote, so using it as a payable cap would swallow the grade haircut;
+        // it stays accounting-only and the shared settlement authority prices
+        // the grade-adjusted quote. A caller `grade` label never enters here.
+        const finishedFlowerGrade =
+          finishedPrice !== undefined && isFlowerGrade(directEffectiveGrade)
+            ? directEffectiveGrade
+            : undefined;
         const settledPricing = settledLotPriceCents({
           quantity: lot.quantity,
-          valueCents: lot.valueCents,
-          ...(finishedPrice === undefined
+          ...(finishedFlowerGrade === undefined
+            ? { valueCents: lot.valueCents }
+            : {}),
+          ...(finishedPrice === undefined || finishedFlowerGrade !== undefined
             ? { grade: directEffectiveGrade }
             : {}),
           ...lotQualityPricingInputs(
@@ -1186,9 +1213,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             hasOpenBuyerContract(state.market?.contracts, lot.productId),
           ),
           marketPriceCentsPerUnit: channelPrice,
-          ...(priorSales?.counterpartyStanding?.[channelId] === undefined
-            ? {}
-            : { counterpartyScore: standing }),
+          // `channelPrice` already embeds the channel premium scaled by this
+          // same standing score; passing it again would compound the two
+          // standing curves. Delivery-window misses are separate and still
+          // apply once here.
           deliveryMissPenaltyCents: buyerStanding.deliveryMissPenaltyCents,
         });
         if (settledPricing.refusal !== undefined) {
@@ -1219,7 +1247,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: preAuditState,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: labourCents, labourCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: labourCents,
+              labourCents,
+            },
           };
         }
         try {
@@ -1235,7 +1267,13 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             `Direct sale ${channel.name}: ${crop}`,
             'cash',
             true,
-            finishedPrice !== undefined,
+            // The price is engine-derived from the canonical lot reader plus
+            // the channel premium and certification stages, never a caller
+            // mark, so the anti-mint clamp must not re-derive a second base.
+            true,
+            // A finished good has no exchange quote; the engine-owned
+            // settlement price above is its authoritative reference.
+            finishedPrice === undefined ? undefined : price,
           );
           working = sale.state;
           if (labourCents > 0) {

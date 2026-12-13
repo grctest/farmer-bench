@@ -402,8 +402,10 @@ describe('/ action-tool execution', () => {
     );
     expect(opened.code).toBe('OK');
     expect(opened.data).toMatchObject({ premiumCents: 20_000, marginCents: 0 });
+    const openFeeCents = (opened.data as { feeCents: number }).feeCents;
+    expect(openFeeCents).toBeGreaterThan(0);
     expect(opened.state.finance.cashCents).toBe(
-      run.state.finance.cashCents - 20_000,
+      run.state.finance.cashCents - 20_000 - openFeeCents,
     );
     assertLedgerBalanced(opened.state.ledger);
     const positionId = (
@@ -442,8 +444,10 @@ describe('/ action-tool execution', () => {
       cashCents: expectedIntrinsic - 20_000,
       reason: 'expired',
     });
+    const settleFeeCents = (settled.data as { feeCents: number }).feeCents;
+    expect(settleFeeCents).toBeGreaterThan(0);
     expect(settled.state.finance.cashCents).toBe(
-      opened.state.finance.cashCents,
+      opened.state.finance.cashCents - settleFeeCents,
     );
     assertLedgerBalanced(settled.state.ledger);
     expect(

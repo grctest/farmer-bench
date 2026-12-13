@@ -8,6 +8,7 @@ const ENV_KEYS = [
   'LC_ALL',
   'TZ',
   'OPENROUTER_API_KEY',
+  'OPENCODE_API_KEY',
 ];
 
 export function childEnvironment(

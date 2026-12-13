@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCertificationCatalog } from '../../../src/farmbench/catalog/certifications.ts';
 import { loadEcosystemMarketCatalog } from '../../../src/farmbench/catalog/ecosystem-markets.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { eqipCoverCropRateCentsPerAcre } from '../../../src/farmbench/engine/calibrated-finance.ts';
 import {
   auditCertificationsNight,
   certificationDaysRemaining,
@@ -200,26 +201,65 @@ describe('wave I certification and program fixes', () => {
 
   test('EQIP routes through the extended gate and discloses cost-share math', async () => {
     const run = await createRun({ seed: 'wave-i-eqip' });
-    const session = createSession(run);
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('starting state has no field');
+    const practice = 'cover_crop';
+    const acres = Math.min(10, field.acres);
+    const order = createWorkOrder({
+      id: 'WO-EQIP-COVER',
+      operation: 'plant',
+      fieldId: field.id,
+      acres: 1,
+      plan: {
+        passes: 1,
+        distanceKm: 1,
+        fieldEfficiency: 1,
+        areaRateHaH: 1,
+        areaRateAcH: 1,
+        timeHours: 1,
+      },
+      createdTick: 0,
+    });
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        workOrders: [
+          { ...order, status: 'complete' as const, progressPct: 100 },
+        ],
+        programsState: { applications: [], funds: {} },
+      },
+    });
     const early = await invokeTool(session, 'apply_grant', {
       programId: 'eqip',
-      acres: 10,
+      fieldId: field.id,
+      practice,
+      acres,
       practiceStarted: true,
     });
     expect(early.code).toBe('PRACTICE_BEFORE_APPROVAL');
+    const preapproval = await invokeTool(session, 'apply_eqip_preapproval', {
+      fieldId: field.id,
+      practice,
+    });
+    expect(preapproval.code).toBe('OK');
     const approved = await invokeTool(session, 'apply_grant', {
       programId: 'eqip',
-      acres: 10,
+      fieldId: field.id,
+      practice,
+      acres,
       practiceStarted: true,
       approved: true,
     });
     expect(approved.code).toBe('OK');
+    const rate = eqipCoverCropRateCentsPerAcre();
+    const eligibleCostCents = Math.round(acres * rate);
     expect(approved.data).toMatchObject({
       costSharePct: 50,
-      rateCentsPerAcre: 4500,
-      eligibleCostCents: 45_000,
-      advertisedPaymentCents: 45_000,
-      paymentCents: 22_500,
+      rateCentsPerAcre: rate,
+      eligibleCostCents,
+      advertisedPaymentCents: eligibleCostCents,
+      paymentCents: Math.round(Math.min(eligibleCostCents * 0.5, acres * rate)),
     });
 
     const conflictRun = await createRun({ seed: 'wave-i-eqip-conflict' });

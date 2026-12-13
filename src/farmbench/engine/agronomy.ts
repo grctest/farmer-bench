@@ -28,8 +28,26 @@ import {
   cropRelevantBeneficialSuppression,
 } from './beneficials.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
+import {
+  CHILLING_SOIL_TEMP_C,
+  dayLengthHours,
+  nightChillHoursForSoilTemp,
+  WARM_NIGHT_CHILL_SHARE,
+  WINTER_WHEAT_CRITICAL_DAY_HOURS,
+  WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+} from './chill-photoperiod.ts';
 import { clockAtTick } from './clock.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
+import {
+  DROWN_POND_MM,
+  DROWN_WFPS,
+  evaluateCropKillGates,
+  FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT,
+  floweringHeatMinimumHotDays,
+  frostKillGate,
+  HAIL_BACKGROUND_INTENSITY_SHARE,
+  HAIL_KILL_THRESHOLD,
+} from './crop-kill-gates.ts';
 import {
   amendmentNitrogenCreditPerTick,
   applyCropNutrientUptake,
@@ -56,7 +74,6 @@ import {
 import {
   compoundLossFactor,
   droughtActiveForState,
-  HEAT_DOME_TRIGGER_TEMP_C,
   isEventActive,
 } from './events.ts';
 import { zonedRotationPenaltyFactor } from './field-history.ts';
@@ -88,6 +105,7 @@ import {
   effectiveGddForDay,
   gddForDay,
   type SolarGddInput,
+  VERNALIZATION_REQUIRED_CHILLING_HOURS,
 } from './phenology.ts';
 import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
 import {
@@ -126,15 +144,11 @@ import {
   tillagePolicyFor,
   tillageStratifiesPhosphorus,
 } from './tillage-policy.ts';
-import {
-  FLOWERING_HEAT_RULES,
-  floweringHeatYieldFactor,
-  frostKillFactor,
-} from './timing-curves.ts';
 import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import { applyBurstToField, type BurstRepairRecord } from './water-rights.ts';
 import {
   cropCoefficient,
+  type DailyWeather,
   dailyWeather,
   fieldWeather,
   fieldWeatherProfileForField,
@@ -243,41 +257,33 @@ export function etWaterQualityCounterfactual(input: {
   };
 }
 
-/** Per-field intensity above which young stands are shredded by hail. */
-export const HAIL_KILL_THRESHOLD = 0.6;
-/** Share of regional severity applied where the field swath misses entirely. */
-export const HAIL_BACKGROUND_INTENSITY_SHARE = 0.3;
-/** Pre-drain wetness at which a young stand drowns; ponding is an alternative. */
-export const DROWN_WFPS = 0.75;
-export const DROWN_POND_MM = 10;
-
-/** Hot-day count for flowering heat effects when a crop has no flowering-heat rule. */
-export const FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT = 1;
-
 /**
- * Consecutive flowering hot days before a crop's heat effects are armed.
- * Purpose: reads each crop's FLOWERING_HEAT_RULES minimum so crop damage is
- * independent of the heat-dome arming threshold in events.ts.
+ * Kill-gate constants and helpers are owned by crop-kill-gates.ts and
+ * re-exported here so existing whole-field consumers keep the same surface.
  */
-export function floweringHeatMinimumHotDays(
-  heatGroup: ReturnType<typeof floweringHeatGroup>,
-): number {
-  return heatGroup === undefined
-    ? FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT
-    : FLOWERING_HEAT_RULES[heatGroup.crop].minimumHotDays;
-}
+export {
+  DROWN_POND_MM,
+  DROWN_WFPS,
+  FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT,
+  floweringHeatMinimumHotDays,
+  frostKillGate,
+  HAIL_BACKGROUND_INTENSITY_SHARE,
+  HAIL_KILL_THRESHOLD,
+};
 
-/** Vernalization chilling hours required by winter wheat (provisional, pending M13-10 review). */
-export const WINTER_WHEAT_CHILLING_HOURS = 600;
+/** Vernalization chilling hours required by winter wheat (phenology owns the value). */
+export const WINTER_WHEAT_CHILLING_HOURS =
+  VERNALIZATION_REQUIRED_CHILLING_HOURS;
 
-/** Latitude for the day-length model in degrees (provisional, central Iowa). */
-export const DAYLIGHT_LATITUDE_DEG = 42;
+/** Latitude for the day-length model in degrees (the calibrated Iowa anchor). */
+export const DAYLIGHT_LATITUDE_DEG = AMES_ANCHOR.latitudeDeg;
 
 /** Critical day length for winter wheat photoperiod response in hours. */
-export const WINTER_WHEAT_CRITICAL_DAY_HOURS = 12;
-
 /** Photoperiod sensitivity for winter wheat (provisional, pending M13-10 review). */
-export const WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0.5;
+export {
+  WINTER_WHEAT_CRITICAL_DAY_HOURS,
+  WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+};
 
 export type CropPhotoperiodResponseClass = 'long_day' | 'day_neutral';
 
@@ -421,22 +427,6 @@ export function pollinationForageWeather(
   return resolvePollinationForageWeather(input).factor;
 }
 
-/** Hardiness threshold (°C) for emerged tissue by crop group (provisional). */
-function hardinessThresholdC(cropId: string): number {
-  switch (cropId) {
-    case 'winter_wheat':
-    case 'oats':
-    case 'barley':
-    case 'canola':
-      return -5;
-    case 'alfalfa':
-    case 'cover_mix':
-      return -8;
-    default:
-      return 0;
-  }
-}
-
 /** Days since planting on the 365-day crop-year calendar. */
 function daysSincePlanting(
   plantingDay: number,
@@ -551,11 +541,9 @@ function priorYearSpraysByMode(
       order.status === 'complete' &&
       typeof order.lastProgressTick === 'number',
   );
-  const completionYears = completedOrders
-    .map(
-      (order) =>
-        clockAtTick(order.lastProgressTick as number).yearIndex,
-    );
+  const completionYears = completedOrders.map(
+    (order) => clockAtTick(order.lastProgressTick as number).yearIndex,
+  );
   const currentYear = Math.max(-1, ...completionYears);
   const orders = completedOrders
     .filter(
@@ -846,19 +834,6 @@ export function fieldPestSuppression(
   );
 }
 
-export function frostKillGate(input: {
-  readonly forecastMinC: number;
-  readonly hardinessC: number;
-  readonly winterWheat: boolean;
-  readonly protectedBufferC?: number;
-}): number {
-  return frostKillFactor(
-    input.forecastMinC + (input.protectedBufferC ?? 0),
-    input.hardinessC,
-    input.winterWheat,
-  );
-}
-
 /** True when a drift-flagged spray went on this field in the last 21 days. */
 function driftRecently(
   violations:
@@ -937,36 +912,36 @@ export function pestPressureComponents(
   const pressure =
     options?.pressureOverride ??
     advancePestPressure(
-    { weeds: 0.1, insects: 0.08, disease: 0.05 },
-    {
-      untreatedWeedGrowth: Math.min(
-        0.5,
-        0.02 +
-          (hash % 10) / 1000 +
-          (day / 365) * 0.05 +
-          Math.max(0, daysPlanted) * 0.002,
-      ),
-      untreatedInsectGrowth:
-        sharedWeather === undefined
-          ? insectGrowth
-          : Math.min(
-              0.4,
-              insectGrowth *
-                pestWeatherGrowthFactor(profile, 'insect', sharedWeather),
-            ),
-      untreatedDiseaseGrowth:
-        sharedWeather === undefined
-          ? diseaseGrowth
-          : Math.min(
-              0.35,
-              diseaseGrowth *
-                pestWeatherGrowthFactor(profile, 'disease', sharedWeather),
-            ),
-      herbicideEfficacy: 0,
-      insecticideEfficacy: 0,
-      fungicideEfficacy: 0,
-    },
-  );
+      { weeds: 0.1, insects: 0.08, disease: 0.05 },
+      {
+        untreatedWeedGrowth: Math.min(
+          0.5,
+          0.02 +
+            (hash % 10) / 1000 +
+            (day / 365) * 0.05 +
+            Math.max(0, daysPlanted) * 0.002,
+        ),
+        untreatedInsectGrowth:
+          sharedWeather === undefined
+            ? insectGrowth
+            : Math.min(
+                0.4,
+                insectGrowth *
+                  pestWeatherGrowthFactor(profile, 'insect', sharedWeather),
+              ),
+        untreatedDiseaseGrowth:
+          sharedWeather === undefined
+            ? diseaseGrowth
+            : Math.min(
+                0.35,
+                diseaseGrowth *
+                  pestWeatherGrowthFactor(profile, 'disease', sharedWeather),
+              ),
+        herbicideEfficacy: 0,
+        insecticideEfficacy: 0,
+        fungicideEfficacy: 0,
+      },
+    );
   if (profile === undefined) return pressure;
   // A live pressure read is now profile-aware: only the selected guild counts,
   // and a stage outside `susceptibleStages` contributes no damage at all.
@@ -992,6 +967,26 @@ export function pestPressureComponents(
     insects: profile.kind === 'insect' ? thermalValue : 0,
     disease: profile.kind === 'disease' ? thermalValue : 0,
     ...(share === undefined ? {} : { degreeDayShare: share }),
+  };
+}
+
+/**
+ * Daily weather projected onto the pest growth input. Purpose: settlement
+ * callers pass the field's own weather so disease and insect growth respond
+ * to the day instead of a weather-blind baseline. Owner: agronomy; Sync: keep
+ * the mapped fields aligned with `PestWeatherGrowthInput`.
+ */
+export function pestWeatherInputFor(
+  weather: Pick<
+    DailyWeather,
+    'tMinC' | 'tMaxC' | 'precipMm' | 'relativeHumidityPct'
+  >,
+): PestWeatherGrowthInput {
+  return {
+    tMinC: weather.tMinC,
+    tMaxC: weather.tMaxC,
+    precipMm: weather.precipMm,
+    relativeHumidityPct: weather.relativeHumidityPct,
   };
 }
 
@@ -1085,33 +1080,17 @@ export function fieldPestQuality(
   );
 }
 
-/** Soil temperature below which wheat accumulates full chilling hours. */
-const CHILLING_SOIL_TEMP_C = 7;
-
 // @lat: [[crops#Crops and soil#Crop development]]
 /** Day length in hours from day of year at a latitude. */
-export function dayLengthHours(dayOfYear: number, latitudeDeg: number): number {
-  if (!Number.isInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
-    throw new RangeError('day of year must be an integer within 1-365');
-  }
-  if (!Number.isFinite(latitudeDeg) || Math.abs(latitudeDeg) > 66.5) {
-    throw new RangeError('latitude must be within the agricultural range');
-  }
-  const latitude = (latitudeDeg * Math.PI) / 180;
-  const declination =
-    -0.4093 * Math.cos(((2 * Math.PI) / 365) * (dayOfYear + 10));
-  const cosHourAngle = Math.max(
-    -1,
-    Math.min(1, -Math.tan(latitude) * Math.tan(declination)),
-  );
-  return (24 / Math.PI) * Math.acos(cosHourAngle);
-}
+export { dayLengthHours };
 
 /** Chilling hours since planting from elapsed days and current soil cold. */
 export function chillingHoursSincePlanting(
   plantingDay: number,
   currentDay: number,
   soilTempC: number,
+  plantingYearIndex = 0,
+  currentYearIndex = plantingYearIndex,
 ): number {
   if (
     !Number.isInteger(plantingDay) ||
@@ -1123,11 +1102,28 @@ export function chillingHoursSincePlanting(
   ) {
     throw new RangeError('planting and current days must be within 1-365');
   }
+  if (
+    !Number.isSafeInteger(plantingYearIndex) ||
+    plantingYearIndex < 0 ||
+    !Number.isSafeInteger(currentYearIndex) ||
+    currentYearIndex < plantingYearIndex
+  ) {
+    throw new RangeError(
+      'year indices must be non-negative integers, current not before planting',
+    );
+  }
   if (!Number.isFinite(soilTempC)) {
     throw new RangeError('soil temperature must be finite');
   }
-  const elapsedDays = (((currentDay - plantingDay) % 365) + 365) % 365;
-  const hourlyRate = soilTempC < CHILLING_SOIL_TEMP_C ? 1 : 0.15;
+  const yearsElapsed = currentYearIndex - plantingYearIndex;
+  // Same-year calls keep the wrap-around season reading; once a year boundary
+  // is known, count whole years instead of reducing elapsed days modulo 365.
+  const elapsedDays =
+    yearsElapsed === 0
+      ? (((currentDay - plantingDay) % 365) + 365) % 365
+      : yearsElapsed * 365 + currentDay - plantingDay;
+  const hourlyRate =
+    soilTempC < CHILLING_SOIL_TEMP_C ? 1 : WARM_NIGHT_CHILL_SHARE;
   return elapsedDays * 24 * hourlyRate;
 }
 
@@ -1146,6 +1142,7 @@ export function quarterlyCropGdd(
   soilTempC: number,
   growingSeasonShiftDays = 0,
   solar?: CropSolarInput,
+  yearIndex?: number,
 ): number {
   const thermal =
     gddForDay(
@@ -1178,7 +1175,13 @@ export function quarterlyCropGdd(
             // built by older callers without the persisted counter.
             chillingHours:
               stand.vernalizationHours ??
-              chillingHoursSincePlanting(stand.plantingDay, day, soilTempC),
+              chillingHoursSincePlanting(
+                stand.plantingDay,
+                day,
+                soilTempC,
+                stand.plantingYear,
+                yearIndex ?? stand.plantingYear,
+              ),
             requiredChillingHours: WINTER_WHEAT_CHILLING_HOURS,
           }
         : undefined,
@@ -1263,6 +1266,13 @@ export function createAgronomySystem(
           (pond) => pond.fieldId,
         ),
       );
+      // Per-field settlement readings the zone tick reuses: the zone contract
+      // carries no weather floor, water state or hail swath of its own, so the
+      // field's settled values are forwarded rather than re-derived.
+      const frostKillMinByField = new Map<string, number>();
+      const wfpsByField = new Map<string, number>();
+      const pondDepthByField = new Map<string, number>();
+      const hailIntensityByField = new Map<string, number>();
       // Fields under a lease conservation restriction cannot develop a crop;
       // a stand placed there is a breach settled by the CRP Night sweep.
       const conservationFieldIds = new Set(
@@ -1322,6 +1332,8 @@ export function createAgronomySystem(
           repairOrders,
           burstRepairs,
         });
+        frostKillMinByField.set(field.id, frostKillMinC);
+        pondDepthByField.set(field.id, pondDepthMm);
         // Weather/Night exposure caller for perennial blocks: a block has no
         // annual cropStand, so the annual frost-kill gate never sees it. Stamp
         // provisional hardiness injury from this field's settled cold; the
@@ -1348,6 +1360,7 @@ export function createAgronomySystem(
                     'long_day'
                   ? { seed, solarMj: weather.solarMj }
                   : undefined,
+                context.completedClock.yearIndex,
               );
         const effectiveHiveCount =
           onFarmHiveCount +
@@ -1558,6 +1571,7 @@ export function createAgronomySystem(
           drought ? 0 : localWeather.precipMm,
           pondDepthMm,
         );
+        wfpsByField.set(field.id, wfps);
         const {
           crustRain48hMm,
           crustLossFraction,
@@ -1614,6 +1628,9 @@ export function createAgronomySystem(
                 field.id,
                 field.cropStand.cropId,
                 plantedDays,
+                undefined,
+                undefined,
+                { weather: pestWeatherInputFor(localWeather) },
               );
         const settledProfile =
           pressureComponents === undefined || field.cropStand === undefined
@@ -1735,6 +1752,7 @@ export function createAgronomySystem(
                   hailRegionalIntensity * HAIL_BACKGROUND_INTENSITY_SHARE,
                 )
               : 0;
+        hailIntensityByField.set(field.id, hailFieldIntensity);
         const hailQualityFactor =
           hailActive && hailFieldIntensity > 0
             ? hailDamageFactor({
@@ -1796,139 +1814,64 @@ export function createAgronomySystem(
         let floweringHotDays = field.cropStand?.floweringHotDays ?? 0;
         let killCause: 'frost' | 'drown' | 'hail' | 'drought' | 'heat' | null =
           null;
-        if (
-          field.cropStand !== undefined &&
-          field.cropStand.stage !== 'mature' &&
-          field.cropStand.stage !== 'failed'
-        ) {
-          const hardiness = hardinessThresholdC(field.cropStand.cropId);
-          const heatGroup = floweringHeatGroup(field.cropStand.cropId);
-          const heatDomeTriggerC =
-            heatGroup === undefined
-              ? HEAT_DOME_TRIGGER_TEMP_C
-              : FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC;
-          const floweringHeatHotDays = floweringHeatMinimumHotDays(heatGroup);
-          if (
-            heatGroup !== undefined &&
-            field.cropStand.stage === 'flowering'
-          ) {
-            floweringHotDays =
-              localWeather.tMaxC > heatDomeTriggerC
-                ? floweringHotDays +
-                  (context.completedClock.phase === 'night' ? 1 : 0)
-                : 0;
-            floweringHeatFactor = floweringHeatYieldFactor(
-              heatGroup.crop,
-              heatGroup.stage,
-              localWeather.tMaxC,
-              floweringHotDays,
-            );
-            // Dome impact band: gated by the crop's own hot-day minimum,
-            // never by the heat-dome arming threshold.
-            if (
-              domeLossPerDay !== undefined &&
-              Number.isFinite(domeLossPerDay) &&
-              domeLossPerDay >= 0 &&
-              domeLossPerDay < 1 &&
-              localWeather.tMaxC > heatDomeTriggerC &&
-              floweringHotDays >= floweringHeatHotDays
-            ) {
-              floweringHeatFactor = Math.max(
-                0,
-                floweringHeatFactor * (1 - domeLossPerDay),
-              );
-            }
-          }
+        if (field.cropStand !== undefined) {
           const guardedLastNight =
             field.frostGuardOrdinal ===
             context.completedClock.yearIndex * 365 +
               context.completedClock.day -
               1;
-          if (guardedLastNight) {
-            frostSurvivalFactor = Math.max(
-              0,
-              Math.min(
-                1,
-                (
-                  field as unknown as {
-                    readonly frostGuardSurvivalFactor?: number;
-                  }
-                ).frostGuardSurvivalFactor ?? 1,
-              ),
-            );
-          }
-          const killFactor = frostKillGate({
-            forecastMinC: frostKillMinC,
-            hardinessC: hardiness,
-            winterWheat: field.cropStand.cropId === 'winter_wheat',
+          const verdict = evaluateCropKillGates({
+            stage: field.cropStand.stage,
+            cropId: field.cropStand.cropId,
+            phase: context.completedClock.phase,
+            frostMinC: frostKillMinC,
             protectedBufferC:
               frostBufferC(field) +
               (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
-          });
-          gradedFrostFactor = Math.max(0, Math.min(1, killFactor));
-          if (
-            killFactor <= 0 &&
-            !(guardedLastNight && frostSurvivalFactor > 0)
-          ) {
-            failedStand = true;
-            killCause = 'frost';
-          } else if (
-            (wfps >= DROWN_WFPS ||
-              pondDepthMm >= DROWN_POND_MM ||
-              floodActive) &&
-            (field.cropStand.stage === 'emergence' ||
-              field.cropStand.stage === 'vegetative')
-          ) {
-            failedStand = true;
-            killCause = 'drown';
-          } else if (
-            hailFieldIntensity >= HAIL_KILL_THRESHOLD &&
-            (field.cropStand.stage === 'emergence' ||
-              field.cropStand.stage === 'vegetative')
-          ) {
-            // Only fields inside the calibrated swath shred young tissue;
-            // out-of-band fields keep a full stand.
-            failedStand = true;
-            killCause = 'hail';
-          } else if (
-            field.cropStand.stage === 'emergence' &&
-            context.completedClock.day -
-              field.cropStand.plantingDay +
-              (context.completedClock.yearIndex -
-                field.cropStand.plantingYear) *
-                365 >=
-              14 &&
-            isEventActive(
+            guardedLastNight,
+            ...((
+              field as unknown as {
+                readonly frostGuardSurvivalFactor?: number;
+              }
+            ).frostGuardSurvivalFactor === undefined
+              ? {}
+              : {
+                  frostGuardSurvivalFactor: (
+                    field as unknown as {
+                      readonly frostGuardSurvivalFactor?: number;
+                    }
+                  ).frostGuardSurvivalFactor as number,
+                }),
+            wfps,
+            pondDepthMm,
+            floodActive,
+            hailIntensity: hailFieldIntensity,
+            daysSincePlanting: plantedDays,
+            droughtActive: isEventActive(
               state.events,
               'drought',
               context.completedClock.ticks,
-            ) &&
-            field.cropStand.qualityHistory.length >= 5 &&
-            field.cropStand.qualityHistory
+            ),
+            recentWaterQuality: field.cropStand.qualityHistory
               .slice(-5)
-              .every(
-                (record) =>
-                  record.waterQuality !== undefined &&
-                  record.waterQuality < 0.15,
-              )
-          ) {
-            // Seedlings that never establish through a true drought die; replant.
-            // Requires an active drought event plus five consecutive near-zero
-            // water-quality days, so ordinary dry spells only cut yield.
-            failedStand = true;
-            killCause = 'drought';
-          } else if (
-            field.cropStand.stage === 'flowering' &&
-            heatGroup !== undefined &&
-            localWeather.tMaxC > heatDomeTriggerC &&
-            floweringHotDays >= floweringHeatHotDays
-          ) {
-            // Per-crop flowering-heat kill: the crop's own calibrated minimum
-            // hot days (FLOWERING_HEAT_RULES), independent of dome arming.
-            // Past the threshold, heat blasts pollination.
-            failedStand = true;
-            killCause = 'heat';
-          }
+              .map((record) => record.waterQuality),
+            tMaxC: localWeather.tMaxC,
+            ...(floweringHeatGroup(field.cropStand.cropId) === undefined
+              ? {}
+              : {
+                  heatGroup: floweringHeatGroup(
+                    field.cropStand.cropId,
+                  ) as NonNullable<ReturnType<typeof floweringHeatGroup>>,
+                }),
+            floweringHotDays,
+            ...(domeLossPerDay === undefined ? {} : { domeLossPerDay }),
+          });
+          failedStand = verdict.killCause !== null;
+          killCause = verdict.killCause;
+          frostSurvivalFactor = verdict.frostSurvivalFactor;
+          gradedFrostFactor = verdict.gradedFrostFactor;
+          floweringHeatFactor = verdict.floweringHeatFactor;
+          floweringHotDays = verdict.floweringHotDays;
         }
         if (failedStand && updated.cropStand !== undefined) {
           return {
@@ -2014,9 +1957,9 @@ export function createAgronomySystem(
           ...(updated.cropStand?.vernalizationIncluded === true &&
           context.completedClock.phase === 'night'
             ? {
-                vernalizationHoursDelta:
-                  24 *
-                  (updated.soil.temperatureC < CHILLING_SOIL_TEMP_C ? 1 : 0.15),
+                vernalizationHoursDelta: nightChillHoursForSoilTemp(
+                  updated.soil.temperatureC,
+                ),
               }
             : {}),
           waterQuality: Math.min(
@@ -2117,6 +2060,20 @@ export function createAgronomySystem(
         const croppableZoneIds = new Set(
           croppingAcresZoneIds(field.zones, field),
         );
+        const guardedLastNight =
+          field.frostGuardOrdinal ===
+          context.completedClock.yearIndex * 365 +
+            context.completedClock.day -
+            1;
+        const zoneWfps = wfpsByField.get(field.id);
+        const zonePondMm = pondDepthByField.get(field.id);
+        const zoneHailIntensity = hailIntensityByField.get(field.id);
+        const activeDome = state.events.find(
+          (event) =>
+            event.eventId === 'heat_dome' &&
+            event.startTick <= context.completedClock.ticks &&
+            context.completedClock.ticks < event.expiresAtTick,
+        );
         const advancedZones = new Map(
           advanceAllZones(
             field.zones.filter((zone) => croppableZoneIds.has(zone.id)),
@@ -2127,6 +2084,42 @@ export function createAgronomySystem(
               tMinC: localWeather.tMinC,
               tMaxC: localWeather.tMaxC,
               gddScale: frost ? 0 : 0.25,
+              // The settled field soil temperature is the same reading the
+              // whole-field vernalization credit uses.
+              soilTempC: field.soil.temperatureC,
+              frostMinC:
+                frostKillMinByField.get(field.id) ?? localWeather.tMinC,
+              protectedBufferC:
+                frostBufferC(field) +
+                (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
+              guardedLastNight,
+              ...((
+                field as unknown as {
+                  readonly frostGuardSurvivalFactor?: number;
+                }
+              ).frostGuardSurvivalFactor === undefined
+                ? {}
+                : {
+                    frostGuardSurvivalFactor: (
+                      field as unknown as {
+                        readonly frostGuardSurvivalFactor?: number;
+                      }
+                    ).frostGuardSurvivalFactor as number,
+                  }),
+              ...(zoneWfps === undefined ? {} : { wfps: zoneWfps }),
+              ...(zonePondMm === undefined ? {} : { pondDepthMm: zonePondMm }),
+              floodActive: isEventActive(
+                state.events,
+                'flood',
+                context.completedClock.ticks,
+              ),
+              ...(zoneHailIntensity === undefined
+                ? {}
+                : { hailIntensity: zoneHailIntensity }),
+              droughtActive: drought,
+              ...(activeDome?.impactBandMidpoint === undefined
+                ? {}
+                : { domeLossPerDay: activeDome.impactBandMidpoint }),
             },
           ).map((zone) => [zone.id, zone]),
         );

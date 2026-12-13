@@ -83,9 +83,7 @@ import {
   haulDistanceKmForDest,
 } from '../engine/task-assignments.ts';
 import { ROLL_WINDOW_DAYS } from '../engine/timing-curves.ts';
-import {
-  ownerWellbeingScore,
-} from '../engine/wellbeing-system.ts';
+import { ownerWellbeingScore } from '../engine/wellbeing-system.ts';
 import {
   WORKER_SPECIALTIES,
   workerCommittedToSprayDuty,
@@ -275,7 +273,11 @@ export function activateOperationWorkOrder(
       (worker) => worker.id === operatorId && worker.employed,
     ) === true;
   if (!operatorExists) {
-    return { state, code: 'NO_OPERATOR', data: { operatorId } };
+    return {
+      state,
+      code: 'NO_OPERATOR',
+      data: { operatorId, enablingTool: 'manage_workforce' },
+    };
   }
   if (operatorId === 'W-owner') {
     const wellbeing = state.extendedSystems?.wellbeing;
@@ -336,9 +338,7 @@ export function activateOperationWorkOrder(
           data: {
             operatorId,
             reason:
-              worker.illness === undefined
-                ? 'worker_injured'
-                : 'worker_ill',
+              worker.illness === undefined ? 'worker_injured' : 'worker_ill',
             enablingTool: 'rest_worker',
           },
         };

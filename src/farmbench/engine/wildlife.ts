@@ -568,9 +568,28 @@ export function observedWildlifePressure(
 }
 
 /**
+ * Freshness confidence of a scouting record, percent 0..100.
+ *
+ * Purpose: a sighting is an estimate whose reliability decays with age, so the
+ * readout publishes confidence instead of false precision. Confidence is
+ * derived only from the engine's published observation age bound. Owner: this
+ * module; Sync: reaches 0 exactly at `WILDLIFE_OBSERVATION_MAX_AGE_DAYS`,
+ * where the record becomes stale.
+ */
+export function wildlifeObservationConfidencePct(
+  ageDays: number | null,
+): number | null {
+  if (ageDays === null || !Number.isFinite(ageDays)) return null;
+  const bounded = Math.max(0, ageDays);
+  if (bounded > WILDLIFE_OBSERVATION_MAX_AGE_DAYS) return 0;
+  return Math.round((1 - bounded / WILDLIFE_OBSERVATION_MAX_AGE_DAYS) * 100);
+}
+
+/**
  * Observation status shared by the status read and the damage path: a stale or
- * never-taken observation reports null pressure with its age so the tool can
- * label it honestly instead of displaying stale values as current.
+ * never-taken observation reports null pressure with its age and freshness
+ * confidence so the tool can label it honestly instead of displaying stale
+ * values as current.
  */
 export function observedWildlifePressureStatus(
   field: FieldState,
@@ -579,11 +598,17 @@ export function observedWildlifePressureStatus(
   readonly pressure: number | null;
   readonly observationAgeDays: number | null;
   readonly stale: boolean;
+  readonly confidencePct: number | null;
 } {
   const records = field.wildlife?.observations ?? [];
   const latest = records.at(-1);
   if (latest === undefined) {
-    return { pressure: null, observationAgeDays: null, stale: false };
+    return {
+      pressure: null,
+      observationAgeDays: null,
+      stale: false,
+      confidencePct: null,
+    };
   }
   const ageDays =
     (clock.yearIndex - latest.yearIndex) * 365 + clock.day - latest.day;
@@ -595,10 +620,12 @@ export function observedWildlifePressureStatus(
       pressure = Math.max(pressure, value);
     }
   }
+  const boundedAge = Math.max(0, ageDays);
   return {
     pressure,
-    observationAgeDays: Math.max(0, ageDays),
+    observationAgeDays: boundedAge,
     stale: fresh === undefined,
+    confidencePct: wildlifeObservationConfidencePct(boundedAge),
   };
 }
 

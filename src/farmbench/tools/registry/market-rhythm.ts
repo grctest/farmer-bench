@@ -25,9 +25,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
-function marketRhythmSpecies(
-  speciesId: string,
-): 'cattle' | 'hog' | undefined {
+function marketRhythmSpecies(speciesId: string): 'cattle' | 'hog' | undefined {
   if (
     speciesId === 'cattle' ||
     speciesId === 'feedlot' ||
@@ -115,17 +113,13 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                 data: {
                   crop: requestedCrop,
                   bidCents: cashBidCents(state, crop, seed),
-                  unit: marketPriceUnit(
-                    crop,
-                    state.market?.priceProfiles,
-                  ),
+                  unit: marketPriceUnit(crop, state.market?.priceProfiles),
                   bidBasis: 'market-close',
                 },
               };
             }
             const lot = state.inventory.find(
-              (candidate) =>
-                candidate.id === lotId && candidate.quantity > 0,
+              (candidate) => candidate.id === lotId && candidate.quantity > 0,
             );
             if (lot === undefined) {
               return {
@@ -170,9 +164,7 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                 bidCents,
                 spotQuoteCentsPerUnit: quote.priceCentsPerUnit,
                 spreadCentsPerUnit:
-                  bidCents === null
-                    ? null
-                    : bidCents - quote.priceCentsPerUnit,
+                  bidCents === null ? null : bidCents - quote.priceCentsPerUnit,
                 bidBasis: 'lot-quote',
                 enablingTool: 'sell_spot',
               },

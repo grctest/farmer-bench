@@ -1,0 +1,518 @@
+import { type ReactNode, useState } from 'react';
+import type { EntityRecordView, TurnContext } from '@/api/types.ts';
+import { CalendarStrip } from '@/components/common/game-ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { contractorCapacityDays, contractorQuoteTable } from '@/game/crew-plan';
+import { contractorDesk } from '@/game/desk-views';
+import { asRecord } from '@/game/format.ts';
+import { liveMetricsFor } from '@/game/record-context';
+import { money, titleCase } from '@/lib/format';
+import { ContractorBookingWizard } from './contractor-booking-wizard';
+import type { DeskProps } from './desk-types';
+
+type Scalar = string | number | boolean;
+type Facts = Readonly<Record<string, Scalar>>;
+type Row = { label: string; value: Scalar };
+type Span = { start: number; end: number; cap?: number };
+type Action = DeskProps['actions'][number];
+
+const BOOKING = /contractor|booking|service|quote|capacity/i;
+const TOOL = /contractor|custom|hire|booking|service|quote|capacity/i;
+const HINT =
+  /quote|rate|price|amount|cost|cents|capacity|penalty|settle|status|due|week|acre|day/i;
+const CLOSED = /settled|complete|paid|closed|cancel/i;
+const CAP = ['remainingCapacityPct', 'availableCrewDays', 'capacity'];
+const DAY = ['dueDay', 'day', 'scheduledDay'];
+const LABEL = 'mb-1 text-[11px] font-medium uppercase text-muted-foreground';
+const MUTED = 'text-muted-foreground';
+const BTN =
+  'flex w-full flex-wrap items-baseline gap-2 px-2 py-1 text-left text-xs hover:bg-muted';
+const CHIP = 'h-auto gap-1.5 px-2.5 py-1 font-normal';
+const TONE: Record<string, string> = {
+  Booked: 'border-destructive/40 bg-destructive/10 text-destructive',
+  Open: 'border-success/40 bg-success/10 text-success',
+  '–': MUTED,
+};
+const SERVICES: readonly [string, string, RegExp][] = [
+  ['Combine', 'Custom harvest by the acre.', /combine|harvest/i],
+  ['Spraying', 'Hired sprayer applies sprays.', /spray/i],
+  ['Hauling', 'Field grain moved to storage.', /haul/i],
+  ['Trucking', 'Long-distance delivery trucks.', /truck|freight|transport/i],
+  ['Baling', 'Windrows baled into forage.', /bal(e|ing)/i],
+  ['Tillage', 'Ground worked before planting.', /till/i],
+  ['Planting', 'Contractor planter sows seed.', /plant/i],
+  ['Drilling', 'Seed drilled in tight rows.', /drill/i],
+  ['Tile drainage', 'Tile installed to drain ground.', /tile|drain/i],
+];
+const SERVICE_LABEL: Record<string, string> = {
+  spraying: 'Spraying',
+  combineHarvest: 'Combine harvest',
+  till: 'Tillage',
+  drill: 'Drilling',
+};
+
+function fmt(key: string, value: Scalar): string {
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value !== 'number') return value;
+  if (/cents/i.test(key)) return money(value);
+  const n = Math.round(value * 100) / 100;
+  return /pct|percent/i.test(key) ? `${n}%` : String(n);
+}
+
+const isStr = (v: Scalar): v is string => typeof v === 'string' && v.length > 0;
+const isNum = (v: Scalar): v is number =>
+  typeof v === 'number' && Number.isFinite(v);
+const str = (f: Facts, keys: readonly string[]) =>
+  keys.map((k) => f[k]).find(isStr);
+const nbr = (f: Facts, keys: readonly string[]) =>
+  keys.map((k) => f[k]).find(isNum);
+const tagged = (v: Scalar | undefined, tag: string) =>
+  v === undefined ? undefined : `${tag} ${v}`;
+
+function prefillFor(a: Action, record?: EntityRecordView) {
+  if (record === undefined) return {};
+  const k = record.kind;
+  const key = a.propertyKeys.find((e) =>
+    [`${k}_id`, `${k}Id`, 'booking_id', 'contractor_id'].includes(e),
+  );
+  return key === undefined ? {} : { [key]: record.id };
+}
+
+function daySpan(r: EntityRecordView): Span | undefined {
+  const f = r.fields ?? {};
+  const cap = nbr(f, CAP);
+  const start = nbr(f, ['startDay']);
+  const end = nbr(f, ['endDay']);
+  const due = nbr(f, DAY);
+  const week = nbr(f, ['weekIndex', 'week']);
+  if (start !== undefined) return { start, end: end ?? start + 6, cap };
+  if (due !== undefined) return { start: due, end: end ?? due, cap };
+  return week === undefined
+    ? undefined
+    : { start: week * 7 + 1, end: week * 7 + 7, cap };
+}
+
+function markerFor(day: number, spans: readonly Span[]): string {
+  const week = Math.floor((day - 1) / 7);
+  if (spans.some((s) => day >= s.start && day <= s.end)) return 'Booked';
+  return spans.some(
+    (s) => (s.cap ?? 0) > 0 && Math.floor((s.start - 1) / 7) === week,
+  )
+    ? 'Open'
+    : '–';
+}
+
+function metaFor(r: EntityRecordView): string {
+  const f = r.fields ?? {};
+  const day = nbr(f, DAY);
+  const week = nbr(f, ['weekIndex', 'week']);
+  const parts = [str(f, ['status']), tagged(nbr(f, CAP), 'cap')];
+  return [...parts, tagged(day ?? week, day === undefined ? 'week' : 'day')]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function acresFor(records: readonly EntityRecordView[], c: TurnContext) {
+  const ids = new Set(
+    records
+      .map((r) => str(r.fields ?? {}, ['fieldId', 'field_id']))
+      .filter((id): id is string => id !== undefined),
+  );
+  const acres = c.fields.reduce<number>((sum, raw) => {
+    const f = asRecord(raw);
+    const hit =
+      typeof f['id'] === 'string' &&
+      ids.has(f['id']) &&
+      typeof f['acres'] === 'number';
+    return hit ? sum + (f['acres'] as number) : sum;
+  }, 0);
+  return `${Math.round(acres * 10) / 10} ac · ${ids.size} fields`;
+}
+
+function Panel(p: { title: string; children: ReactNode }) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <h2 className="text-sm font-medium">{p.title}</h2>
+        {p.children}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Rows(p: { rows: readonly Row[] }) {
+  if (p.rows.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+      {p.rows.map((r, i) => (
+        <div key={`${r.label}-${i}`} className="contents">
+          <dt className={MUTED}>{titleCase(r.label)}</dt>
+          <dd className="text-right tabular-nums">{fmt(r.label, r.value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function SelectedRecord(p: {
+  record?: EntityRecordView;
+  context: TurnContext;
+}) {
+  const { record, context } = p;
+  if (record === undefined)
+    return <p className={`text-sm ${MUTED}`}>Select a booking.</p>;
+  const fields: Row[] = Object.entries(record.fields ?? {}).map(
+    ([label, value]) => ({ label, value }),
+  );
+  const live = liveMetricsFor(record, context);
+  const all: Record<string, Scalar> = {};
+  for (const r of [...live, ...fields]) all[r.label] ??= r.value;
+  const done = all['settled'] === true || CLOSED.test(String(all['status']));
+  const hinted = [...fields, ...live].filter((r) => HINT.test(r.label));
+  const hints = [...new Map(hinted.map((r) => [r.label, r])).values()].slice(
+    0,
+    10,
+  );
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline">{record.kind}</Badge>
+        <span className="font-mono text-sm">{record.id}</span>
+        <Button
+          variant="outline"
+          className="ml-auto"
+          aria-label={`Copy id ${record.id}`}
+          onClick={() => void navigator.clipboard?.writeText(record.id)}
+        >
+          Copy id
+        </Button>
+      </div>
+      {record.detail && <p className={`text-xs ${MUTED}`}>{record.detail}</p>}
+      <Rows rows={fields} />
+      {live.length > 0 && (
+        <div>
+          <h4 className={LABEL}>Live status</h4>
+          <Rows rows={live} />
+        </div>
+      )}
+      <div>
+        <h4 className={LABEL}>Quote vs settled</h4>
+        <p className="text-xs">{done ? 'Settled' : 'Open / quoted'}</p>
+        {hints.length > 0 && (
+          <div className="mt-1">
+            <Rows rows={hints} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<EntityRecordView>();
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const bookings = context.records.filter((r) => BOOKING.test(r.kind));
+  const tools = actions.filter((a) =>
+    TOOL.test(`${a.toolName} ${a.description}`),
+  );
+  const enabled = SERVICES.filter(([, , re]) =>
+    tools.some((a) => a.available && re.test(`${a.toolName} ${a.label}`)),
+  ).length;
+  const open = (r: EntityRecordView) =>
+    r.fields?.['settled'] !== true &&
+    !CLOSED.test(String(r.fields?.['status'] ?? ''));
+  const needle = query.trim().toLowerCase();
+  const groups = new Map<string, EntityRecordView[]>();
+  for (const r of bookings) {
+    const hay = `${r.kind} ${r.id} ${r.label ?? ''}`.toLowerCase();
+    if (hay.includes(needle))
+      groups.set(r.kind, [...(groups.get(r.kind) ?? []), r]);
+  }
+  const ordered = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const ranked = (a: Action, b: Action) =>
+    Number(b.available) - Number(a.available) || a.label.localeCompare(b.label);
+  const quick = [...tools].sort(ranked).slice(0, 14);
+  const spans = bookings.map(daySpan).filter((s): s is Span => s !== undefined);
+  const days = Array.from({ length: 14 }, (_v, i) => context.session.day + i);
+  const contractor = contractorDesk(context);
+  const quoteRows = contractorQuoteTable(contractor);
+  const capacityDays = contractorCapacityDays(contractor, context.session.day);
+  const claimed = new Set<string>();
+  const book = (a?: Action) => a && onOpenAction(a.id, prefillFor(a, selected));
+  const serviceRows = SERVICES.map(([name, blurb, re]) => {
+    const found = tools.filter(
+      (t) =>
+        !claimed.has(t.id) &&
+        re.test(`${t.toolName} ${t.label} ${t.description}`),
+    );
+    for (const t of found) claimed.add(t.id);
+    return {
+      name,
+      blurb,
+      count: found.length,
+      hire: found.find((t) => t.available) ?? found[0],
+    };
+  });
+  const focus = selected === undefined ? bookings : [selected];
+  const chips: [string, string | number][] = [
+    ['Services available', enabled],
+    ['Active bookings', bookings.filter(open).length],
+    ['Acres / fields', acresFor(focus, context)],
+    ['Cash', money(context.finance.cashCents)],
+  ];
+
+  return (
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-center gap-2">
+        {chips.map(([label, value]) => (
+          <Badge key={label} variant="outline" className={CHIP}>
+            <span className={MUTED}>{label}</span>
+            <span className="font-medium tabular-nums">{value}</span>
+          </Badge>
+        ))}
+      </header>
+
+      {wizardOpen ? (
+        <ContractorBookingWizard
+          context={context}
+          actions={actions}
+          onOpenAction={onOpenAction}
+          onClose={() => setWizardOpen(false)}
+        />
+      ) : (
+        <div>
+          <Button size="sm" onClick={() => setWizardOpen(true)}>
+            Guided booking
+          </Button>
+        </div>
+      )}
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Contractor services">
+          {serviceRows.map(({ name, blurb, count, hire }) => (
+            <div
+              key={name}
+              className="flex items-start justify-between gap-2 rounded border p-1.5"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-medium">
+                  {name} {count > 0 && <span className={MUTED}>({count})</span>}
+                </p>
+                <p className={`text-[11px] ${MUTED}`}>{blurb}</p>
+              </div>
+              <Button
+                size="xs"
+                variant="outline"
+                aria-label={`Book ${name}`}
+                disabled={!hire?.available}
+                title={hire?.reason ?? hire?.description}
+                onClick={() => book(hire)}
+              >
+                Book
+              </Button>
+            </div>
+          ))}
+          <div className="border-t pt-2">
+            <h3 className={LABEL}>Quick actions</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {quick.map((a) => (
+                <Button
+                  key={a.id}
+                  size="sm"
+                  variant="outline"
+                  disabled={!a.available}
+                  title={a.reason ?? a.description}
+                  onClick={() => book(a)}
+                >
+                  {a.label}
+                </Button>
+              ))}
+              {quick.length === 0 && (
+                <p className={`text-sm ${MUTED}`}>
+                  No contractor actions available.
+                </p>
+              )}
+            </div>
+          </div>
+        </Panel>
+
+        <Panel title="Bookings">
+          <Input
+            aria-label="Search bookings"
+            placeholder="Search bookings…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {ordered.length === 0 ? (
+            <p className={`py-4 text-center text-sm ${MUTED}`}>
+              No contractor bookings or service records match.
+            </p>
+          ) : (
+            <div className="max-h-80 space-y-3 overflow-auto pr-1">
+              {ordered.map(([kind, entries]) => (
+                <div key={kind}>
+                  <h3 className={LABEL}>
+                    {titleCase(kind)} ({entries.length})
+                  </h3>
+                  <ul className="space-y-0.5">
+                    {entries.map((r) => (
+                      <li key={r.id}>
+                        <button
+                          type="button"
+                          aria-pressed={selected?.id === r.id}
+                          onClick={() => setSelected(r)}
+                          className={`${BTN} ${selected?.id === r.id ? 'bg-muted' : ''}`}
+                        >
+                          <span className="font-mono">{r.id}</span>
+                          {r.label !== undefined && (
+                            <span className={MUTED}>{r.label}</span>
+                          )}
+                          <span className={`tabular-nums ${MUTED}`}>
+                            {metaFor(r)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel title="Quote comparison">
+          {quoteRows.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              No contractor quotes published yet.
+            </p>
+          ) : (
+            <>
+              <div className="max-h-72 overflow-auto">
+                <table className="w-full text-xs tabular-nums">
+                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                    Next 8 quoted weeks per service · cheapest week highlighted
+                  </caption>
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-1 font-medium">
+                        Week / service
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Starts
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Rate / acre
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Capacity left
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Crew days
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {quoteRows.flatMap((row) =>
+                      row.weeks.slice(0, 8).map((week) => {
+                        const cheapest = row.cheapestWeek === week.weekIndex;
+                        return (
+                          <tr
+                            key={`${row.service}:${week.weekIndex}`}
+                            className={`border-b border-border/50 ${cheapest ? 'bg-success/10' : ''}`}
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-normal"
+                            >
+                              <span className="font-mono">
+                                W{week.weekIndex}
+                              </span>{' '}
+                              {SERVICE_LABEL[row.service] ??
+                                titleCase(row.service)}
+                              {cheapest ? (
+                                <Badge variant="secondary" className="ml-1">
+                                  cheapest
+                                </Badge>
+                              ) : null}
+                            </th>
+                            <td className="py-1 text-right">
+                              day {week.startDay}
+                            </td>
+                            <td className="py-1 text-right">
+                              {money(week.rateCentsPerAcre)}
+                            </td>
+                            <td className="py-1 text-right">
+                              {week.remainingCapacityPct}%
+                            </td>
+                            <td className="py-1 text-right">
+                              {week.crewDays ?? '—'}
+                            </td>
+                          </tr>
+                        );
+                      }),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {quoteRows
+                .filter((row) => row.nextWeekWithCapacity !== undefined)
+                .map((row) => (
+                  <p key={row.service} className={`text-[11px] ${MUTED}`}>
+                    {SERVICE_LABEL[row.service] ?? titleCase(row.service)}: next
+                    week with capacity {row.nextWeekWithCapacity}
+                  </p>
+                ))}
+            </>
+          )}
+        </Panel>
+
+        <Panel title="Selected record">
+          <SelectedRecord record={selected} context={context} />
+        </Panel>
+
+        <Panel title="Capacity calendar">
+          {contractor === undefined ? (
+            spans.length === 0 ? (
+              <p className={`text-xs ${MUTED}`}>
+                No day or capacity fields on bookings yet.
+              </p>
+            ) : (
+              <ul
+                aria-label="Upcoming capacity"
+                className="flex flex-wrap gap-1 text-[11px]"
+              >
+                {days.map((day) => {
+                  const mark = markerFor(day, spans);
+                  return (
+                    <li
+                      key={day}
+                      className={`rounded border px-1.5 py-0.5 ${TONE[mark]}`}
+                    >
+                      <span className="font-medium tabular-nums">{day}</span>{' '}
+                      {mark}
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : (
+            <>
+              <CalendarStrip
+                label="Contractor capacity calendar"
+                days={capacityDays}
+              />
+              <p className={`text-[11px] ${MUTED}`}>
+                Booked days overlap an active booking; open days still have
+                quoted crew capacity.
+              </p>
+            </>
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
+}

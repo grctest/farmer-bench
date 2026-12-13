@@ -133,6 +133,7 @@
     "ONBOARDING_PEAK_PHASES",
     "ONBOARDING_RAMP_DAYS",
     "ONBOARDING_RAMP_PEAK_EXTRA_DAYS",
+    "OPENCODE_DEFAULT_BASE_URL",
     "OPERATING_LINE_DUE_DAY",
     "OPERATOR_EVIDENCE_CONTENT_HASH",
     "OPERATOR_EVIDENCE_DEFAULT_FILE",
@@ -142,6 +143,7 @@
     "OWNER_LABOR_COST_CENTS_PER_HOUR",
     "OllamaProvider",
     "OpenRouterProvider",
+    "OpencodeProvider",
     "PATRONAGE_CASH_PCT",
     "PAYROLL_DEADLINE_DAYS",
     "PAYROLL_LATE_RATE_PER_DAY",
@@ -150,6 +152,7 @@
     "PERSONAS",
     "PERSONA_FALSIFICATION_REPORT",
     "PERSONA_IDS",
+    "PEST_PROFILES",
     "PHASES",
     "PHASE_WINDOWS",
     "PLAY_HELP",
@@ -586,6 +589,7 @@
     "fsaReceivableValuation",
     "fuelLitres",
     "fundsExhausted",
+    "futuresQuoteCents",
     "gamma",
     "gddForDay",
     "gpsOverlapReductionPct",
@@ -903,6 +907,8 @@
     "rollBreakdown",
     "rollEvents",
     "rollTaskAttendance",
+    "rotationAcceptance",
+    "rotationDiversityAdvisory",
     "roundHalfEven",
     "roundHalfEvenRatio",
     "roundTripNetCents",
@@ -1096,5 +1102,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "5bdfe316bcaa609ca515be8b78307d1a2c31ee59d378750e41e161933ccbdb8f"
+  "fingerprint": "c3b5197ca96309aa652c036c889e8e8870041f63b2d4a64be1c71cb318309884"
 }

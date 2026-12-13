@@ -1,6 +1,5 @@
 /** Defines agent tools for estimated tax prepayments and year-end filing. */
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
-import type { SimClock } from '../../engine/clock.ts';
 import { creditPledgeView } from '../../engine/credit.ts';
 import { supportedDeductionCeilingCents } from '../../engine/crop-plan.ts';
 import {
@@ -14,21 +13,20 @@ import {
   postLedgerEntry,
   trialBalanceCents,
 } from '../../engine/ledger.ts';
-import type { FarmState } from '../../engine/state/types.ts';
 import {
+  applyPendingAssetSaleGains,
+  applyPendingLandSaleGains,
   applyTaxElection,
+  CAPITAL_GAINS_TAXED_PREFIX,
   cashBasisTaxableIncome,
   deferredIncomePosition,
-  LAND_SALE_MEMO_PREFIX,
-  LAND_SALE_TAX_PREFIX,
-  landSaleGainCents,
-  postLandSaleGain,
   prepaidTaxCents,
   stateDerivedTaxPosition,
   TAX_ELECTION_PREFIX,
   TAX_FILED_PREFIX,
   TAX_FILING_WINDOW_START_DAY,
   unsupportedDeductionAssessmentCents,
+  untaxedCapitalGainsCents,
   validateTaxElection,
 } from '../../engine/tax.ts';
 import {
@@ -37,45 +35,6 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
-
-/**
- * Posts the capital gain of every unsettled land-sale posting before filing.
- * The recorded basis and other-income legs define the sale, and the named
- * tax helpers recompute and persist the gain so the filing flow actually
- * posts it. Re-running is a no-op because each posting is marker-guarded.
- */
-function postFilingLandSaleGains(state: FarmState, clock: SimClock): FarmState {
-  let next = state;
-  for (const posting of state.ledger.postings) {
-    if (!posting.memo.startsWith(LAND_SALE_MEMO_PREFIX)) continue;
-    const marker = `${LAND_SALE_TAX_PREFIX}${posting.id}`;
-    if ((next.programsState?.applications ?? []).includes(marker)) continue;
-    const parcelId =
-      posting.memo.slice(LAND_SALE_MEMO_PREFIX.length).split(' ')[0] ??
-      'unknown';
-    const basisCents =
-      posting.entries.find(
-        (entry) => entry.accountId === 'land' && entry.direction === 'credit',
-      )?.amountCents ?? 0;
-    const recordedGainCents =
-      posting.entries.find(
-        (entry) =>
-          entry.accountId === 'other_income' && entry.direction === 'credit',
-      )?.amountCents ?? 0;
-    if (basisCents <= 0) continue;
-    const capitalGainCents = landSaleGainCents(
-      basisCents + recordedGainCents,
-      basisCents,
-    );
-    next = postLandSaleGain(next, clock, {
-      parcelId,
-      costBasisCents: basisCents,
-      capitalGainCents,
-      postingId: posting.id,
-    });
-  }
-  return next;
-}
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared finance-tax tool entries covering prepayments and year-end filing. */
@@ -103,7 +62,10 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: amount },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: amount,
+            },
           };
         }
         const ledger = postLedgerEntry(
@@ -228,7 +190,12 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             data: { yearIndex, day: state.clock.day },
           };
         }
-        const taxState = postFilingLandSaleGains(state, state.clock);
+        // Settle every pending sale classification before measuring the
+        // return so a same-day disposal cannot be taxed twice or omitted.
+        const taxState = applyPendingAssetSaleGains(
+          applyPendingLandSaleGains(state, state.clock),
+          state.clock,
+        );
         const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
         const assetCostCents = numberArg(input, 'assetCostCents', 0);
         const claimedDeductionsCents = numberArg(
@@ -261,6 +228,9 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           ),
         );
         const position = stateDerivedTaxPosition(taxState);
+        // Already included in the position's income and tax due; record the
+        // assessed amount so the same persisted gain is not taxed next year.
+        const capitalGainsCents = untaxedCapitalGainsCents(taxState);
         const income = position.incomeCents;
         const depreciationCents = position.depreciationCents;
         const expensingCents = position.expensingCents;
@@ -328,7 +298,10 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { requiredCents: payable },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                requiredCents: payable,
+              },
             };
           }
           ledger = postLedgerEntry(
@@ -364,6 +337,11 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
               applications: [
                 ...(taxState.programsState?.applications ?? []),
                 `${TAX_FILED_PREFIX}${yearIndex}:${income}:${deductions}:${prepaidApplied}`,
+                ...(capitalGainsCents > 0
+                  ? [
+                      `${CAPITAL_GAINS_TAXED_PREFIX}${yearIndex}:${capitalGainsCents}`,
+                    ]
+                  : []),
                 ...(unsupportedPenaltyCents > 0
                   ? [
                       `tax_unsupported_deduction:${yearIndex}:${unsupportedPenaltyCents}`,
@@ -377,6 +355,7 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             taxableIncomeCents: position.taxableIncomeCents,
             taxDueCents: due,
+            capitalGainsCents,
             prepaidCents: prepaid,
             payableCents: payable,
             refundCents: refund,
@@ -461,15 +440,30 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_balance_sheet',
       phase: '*',
       description:
-        'Return the canonical balance-sheet reconciliation and per-account trial balance from the ledger.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          ...buildBalanceSheetReport(state.ledger),
-          trialBalance: trialBalanceCents(state.ledger),
-        },
-      }),
+        'Return the canonical balance-sheet reconciliation, per-account trial balance, and persisted period-close status from the ledger.',
+      invoke: (state) => {
+        const closedPeriods = (state.programsState?.applications ?? [])
+          .filter((entry) => entry.startsWith('period_closed:'))
+          .map((entry) => Number(entry.slice('period_closed:'.length)))
+          .filter((yearIndex) => Number.isSafeInteger(yearIndex))
+          .sort((left, right) => left - right);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...buildBalanceSheetReport(state.ledger),
+            trialBalance: trialBalanceCents(state.ledger),
+            periodStatus: {
+              yearIndex: state.clock.yearIndex,
+              // The ledger stays postable after a close by design, so this is
+              // the live flag; closedPeriods is the persisted close record.
+              closed: state.ledger.closed === true,
+              closedAtTick: state.ledger.closedAtTick ?? null,
+              closedPeriods,
+            },
+          },
+        };
+      },
     },
   },
   {

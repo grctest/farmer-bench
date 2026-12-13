@@ -3,23 +3,28 @@ import { api } from '@/api/client';
 import type {
   BatchCall,
   CreateSessionRequest,
+  FarmScoreView,
   PreviewResult,
   SessionDetail,
   TurnResultView,
 } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
+import { ModeBadge } from '@/components/common/game-ui';
 import { SessionList } from '@/components/common/session-list';
 import { ErrorState } from '@/components/common/states';
 import { pushToast } from '@/components/common/toast-store';
+import { AchievementsPanel } from '@/components/game/achievements-panel';
 import { ActionDialog } from '@/components/game/action-dialog';
 import { DayRecapDialog } from '@/components/game/day-recap-dialog';
 import { FarmBoard, type FarmSelection } from '@/components/game/farm-board';
 import { Hud, Objectives } from '@/components/game/farm-summary';
+import { GlossaryDialog } from '@/components/game/glossary-dialog';
 import { JournalPanel } from '@/components/game/journal-panel';
 import { OfficeDialog } from '@/components/game/office-dialog';
 import { OnboardingDialog } from '@/components/game/onboarding-dialog';
 import { PlanTray } from '@/components/game/plan-tray';
 import { RecordsDialog } from '@/components/game/records-dialog';
+import { SeasonRecap } from '@/components/game/season-recap';
 import { SelectedEntity } from '@/components/game/selected-entity';
 import { ShopDialog } from '@/components/game/shop-dialog';
 import { SuggestionsPanel } from '@/components/game/suggestions-panel';
@@ -36,6 +41,11 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
+  evaluateAchievements,
+  newlyEarned,
+  toolsFromJournal,
+} from '@/game/achievements';
+import {
   buildGameActions,
   defaultChoice,
   type GameActionGroup,
@@ -51,6 +61,7 @@ import {
   snapshotFromContext,
 } from '@/game/feedback';
 import { actionHint } from '@/game/hints';
+import { juiceClass, juiceLevel } from '@/game/juice';
 import {
   appendJournal,
   explainCode,
@@ -70,6 +81,7 @@ import {
   planCalls,
   removePlanEntry,
 } from '@/game/plan';
+import { buildSeasonRecap } from '@/game/season-recap';
 import { buildSuggestions } from '@/game/suggestions';
 import {
   buildObjectives,
@@ -116,15 +128,24 @@ function GameScreenInner() {
   const [plan, setPlan] = useState<GamePlan>(emptyPlan);
   const [planPreview, setPlanPreview] = useState<PreviewResult[]>([]);
   const [farmDelta, setFarmDelta] = useState<FarmDelta | undefined>();
+  const juice = juiceLevel('guided');
   const [dayRecap, setDayRecap] = useState<
     { day: number; nextDay: number; delta: FarmDelta } | undefined
   >();
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [recapScore, setRecapScore] = useState<FarmScoreView | undefined>();
+  const shownRecaps = useRef<Set<string>>(new Set());
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [dialogError, setDialogError] = useState<unknown>();
   const [shopOpen, setShopOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [officeOpen, setOfficeOpen] = useState(false);
+  const [officeFocus, setOfficeFocus] = useState<
+    { kind: string; id: string } | undefined
+  >();
   const [toolIndexOpen, setToolIndexOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [glossaryTerm, setGlossaryTerm] = useState('');
   const previousSnapshot =
     useRef<ReturnType<typeof snapshotFromContext>>(undefined);
   const [progress, setProgress] = useState<ObjectiveProgress>({
@@ -174,6 +195,8 @@ function GameScreenInner() {
     previousSnapshot.current = undefined;
     setFarmDelta(undefined);
     setDayRecap(undefined);
+    setRecapOpen(false);
+    setRecapScore(undefined);
     setDialogError(undefined);
     setOnboardingOpen(!hasSeenOnboarding(sessionId));
     void refresh(sessionId);
@@ -204,6 +227,31 @@ function GameScreenInner() {
       setDayRecap({ day: after.day - 1, nextDay: after.day, delta });
     }
   }, [context, detail?.inbox]);
+
+  const sessionStatus = session?.status;
+  const runRef = session?.runRef;
+  useEffect(() => {
+    setRecapScore(undefined);
+    if (runRef === undefined || sessionStatus !== 'completed') return;
+    let cancelled = false;
+    void api
+      .getReport(runRef)
+      .then((report) => {
+        if (!cancelled) setRecapScore(report.score);
+      })
+      .catch(() => {
+        if (!cancelled) setRecapScore(undefined);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runRef, sessionStatus]);
+  useEffect(() => {
+    if (sessionId === undefined || sessionStatus !== 'completed') return;
+    if (shownRecaps.current.has(sessionId)) return;
+    shownRecaps.current.add(sessionId);
+    setRecapOpen(true);
+  }, [sessionId, sessionStatus]);
 
   const actions = useMemo(() => buildGameActions(context), [context]);
   const objectives = useMemo(
@@ -244,6 +292,44 @@ function GameScreenInner() {
     return result;
   }, [activeAction, choice, context]);
   const farmSuggestions = useMemo(() => buildSuggestions(context), [context]);
+  const seasonRecap = useMemo(
+    () =>
+      session === undefined
+        ? undefined
+        : buildSeasonRecap({
+            session,
+            ...(context === undefined ? {} : { context }),
+            ...(recapScore === undefined ? {} : { score: recapScore }),
+            journal,
+          }),
+    [session, context, recapScore, journal],
+  );
+  const achievements = useMemo(
+    () =>
+      evaluateAchievements({
+        tools: toolsFromJournal(journal),
+        actions: journal.length,
+        day: context?.session.day ?? 0,
+      }),
+    [journal, context],
+  );
+  const seenAchievements = useRef<Set<string> | undefined>(undefined);
+  useEffect(() => {
+    const earned = new Set(
+      achievements.filter((entry) => entry.earned).map((entry) => entry.id),
+    );
+    const previous = seenAchievements.current;
+    seenAchievements.current = earned;
+    if (previous === undefined) return;
+    for (const entry of newlyEarned(achievements, previous)) {
+      pushToast({
+        title: 'Milestone earned',
+        description: entry.label,
+        variant: 'success',
+        celebrate: juiceLevel('guided', true) >= 3,
+      });
+    }
+  }, [achievements]);
   const seenObjectives = useRef<Set<string> | undefined>(undefined);
   useEffect(() => {
     const done = new Set(
@@ -290,12 +376,14 @@ function GameScreenInner() {
   const openAction = (
     action: GameActionView,
     prefill: Record<string, unknown> = {},
+    targetId?: string,
   ): void => {
     const base = defaultChoice(action);
     const selectedTarget =
-      selection !== undefined && action.targetEntity === selection.kind
+      targetId ??
+      (selection !== undefined && action.targetEntity === selection.kind
         ? selection.id
-        : undefined;
+        : undefined);
     setDialogError(undefined);
     setActiveAction(action);
     setChoice({
@@ -309,9 +397,10 @@ function GameScreenInner() {
   const openActionById = (
     id: string,
     prefill: Record<string, unknown> = {},
+    targetId?: string,
   ): void => {
     const action = actions.find((entry) => entry.id === id);
-    if (action !== undefined) openAction(action, prefill);
+    if (action !== undefined) openAction(action, prefill, targetId);
   };
 
   const orderProductKey =
@@ -607,6 +696,39 @@ function GameScreenInner() {
               Start farming
             </Button>
             <ErrorState error={error} />
+
+            {farmSuggestions[0] === undefined ? null : (
+              <Card className="border-primary/40 bg-primary/5">
+                <CardContent className="flex flex-wrap items-center gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Next up
+                    </p>
+                    <p className="text-sm font-semibold">
+                      {farmSuggestions[0].label}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {farmSuggestions[0].reason}
+                    </p>
+                  </div>
+                  {farmSuggestions[0].actionId === undefined ? null : (
+                    <Button
+                      size="sm"
+                      className="ml-auto"
+                      disabled={busy}
+                      onClick={() => {
+                        const action = actions.find(
+                          (entry) => entry.id === farmSuggestions[0].actionId,
+                        );
+                        if (action !== undefined) openAction(action);
+                      }}
+                    >
+                      Do it
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </CardContent>
         </Card>
         <SessionList
@@ -630,7 +752,10 @@ function GameScreenInner() {
         <h1 className="text-xl font-semibold tracking-tight">Guided farm</h1>
         {session === undefined ? null : (
           <>
-            <Badge variant="secondary">{session.autonomyLabel}</Badge>
+            <ModeBadge
+              mode="guided"
+              label={`Guided Farm · ${session.autonomyLabel}`}
+            />
             <Badge variant="outline">{session.status}</Badge>
             <Badge variant="outline">
               day {session.day} · {session.phase}
@@ -669,6 +794,13 @@ function GameScreenInner() {
             disabled={context === undefined}
           >
             More tools
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setGlossaryOpen(true)}
+          >
+            Handbook
           </Button>
           <Button
             size="sm"
@@ -787,7 +919,7 @@ function GameScreenInner() {
 
         <div className="space-y-4">
           {farmDelta === undefined ? null : (
-            <Card>
+            <Card className={juiceClass(juice, 'enter')}>
               <CardHeader className="flex flex-row items-start justify-between gap-2">
                 <div>
                   <CardTitle>Since last turn</CardTitle>
@@ -813,18 +945,24 @@ function GameScreenInner() {
           )}
           <SuggestionsPanel
             suggestions={farmSuggestions}
+            day={session?.day}
             onOpen={(actionId) => {
               const action = actions.find((entry) => entry.id === actionId);
               if (action !== undefined) openAction(action);
             }}
           />
           <Objectives objectives={objectives} />
+          <AchievementsPanel achievements={achievements} />
           <JournalPanel
             context={context}
             detail={detail}
             lastResult={lastResult}
             journal={journal}
             devMode={devMode}
+            onOpenRecord={(kind, id) => {
+              setOfficeFocus({ kind, id });
+              setOfficeOpen(true);
+            }}
           />
           {!devMode ? null : (
             <Card>
@@ -849,6 +987,16 @@ function GameScreenInner() {
           )}
         </div>
       </div>
+
+      <GlossaryDialog
+        key={glossaryTerm}
+        open={glossaryOpen}
+        initialQuery={glossaryTerm}
+        onClose={() => {
+          setGlossaryOpen(false);
+          setGlossaryTerm('');
+        }}
+      />
 
       <OnboardingDialog
         open={onboardingOpen}
@@ -876,20 +1024,36 @@ function GameScreenInner() {
         onClose={() => setDayRecap(undefined)}
       />
 
+      {recapOpen && seasonRecap !== undefined ? (
+        <SeasonRecap
+          recap={seasonRecap}
+          onDismiss={() => setRecapOpen(false)}
+          onNewSeason={() => {
+            setRecapOpen(false);
+            window.history.pushState(null, '', '/game');
+            setSessionId(undefined);
+          }}
+        />
+      ) : null}
+
       <OfficeDialog
         open={officeOpen}
+        focus={officeFocus}
         context={context}
         detail={detail}
         actions={actions}
-        onOpenAction={(id, prefill) => {
+        onOpenAction={(id, prefill, targetId) => {
           setOfficeOpen(false);
-          openActionById(id, prefill);
+          openActionById(id, prefill, targetId);
         }}
         onOpenToolIndex={() => {
           setOfficeOpen(false);
           setToolIndexOpen(true);
         }}
-        onClose={() => setOfficeOpen(false)}
+        onClose={() => {
+          setOfficeOpen(false);
+          setOfficeFocus(undefined);
+        }}
       />
 
       <RecordsDialog
@@ -948,6 +1112,11 @@ function GameScreenInner() {
           }
           onConfirm={confirmAction}
           onAddToPlan={addToPlan}
+          {...(lastResult === undefined ? {} : { lastResult })}
+          onOpenTool={(tool) => {
+            const match = actions.find((entry) => entry.toolName === tool);
+            if (match !== undefined) setActiveAction(match);
+          }}
           error={dialogError}
           hint={actionHint(activeAction)}
           {...(planCheck?.ok === false
@@ -955,6 +1124,10 @@ function GameScreenInner() {
             : {})}
           onManual={() => {
             window.location.href = `/play?session=${encodeURIComponent(sessionId)}`;
+          }}
+          onOpenGlossary={(term) => {
+            setGlossaryTerm(term);
+            setGlossaryOpen(true);
           }}
           onCancel={() => {
             setActiveAction(undefined);

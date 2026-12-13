@@ -1,10 +1,12 @@
 /** Land auctions, neighbour bidding and rent renegotiation. */
+import { uniform } from '../../core/rng.ts';
 import {
   commodityCycleIndex,
   createLeaseAgreement,
   decideRentRenegotiationForState,
   leaseAuctionReserveCentsPerAcre,
   leaseIdentityConflict,
+  neighbourAuctionBids,
   nextLeaseSequenceId,
   renegotiateLeaseRent,
   rentRenegotiationDeadline,
@@ -17,6 +19,7 @@ import {
 } from '../../engine/parcel-transfers.ts';
 import { landlordReputationKey } from '../../engine/reputation.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
+import { initialStoneLoadForTexture } from '../../engine/soil-grading.ts';
 import type {
   FarmState,
   LandAuctionLotState,
@@ -56,6 +59,7 @@ function fieldForParcel(input: {
   readonly fieldId: string;
 }) {
   const sideM = Math.max(10, Math.round(Math.sqrt(input.acres * 4046.8564224)));
+  const texture = soilTextureForClass(input.soilClass);
   return {
     id: input.fieldId,
     parcelId: input.parcelId,
@@ -65,7 +69,11 @@ function fieldForParcel(input: {
     soilClass: input.soilClass,
     trafficable: true,
     gddAccrued: 0,
-    soil: createSoil(soilTextureForClass(input.soilClass)),
+    soil: createSoil(texture),
+    stoneLoad: initialStoneLoadForTexture(
+      texture,
+      uniform(input.parcelId, 'land', 0, `stone-load:${input.fieldId}`, 0),
+    ),
   };
 }
 
@@ -86,8 +94,9 @@ function catalogLotStatus(
   opensDay: number,
   closesDay: number,
 ): LandAuctionLotState['status'] {
-  const code = auctionWindowCode(state, opensDay, closesDay);
-  return code === 'AUCTION_CLOSED' ? 'closed' : 'open';
+  return auctionWindowCode(state, opensDay, closesDay) === 'OK'
+    ? 'open'
+    : 'closed';
 }
 
 function engineReserveCentsPerAcre(input: {
@@ -181,6 +190,50 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                   commodityCycleIndex: commodityCycleIndex(state.market),
                 })
               : undefined;
+          const isRent = lot.kind === 'rent' || lot.kind === 'renewal';
+          const catalogRentCentsPerAcre =
+            definition?.rent_cents_per_acre ?? undefined;
+          const reserveCentsPerAcre =
+            definition === undefined || parcel === undefined
+              ? undefined
+              : isRent
+                ? // A rent lot with no purchase price has no cap-rate basis;
+                  // the published rent is then the gate. With a purchase
+                  // price the soil/cycle reserve stays authoritative.
+                  parcel.purchase_price_cents_per_acre === null
+                  ? (catalogRentCentsPerAcre ?? engineQuote)
+                  : engineQuote
+                : Math.round(
+                    (definition.reserve_price_cents ??
+                      definition.opening_bid_cents) / Math.max(1, parcel.acres),
+                  );
+          const previewReserveCents =
+            isRent || parcel === undefined
+              ? reserveCentsPerAcre
+              : (definition?.reserve_price_cents ??
+                definition?.opening_bid_cents);
+          const neighbourBids =
+            definition === undefined || previewReserveCents === undefined
+              ? []
+              : neighbourAuctionBids({
+                  reserveCentsPerAcre: previewReserveCents,
+                  commodityCycleIndex: commodityCycleIndex(state.market),
+                  neighbours: (state.neighbours ?? []).map((neighbour) => ({
+                    id: neighbour.id,
+                    standing: neighbour.standing,
+                    distanceKm: neighbour.distanceKm,
+                    kind: neighbour.kind,
+                  })),
+                  neighbourBidIncrementPct:
+                    definition.neighbour_bid_increment_pct,
+                });
+          const topNeighbour = neighbourBids[0];
+          const windowCode = auctionWindowCode(
+            state,
+            lot.opensDay,
+            lot.closesDay,
+          );
+          const isOpen = lot.status === 'open' && windowCode === 'OK';
           return {
             ...lot,
             ...(parcel === undefined
@@ -202,10 +255,27 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             ...(engineQuote === undefined
               ? {}
               : { engineReserveCentsPerAcre: engineQuote }),
-            daysUntilClose:
-              lot.status === 'open'
-                ? Math.max(0, lot.closesDay - state.clock.day)
-                : 0,
+            ...(reserveCentsPerAcre === undefined
+              ? {}
+              : { reserveCentsPerAcre }),
+            ...(topNeighbour === undefined
+              ? {}
+              : {
+                  topNeighbourId: topNeighbour.neighbourId,
+                  topNeighbourBidCentsPerAcre:
+                    isRent || parcel === undefined
+                      ? topNeighbour.bidCentsPerAcre
+                      : Math.round(
+                          topNeighbour.bidCentsPerAcre /
+                            Math.max(1, parcel.acres),
+                        ),
+                }),
+            neighbourBidCount: neighbourBids.length,
+            windowCode,
+            isOpen,
+            daysUntilClose: isOpen
+              ? Math.max(0, lot.closesDay - state.clock.day)
+              : 0,
           };
         });
         return {
@@ -305,53 +375,51 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           commodityCycleIndex: cycle,
         });
         const reserveCents = isRent
-          ? engineReservePerAcre
+          ? parcel.purchase_price_cents_per_acre === null
+            ? (definition.rent_cents_per_acre ?? engineReservePerAcre)
+            : engineReservePerAcre
           : (definition.reserve_price_cents ?? definition.opening_bid_cents);
-        const engineQuoteCentsPerAcre = isRent
-          ? engineReservePerAcre
-          : definition.reserve_price_cents === null
-            ? engineReservePerAcre
-            : Math.round(
-                definition.reserve_price_cents / Math.max(1, parcel.acres),
-              );
+        // The engine quote is always the soil/cycle reserve, matching
+        // get_land_auctions; the per-acre value of the actual gate is reported
+        // separately so a sale lot's catalog reserve is not disguised as it.
+        const engineQuoteCentsPerAcre = engineReservePerAcre;
+        const reserveCentsPerAcre = isRent
+          ? reserveCents
+          : Math.round(reserveCents / Math.max(1, parcel.acres));
         const ignoredArgs = [
           'priceCents',
           'purchasePriceCents',
           'salePriceCents',
         ].filter((key) => input[key] !== undefined);
+        const perAcreBidCents = numberArg(input, 'bidCentsPerAcre', Number.NaN);
         const bidCents = numberArg(
           input,
           'bidCents',
-          numberArg(
-            input,
-            'bidCentsPerAcre',
-            numberArg(input, 'bid', reserveCents),
-          ),
+          Number.isFinite(perAcreBidCents)
+            ? isRent
+              ? perAcreBidCents
+              : Math.round(perAcreBidCents * parcel.acres)
+            : numberArg(input, 'bid', reserveCents),
         );
+        const bidUnit = isRent ? 'cents_per_acre' : 'total_cents';
         if (!Number.isFinite(bidCents) || bidCents <= 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { bidCents, ignoredArgs },
+            data: { bidCents, bidUnit, ignoredArgs },
           };
         }
-        const rejectedState: FarmState = {
-          ...state,
-          landAuctions: {
-            ...(state.landAuctions ?? {}),
-            lastAuctionYearIndex: state.clock.yearIndex,
-            lastAuctionDay: state.clock.day,
-          },
-        };
         if (bidCents < reserveCents) {
           return {
-            state: rejectedState,
+            state,
             code: 'AUCTION_BELOW_RESERVE',
             data: {
               auctionId,
               commodityCycleIndex: cycle,
               bidCents,
+              bidUnit,
               reserveCents,
+              reserveCentsPerAcre,
               engineQuoteCentsPerAcre,
               rejectionCode: 'BID_BELOW_ENGINE_RESERVE',
               reason: 'caller bid is below the engine-quoted reserve',
@@ -396,11 +464,13 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
         };
         if (!auction.won) {
           return {
-            state: rejectedState,
+            state,
             code: `AUCTION_${auction.reason}`,
             data: {
               auctionId,
               commodityCycleIndex: cycle,
+              bidCents,
+              bidUnit,
               reserveCents: reserveCents,
               engineQuoteCentsPerAcre,
               rejectionCode:
@@ -416,6 +486,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                     ),
               ignoredArgs,
               ...auction,
+              reserveCentsPerAcre,
             },
           };
         }
@@ -496,12 +567,15 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               acres: parcel.acres,
               annualRentCents: lease.annualRentCents,
               annualRentCentsPerAcre: bidCents,
+              bidCents,
+              bidUnit,
               commodityCycleIndex: cycle,
               reserveCents,
               engineQuoteCentsPerAcre,
               bidSource: 'first_price_sealed_bid',
               ignoredArgs,
               ...auction,
+              reserveCentsPerAcre,
             },
           };
         }
@@ -514,6 +588,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: totalCents,
               cashCents: state.finance.cashCents,
             },
@@ -588,12 +663,15 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             closingCostsCents,
             totalCents,
             marketValueCents,
+            bidCents,
+            bidUnit,
             commodityCycleIndex: cycle,
             reserveCents,
             engineQuoteCentsPerAcre,
             bidSource: 'first_price_sealed_bid',
             ignoredArgs,
             ...auction,
+            reserveCentsPerAcre,
           },
         };
       },

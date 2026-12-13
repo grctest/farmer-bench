@@ -1,11 +1,14 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
 import {
+  AUTOMATION_ASSET_EFFECTS,
   AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_EXCHANGE_CAPABILITIES,
   AUTOMATION_SERVICE_DUE_CONDITION_PCT,
   automationAssetConditionAlerts,
   automationLabourHoursForState,
   automationLoadKw,
   automationLoadWithinBackup,
+  automationRuleAssets,
   automationServiceObservation,
   buyAutomationAsset,
   installedSecurityCameras,
@@ -31,7 +34,6 @@ import {
   reportGridOutage,
   standalonePowerSurplusKwh,
 } from '../../engine/power-system.ts';
-import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   AUTOMATION_RULE_KINDS,
   type AutomationRuleKind,
@@ -44,18 +46,20 @@ import {
 } from '../../engine/storage-logistics.ts';
 import {
   chargeWasteDuty,
+  spillReportStatus,
   WASTE_COLLECTION_INTERVAL_DAYS,
   type WasteDutyKind,
   wasteCollectionDue,
   wasteDutyCostCents,
 } from '../../engine/waste-system.ts';
-import { assertBinEntryInput } from './infrastructure.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { resolveBinEntryInput } from './infrastructure.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
@@ -69,7 +73,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_waste',
       phase: '*',
       description:
-        'Return whether the scheduled waste pickup is due on the current farm day. collectionDay is a day of year from 1 to 365.',
+        'Return whether the scheduled waste pickup is due on the current farm day. collectionDay is an optional day of year from 1 to 365; when omitted the due day is derived from the persisted pickup (or the published interval).',
       invoke: (state, args) => {
         const input = asRecord(args);
         if (input['day'] !== undefined) {
@@ -82,32 +86,8 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const collectionDay = input['collectionDay'];
-        if (
-          typeof collectionDay !== 'number' ||
-          !Number.isInteger(collectionDay) ||
-          collectionDay < 1 ||
-          collectionDay > 365
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              field: 'collectionDay',
-              reason: 'collection day must be an integer from 1 to 365',
-            },
-          };
-        }
         const day = state.clock.day;
         const waste = state.extendedSystems?.waste;
-        const collectedThisYearAfterScheduledDay =
-          waste !== undefined &&
-          waste.lastCollectionYearIndex === state.clock.yearIndex &&
-          waste.lastCollectionDay !== undefined &&
-          waste.lastCollectionDay >= collectionDay;
-        const due =
-          !collectedThisYearAfterScheduledDay &&
-          wasteCollectionDue(day, collectionDay);
         // The Night sweep derives its due day from the persisted pickup, never
         // from a tool argument. Disclose that authority alongside the legacy
         // caller schedule so an overdue pickup cannot look current by accident.
@@ -117,6 +97,35 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         const stateCollectionDay = scheduledByState
           ? (waste?.lastCollectionDay ?? 0) + WASTE_COLLECTION_INTERVAL_DAYS
           : WASTE_COLLECTION_INTERVAL_DAYS;
+        const collectionDayArg = input['collectionDay'];
+        let explicitCollectionDay: number | undefined;
+        if (collectionDayArg !== undefined) {
+          if (
+            typeof collectionDayArg !== 'number' ||
+            !Number.isInteger(collectionDayArg) ||
+            collectionDayArg < 1 ||
+            collectionDayArg > 365
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'collectionDay',
+                reason: 'collection day must be an integer from 1 to 365',
+              },
+            };
+          }
+          explicitCollectionDay = collectionDayArg;
+        }
+        const collectionDay = explicitCollectionDay ?? stateCollectionDay;
+        const collectedThisYearAfterScheduledDay =
+          waste !== undefined &&
+          waste.lastCollectionYearIndex === state.clock.yearIndex &&
+          waste.lastCollectionDay !== undefined &&
+          waste.lastCollectionDay >= collectionDay;
+        const due =
+          !collectedThisYearAfterScheduledDay &&
+          wasteCollectionDue(day, collectionDay);
         return {
           state,
           code: 'OK',
@@ -124,6 +133,12 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             due,
             day,
             collectionDay,
+            collectionDaySource:
+              explicitCollectionDay !== undefined
+                ? 'caller'
+                : scheduledByState
+                  ? 'state_last_collection'
+                  : 'published_interval',
             collectedThisYearAfterScheduledDay,
             lastCollectionDay: waste?.lastCollectionDay ?? null,
             lastCollectionYearIndex: waste?.lastCollectionYearIndex ?? null,
@@ -153,12 +168,23 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_spill_status',
       phase: '*',
       description:
-        'Return recorded spill and rinsate events, including containment and reporting-configuration status.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: { spills: state.extendedSystems?.waste?.spills ?? [] },
-      }),
+        'Return recorded spill and rinsate events, including containment status and the reportability resolved from the recorded quantity.',
+      invoke: (state) => {
+        const spills = state.extendedSystems?.waste?.spills ?? [];
+        return {
+          state,
+          code: 'OK',
+          // The stored record keeps the `unconfigured` marker the invariant hub
+          // requires; readers get the reportability resolved from the same
+          // quantity math the Night pass uses.
+          data: {
+            spills: spills.map((spill) => ({
+              ...spill,
+              reportStatus: spillReportStatus(spill),
+            })),
+          },
+        };
+      },
     },
   },
   {
@@ -362,19 +388,14 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'operations',
       action: 'set_automation',
       phase: 'M/A/E',
-      description:
-        'Set or cancel a bounded standing Night rule (irrigation_timer, frost_heater, auto_feeder, security, overnight_work_continuation). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules.',
+      description: `Set or cancel a bounded standing Night rule (${AUTOMATION_RULE_KINDS.join(', ')}). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules.`,
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArgAny(input, 'ruleType', 'rule_type', 'kind');
-        if (!(AUTOMATION_RULE_KINDS as readonly string[]).includes(kind)) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { ruleType: kind, allowed: [...AUTOMATION_RULE_KINDS] },
-          };
-        }
-        const id = stringArgAny(input, 'ruleId', 'rule_id') || `AUTO-${kind}`;
+        const explicitId = stringArgAny(input, 'ruleId', 'rule_id');
+        // Cancel is keyed by rule id: a standing rule can be removed without
+        // re-stating its kind.
+        const id = explicitId || (kind.length > 0 ? `AUTO-${kind}` : '');
         const rules = [...(state.automation?.rules ?? [])];
         const existing = rules.findIndex((rule) => rule.id === id);
         if (input['cancel'] === true || input['enabled'] === false) {
@@ -389,6 +410,13 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             },
             code: 'OK',
             data: { ruleId: id, enabled: false },
+          };
+        }
+        if (!(AUTOMATION_RULE_KINDS as readonly string[]).includes(kind)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { ruleType: kind, allowed: [...AUTOMATION_RULE_KINDS] },
           };
         }
         const triggerPct =
@@ -526,7 +554,11 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_CASH',
-            data: { costCents, cashCents: state.finance.cashCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+              cashCents: state.finance.cashCents,
+            },
           };
         }
         const wellbeing = state.extendedSystems?.wellbeing;
@@ -606,7 +638,11 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const safety = assertBinEntryInput(state, input);
+        const resolved = resolveBinEntryInput(state, input);
+        if (!resolved.ok) {
+          return { state, code: resolved.code, data: resolved.data };
+        }
+        const safety = resolved.safety;
         const air = weatherForRunDay({
           seed: context?.seed ?? 'farmbench',
           climate: state.climate,
@@ -712,14 +748,21 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'service_automation',
       phase: 'M/A/E',
       description:
-        'Service an installed automation asset back to full condition for its annual maintenance cost.',
+        'Service an installed automation asset back to full condition for its annual maintenance cost. An asset already at full condition is refused with NO_REPAIR_NEEDED instead of charging the fee.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const result = serviceAutomationAsset(
-          state,
-          stringArgAny(input, 'assetId'),
-          state.clock,
-        );
+        const assetId = stringArgAny(input, 'assetId');
+        const asset = (
+          state.extendedSystems?.automationAssets?.assets ?? []
+        ).find((candidate) => candidate.id === assetId);
+        if (asset !== undefined && asset.conditionPct >= 100) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { assetId, reason: 'NO_REPAIR_NEEDED' },
+          };
+        }
+        const result = serviceAutomationAsset(state, assetId, state.clock);
         return result.ok
           ? {
               state: result.state,
@@ -738,7 +781,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_automation_status',
       phase: '*',
       description:
-        'Report installed automation assets, capital and maintenance costs, residual human labour, condition, service due state and total rated power load.',
+        'Report installed automation assets, standing Night rules, capital and maintenance costs, residual human labour, condition, service due state and total rated power load.',
       invoke: (state) => {
         const assets = state.extendedSystems?.automationAssets?.assets ?? [];
         const power = state.extendedSystems?.power;
@@ -747,6 +790,13 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
+            rules: state.automation?.rules ?? [],
+            // Engine asset rules only: the rule kinds and the asset kinds
+            // that execute them come from automation-assets, so the UI can
+            // never show a rule the engine cannot run.
+            ruleAssets: automationRuleAssets(),
+            assetEffects: AUTOMATION_ASSET_EFFECTS,
+            exchange: AUTOMATION_EXCHANGE_CAPABILITIES,
             assets: assets.map((asset) => ({
               ...asset,
               wornOut: asset.conditionPct <= 0,
@@ -770,7 +820,8 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             security: {
               camerasPowered: installedSecurityCameras(state) > 0,
               theftDeterrenceFactor: theftDeterrenceFactor(state),
-              note: 'cameras deter theft indirectly through the gated theft-night path while serviced and powered',
+              cameraEffect: AUTOMATION_ASSET_EFFECTS.security_camera,
+              note: 'the camera Night effect is notice-only and changes no state; it does not directly reduce theft. Theft deterrence is applied separately by the gated theft-night path from serviced, powered cameras',
             },
           },
         };
@@ -785,7 +836,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'report_grid_outage',
       phase: '*',
       description:
-        'Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running.',
+        'Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running. extend=true keeps the prior outage cause and the larger remaining count.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const days =
@@ -800,9 +851,10 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 days,
                 ...result.data,
-                ...(result.data.cause === 'unclassified' &&
-                cause !== undefined &&
-                cause !== 'unclassified'
+                // A cause the engine did not apply (unknown value, or an
+                // extend that keeps the prior cause) is disclosed rather than
+                // silently dropped.
+                ...(cause !== undefined && result.data.cause !== cause
                   ? { ignoredArgs: ['cause'] }
                   : {}),
                 powerAvailable: powerAvailable(result.state),

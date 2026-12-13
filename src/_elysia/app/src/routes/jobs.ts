@@ -53,6 +53,13 @@ export function createJobRoutes(context: ServerContext) {
       ) {
         throw badRequest('openrouter requires a configured provider key');
       }
+      if (
+        jobRequest.kind === 'season' &&
+        jobRequest.provider === 'opencode' &&
+        context.settings.opencodeApiKey === undefined
+      ) {
+        throw badRequest('opencode requires a configured provider key');
+      }
       const job = context.jobs.start(jobRequest);
       set.status = 202;
       return ok(request, { job });

@@ -7,6 +7,7 @@ import {
   WOOL_CENTS_PER_LB,
   woolGradeForHerd,
 } from '../../engine/animal-enterprises.ts';
+import { ANTIBIOTIC_WITHDRAWAL_DAYS } from '../../engine/calibrated-livestock.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
@@ -19,19 +20,12 @@ import {
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import {
-  livestockSaleBookValueEntries,
-  livestockWriteOffEntries,
-  processedLotProvenance,
-  removeHeadAndValue,
-} from '../../engine/livestock-value.ts';
-import { ANTIBIOTIC_WITHDRAWAL_DAYS } from '../../engine/calibrated-livestock.ts';
-import {
   BULK_TANK_CAPACITY_L,
   bulkTankObservation,
   bulkTankServiceable,
-  consumeDairyIncidentTick,
   COOL_TANK_COST_CENTS,
   COOLER_SERVICE_COST_CENTS,
+  consumeDairyIncidentTick,
   coolerForHerdWithTank,
   dairyIncidentCleanupCostCents,
   type HerdCoolerState,
@@ -101,7 +95,12 @@ import { isRationProduct } from '../../engine/livestock-ration.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
-import { waterSystemStatus } from '../../engine/water-operations.ts';
+import {
+  livestockSaleBookValueEntries,
+  livestockWriteOffEntries,
+  processedLotProvenance,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import {
   farmWelfare,
   herdWelfare,
@@ -129,6 +128,7 @@ import {
   nextAuditId,
   scoreWorkInstruction,
 } from '../../engine/task-assignments.ts';
+import { waterSystemStatus } from '../../engine/water-operations.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   GENERAL_CARE_MIN_SKILL,
@@ -389,7 +389,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               data: {
                 herdId,
                 enablingTool: 'manage_water_ops',
-                reason: 'stock water outage: restore drinkable water before filling',
+                reason:
+                  'stock water outage: restore drinkable water before filling',
               },
             };
           }
@@ -533,7 +534,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: totalCostCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: totalCostCents,
+            },
           };
         }
         const requestedLotId = stringArgAny(input, 'inventoryLotId', 'lotId');
@@ -554,7 +558,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 herdId,
                 prerequisite: 'ration inventory lot',
                 reason: 'feed credit needs a kg ration lot; buy_input first',
-                enablingTool: 'buy_input',
+                enablingTool: 'order_input',
               },
             };
           }
@@ -1011,11 +1015,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const gateResult = liveHeadSaleGateBlock(
-          state,
-          herd,
-          scope.animalIds,
-        );
+        const gateResult = liveHeadSaleGateBlock(state, herd, scope.animalIds);
         if (gateResult.block !== null) return gateResult.block;
         state = gateResult.state;
         const ignoredTransportArgs = [
@@ -1387,9 +1387,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           avgWeightKg,
           healthPct: herd.healthPct ?? 100,
           diseaseActive: herd.disease !== undefined,
-          ...(productId === 'meat-chicken'
-            ? { feedConversionRatio }
-            : {}),
+          ...(productId === 'meat-chicken' ? { feedConversionRatio } : {}),
         };
         // Bounded late-sale haircut shared with the send_to_processing outlet:
         // a batch held past its market window wasted feed, priced once here.
@@ -1415,8 +1413,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             : { animalIds: removed.animalIds.slice(0, 500) }),
         });
         const lotId = `PROC-${herdId}-${state.clock.yearIndex}-${state.clock.day}-${state.ledger.postings.length + 1}`;
-        const processingGainCents =
-          settledValueCents - removed.herdValueCents;
+        const processingGainCents = settledValueCents - removed.herdValueCents;
         const processingEntries: LedgerEntry[] = [
           {
             accountId: 'inventory',
@@ -1498,9 +1495,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             grade,
             lateSaleFeedWaste,
             lateSaleDiscountCents: lateSaleSettlement.discountCents,
-            ...(productId === 'meat-chicken'
-              ? { feedConversionRatio }
-              : {}),
+            ...(productId === 'meat-chicken' ? { feedConversionRatio } : {}),
             ...(ignoredProcessArgs.length === 0
               ? {}
               : { ignoredArgs: [...ignoredProcessArgs] }),
@@ -1544,7 +1539,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: feeCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: feeCents,
+            },
           };
         }
         const paid = payCost(
@@ -1652,7 +1650,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: costCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: costCents,
+            },
           };
         }
         const paid = payCost(
@@ -1777,7 +1778,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: feeCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: feeCents,
+            },
           };
         }
         const paid = payCost(
@@ -1792,18 +1796,14 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           removed.herdValueCents,
           `Rehome livestock book value: ${herdId}`,
         );
-        let next: FarmState = recordHerdMovementInState(
-          writtenOff,
-          herdId,
-          {
-            kind: 'transfer',
-            head: headCount,
-            note: 'rehomed',
-            ...(rehomeScope.animalIds === undefined
-              ? {}
-              : { animalIds: rehomeScope.animalIds }),
-          },
-        );
+        let next: FarmState = recordHerdMovementInState(writtenOff, herdId, {
+          kind: 'transfer',
+          head: headCount,
+          note: 'rehomed',
+          ...(rehomeScope.animalIds === undefined
+            ? {}
+            : { animalIds: rehomeScope.animalIds }),
+        });
         next = recipient
           ? {
               ...next,
@@ -1870,7 +1870,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: feeCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: feeCents,
+            },
           };
         }
         const paid = payCost(
@@ -1990,7 +1993,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { requiredCents: COOL_TANK_COST_CENTS },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                requiredCents: COOL_TANK_COST_CENTS,
+              },
             };
           }
           const paid = payCost(
@@ -2021,7 +2027,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { requiredCents: COOLER_SERVICE_COST_CENTS },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                requiredCents: COOLER_SERVICE_COST_CENTS,
+              },
             };
           }
           const paid = payCost(
@@ -2068,7 +2077,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'PRECONDITION_FAILED',
-              data: { herdId, reason: 'no active mastitis cases or raised SCC' },
+              data: {
+                herdId,
+                reason: 'no active mastitis cases or raised SCC',
+              },
             };
           }
           const costCents = VET_VISIT_FEE_CENTS;
@@ -2076,7 +2088,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { herdId, requiredCents: costCents },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                herdId,
+                requiredCents: costCents,
+              },
             };
           }
           // One posted course per phase: the once-key stops a repeat call from
@@ -2092,7 +2108,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 direction: 'debit',
                 amountCents: costCents,
               },
-              { accountId: 'cash', direction: 'credit', amountCents: costCents },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: costCents,
+              },
             ],
             onceKey,
           );
@@ -2125,10 +2145,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             undefined,
             `mastitis:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`,
           );
-          const sccAfter = Math.min(
-            priorScc,
-            MASTITIS_TREATMENT_BASELINE_SCC,
-          );
+          const sccAfter = Math.min(priorScc, MASTITIS_TREATMENT_BASELINE_SCC);
           return {
             state: {
               ...paid,
@@ -2165,7 +2182,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'PRECONDITION_FAILED',
-              data: { herdId, reason: `no live dairy ${expectedKind} incident` },
+              data: {
+                herdId,
+                reason: `no live dairy ${expectedKind} incident`,
+              },
             };
           }
           if (careTaskClaimedThisTick(herd, 'clean', state.clock)) {
@@ -2184,7 +2204,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { herdId, requiredCents: costCents },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                herdId,
+                requiredCents: costCents,
+              },
             };
           }
           const ledger = postLedgerEntry(
@@ -2192,8 +2216,16 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             state.clock,
             `Dairy CIP ${expectedKind}: ${herdId}`,
             [
-              { accountId: 'repairs', direction: 'debit', amountCents: costCents },
-              { accountId: 'cash', direction: 'credit', amountCents: costCents },
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: costCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: costCents,
+              },
             ],
             `dairy-cip:${herdId}:${expectedKind}:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`,
           );
@@ -2201,7 +2233,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'PRECONDITION_FAILED',
-              data: { herdId, reason: 'CIP charge already posted in this phase' },
+              data: {
+                herdId,
+                reason: 'CIP charge already posted in this phase',
+              },
             };
           }
           const paid = {

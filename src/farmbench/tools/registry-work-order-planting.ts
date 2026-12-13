@@ -46,7 +46,6 @@ import {
 } from '../engine/protected-cultivation.ts';
 import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
-import type { TransplantBatchState } from '../engine/transplants.ts';
 import {
   downforceWetnessFactor,
   seedbedWetnessFactor,
@@ -64,6 +63,7 @@ import {
   replantEconomics,
   timingSlopeForCrop,
 } from '../engine/timing-curves.ts';
+import type { TransplantBatchState } from '../engine/transplants.ts';
 import {
   germinationFactor,
   rankVarietiesCanonical,
@@ -572,6 +572,36 @@ function postPlantingSeedExpense(input: {
   return { posted, effectiveSeedCostCents };
 }
 
+/**
+ * Stand-survival and late-replant yield assumptions for the replant quote.
+ * Purpose: the quote must reflect the stand's own emerged population and the
+ * GDD left in the season instead of fixed heuristics. Owner: work-order
+ * planting; Sync: both fractions stay bounded 0..1.
+ */
+export function replantAssumptionsFor(input: {
+  readonly stand: FarmState['fields'][number]['cropStand'];
+  readonly remainingSeasonGdd: number;
+  readonly cropGddToMaturity: number;
+}): {
+  readonly survivingStandFraction: number;
+  readonly replantYieldFraction: number;
+} {
+  const emerged = input.stand?.emergedPlantsPerAcre;
+  const target = input.stand?.targetPlantsPerAcre;
+  const survivingStandFraction =
+    emerged !== undefined && target !== undefined && target > 0
+      ? Math.max(0, Math.min(1, emerged / target))
+      : Math.max(0, Math.min(1, input.stand?.populationFactor ?? 0.1));
+  const replantYieldFraction =
+    input.cropGddToMaturity <= 0
+      ? 1
+      : Math.max(
+          0,
+          Math.min(1, input.remainingSeasonGdd / input.cropGddToMaturity),
+        );
+  return { survivingStandFraction, replantYieldFraction };
+}
+
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
 /** Initializes planting work order from the supplied inputs, applying required defaults. */
 export function createPlantingWorkOrder(
@@ -776,6 +806,11 @@ export function createPlantingWorkOrder(
       acres: field.acres,
       populationFactor: 1,
     });
+    const assumptions = replantAssumptionsFor({
+      stand: field.cropStand,
+      remainingSeasonGdd,
+      cropGddToMaturity: crop.gdd.to_maturity_c_days,
+    });
     return {
       state,
       code: 'REPLANT_REQUIRED',
@@ -786,8 +821,8 @@ export function createPlantingWorkOrder(
           remainingSeasonGdd,
           cropGddToMaturity: crop.gdd.to_maturity_c_days,
           expectedYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
-          survivingStandFraction: 0.1,
-          replantYieldFraction: 0.75,
+          survivingStandFraction: assumptions.survivingStandFraction,
+          replantYieldFraction: assumptions.replantYieldFraction,
           priceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
           replantCostCentsPerAcre: replantCostCents,
         }),
@@ -1053,7 +1088,11 @@ export function createPlantingWorkOrder(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { seedCostCents, cashCents: state.finance.cashCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        seedCostCents,
+        cashCents: state.finance.cashCents,
+      },
     };
   }
   // seed-lot identity, planter setup, tender cleanout,
@@ -1348,10 +1387,7 @@ export function createPlantingWorkOrder(
     soilTempC,
     variety?.coldTolerance ?? 0,
   );
-  if (
-    Number.isFinite(soilTempC) &&
-    soilTempC < seedbed.coldGateC
-  ) {
+  if (Number.isFinite(soilTempC) && soilTempC < seedbed.coldGateC) {
     warnings.push(`cold_seedbed:${soilTempC.toFixed(1)}C`);
   }
   const { coldGerminationMinC, predictedSeedQuality } = seedbed;
@@ -1392,7 +1428,8 @@ export function createPlantingWorkOrder(
         cropId: crop.id,
         reason:
           'a completed till pass is required before planting a field after a root crop',
-        enablingTool: 'till_field',
+        enablingTool: 'start_work_order',
+        enablingArgs: { operation: 'till', fieldId },
       },
     };
   }
@@ -1610,10 +1647,7 @@ export function createPlantingWorkOrder(
     if (settledResult.code === 'OK' && isBoundWorkOrder(settledResult)) {
       return {
         ...settledResult,
-        state: markPlantingSeedSettled(
-          settledResult.state,
-          proposedOrderId,
-        ),
+        state: markPlantingSeedSettled(settledResult.state, proposedOrderId),
       };
     }
     return settledResult;
@@ -1966,9 +2000,7 @@ function createZonedPlantingWorkOrder(
   if (popFactor < 0.2) {
     const minPopulationUnits =
       options.transplantBatch === true
-        ? Math.ceil(
-            (targetPlantsPerAcre ?? 0) * bookedAcres * 0.2,
-          )
+        ? Math.ceil((targetPlantsPerAcre ?? 0) * bookedAcres * 0.2)
         : Math.ceil(targetUnits * 0.2);
     return {
       state,
@@ -2127,8 +2159,7 @@ function createZonedPlantingWorkOrder(
     settledResult = { ...result, state: consumed.state };
     stateSeedConsumption = consumed.data;
   }
-  const expenseCents =
-    stateSeedConsumption?.valueCents ?? seedCostCents;
+  const expenseCents = stateSeedConsumption?.valueCents ?? seedCostCents;
   const posted =
     seedCostCents === 0
       ? settledResult.state
@@ -2182,13 +2213,13 @@ function createZonedPlantingWorkOrder(
         ? markPlantingSeedSettled(posted, proposedOrderId)
         : posted,
     data: {
-        ...resultData,
+      ...resultData,
       seedCostCents,
-        predictedSeedQuality: seedbed.predictedSeedQuality,
-        forecastMinC,
-        effectiveForecastMinC,
-        ...(ignoredArgs.size === 0 ? {} : { ignoredArgs: [...ignoredArgs] }),
-        ...(allWarnings.length === 0 ? {} : { warnings: allWarnings }),
+      predictedSeedQuality: seedbed.predictedSeedQuality,
+      forecastMinC,
+      effectiveForecastMinC,
+      ...(ignoredArgs.size === 0 ? {} : { ignoredArgs: [...ignoredArgs] }),
+      ...(allWarnings.length === 0 ? {} : { warnings: allWarnings }),
       requiredHorizonDays: requiredHarvestHorizonDays(
         crop.id,
         zoneHarvestYearOffset,

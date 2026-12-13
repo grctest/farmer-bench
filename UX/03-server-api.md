@@ -145,10 +145,10 @@ interface RunDetail {
 | Method | Path | Request | Response | Notes |
 |---|---|---|---|---|
 | GET | `/api/health` | none | `{ status, uptimeMs, version, jobs, sessions, sseClients, memory }` | No auth when token is disabled; always allowed |
-| GET | `/api/config` | none | `{ dataDir, seedMode, logLevel, providerConfigured: { openrouter, ollama }, ollamaBaseUrl, maxParallelRuns, observability, perturbation, stance, validateAlways, version }` | Never returns key values |
+| GET | `/api/config` | none | `{ dataDir, seedMode, logLevel, providerConfigured: { openrouter, opencode, ollama }, ollamaBaseUrl, maxParallelRuns, observability, perturbation, stance, validateAlways, version }` | Never returns key values |
 | GET | `/api/catalog` | none | `{ counts, contentHash, domains, tools }` | Cached in memory; loaded through the catalog loader |
 
-`providerConfigured.openrouter` is a boolean. The key itself is never serialized.
+`providerConfigured.openrouter` and `providerConfigured.opencode` are booleans. The keys themselves are never serialized.
 
 ### 6.2 Runs
 
@@ -202,7 +202,7 @@ type JobRequest =
   | {
       kind: 'season';
       seasonId?: string;
-      provider: 'mock' | 'scripted' | 'openrouter' | 'ollama';
+      provider: 'mock' | 'scripted' | 'openrouter' | 'opencode' | 'ollama';
       models: string[];
       seeds?: string[];
       runs?: number;
@@ -237,7 +237,7 @@ Validation rules:
 - `days` is 1..3650.
 - `models` is non-empty, at most 32 entries, each at most 128 characters.
 - `seeds` is at most 101 entries, each at most 128 characters.
-- `provider === 'openrouter'` requires a configured key; `ollama` requires a reachable base URL at job start.
+- `provider === 'openrouter'` requires a configured key; `provider === 'opencode'` requires a configured key; `ollama` requires a reachable base URL at job start.
 - `driver === 'ai'` requires provider and model.
 - Unknown fields are rejected.
 

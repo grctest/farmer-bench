@@ -119,10 +119,10 @@ export const STRUCTURE_DAMAGE_EVENT_IDS = [
 ] as const;
 
 /** Maximum structure condition lost in one weather event. */
-const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
+export const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
 
 /** Maximum condition lost by an unprotected asset on an overdue flood night. */
-const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
+export const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
 
 /** Extra flood-exposure budget attributable to persisted drainage runoff. */
 export const FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 10;
@@ -207,6 +207,8 @@ export interface InfrastructureAssetState {
   readonly floodProtectedThroughDay?: number;
   readonly floodProtectedYearIndex?: number;
   readonly lastDueNoticeYearIndex?: number;
+  /** Year a failure notice was last emitted for this asset; suppresses repeats. */
+  readonly lastFailureNoticeYearIndex?: number;
 }
 
 /** Bounded infrastructure inventory. */
@@ -285,6 +287,30 @@ function withoutDueNoticeStamp(
   if (asset.lastDueNoticeYearIndex === undefined) return asset;
   const { lastDueNoticeYearIndex: _stamp, ...rest } = asset;
   void _stamp;
+  return rest;
+}
+
+/**
+ * Clears both notice stamps on a restored asset. Purpose: a repair ends the
+ * failed episode, so a later failure in the same year must notify again
+ * instead of inheriting the previous episode's suppression stamp.
+ */
+function withoutNoticeStamps(
+  asset: InfrastructureAssetState,
+): InfrastructureAssetState {
+  if (
+    asset.lastDueNoticeYearIndex === undefined &&
+    asset.lastFailureNoticeYearIndex === undefined
+  ) {
+    return asset;
+  }
+  const {
+    lastDueNoticeYearIndex: _due,
+    lastFailureNoticeYearIndex: _failure,
+    ...rest
+  } = asset;
+  void _due;
+  void _failure;
   return rest;
 }
 
@@ -899,15 +925,21 @@ export function inspectInfrastructureAsset(
     0,
   );
   const failed = draw < risk;
+  // An inspection-detected defect carries the same one-time condition penalty
+  // as a Night-detected failure. Re-inspecting an already failed asset never
+  // charges it a second time; the Night loop skips failed assets for the same
+  // reason.
+  const newlyFailed = failed && existing.failed !== true;
   const asset: InfrastructureAssetState = {
     ...withoutDueNoticeStamp(existing),
     lastInspectedYearIndex: state.clock.yearIndex,
     lastInspectedDay: state.clock.day,
-    ...(failed
+    ...(newlyFailed
       ? {
           failed: true,
           failedYearIndex: state.clock.yearIndex,
           failedDay: state.clock.day,
+          conditionPct: Math.max(0, existing.conditionPct - 15),
         }
       : {}),
   };
@@ -945,7 +977,7 @@ export function clearLinkedStorageFailure(
   if (existing === undefined || existing.failed !== true) return state;
   const updated = [...assets];
   updated[index] = {
-    ...withoutDueNoticeStamp(existing),
+    ...withoutNoticeStamps(existing),
     failed: false,
     conditionPct: 100,
     lastInspectedYearIndex: clock.yearIndex,
@@ -974,7 +1006,7 @@ export function repairInfrastructureAsset(
   if (existing === undefined) throw new RangeError(`unknown asset ${assetId}`);
   if (existing.failed !== true && existing.conditionPct >= 100) return state;
   const asset: InfrastructureAssetState = {
-    ...withoutDueNoticeStamp(existing),
+    ...withoutNoticeStamps(existing),
     conditionPct: 100,
     failed: false,
     lastInspectedYearIndex: clock.yearIndex,
@@ -1131,17 +1163,18 @@ export function failedInfrastructureCount(
 export const FAILED_BARN_CAPACITY_LOSS_HEAD = 20;
 
 /**
- * Counts barn/shed structures whose condition has fallen to the failure
- * threshold. Purpose: the opening barn is a `state.structures` entry, never an
+ * Counts failed barn structures that still carry livestock housing.
+ * Purpose: the opening barn is a `state.structures` entry, never an
  * infrastructure asset, so storm damage must remove its housing service too.
  * Owner: infrastructure/fixed-asset domain. Sync: `invokeMoveHerd` adds this to
  * the infrastructure-asset count with `Math.max` so one physical barn is never
- * charged twice across the two seams.
+ * charged twice across the two seams; a machine shed is not animal housing and
+ * is left to the lay-up path instead.
  */
 export function barnCapacityLossHead(state: FarmState): number {
   return state.structures.filter(
     (structure) =>
-      (structure.id === 'barn' || structure.id === 'machine_shed') &&
+      structure.id === 'barn' &&
       structure.condition <= STRUCTURE_FAILED_CONDITION_PCT,
   ).length;
 }
@@ -1226,6 +1259,48 @@ export function infrastructureBlocksField(
 }
 
 /**
+ * Bounded cumulative weather-damage stamp. Purpose: repeated storms must not
+ * overwrite each other's recorded severity, so the displayed damage is the sum
+ * of the events since the last repair, capped at a full write-down. Owner:
+ * infrastructure/fixed-asset domain. Sync: `repair_structure` scales this stamp
+ * down with the restored condition and clears it at 100%.
+ */
+function accumulatedStormDamagePct(
+  previous: number | undefined,
+  addedPct: number,
+  lostConditionPct: number,
+): number {
+  return Math.round(
+    Math.min(
+      Math.max(0, lostConditionPct),
+      (previous ?? 0) + addedPct,
+    ),
+  );
+}
+
+/**
+ * Promotes an asset to failed once weather/flood damage crosses the published
+ * failure threshold. Purpose: the service gate, order gates and failure
+ * notices all read `failed`, so a condition-zero asset must not stay "healthy".
+ * Owner: infrastructure. Sync: an existing failure stamp is never rewritten;
+ * a repair clears it through `repairInfrastructureAsset`.
+ */
+function failedAssetStamp(
+  asset: InfrastructureAssetState,
+  conditionPct: number,
+  clock: SimClock,
+): Partial<InfrastructureAssetState> {
+  if (asset.failed === true || conditionPct > STRUCTURE_FAILED_CONDITION_PCT) {
+    return {};
+  }
+  return {
+    failed: true,
+    failedYearIndex: clock.yearIndex,
+    failedDay: clock.day,
+  };
+}
+
+/**
  * Applies a calibrated weather/event severity to the structures exposed by an
  * event. Condition and resale value both fall, so damage is consequential in
  * NAV without a second pricing path; the storm record is readable downstream.
@@ -1280,10 +1355,13 @@ export function applyStructureWeatherDamage(
     damagedIds.push(structure.id);
     return {
       ...written,
-      stormDamagePct: damagePct,
+      stormDamagePct: accumulatedStormDamagePct(
+        structure.stormDamagePct,
+        damagePct,
+        100 - condition,
+      ),
       lastStormDamageDay: input.clock.day,
       cause: input.eventId,
-      floodProtected: false,
     };
   });
   const assetTargets = new Set(input.assetIds ?? []);
@@ -1324,8 +1402,13 @@ export function applyStructureWeatherDamage(
     return {
       ...asset,
       conditionPct,
-      stormDamagePct: assetDamagePct,
+      stormDamagePct: accumulatedStormDamagePct(
+        asset.stormDamagePct,
+        assetDamagePct,
+        100 - conditionPct,
+      ),
       lastStormDamageEventId: input.eventId,
+      ...failedAssetStamp(asset, conditionPct, input.clock),
     };
   });
   if (damagedIds.length === 0 && damagedAssetIds.length === 0) {
@@ -1365,6 +1448,32 @@ export function applyStructureWeatherDamage(
 }
 
 /**
+ * True while a laid-up machine is actually sheltered from a storm. Purpose:
+ * lay-up is cover from a standing shed, not a permanent immunity, so a failed
+ * or sold shed resumes storm exposure. Owner: infrastructure. Sync: mirrors the
+ * cold-exposure cover predicate in `machinery-system.ts` without importing it
+ * (that module already imports this one); a legacy lay-up with no structure
+ * reference keeps its historical exemption.
+ */
+function machineStormSheltered(
+  state: FarmState,
+  machine: FarmState['machinery']['machines'][number],
+  yearIndex: number,
+): boolean {
+  if (machine.laidUp !== true) return false;
+  const shedId = machine.layUpStructureId;
+  if (shedId === undefined) return true;
+  const coverCurrent =
+    machine.layUpYearIndex === undefined ||
+    machine.layUpYearIndex === yearIndex ||
+    (machine.layUpThroughYearIndex !== undefined &&
+      machine.layUpThroughYearIndex >= yearIndex);
+  if (!coverCurrent) return false;
+  const shed = state.structures.find((structure) => structure.id === shedId);
+  return shed !== undefined && shed.condition > STRUCTURE_FAILED_CONDITION_PCT;
+}
+
+/**
  * Storm damage for uncovered fleet machines (headers included). Structures
  * have `applyStructureWeatherDamage`; an implement left outside a shed must
  * lose condition and NAV too, while a laid-up/protected one is spared. Resale
@@ -1390,7 +1499,9 @@ export function applyMachineStormDamage(
   const damagedIds: string[] = [];
   let writeDownCents = 0;
   const machines = state.machinery.machines.map((machine) => {
-    if (machine.laidUp === true) return machine;
+    if (machineStormSheltered(state, machine, input.clock.yearIndex)) {
+      return machine;
+    }
     const condition = Math.max(0, machine.condition - damagePct);
     if (condition === machine.condition) return machine;
     const updated = withRecomputedResale(machine, condition);
@@ -1734,7 +1845,11 @@ export function applyFloodAssetExposure(
           cleared,
           Math.max(0, structure.condition - protectedPct),
         ),
-        stormDamagePct: protectedPct,
+        stormDamagePct: accumulatedStormDamagePct(
+          structure.stormDamagePct,
+          protectedPct,
+          100 - Math.max(0, structure.condition - protectedPct),
+        ),
         lastStormDamageDay: clock.day,
         cause: 'flood',
         lastFloodDamageYearIndex: clock.yearIndex,
@@ -1746,7 +1861,11 @@ export function applyFloodAssetExposure(
     const condition = Math.max(0, structure.condition - exposurePct);
     return {
       ...applyStructureConditionWrite(cleared, condition),
-      stormDamagePct: exposurePct,
+      stormDamagePct: accumulatedStormDamagePct(
+        structure.stormDamagePct,
+        exposurePct,
+        100 - condition,
+      ),
       lastStormDamageDay: clock.day,
       cause: 'flood',
       lastFloodDamageYearIndex: clock.yearIndex,
@@ -1778,11 +1897,16 @@ export function applyFloodAssetExposure(
     return {
       ...cleared,
       conditionPct,
-      stormDamagePct: localDamagePct,
+      stormDamagePct: accumulatedStormDamagePct(
+        asset.stormDamagePct,
+        localDamagePct,
+        100 - conditionPct,
+      ),
       lastStormDamageDay: clock.day,
       cause: 'flood',
       lastFloodDamageYearIndex: clock.yearIndex,
       lastFloodDamageEventId: eventId,
+      ...failedAssetStamp(asset, conditionPct, clock),
     };
   });
   const changed =
@@ -3144,6 +3268,23 @@ export function advanceInfrastructureNight(
       inspected[index] = { ...asset, lastDueNoticeYearIndex: clock.yearIndex };
     }
   }
+  // Failure notices are once per asset per year, like due notices. Without the
+  // stamp a failed asset would bury the notice stream every Night until it is
+  // repaired; the stamp is cleared by the repair that ends the episode.
+  const failureNoticeCandidates = inspected.filter(
+    (asset) =>
+      asset.failed === true &&
+      asset.lastFailureNoticeYearIndex !== clock.yearIndex,
+  );
+  for (const asset of failureNoticeCandidates) {
+    const index = inspected.findIndex((item) => item.id === asset.id);
+    if (index >= 0) {
+      inspected[index] = {
+        ...asset,
+        lastFailureNoticeYearIndex: clock.yearIndex,
+      };
+    }
+  }
   const changed = inspected.some((asset, index) => asset !== assets[index]);
   const priorFailedIds = new Set(
     assets
@@ -3160,8 +3301,11 @@ export function advanceInfrastructureNight(
     )
     .map((asset) => asset.fieldId as string);
   const dueIds = new Set(dueCandidates.map((asset) => asset.id));
+  const failureNoticeIds = new Set(
+    failureNoticeCandidates.map((asset) => asset.id),
+  );
   const flagged = inspected.filter(
-    (asset) => asset.failed === true || dueIds.has(asset.id),
+    (asset) => failureNoticeIds.has(asset.id) || dueIds.has(asset.id),
   );
   const based =
     flagged.length === 0

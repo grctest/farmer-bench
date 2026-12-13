@@ -16,7 +16,6 @@ import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { withAutoRecordedWorkOrders } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
-import { restoreTransplantBatchAfterAbandonedPlanting } from '../../engine/transplants.ts';
 import {
   CHORE_RESERVE_OPT_IN_KEY,
   capacityResourcesForState,
@@ -51,9 +50,9 @@ import {
   operatorQualifiedForOperation,
 } from '../../engine/scheduler/index.ts';
 import {
-  allocateWorkOrderId,
   activateWorkOrder,
   advanceWorkOrder,
+  allocateWorkOrderId,
   cancelWorkOrder,
   completeWorkOrder,
   createWorkOrder,
@@ -75,6 +74,7 @@ import {
   scoreWorkInstruction,
 } from '../../engine/task-assignments.ts';
 import { replantFeasibleForDay } from '../../engine/timing-curves.ts';
+import { restoreTransplantBatchAfterAbandonedPlanting } from '../../engine/transplants.ts';
 import {
   calibrationKindForCheck,
   checkKindForOperation,
@@ -206,8 +206,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           process.env[CHORE_RESERVE_OPT_IN_KEY] === '1';
         const choreHours = choreReserveHours(state);
         if (choreReserveEnabled && choreHours > 0) {
-          resources =
-            capacityWithChoreReserve(resources, state);
+          resources = capacityWithChoreReserve(resources, state);
         }
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
@@ -760,7 +759,11 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           operatorId.length === 0 ||
           (operatorId !== 'W-owner' && worker === undefined)
         ) {
-          return { state, code: 'NO_OPERATOR', data: { operatorId } };
+          return {
+            state,
+            code: 'NO_OPERATOR',
+            data: { operatorId, enablingTool: 'manage_workforce' },
+          };
         }
         if (worker !== undefined && worker.fatigue >= 90) {
           return {

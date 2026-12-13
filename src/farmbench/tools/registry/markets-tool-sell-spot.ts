@@ -19,6 +19,7 @@ import {
   deliveryWindowStandingDelta,
 } from '../../engine/direct-channels.ts';
 import {
+  mycotoxinRiskContextForLot,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
@@ -41,6 +42,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
+  ADVICE_SALE_PRICE_CAP_BPS,
   adviceSaleDecision,
   adviceSaleMemo,
   adviceSalePriceMultiplier,
@@ -52,7 +54,7 @@ import {
   lotQualityPricingInputs,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
-import { counterpartySalePriceCents } from '../../engine/market-system.ts';
+
 import {
   createMarketState,
   IGNORED_SALE_PRICE_ARGS,
@@ -263,9 +265,11 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'qty', 0),
         );
         const marketCropId = crop === 'corn_early' ? 'corn' : crop;
-        const quote = counterpartySalePriceCents(
-          state,
-          COUNTERPARTY.elevator,
+        // Base quote only: buyer standing is applied once below, against the
+        // destination that actually receives the lot, never a second time in
+        // settledLotPriceCents.
+        const quote = marketPrice(
+          state.market ?? createMarketState(),
           marketCropId,
         );
         const cropDefinition = context?.catalog?.crops.crops.find(
@@ -441,6 +445,13 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             state.market ?? createMarketState(),
             marketCropId,
           );
+          // One standing application, on the destination's own score.
+          const destQuote = Math.max(
+            1,
+            Math.round(
+              (rawQuote > 0 ? rawQuote : price) * destStanding.priceMultiplier,
+            ),
+          );
           const unitPrice =
             lotUnit !== undefined &&
             lotUnit !== 'bu' &&
@@ -448,9 +459,12 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             typeof catalogUnitPrice === 'number' &&
             catalogUnitPrice > 0
               ? rawQuote > 0
-                ? Math.max(1, Math.round((catalogUnitPrice * quote) / rawQuote))
+                ? Math.max(
+                    1,
+                    Math.round((catalogUnitPrice * destQuote) / rawQuote),
+                  )
                 : catalogUnitPrice
-              : price;
+              : destQuote;
           const handlingProfile = context?.catalog?.grainHandling.profiles.find(
             (profile) =>
               profile.crop_id === crop || profile.crop_id === marketCropId,
@@ -578,7 +592,12 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                       lot as Parameters<typeof lotBinTemperatureC>[0],
                     ),
                 lot?.wetHoldingHours ?? 0,
-                { profile: handlingProfile ?? null },
+                // The shared context carries the catalog profile, field DON
+                // and the lot's persisted aeration equilibrium; a bare profile
+                // ignored the air the lot actually approached.
+                lot === undefined
+                  ? { profile: handlingProfile ?? null }
+                  : mycotoxinRiskContextForLot(lot),
               );
           const settlementCap = settlementGradeCapForLot(
             {
@@ -637,15 +656,14 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : lotQualityPricingInputs(
                   lot,
-                  hasOpenBuyerContract(
-                    state.market?.contracts,
-                    lot.productId,
-                  ),
+                  hasOpenBuyerContract(state.market?.contracts, lot.productId),
                 )),
             basePriceCentsPerUnit: unitPrice,
             grade: spotGrade,
             marketPriceCentsPerUnit: unitPrice,
-            counterpartyScore: destStanding.score,
+            // The quote above already carries the buyer standing multiplier;
+            // passing the score here too would compound it. Delivery-window
+            // misses are not in the quote, so they still apply once here.
             deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
           });
           if (settledPricing.refusal !== undefined) {
@@ -678,6 +696,17 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             signalDecision?.ok === true
               ? adviceSalePriceMultiplier(signalDecision.signal, price)
               : 1;
+          const appliedCapBps =
+            signalDecision?.ok === true &&
+            signalDecision.signal.topic === 'price'
+              ? Math.min(
+                  ADVICE_SALE_PRICE_CAP_BPS,
+                  Math.max(
+                    0,
+                    signalDecision.signal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS,
+                  ),
+                )
+              : undefined;
           const effectivePrice = Math.max(
             1,
             Math.round(baseEffectivePrice * advicePriceMultiplier),
@@ -741,6 +770,12 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   dryingFeeCents,
                   paidQuantity,
                   saleMemo,
+                  'cash',
+                  false,
+                  // effectivePrice already came from the canonical lot quote
+                  // plus the bounded advice stage; do not re-derive a second
+                  // authority inside settlement.
+                  true,
                 );
           let soldState = recordBuyerSale(
             result.state,
@@ -875,6 +910,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 lotUnit !== undefined && lotUnit !== 'bu' ? lotUnit : 'bu',
               effectivePriceCentsPerUnit: effectivePrice,
               ...(advicePriceMultiplier === 1 ? {} : { advicePriceMultiplier }),
+              ...(appliedCapBps === undefined ? {} : { capBps: appliedCapBps }),
               grade: spotGrade,
               ...(certificationPremiumPct > 0
                 ? { certificationPremiumPct }

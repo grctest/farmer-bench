@@ -104,7 +104,10 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: totalCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: totalCents,
+            },
           };
         }
         let ledger = postLedgerEntry(

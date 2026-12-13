@@ -5,11 +5,17 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { OllamaProvider } from '../../src/farmbench/providers/ollama.ts';
+import { OpencodeProvider } from '../../src/farmbench/providers/opencode.ts';
 import { OpenRouterProvider } from '../../src/farmbench/providers/openrouter.ts';
 
 const openRouterKey = process.env['OPENROUTER_API_KEY']?.trim() ?? '';
 const openRouterModel =
   process.env['FARMBENCH_LIVE_OPENROUTER_MODEL']?.trim() ?? '';
+const opencodeKey = process.env['OPENCODE_API_KEY']?.trim() ?? '';
+const opencodeModel =
+  process.env['FARMBENCH_LIVE_OPENCODE_MODEL']?.trim() ?? '';
+const opencodeBaseUrl =
+  process.env['FARMBENCH_OPENCODE_BASE_URL']?.trim() ?? '';
 const ollamaBaseUrl =
   process.env['FARMBENCH_OLLAMA_BASE_URL']?.trim() || 'http://localhost:11434';
 const requestedOllamaModel =
@@ -70,6 +76,29 @@ describe('live provider integration (opt-in)', () => {
     90_000,
   );
 
+  test.skipIf(opencodeKey.length === 0 || opencodeModel.length === 0)(
+    'opencode answers preflight, model listing and one probe request',
+    async () => {
+      const provider = new OpencodeProvider(
+        opencodeKey,
+        opencodeBaseUrl.length === 0 ? {} : { baseUrl: opencodeBaseUrl },
+      );
+      expect((await provider.preflight()).ok).toBe(true);
+      expect(Array.isArray(await provider.listModels())).toBe(true);
+      const response = await provider.invoke({
+        model: opencodeModel,
+        prompt: 'Reply with the single word FARMBENCH.',
+        maxTokens: 16,
+        temperature: 0,
+        timeoutMs: 60_000,
+      });
+      expect(typeof response.text).toBe('string');
+      expect(response.model.trim().length).toBeGreaterThan(0);
+      expect(response.usage.totalTokens).toBeGreaterThanOrEqual(0);
+    },
+    90_000,
+  );
+
   test.skipIf(ollamaModel === null)(
     'Ollama answers preflight, model listing and one probe request',
     async () => {
@@ -96,4 +125,5 @@ describe('live provider integration (opt-in)', () => {
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(OllamaProvider).not.toBeAny();
+expectTypeOf(OpencodeProvider).not.toBeAny();
 expectTypeOf(OpenRouterProvider).not.toBeAny();

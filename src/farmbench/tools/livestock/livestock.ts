@@ -15,6 +15,7 @@ import type {
   ToolInvocationContext,
   ToolInvocationResult,
 } from '../registry-types.ts';
+import { LIFECYCLE_VERB_GUIDE } from './lifecycle-verbs.ts';
 import { buyLivestock, manageLivestock } from './registry-livestock.ts';
 import { quarantineHerd } from './registry-livestock-sales.ts';
 
@@ -75,6 +76,9 @@ function livestockGuide(
         'get_herd_status',
         'manage_dairy action=get_dairy_status',
       ],
+      // Guided lifecycle verbs: each supported verb names a registered tool;
+      // an unsupported verb carries the enabling path instead of a dead end.
+      lifecycleVerbs: LIFECYCLE_VERB_GUIDE,
     },
   };
 }
@@ -90,7 +94,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Livestock enterprise management; requires livestock ownership. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk), water, collect (product, unit, inventoryLotId), treat (product, doseMlPerHead, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity), standstill_status, depopulate (reason), minerals, colostrum, breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Sheep-only aliases: famacha_score (FEC parasite check), scrapie_tag (persists an animalTag). Rejections name the enabling tool.',
+        'Livestock enterprise management; requires livestock ownership. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk), water, collect (product, unit, inventoryLotId), treat (product, doseMlPerHead, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity), standstill_status, depopulate (head or all: true, reason), minerals, colostrum, breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), manage_feed_safety (sample/hold/release/dispose/replace), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Sheep-only aliases: famacha_score (FEC parasite check), scrapie_tag (persists an animalTag). Rejections name the enabling tool.',
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       invoke: (state, args, context) => manageLivestock(state, args, context),

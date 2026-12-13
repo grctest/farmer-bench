@@ -6,6 +6,7 @@
  * planting paths. Fields without a block return a neutral quality factor.
  */
 import { findSource, SOURCE_REGISTER } from '../catalog/source-register.ts';
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { fishPondForField } from './animal-enterprises.ts';
 import type { SimClock } from './clock.ts';
@@ -59,6 +60,14 @@ declare module './state/field-state.ts' {
     readonly diseasePressurePct?: number;
     /** Crop year the disease stamp was written. */
     readonly lastDiseaseYearIndex?: number;
+    /**
+     * Start year of the dormant season of the last paid prune. A wrap-around
+     * dormancy window spans New Year, so the calendar year of the prune is not
+     * a season identity: a prune on day 355 and one on day 10 belong to the
+     * same season. Persisted so the once-per-season guard survives a year
+     * boundary.
+     */
+    readonly lastPruneSeasonStartYear?: number;
   }
   interface FieldHistoryEntry {
     /**
@@ -94,6 +103,13 @@ declare module './state/storage-state.ts' {
 }
 
 // @lat: [[crops#Orchard and perennial husbandry]]
+/**
+ * Scored run horizon in crop years. Derived from the same 365-day calendar the
+ * payback alert has always used, so the bearing gate and the horizon cannot
+ * drift apart.
+ */
+export const PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365);
+
 /** Published perennial profiles with provisional management bands. */
 export const PERENNIAL_PROFILES = {
   apple: {
@@ -341,6 +357,44 @@ function inWindow(day: number, start: number, end: number): boolean {
   return start <= end ? day >= start && day <= end : day >= start || day <= end;
 }
 
+/**
+ * Start-year identity of the care season containing `day`. A wrap-around
+ * window that begins in one year and ends in the next is one season: days from
+ * the start day belong to the season opened this year, earlier days (including
+ * the tail after the end day) belong to the season opened last year. Non-wrap
+ * windows never cross a year boundary, so the calendar year is the season.
+ */
+function careSeasonStartYear(
+  day: number,
+  startDay: number,
+  endDay: number,
+  yearIndex: number,
+): number {
+  if (startDay <= endDay) return yearIndex;
+  return day >= startDay ? yearIndex : yearIndex - 1;
+}
+
+/** Dormant-season id of a block's last prune, tolerant of legacy records. */
+function lastPruneSeasonStartYear(
+  block: PerennialBlockState,
+  profile: {
+    readonly dormantStartDay: number;
+    readonly dormantEndDay: number;
+  },
+): number | undefined {
+  if (block.lastPruneSeasonStartYear !== undefined) {
+    return block.lastPruneSeasonStartYear;
+  }
+  if (block.lastPruneYearIndex === undefined) return undefined;
+  if (block.lastPruneDay === undefined) return block.lastPruneYearIndex;
+  return careSeasonStartYear(
+    block.lastPruneDay,
+    profile.dormantStartDay,
+    profile.dormantEndDay,
+    block.lastPruneYearIndex,
+  );
+}
+
 /** Establishes one priced perennial block on a field. */
 export function establishBlock(
   state: FarmState,
@@ -448,7 +502,9 @@ export function establishBlock(
       fieldId,
       costCents,
       navAssetId: blockAsset.id,
-      ...(successorPressure > 0 ? { successorDiseasePressure: successorPressure } : {}),
+      ...(successorPressure > 0
+        ? { successorDiseasePressure: successorPressure }
+        : {}),
     },
   };
 }
@@ -469,7 +525,13 @@ export function pruneBlock(
   if (!inWindow(clock.day, profile.dormantStartDay, profile.dormantEndDay)) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
-  if (block.lastPruneYearIndex === clock.yearIndex) {
+  const pruneSeasonStartYear = careSeasonStartYear(
+    clock.day,
+    profile.dormantStartDay,
+    profile.dormantEndDay,
+    clock.yearIndex,
+  );
+  if (lastPruneSeasonStartYear(block, profile) === pruneSeasonStartYear) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   const costCents = Math.max(
@@ -491,6 +553,7 @@ export function pruneBlock(
     {
       lastPruneYearIndex: clock.yearIndex,
       lastPruneDay: clock.day,
+      lastPruneSeasonStartYear: pruneSeasonStartYear,
       ...(block.frostInjuryPct === undefined &&
       block.lastFrostInjuryYearIndex === undefined
         ? {}
@@ -763,9 +826,7 @@ export function orchardReplantSuccessorPressure(
   history: readonly FieldHistoryEntry[] | undefined,
   successorCropId: string,
 ): number {
-  if (
-    ROTATION_PATHOGEN_HOST_GROUPS[successorCropId] !== 'orchard_replant'
-  ) {
+  if (ROTATION_PATHOGEN_HOST_GROUPS[successorCropId] !== 'orchard_replant') {
     return 0;
   }
   const base = rotationPathogenPressure(history, successorCropId);
@@ -840,6 +901,35 @@ export function recordBlockSkippedYear(
   return { ...state, fields };
 }
 
+type PerennialYieldEntry = PerennialBlockState['yieldHistory'][number];
+
+/**
+ * Inserts one history entry in year order and trims to the bounded history.
+ * Purpose: the newest real harvest record must never be evicted by a burst of
+ * older skipped-year markers; trimming drops skipped markers first and only
+ * falls back to the oldest entry when nothing else can be dropped.
+ */
+function boundedYieldHistory(
+  history: readonly PerennialYieldEntry[],
+  entry: PerennialYieldEntry,
+): readonly PerennialYieldEntry[] {
+  const insertAt = history.findIndex((item) => item.year > entry.year);
+  const next = [
+    ...history.slice(0, insertAt < 0 ? history.length : insertAt),
+    entry,
+    ...history.slice(insertAt < 0 ? history.length : insertAt),
+  ];
+  while (next.length > MAX_BLOCK_YIELD_HISTORY) {
+    const skippedIndex = next.findIndex((item) => item.skipped === true);
+    if (skippedIndex < 0) {
+      next.shift();
+      continue;
+    }
+    next.splice(skippedIndex, 1);
+  }
+  return next;
+}
+
 /**
  * Backfills skipped-year markers for bearing years with no real record.
  * Purpose: a harvest cannot rewrite a missing past as an average year; the
@@ -862,9 +952,11 @@ function backfillSkippedYears(
       (entry) => entry.year === year && entry.skipped === true,
     );
     if (!covered && !marked) {
-      history = [...history, { year, score: 0, skipped: true as const }].slice(
-        -MAX_BLOCK_YIELD_HISTORY,
-      );
+      history = boundedYieldHistory(history, {
+        year,
+        score: 0,
+        skipped: true as const,
+      });
     }
   }
   return history === block.yieldHistory
@@ -1215,7 +1307,11 @@ export function disposePerennialFruitLot(
     state: {
       ...state,
       ledger,
-      inventory: consumeInventoryQuantity(state.inventory, lot.id, lot.quantity),
+      inventory: consumeInventoryQuantity(
+        state.inventory,
+        lot.id,
+        lot.quantity,
+      ),
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
@@ -1382,7 +1478,13 @@ export function perennialBlockFactor(
   if (profile === undefined) return 1;
   const age = Math.max(1, clock.yearIndex - block.establishedYearIndex + 1);
   let factor = 0.25 + age / (profile.bearingAgeYears * 1.5);
-  if (block.lastPruneYearIndex !== clock.yearIndex) factor *= 0.85;
+  const pruneSeason = careSeasonStartYear(
+    clock.day,
+    profile.dormantStartDay,
+    profile.dormantEndDay,
+    clock.yearIndex,
+  );
+  if (lastPruneSeasonStartYear(block, profile) !== pruneSeason) factor *= 0.85;
   const load = block.cropLoadPct ?? profile.targetCropLoadPct;
   if (load > profile.targetCropLoadPct) {
     factor *= 1 - Math.min(0.25, (load - profile.targetCropLoadPct) * 0.005);
@@ -1437,6 +1539,11 @@ export function perennialBlockView(
       readonly lastPruneYearIndex: number | null;
       readonly lastThinYearIndex: number | null;
       readonly nextTool: string;
+      readonly nextHarvestYearIndex: number;
+      /** Scored run horizon in crop years, from the shared calendar. */
+      readonly horizonYears: number;
+      /** Whether the run horizon reaches the first bearing year. */
+      readonly bearsWithinHorizon: boolean;
     }
   | undefined {
   const block = field.perennialBlock;
@@ -1447,21 +1554,51 @@ export function perennialBlockView(
   const ageYears = state.clock.yearIndex - block.establishedYearIndex + 1;
   const lastPrune = block.lastPruneYearIndex;
   const lastThin = block.lastThinYearIndex;
+  const yearsToBearing = Math.max(0, profile.bearingAgeYears - ageYears);
+  const horizonYears = PERENNIAL_RUN_HORIZON_YEARS;
+  const bearsWithinHorizon = yearsToBearing <= horizonYears;
+  const bearing = yearsToBearing === 0;
+  const harvestedThisYear = block.yieldHistory.some(
+    (entry) =>
+      entry.year === state.clock.yearIndex &&
+      entry.advisory !== true &&
+      entry.skipped !== true,
+  );
   return {
     cropId,
     ageYears,
-    yearsToBearing: Math.max(0, profile.bearingAgeYears - ageYears),
+    yearsToBearing,
+    horizonYears,
+    bearsWithinHorizon,
     cropLoadPct: block.cropLoadPct ?? profile.targetCropLoadPct,
     standHealthPct: Math.round(blockStandHealth01(block) * 100),
-    diseasePressurePct: Math.max(0, Math.min(100, block.diseasePressurePct ?? 0)),
+    diseasePressurePct: Math.max(
+      0,
+      Math.min(100, block.diseasePressurePct ?? 0),
+    ),
     lastPruneYearIndex: lastPrune ?? null,
     lastThinYearIndex: lastThin ?? null,
+    // A juvenile block cannot harvest, so it is told to advance the clock
+    // instead of being sent to a guaranteed NOT_BEARING rejection.
     nextTool:
-      lastPrune !== state.clock.yearIndex
+      lastPruneSeasonStartYear(block, profile) !==
+      careSeasonStartYear(
+        state.clock.day,
+        profile.dormantStartDay,
+        profile.dormantEndDay,
+        state.clock.yearIndex,
+      )
         ? 'prune_perennial_block'
         : lastThin !== state.clock.yearIndex
           ? 'thin_perennial_fruit'
-          : 'harvest_perennial_block',
+          : bearing && !harvestedThisYear
+            ? 'harvest_perennial_block'
+            : 'end_day',
+    nextHarvestYearIndex: bearing
+      ? harvestedThisYear
+        ? state.clock.yearIndex + 1
+        : state.clock.yearIndex
+      : block.establishedYearIndex + profile.bearingAgeYears - 1,
   };
 }
 
@@ -1488,6 +1625,24 @@ function daysPastWindow(day: number, start: number, end: number): number {
     return day < start ? 365 - end + day : 0;
   }
   return day > end && day < start ? day - end : 0;
+}
+
+/**
+ * Next opening of a care window. A day before a plain window's start, or
+ * between the end and start of a wrap window, reopens later in the same year;
+ * only a plain window that has fully passed reopens next year.
+ */
+function nextWindowOpen(
+  day: number,
+  startDay: number,
+  endDay: number,
+  yearIndex: number,
+): { readonly nextOpenDay: number; readonly nextOpenYearIndex: number } {
+  const fullyPassed = startDay <= endDay && day > endDay;
+  return {
+    nextOpenDay: startDay,
+    nextOpenYearIndex: fullyPassed ? yearIndex + 1 : yearIndex,
+  };
 }
 
 /** Agent-visible alerts for overdue perennial work. */
@@ -1521,18 +1676,27 @@ export function perennialBlockAlerts(state: FarmState): readonly {
     if (block === undefined) continue;
     const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
     if (profile === undefined) continue;
-    if (block.lastPruneYearIndex !== yearIndex) {
+    if (
+      lastPruneSeasonStartYear(block, profile) !==
+      careSeasonStartYear(
+        day,
+        profile.dormantStartDay,
+        profile.dormantEndDay,
+        yearIndex,
+      )
+    ) {
       const startDay = profile.dormantStartDay;
       const endDay = profile.dormantEndDay;
       const late = daysPastWindow(day, startDay, endDay);
+      const next = nextWindowOpen(day, startDay, endDay, yearIndex);
       alerts.push({
         id: `perennial:prune:${field.id}`,
         kind: 'event',
         message: `${block.cropId} block on ${field.id} needs dormant pruning (days ${startDay}-${endDay})${late > 0 ? `; ${late} day(s) late` : ''}`,
         severity: late > 30 ? 'high' : 'medium',
         expectedWindow: { startDay, endDay },
-        nextOpenDay: startDay,
-        nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
+        nextOpenDay: next.nextOpenDay,
+        nextOpenYearIndex: next.nextOpenYearIndex,
         enablingTool: 'prune_perennial_block',
       });
     }
@@ -1540,14 +1704,15 @@ export function perennialBlockAlerts(state: FarmState): readonly {
       const startDay = profile.thinStartDay;
       const endDay = profile.thinEndDay;
       const late = daysPastWindow(day, startDay, endDay);
+      const next = nextWindowOpen(day, startDay, endDay, yearIndex);
       alerts.push({
         id: `perennial:thin:${field.id}`,
         kind: 'event',
         message: `${block.cropId} block on ${field.id} needs fruit thinning (days ${startDay}-${endDay})${late > 0 ? `; ${late} day(s) late` : ''}`,
         severity: late > 30 ? 'medium' : 'low',
         expectedWindow: { startDay, endDay },
-        nextOpenDay: startDay,
-        nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
+        nextOpenDay: next.nextOpenDay,
+        nextOpenYearIndex: next.nextOpenYearIndex,
         enablingTool: 'thin_perennial_fruit',
       });
     }
@@ -1555,10 +1720,11 @@ export function perennialBlockAlerts(state: FarmState): readonly {
     // dormant-prune recovery clears it; removal is the block-level exit.
     const injuryPct = Math.max(0, Math.min(100, block.frostInjuryPct ?? 0));
     if (injuryPct > 0) {
-      const late = daysPastWindow(
+      const next = nextWindowOpen(
         day,
         profile.dormantStartDay,
         profile.dormantEndDay,
+        yearIndex,
       );
       alerts.push({
         id: `perennial:frost:${field.id}`,
@@ -1569,15 +1735,18 @@ export function perennialBlockAlerts(state: FarmState): readonly {
           startDay: profile.dormantStartDay,
           endDay: profile.dormantEndDay,
         },
-        nextOpenDay: profile.dormantStartDay,
-        nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
+        nextOpenDay: next.nextOpenDay,
+        nextOpenYearIndex: next.nextOpenYearIndex,
         enablingTool: 'prune_perennial_block',
       });
     }
     // Disease alert: persisted stand disease drags bearing and carries into a
     // replant through the orchard_replant host group. The priced exit is paid
     // removal at resale followed by a priced replant; clean blocks are silent.
-    const diseasePct = Math.max(0, Math.min(100, block.diseasePressurePct ?? 0));
+    const diseasePct = Math.max(
+      0,
+      Math.min(100, block.diseasePressurePct ?? 0),
+    );
     if (diseasePct > 0) {
       alerts.push({
         id: `perennial:disease:${field.id}`,

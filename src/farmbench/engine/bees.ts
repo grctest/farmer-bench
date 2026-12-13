@@ -8,7 +8,12 @@ export {
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { POLLINATION_BOOKING_FEE_SHARE } from './apiary-booking-fee.ts';
+import {
+  POLLINATION_BOOKING_FEE_SHARE,
+  pollinationDepositPostedCents,
+  pollinationDepositRefundOnceKey,
+  pollinationSettlementOnceKey,
+} from './apiary-booking-fee.ts';
 import {
   contractBloomSpray,
   FORAGE_DEARTH_GRACE_TICKS,
@@ -36,13 +41,19 @@ import {
   calibratedPollinationFeeCentsPerHive,
   winterLossFraction,
 } from './calibrated-livestock.ts';
+import type { SimClock } from './clock.ts';
 import {
   nearestSensitiveNeighbour,
   postCustomWorkStanding,
   recordNeighbourComplaint,
 } from './community.ts';
 import { isEventActive } from './events.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerState,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import { stageForGdd } from './phenology.ts';
 import { COUNTERPARTY } from './reputation.ts';
 import {
@@ -50,7 +61,6 @@ import {
   withDerivedApiaryStanding,
 } from './specialty-contracts.ts';
 import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
-import type { SimClock } from './clock.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import {
@@ -967,6 +977,91 @@ export function apiaryAlerts(state: FarmState): readonly ApiaryAlert[] {
   return alerts;
 }
 
+/** Contract list after a colony-loss reconciliation, with its cash effects. */
+interface ApiaryContractLossReconciliation {
+  readonly contracts: readonly ApiaryPollinationContract[];
+  readonly ledger: LedgerState;
+  readonly releasedColonyIds: ReadonlySet<string>;
+  readonly refundedCents: number;
+  readonly notices: readonly FarmState['notices'][number][];
+}
+
+/**
+ * Reconciles persisted pollination contracts after colonies leave the apiary.
+ *
+ * Accepted contracts naming a removed colony are cancelled exactly like the
+ * contract tool's cancel action: released colonies drop their seams and the
+ * booking deposit is reversed once behind the shared refund key. Settled
+ * contracts are history and keep their colony ids; the invariant requires
+ * live colonies only while a contract is accepted.
+ */
+function reconcileApiaryContractsAfterColonyLoss(input: {
+  readonly contracts: readonly ApiaryPollinationContract[];
+  readonly removedColonyIds: ReadonlySet<string>;
+  readonly ledger: LedgerState;
+  readonly clock: SimClock;
+  readonly notices: readonly FarmState['notices'][number][];
+}): ApiaryContractLossReconciliation {
+  const releasedColonyIds = new Set<string>();
+  const notices: FarmState['notices'][number][] = [];
+  let ledger = input.ledger;
+  let refundedCents = 0;
+  const contracts = input.contracts.filter((contract) => {
+    if (
+      contract.status !== 'accepted' ||
+      !contract.colonyIds.some((colonyId) =>
+        input.removedColonyIds.has(colonyId),
+      )
+    ) {
+      return true;
+    }
+    for (const colonyId of contract.colonyIds) releasedColonyIds.add(colonyId);
+    // The ledger deposit marker is authoritative; the contract fields are a
+    // legacy fallback kept in sync for observation.
+    const depositCents =
+      pollinationDepositPostedCents(ledger, contract.id) ??
+      (contract.feePosted === true ? (contract.feeDepositCents ?? 0) : 0);
+    let refundedForContract = 0;
+    if (depositCents > 0) {
+      const refund = postOnceKeyedLedgerEntry(
+        ledger,
+        input.clock,
+        `Apiary pollination booking deposit refund: ${contract.id}`,
+        [
+          {
+            accountId: 'custom_work',
+            direction: 'debit',
+            amountCents: depositCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: depositCents },
+        ],
+        pollinationDepositRefundOnceKey(contract.id),
+      );
+      ledger = refund.ledger;
+      if (refund.posted) {
+        refundedForContract = depositCents;
+        refundedCents += depositCents;
+      }
+    }
+    const lostColonies = contract.colonyIds.filter((colonyId) =>
+      input.removedColonyIds.has(colonyId),
+    );
+    notices.push({
+      id: uniqueNoticeId(
+        `NOTICE-APIARY-CONTRACT-LOSS-${contract.id}-${input.clock.yearIndex}-${input.clock.day}`,
+        [...input.notices, ...notices],
+      ),
+      day: input.clock.day,
+      yearIndex: input.clock.yearIndex,
+      phase: input.clock.phase,
+      code: 'APIARY_CONTRACT_CANCELLED',
+      message: `${contract.id}: cancelled after ${lostColonies.length} contracted colony(ies) (${lostColonies.join(', ')}) were lost; ${refundedForContract > 0 ? `${refundedForContract}c booking deposit refunded` : 'no booking deposit posted'}`,
+    });
+    return false;
+  });
+  return { contracts, ledger, releasedColonyIds, refundedCents, notices };
+}
+
 /** Creates the daily system that updates colonies and applies apiary contracts. */
 export function createApiarySystem(
   catalog: import('../catalog/schemas.ts').ApiaryCatalog,
@@ -1561,6 +1656,12 @@ export function createApiarySystem(
           : state.ledger;
       let pollinationCostCents = 0;
       let pollinationRevenueCents = 0;
+      const pollinationSettlements: {
+        readonly contractId: string;
+        readonly yearIndex: number;
+        readonly leg: 'income' | 'expense';
+        readonly cents: number;
+      }[] = [];
       const apiaryContracts = contractsWithOverlap.map((contract) => {
         if (
           contract.status !== 'accepted' ||
@@ -1647,14 +1748,17 @@ export function createApiarySystem(
           coverage *
           settlementRiskFactor;
         const settlementKind = fulfilledColonies > 0 ? 'delivery' : 'booking';
+        // The posted deposit on the ledger is authoritative; the contract
+        // marker only covers legacy state written before the once-key.
         const depositAppliedCents =
-          contract.feePosted === true
+          pollinationDepositPostedCents(ledger, contract.id) ??
+          (contract.feePosted === true
             ? Math.round(
                 contract.feeCentsPerHive *
                   contract.colonyIds.length *
                   POLLINATION_BOOKING_FEE_SHARE,
               )
-            : 0;
+            : 0);
         const settlementCents =
           fulfilledColonies > 0
             ? Math.round(
@@ -1679,6 +1783,14 @@ export function createApiarySystem(
           pollinationRevenueCents += nightPayableCents;
         } else {
           pollinationCostCents += nightPayableCents;
+        }
+        if (nightPayableCents > 0) {
+          pollinationSettlements.push({
+            contractId: contract.id,
+            yearIndex: contract.yearIndex,
+            leg: rentedOut ? 'income' : 'expense',
+            cents: nightPayableCents,
+          });
         }
         const deliveryBasis =
           fulfilledColonies > 0
@@ -1731,57 +1843,76 @@ export function createApiarySystem(
       ) {
         throw new RangeError('pollination contract settlements are unsafe');
       }
-      apiary = withDerivedApiaryStanding({
-        ...state,
-        apiary,
-        apiaryContracts,
-      }).apiary;
-      if (pollinationRevenueCents > 0) {
-        ledger = postLedgerEntry(
-          ledger,
-          completedClock,
-          'Apiary pollination income',
-          [
-            {
-              accountId: 'cash',
-              direction: 'debit',
-              amountCents: pollinationRevenueCents,
-            },
-            {
-              accountId: 'custom_work',
-              direction: 'credit',
-              amountCents: pollinationRevenueCents,
-            },
-          ],
-        );
-      }
-      if (pollinationCostCents > 0) {
-        ledger = postLedgerEntry(
-          ledger,
-          completedClock,
-          'Pay apiary pollination contracts',
-          [
-            {
-              accountId: 'contractor_expense',
-              direction: 'debit',
-              amountCents: pollinationCostCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: pollinationCostCents,
-            },
-          ],
-        );
-      }
-      const nearestBeekeeper = state.neighbours?.find(
-        (neighbour) => neighbour.kind === 'beekeeper',
-      );
       const newlyDelivered = apiaryContracts.filter(
         (contract, index) =>
           contract.status === 'settled' &&
           contract.pollinationDelivered === true &&
           contractsWithOverlap[index]?.status === 'accepted',
+      );
+      // Colony loss (winter kill here, disposal/sale in the tools) must not
+      // leave an accepted contract naming a colony the apiary no longer holds.
+      const reconciled = reconcileApiaryContractsAfterColonyLoss({
+        contracts: apiaryContracts,
+        removedColonyIds,
+        ledger,
+        clock: completedClock,
+        notices: [...state.notices, ...winterLossNotices],
+      });
+      ledger = reconciled.ledger;
+      const contractsAfterLoss = reconciled.contracts;
+      const departedColonyIds = new Set([
+        ...removedColonyIds,
+        ...reconciled.releasedColonyIds,
+      ]);
+      apiary = withDerivedApiaryStanding({
+        ...state,
+        apiary,
+        apiaryContracts: contractsAfterLoss,
+      }).apiary;
+      // Settle each contract under its own once-key: a replayed Night, or a
+      // contract re-entered after a repair, can never mint a second payment.
+      for (const settlement of pollinationSettlements) {
+        const onceKey = pollinationSettlementOnceKey(
+          settlement.contractId,
+          settlement.yearIndex,
+        );
+        const posted = postOnceKeyedLedgerEntry(
+          ledger,
+          completedClock,
+          settlement.leg === 'income'
+            ? `Apiary pollination income: ${settlement.contractId}`
+            : `Pay apiary pollination contracts: ${settlement.contractId}`,
+          settlement.leg === 'income'
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'debit',
+                  amountCents: settlement.cents,
+                },
+                {
+                  accountId: 'custom_work',
+                  direction: 'credit',
+                  amountCents: settlement.cents,
+                },
+              ]
+            : [
+                {
+                  accountId: 'contractor_expense',
+                  direction: 'debit',
+                  amountCents: settlement.cents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: settlement.cents,
+                },
+              ],
+          onceKey,
+        );
+        ledger = posted.ledger;
+      }
+      const nearestBeekeeper = state.neighbours?.find(
+        (neighbour) => neighbour.kind === 'beekeeper',
       );
       let stateWithContractStanding = state;
       if (newlyDelivered.length > 0 && nearestBeekeeper !== undefined) {
@@ -1829,11 +1960,11 @@ export function createApiarySystem(
                     }
                   : herd,
               ),
-        ...(state.apiarySeams === undefined || removedColonyIds.size === 0
+        ...(state.apiarySeams === undefined || departedColonyIds.size === 0
           ? {}
           : {
               apiarySeams: state.apiarySeams.filter(
-                (seam) => !removedColonyIds.has(seam.colonyId),
+                (seam) => !departedColonyIds.has(seam.colonyId),
               ),
             }),
         ...(neighboursAfter === stateWithContractStanding.neighbours
@@ -1843,6 +1974,7 @@ export function createApiarySystem(
           ...state.notices,
           ...hiveHazardNotices,
           ...winterLossNotices,
+          ...reconciled.notices,
           ...(beekeeperHit > 0
             ? [
                 {
@@ -1861,13 +1993,17 @@ export function createApiarySystem(
             : []),
         ],
         finance:
-          pollinationCostCents > 0 || pollinationRevenueCents > 0
+          pollinationCostCents > 0 ||
+          pollinationRevenueCents > 0 ||
+          reconciled.refundedCents > 0
             ? {
                 ...state.finance,
                 cashCents: accountBalanceCents(ledger, 'cash'),
               }
             : state.finance,
-        ...(state.apiaryContracts === undefined ? {} : { apiaryContracts }),
+        ...(state.apiaryContracts === undefined
+          ? {}
+          : { apiaryContracts: contractsAfterLoss }),
       };
     },
   };
@@ -1885,7 +2021,11 @@ export type ColonyRemovalResult =
     }
   | {
       readonly ok: false;
-      readonly code: 'UNKNOWN_ID' | 'NO_LIVE_COLONY' | 'COLONY_DISTRESSED';
+      readonly code:
+        | 'UNKNOWN_ID'
+        | 'NO_LIVE_COLONY'
+        | 'COLONY_DISTRESSED'
+        | 'CONTRACT_REVIEW_REQUIRED';
       readonly enablingTool?: string;
     };
 
@@ -1899,8 +2039,17 @@ export function disposeColony(
   colonyId: string,
   clock: SimClock,
 ): ColonyRemovalResult {
-  const entry = state.apiary.find((candidate) => candidate.colony.id === colonyId);
+  const entry = state.apiary.find(
+    (candidate) => candidate.colony.id === colonyId,
+  );
   if (entry === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (isColonyReservedForPollination(state.apiaryContracts, colonyId)) {
+    return {
+      ok: false,
+      code: 'CONTRACT_REVIEW_REQUIRED',
+      enablingTool: 'manage_bees action=cancel_contract',
+    };
+  }
   const { grade, distressed } = colonyDisposalGrade(entry.colony);
   const writeOffCents = Math.max(
     0,
@@ -1954,8 +2103,17 @@ export function sellHiveColony(
   colonyId: string,
   clock: SimClock,
 ): ColonyRemovalResult {
-  const entry = state.apiary.find((candidate) => candidate.colony.id === colonyId);
+  const entry = state.apiary.find(
+    (candidate) => candidate.colony.id === colonyId,
+  );
   if (entry === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (isColonyReservedForPollination(state.apiaryContracts, colonyId)) {
+    return {
+      ok: false,
+      code: 'CONTRACT_REVIEW_REQUIRED',
+      enablingTool: 'manage_bees action=cancel_contract',
+    };
+  }
   if (entry.colony.population <= 0) {
     return {
       ok: false,

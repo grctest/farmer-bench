@@ -525,7 +525,8 @@ describe('MP-10 bulk-tank capacity gate', () => {
     const result = collect(state);
     expect(result.code).toBe('TANK_FULL');
     expect(result.data).toMatchObject({
-      enablingTool: 'sell_product product=milk',
+      enablingTool: 'sell_product',
+      enablingArgs: { productId: 'milk' },
     });
     expect(result.state).toBe(state);
   });

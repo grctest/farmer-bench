@@ -6,6 +6,7 @@ import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
   loadSettings,
+  providerSecrets,
 } from '../../settings.ts';
 import { type CliFlagSpec, parseCliOptions } from '../args.ts';
 
@@ -55,10 +56,7 @@ export async function runSmokeCommand(
   }
   const logger = createLogger({
     level: settings.logLevel,
-    secrets:
-      settings.openRouterApiKey === undefined
-        ? []
-        : [settings.openRouterApiKey],
+    secrets: providerSecrets(settings),
     writeLine: writeError,
   });
 

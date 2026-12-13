@@ -410,6 +410,10 @@ export function settleDueCoopCapitalCalls(
       };
       continue;
     }
+    // Re-read the co-op record each iteration: an earlier call in this same
+    // pass has already posted equity to the ledger, so writing from the
+    // pre-loop snapshot would drop its increment and desync the invariant.
+    const currentCoop = next.extendedSystems?.coop ?? coop;
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
@@ -440,9 +444,9 @@ export function settleDueCoopCapitalCalls(
       extendedSystems: {
         ...next.extendedSystems,
         coop: {
-          ...coop,
-          equityCents: coop.equityCents + callCents,
-          capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
+          ...currentCoop,
+          equityCents: currentCoop.equityCents + callCents,
+          capitalCallCents: (currentCoop.capitalCallCents ?? 0) + callCents,
         },
       },
       notices: [

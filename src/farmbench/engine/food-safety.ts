@@ -20,6 +20,7 @@ export const RESIDUE_TESTED_PRODUCTS: ReadonlySet<string> = new Set([
   'eggs',
   'milk',
   'pork',
+  'piglet',
   'graded-carcass',
   'meat-chicken',
   'lamb',
@@ -34,6 +35,7 @@ const PRODUCT_RESIDUE_SPECIES: Readonly<Record<string, readonly string[]>> = {
   eggs: ['layer'],
   milk: ['dairy_cow'],
   pork: ['swine'],
+  piglet: ['swine'],
   'graded-carcass': ['feedlot', 'beef_cow_calf'],
   'meat-chicken': ['broiler'],
   lamb: ['sheep'],
@@ -373,7 +375,11 @@ export function withPersistedResidueResults(
 /**
  * Lots need a stable ID, product identity and a resolvable origin chain to be
  * traceable. An origin is any recorded seed lot, harvest report or explicit
- * origin reference; a bare id/productId pair is no longer sufficient.
+ * origin reference; a bare id/productId pair is no longer sufficient. An
+ * object origin counts only when it carries the typed `herdId` reference the
+ * persisted origin seam defines - a cosmetic string such as `{ note: 'x' }`
+ * cannot satisfy the gate. A bare string origin stays accepted for legacy
+ * saves until they are migrated.
  * Wire-vs-document: `cover_mix` has no sale path (catalog `base_price` null),
  * so no cover-mix caller is wired here by design; the null-price catalog
  * control is the anti-mint authority. Do not add this as a second sale-path
@@ -387,6 +393,10 @@ export function traceabilityComplete(lot: InventoryLotState): boolean {
     lot.productId.length > 0;
   if (!stableIdentity) return false;
   const origin = (lot as { origin?: unknown }).origin;
+  const originHerdId =
+    origin !== null && typeof origin === 'object'
+      ? (origin as { readonly herdId?: unknown }).herdId
+      : undefined;
   const hasOrigin =
     (typeof lot.seedLotId === 'string' && lot.seedLotId.length > 0) ||
     (typeof (lot as { processedFromLotId?: unknown }).processedFromLotId ===
@@ -396,11 +406,7 @@ export function traceabilityComplete(lot: InventoryLotState): boolean {
     lot.seedLot !== undefined ||
     lot.harvestReport !== undefined ||
     (typeof origin === 'string' && origin.length > 0) ||
-    (origin !== null &&
-      typeof origin === 'object' &&
-      Object.values(origin as Record<string, unknown>).some(
-        (value) => typeof value === 'string' && value.length > 0,
-      ));
+    (typeof originHerdId === 'string' && originHerdId.length > 0);
   return hasOrigin;
 }
 
@@ -582,12 +588,45 @@ export function lotGradeHoldQuarantineBlock(
 }
 
 /**
- * Published integer-cent charge for the lawful zero-value disposal of a
+ * Published integer-cent floor for the lawful zero-value disposal of a
  * refused or condemned lot. Purpose: no outlet may mint cash from a refused
  * lot; the only clean path is disposal at this posted cost. Owner:
- * engine/food-safety. Sync: integer cents, never caller-supplied.
+ * engine/food-safety. Sync: integer cents, never caller-supplied; the posted
+ * charge comes from `lotDisposalCostCents` and never drops below this floor.
  */
 export const LOT_DISPOSAL_COST_CENTS = 2_500;
+
+/**
+ * Per-unit disposal handling rate in cents.
+ * Purpose: the liability of a large condemned lot must not be the same flat
+ * fee as a tiny one, so the posted charge scales with the lot's quantity.
+ * Owner: engine/food-safety. Sync: integer cents, never caller-supplied;
+ * bounded by `LOT_DISPOSAL_COST_CENTS` (floor) and `LOT_DISPOSAL_MAX_CENTS`.
+ */
+export const LOT_DISPOSAL_CENTS_PER_UNIT = 5;
+
+/** Upper bound for one refused-lot disposal posting, in whole cents. */
+export const LOT_DISPOSAL_MAX_CENTS = 50_000;
+
+/**
+ * Posted disposal cost for one refused lot: quantity-scaled between the
+ * published floor and the single-posting cap. Owner: engine/food-safety.
+ */
+export function lotDisposalCostCents(lot: {
+  readonly quantity: number;
+}): number {
+  const quantity = lot.quantity;
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return LOT_DISPOSAL_COST_CENTS;
+  }
+  return Math.min(
+    LOT_DISPOSAL_MAX_CENTS,
+    Math.max(
+      LOT_DISPOSAL_COST_CENTS,
+      Math.round(quantity * LOT_DISPOSAL_CENTS_PER_UNIT),
+    ),
+  );
+}
 
 /**
  * Caller keys that cannot override the persisted grade/hold/quarantine truth
@@ -639,12 +678,14 @@ export function refusedLotDisposal(
     | { readonly enablingTool?: string }
     | null,
   ignoredArgs: readonly string[] = [],
+  lot?: { readonly quantity: number },
 ): RefusedLotDisposal | null {
   if (block === null) return null;
   return {
     code: 'LOT_REFUSED',
     payableCents: 0,
-    disposalCostCents: LOT_DISPOSAL_COST_CENTS,
+    disposalCostCents:
+      lot === undefined ? LOT_DISPOSAL_COST_CENTS : lotDisposalCostCents(lot),
     enablingTool:
       'enablingTool' in block ? block.enablingTool : 'get_inventory',
     ignoredArgs,
@@ -680,6 +721,7 @@ export function disposeRefusedLot(
     return { ok: false, code: 'LOT_NOT_REFUSED' };
   }
   const onceKey = `refused-lot-disposal:${lot.id}`;
+  const costCents = lotDisposalCostCents(lot);
   const posted = postOnceKeyedLedgerEntry(
     state.ledger,
     clock,
@@ -688,12 +730,12 @@ export function disposeRefusedLot(
       {
         accountId: 'losses',
         direction: 'debit',
-        amountCents: LOT_DISPOSAL_COST_CENTS,
+        amountCents: costCents,
       },
       {
         accountId: 'cash',
         direction: 'credit',
-        amountCents: LOT_DISPOSAL_COST_CENTS,
+        amountCents: costCents,
       },
     ],
     onceKey,
@@ -713,7 +755,7 @@ export function disposeRefusedLot(
       lotId: lot.id,
       productId: lot.productId,
       payableCents: 0,
-      disposalCostCents: LOT_DISPOSAL_COST_CENTS,
+      disposalCostCents: costCents,
       posted: posted.posted,
     },
   };
@@ -819,6 +861,13 @@ export function lotConsumptionBlock(
   options?: {
     readonly seed?: string;
     readonly requireTraceability?: boolean;
+    /**
+     * Per-lot treatment-withdrawal truth from the caller's sale gate. The lot
+     * alone cannot see herd treatments, so callers that resolved a withdrawal
+     * probe pass it here; the residue draw then prices it instead of assuming
+     * no withdrawal.
+     */
+    readonly withdrawalActive?: boolean;
   },
 ): LotConsumptionBlock | null {
   const gradeHoldBlock = lotGradeHoldQuarantineBlock(lot, clock);
@@ -842,7 +891,7 @@ export function lotConsumptionBlock(
               productId: lot.productId,
               lotId: lot.id,
               clock,
-              withdrawalActive: false,
+              withdrawalActive: options.withdrawalActive ?? false,
               traceable,
               ...(persisted === undefined ? {} : { persisted }),
             });
@@ -891,6 +940,8 @@ export interface SharedOutletGateOptions {
   readonly seed?: string;
   readonly requireTraceability?: boolean;
   readonly enforceBushelOnly?: boolean;
+  /** Per-lot treatment-withdrawal truth forwarded to `lotConsumptionBlock`. */
+  readonly withdrawalActive?: boolean;
 }
 
 /**
@@ -918,6 +969,9 @@ export function sharedOutletLotBlock(
     (outlet === 'neighbour_sale' ? residueTestRequired(lot.productId) : true);
   return lotConsumptionBlock(lot, clock, {
     ...(options?.seed === undefined ? {} : { seed: options.seed }),
+    ...(options?.withdrawalActive === undefined
+      ? {}
+      : { withdrawalActive: options.withdrawalActive }),
     requireTraceability,
   });
 }

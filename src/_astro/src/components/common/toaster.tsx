@@ -21,7 +21,7 @@ export function Toaster() {
           role="status"
           className={`pointer-events-auto rounded-lg border p-3 shadow-lg ${
             VARIANT_CLASSES[toast.variant] ?? VARIANT_CLASSES['default']
-          }`}
+          } ${toast.celebrate === true ? 'fb-rise ring-2 ring-success/40' : ''}`}
         >
           <div className="flex items-start justify-between gap-2">
             <p className="text-sm font-medium">{toast.title}</p>

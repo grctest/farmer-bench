@@ -19,6 +19,13 @@ import type {
   PoultryCycleState,
 } from './state/types.ts';
 
+declare module './state/herd-state.ts' {
+  interface PoultryBatchState {
+    /** Added to the placement-derived age when the placement stamp is clamped. */
+    readonly ageOffsetDays?: number | undefined;
+  }
+}
+
 /** Published lifecycle durations in days. */
 export const INCUBATION_DAYS = 21;
 export const PULLET_REARING_DAYS = 126;
@@ -66,6 +73,7 @@ export type PoultryResult =
         readonly id: string;
         readonly costCents: number;
         readonly batchesPlanned?: number;
+        readonly batchesUpdated?: number;
         readonly expectedPlacementDays?: readonly number[];
         readonly registered?: boolean;
       };
@@ -131,6 +139,18 @@ function withCycle(
   return withHerd(state, herdId, { ...herd, poultryCycle: cycle });
 }
 
+/** Splits an absolute crop-day ordinal back into a persisted date stamp. */
+function dateFromOrdinal(ordinal: number): {
+  readonly yearIndex: number;
+  readonly day: number;
+} {
+  const bounded = Math.max(1, Math.floor(ordinal));
+  return {
+    yearIndex: Math.floor((bounded - 1) / 365),
+    day: ((bounded - 1) % 365) + 1,
+  };
+}
+
 /** Opts a layer or broiler herd into the lifecycle domain. */
 export function registerPoultryCycle(
   state: FarmState,
@@ -144,6 +164,12 @@ export function registerPoultryCycle(
   if (herd.poultryCycle !== undefined) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   }
+  // A purchased flock is at point of lay, not freshly placed. Backdating the
+  // seed placement by the rearing window keeps `layerAgeFactor` from zeroing
+  // egg output for 126 days after the agent does the documented opt-in.
+  const seededPlacement = dateFromOrdinal(
+    state.clock.yearIndex * 365 + state.clock.day - PULLET_REARING_DAYS,
+  );
   const seededBatch: PoultryBatchState | undefined =
     herd.speciesId === 'layer' && herd.head > 0
       ? {
@@ -157,8 +183,19 @@ export function registerPoultryCycle(
           setDay: state.clock.day,
           hatchYearIndex: state.clock.yearIndex,
           hatchDay: state.clock.day,
-          placementYearIndex: state.clock.yearIndex,
-          placementDay: state.clock.day,
+          placementYearIndex: seededPlacement.yearIndex,
+          placementDay: seededPlacement.day,
+          // The crop calendar starts at day 1, so a backdated seed on an
+          // early-year clock clamps and would still read as a newborn
+          // pullet. The offset carries the clamped rearing days forward.
+          ageOffsetDays: Math.max(
+            0,
+            PULLET_REARING_DAYS -
+              Math.min(
+                PULLET_REARING_DAYS,
+                state.clock.yearIndex * 365 + state.clock.day - 1,
+              ),
+          ),
           photoperiodHours: STIMULATORY_LIGHT_HOURS,
           shellQualityPct: 100,
         }
@@ -183,6 +220,76 @@ export function poultryRegistration(herd: HerdState): {
     : { registered: true };
 }
 
+/** A batch that still occupies the incubator/rearing pipeline. */
+function isPipelineBatch(batch: PoultryBatchState): boolean {
+  return batch.phase === 'incubating' || batch.phase === 'rearing';
+}
+
+/**
+ * Folds terminal batches so the 12-record storage bound never becomes a
+ * permanent incubator lock. `finish` batches are archived (their birds stay on
+ * the herd head, the live authority), empty laying rows are dropped, and when
+ * surviving laying cohorts would leave no room for new eggs they are merged
+ * into the oldest cohort with the bird total preserved.
+ */
+function compactPoultryBatches(
+  batches: readonly PoultryBatchState[],
+  roomNeeded = 1,
+): PoultryBatchState[] {
+  const kept = batches.filter(
+    (batch) =>
+      batch.phase !== 'finish' &&
+      !(batch.phase === 'laying' && batch.birdCount === 0),
+  );
+  const targetMax =
+    MAX_POULTRY_BATCHES - Math.max(1, Math.min(MAX_POULTRY_BATCHES, roomNeeded));
+  const laying = kept.filter((batch) => batch.phase === 'laying');
+  if (kept.length <= targetMax || laying.length < 2) return kept;
+  const ordinal = (batch: PoultryBatchState): number =>
+    (batch.placementYearIndex ?? 0) * 365 + (batch.placementDay ?? 0);
+  const oldest = laying.reduce((left, right) =>
+    ordinal(right) < ordinal(left) ? right : left,
+  );
+  const moltOrdinal = (batch: PoultryBatchState): number =>
+    batch.moltYearIndex === undefined || batch.moltDay === undefined
+      ? -1
+      : batch.moltYearIndex * 365 + batch.moltDay;
+  const latestMolt = laying.reduce(
+    (best, batch) => Math.max(best, moltOrdinal(batch)),
+    -1,
+  );
+  const mergedMolt = latestMolt < 0 ? undefined : dateFromOrdinal(latestMolt);
+  const merged: PoultryBatchState = {
+    ...oldest,
+    eggsSet: laying.reduce((sum, batch) => sum + batch.eggsSet, 0),
+    hatched: Math.min(
+      laying.reduce((sum, batch) => sum + batch.hatched, 0),
+      laying.reduce((sum, batch) => sum + batch.eggsSet, 0),
+    ),
+    birdCount: laying.reduce((sum, batch) => sum + batch.birdCount, 0),
+    photoperiodHours: Math.max(
+      ...laying.map((batch) => batch.photoperiodHours ?? 12),
+    ),
+    shellQualityPct: Math.min(
+      ...laying.map((batch) => batch.shellQualityPct ?? 96),
+    ),
+    ...(mergedMolt === undefined
+      ? {}
+      : { moltYearIndex: mergedMolt.yearIndex, moltDay: mergedMolt.day }),
+  };
+  const result: PoultryBatchState[] = [];
+  let inserted = false;
+  for (const batch of kept) {
+    if (batch.phase !== 'laying') {
+      result.push(batch);
+    } else if (!inserted) {
+      result.push(merged);
+      inserted = true;
+    }
+  }
+  return result;
+}
+
 /** Sets fertile eggs in the incubator, starting a dated batch. */
 export function setIncubatorEggs(
   state: FarmState,
@@ -204,7 +311,15 @@ export function setIncubatorEggs(
   const totalEggs = Math.floor(eggs);
   const capacity = cycle.incubatorCapacityEggs;
   const maxEggs = capacity * MAX_POULTRY_BATCHES;
-  if (totalEggs > maxEggs || cycle.batches.length >= MAX_POULTRY_BATCHES) {
+  const roomNeeded = Math.min(
+    MAX_POULTRY_BATCHES,
+    Math.max(1, Math.ceil(totalEggs / Math.max(1, capacity))),
+  );
+  const existing = compactPoultryBatches(cycle.batches, roomNeeded);
+  // Only batches in the incubator/rearing pipeline consume incubator
+  // capacity; finished and merged-away batches must not lock future sets.
+  const pipeline = existing.filter(isPipelineBatch);
+  if (totalEggs > maxEggs || pipeline.length >= MAX_POULTRY_BATCHES) {
     return {
       ok: false,
       state,
@@ -213,6 +328,7 @@ export function setIncubatorEggs(
         capacityEggs: capacity,
         maxBatches: MAX_POULTRY_BATCHES,
         maxEggs,
+        activeBatches: pipeline.length,
       },
     };
   }
@@ -220,18 +336,34 @@ export function setIncubatorEggs(
   let remainingEggs = totalEggs;
   while (
     remainingEggs > 0 &&
-    cycle.batches.length + plannedEggs.length < MAX_POULTRY_BATCHES
+    pipeline.length + plannedEggs.length < MAX_POULTRY_BATCHES &&
+    existing.length + plannedEggs.length < MAX_POULTRY_BATCHES
   ) {
     const batchEggs = Math.min(capacity, remainingEggs);
     plannedEggs.push(batchEggs);
     remainingEggs -= batchEggs;
+  }
+  if (remainingEggs > 0) {
+    // Never charge for eggs that no batch can hold.
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        capacityEggs: capacity,
+        maxBatches: MAX_POULTRY_BATCHES,
+        maxEggs,
+        activeBatches: pipeline.length,
+        unplannedEggs: remainingEggs,
+      },
+    };
   }
   const costCents = totalEggs * HATCHING_EGG_COST_CENTS;
   if (state.finance.cashCents < costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const batches: PoultryBatchState[] = plannedEggs.map((batchEggs, index) => ({
-    id: `BATCH-${herdId}-${clock.yearIndex}-${clock.day}-${cycle.batches.length + index}`,
+    id: `BATCH-${herdId}-${clock.yearIndex}-${clock.day}-${existing.length + index}`,
     kind: herd.speciesId === 'broiler' ? 'broilers' : 'layers',
     phase: 'incubating',
     eggsSet: batchEggs,
@@ -245,7 +377,7 @@ export function setIncubatorEggs(
     ok: true,
     state: withCycle(paid, herdId, {
       ...cycle,
-      batches: [...cycle.batches, ...batches],
+      batches: [...existing, ...batches],
     }),
     data: {
       id: batches[0]?.id ?? '',
@@ -391,12 +523,17 @@ export function placeChicks(
   };
 }
 
-/** Sets the lighting program for a laying flock. */
+/**
+ * Sets the lighting program for laying/rearing flocks. With `batchId` only
+ * that batch is stamped; without it every eligible batch is stamped so a
+ * multi-batch herd cannot leave later cohorts on the 12-hour default.
+ */
 export function setLayerLightProgram(
   state: FarmState,
   herdId: string,
   hours: number,
   _clock: SimClock,
+  batchId?: string,
 ): PoultryResult {
   const herd = herdById(state, herdId);
   const cycle = herd?.poultryCycle;
@@ -410,46 +547,85 @@ export function setLayerLightProgram(
   ) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
-  const index = cycle.batches.findIndex(
-    (batch) => batch.phase === 'laying' || batch.phase === 'rearing',
+  const eligible = (batch: PoultryBatchState): boolean =>
+    batch.phase === 'laying' || batch.phase === 'rearing';
+  const targets =
+    batchId === undefined
+      ? cycle.batches.filter(eligible)
+      : cycle.batches.filter((batch) => batch.id === batchId);
+  if (targets.length === 0) {
+    return {
+      ok: false,
+      state,
+      code: batchId === undefined ? 'NOT_READY' : 'UNKNOWN_BATCH',
+    };
+  }
+  if (batchId !== undefined && !eligible(targets[0] as PoultryBatchState)) {
+    return { ok: false, state, code: 'NOT_READY' };
+  }
+  const targetIds = new Set(targets.map((batch) => batch.id));
+  const batches = cycle.batches.map((batch) =>
+    targetIds.has(batch.id) ? { ...batch, photoperiodHours: hours } : batch,
   );
-  if (index < 0) return { ok: false, state, code: 'NOT_READY' };
-  const batches = [...cycle.batches];
-  const batch = batches[index];
-  if (batch === undefined) return { ok: false, state, code: 'NOT_READY' };
-  batches[index] = { ...batch, photoperiodHours: hours };
   return {
     ok: true,
     state: withCycle(state, herdId, { ...cycle, batches }),
-    data: { id: batch.id, costCents: 0 },
+    data: {
+      id: targets[0]?.id ?? '',
+      costCents: 0,
+      batchesUpdated: targets.length,
+    },
   };
 }
 
-/** Starts a paid forced molt on an active laying flock. */
+/**
+ * Starts a paid forced molt on active laying flocks. A molting batch is
+ * refused until its 45-day recovery clears, and with several eligible
+ * batches the caller must choose one by `batchId` because the molt is
+ * charged per batch; `moltCount` moves only for batches actually stamped.
+ */
 export function startForcedMolt(
   state: FarmState,
   herdId: string,
   clock: SimClock,
+  batchId?: string,
 ): PoultryResult {
   const herd = herdById(state, herdId);
   const cycle = herd?.poultryCycle;
   if (herd === undefined || cycle === undefined) {
     return { ok: false, state, code: 'NOT_FOUND' };
   }
-  const index = cycle.batches.findIndex((batch) => batch.phase === 'laying');
-  if (index < 0) return { ok: false, state, code: 'NOT_READY' };
+  const eligible = cycle.batches.filter(
+    (batch) => batch.phase === 'laying' && batch.moltDay === undefined,
+  );
+  if (batchId === undefined && eligible.length === 0) {
+    return { ok: false, state, code: 'NOT_READY' };
+  }
+  let target: PoultryBatchState | undefined;
+  if (batchId === undefined) {
+    if (eligible.length > 1) return { ok: false, state, code: 'BATCH_REQUIRED' };
+    target = eligible[0];
+  } else {
+    target = cycle.batches.find((batch) => batch.id === batchId);
+    if (target === undefined) return { ok: false, state, code: 'UNKNOWN_BATCH' };
+    if (target.phase !== 'laying') return { ok: false, state, code: 'NOT_READY' };
+    if (target.moltDay !== undefined) {
+      return { ok: false, state, code: 'ALREADY_MOLTING' };
+    }
+  }
+  if (target === undefined) return { ok: false, state, code: 'NOT_READY' };
   if (state.finance.cashCents < MOLT_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
-  const batches = [...cycle.batches];
-  const batch = batches[index];
-  if (batch === undefined) return { ok: false, state, code: 'NOT_READY' };
-  batches[index] = {
-    ...batch,
+  const stamped: PoultryBatchState = {
+    ...target,
     moltYearIndex: clock.yearIndex,
     moltDay: clock.day,
-    shellQualityPct: Math.max(60, (batch.shellQualityPct ?? 96) - 6),
+    shellQualityPct: Math.max(60, (target.shellQualityPct ?? 96) - 6),
   };
+  const batches = cycle.batches.map((batch) =>
+    batch.id === stamped.id ? stamped : batch,
+  );
   const paid = pay(state, clock, MOLT_COST_CENTS, `Forced molt: ${herdId}`);
   return {
     ok: true,
@@ -458,7 +634,7 @@ export function startForcedMolt(
       batches,
       moltCount: cycle.moltCount + 1,
     }),
-    data: { id: batch.id, costCents: MOLT_COST_CENTS },
+    data: { id: stamped.id, costCents: MOLT_COST_CENTS, batchesUpdated: 1 },
   };
 }
 
@@ -495,7 +671,9 @@ function layerAgeFactor(
     return 1;
   }
   const placement = batch.placementYearIndex * 365 + batch.placementDay;
-  const ageDays = Math.max(0, clock.yearIndex * 365 + clock.day - placement);
+  const ageDays =
+    Math.max(0, clock.yearIndex * 365 + clock.day - placement) +
+    Math.max(0, batch.ageOffsetDays ?? 0);
   if (ageDays < PULLET_REARING_DAYS) return 0;
   const matureDays = ageDays - PULLET_REARING_DAYS;
   return matureDays <= 150

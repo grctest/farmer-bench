@@ -1,11 +1,26 @@
 import type { SimClock } from './clock.ts';
-import { postLedgerEntry } from './ledger.ts';
+import { postLedgerEntry, postOnceKeyedLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
-import {
-  type BurstRepairRecord,
-  burstPipeOutcome,
-  totalBurstRepairCostCents,
-} from './water-rights.ts';
+import { type BurstRepairRecord, burstPipeOutcome } from './water-rights.ts';
+
+/**
+ * Stable ledger marker binding one burst-irrigation repair to its field and
+ * crop year. Purpose: the Night settlement and the repair tool observe the
+ * same key, so clearing the field stamp cannot mint a second repair charge.
+ * Owner: agronomy charges; Sync: field ids are stable across the run.
+ */
+export function burstIrrigationRepairOnceKey(
+  fieldId: string,
+  yearIndex: number,
+): string {
+  if (fieldId.length === 0) {
+    throw new RangeError('burst field id must not be empty');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('burst year index must be a non-negative integer');
+  }
+  return `settlement:burst-irrigation-repair:${fieldId}:${yearIndex}`;
+}
 
 // @lat: [[crop-operations#Agronomy charge settlement]]
 export function settleAgronomyCharges(input: {
@@ -26,41 +41,45 @@ export function settleAgronomyCharges(input: {
     burstRepairs,
     weedCharges,
   } = input;
-  const burstOutcomes = burstRepairs.map((repair) =>
-    repair.repairCostCents === undefined
-      ? burstPipeOutcome({
-          winterised: false,
-          overdue: true,
-          coldSnap: true,
-          day: completedClock.day,
-          yearIndex: completedClock.yearIndex,
-        })
-      : {
-          failed: true,
-          repairCostCents: repair.repairCostCents,
+  let ledgerAfterBurst = startingLedger;
+  let burstCostCents = 0;
+  for (const repair of burstRepairs) {
+    const outcome =
+      repair.repairCostCents === undefined
+        ? burstPipeOutcome({
+            winterised: false,
+            overdue: true,
+            coldSnap: true,
+            day: completedClock.day,
+            yearIndex: completedClock.yearIndex,
+          })
+        : {
+            failed: true,
+            repairCostCents: repair.repairCostCents,
+          };
+    const costCents = outcome.repairCostCents ?? 0;
+    if (costCents <= 0) continue;
+    const posted = postOnceKeyedLedgerEntry(
+      ledgerAfterBurst,
+      completedClock,
+      `Burst irrigation pipe repair (${repair.fieldId})`,
+      [
+        {
+          accountId: 'repairs',
+          direction: 'debit',
+          amountCents: costCents,
         },
-  );
-  const burstCostCents = totalBurstRepairCostCents(burstOutcomes);
-  const ledgerAfterBurst =
-    burstRepairs.length === 0
-      ? startingLedger
-      : postLedgerEntry(
-          startingLedger,
-          completedClock,
-          `Burst irrigation pipe repair (${burstRepairs.map((repair) => repair.fieldId).join(', ')})`,
-          [
-            {
-              accountId: 'repairs',
-              direction: 'debit',
-              amountCents: burstCostCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: burstCostCents,
-            },
-          ],
-        );
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: costCents,
+        },
+      ],
+      burstIrrigationRepairOnceKey(repair.fieldId, completedClock.yearIndex),
+    );
+    ledgerAfterBurst = posted.ledger;
+    if (posted.posted) burstCostCents += costCents;
+  }
   const weedChargeCents = weedCharges.reduce(
     (total, charge) => total + charge.cents,
     0,

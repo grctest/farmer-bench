@@ -1,5 +1,5 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
-import { errorMessage, ToolInputError } from '../../core/errors.ts';
+import { errorMessage } from '../../core/errors.ts';
 import {
   binSafetyStatus,
   type ResolvedBinEntrySafety,
@@ -30,8 +30,8 @@ import {
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
-  GENERATOR_REGISTRATION_FUEL_L,
   applyPowerAvailabilityBucket,
+  GENERATOR_REGISTRATION_FUEL_L,
   GENERATOR_REGISTRATION_KW,
   installGenerator,
 } from '../../engine/power-system.ts';
@@ -63,30 +63,49 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** Structured outcome of caller bin-entry input validation. */
+export type BinEntryInputResolution =
+  | { readonly ok: true; readonly safety: ResolvedBinEntrySafety }
+  | {
+      readonly ok: false;
+      readonly code: 'VALIDATION_ERROR';
+      readonly data: { readonly field: string; readonly reason: string };
+    };
+
 /**
  * Validates caller shapes and derives the confined-space gate from persisted
  * state (GB-07). Oxygen, harness and observer are never accepted from the
  * caller: a finite-number oxygen attestation or a `harnessUsed: true` claim is
  * echoed in `ignoredArgs` and replaced by the state-derived authority. A
- * malformed attestation is still rejected before any entry is recorded.
+ * malformed attestation is refused with a structured validation result before
+ * any entry is recorded, so the handler can return the original state instead
+ * of throwing into the harness-error path.
  */
-export function assertBinEntryInput(
+export function resolveBinEntryInput(
   state: FarmState,
   input: Readonly<Record<string, unknown>>,
-): ResolvedBinEntrySafety {
+): BinEntryInputResolution {
+  const oxygenPct = input['oxygenPct'];
   if (
-    input['oxygenPct'] !== undefined &&
-    (typeof input['oxygenPct'] !== 'number' ||
-      !Number.isFinite(input['oxygenPct']))
+    oxygenPct !== undefined &&
+    (typeof oxygenPct !== 'number' || !Number.isFinite(oxygenPct))
   ) {
-    throw new ToolInputError('oxygenPct must be a finite number');
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'oxygenPct', reason: 'oxygenPct must be a finite number' },
+    };
   }
   for (const key of ['crustedGrain', 'harnessUsed', 'standbyObserver']) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
-      throw new ToolInputError(`${key} must be a boolean`);
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        data: { field: key, reason: `${key} must be a boolean` },
+      };
     }
   }
-  return resolveBinEntrySafety(state, input);
+  return { ok: true, safety: resolveBinEntrySafety(state, input) };
 }
 
 /**
@@ -119,7 +138,8 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'register_infrastructure',
       phase: 'M/A/E',
       description:
-        'Register a ditch, culvert, lane or field-entrance asset with condition, annual due day and repair cost.',
+        `Register an infrastructure asset (${INFRASTRUCTURE_ASSET_KINDS.join(', ')}) ` +
+        'with condition, annual due day and repair cost.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -138,7 +158,11 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_CASH',
-            data: { costCents, cashCents: state.finance.cashCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+              cashCents: state.finance.cashCents,
+            },
           };
         }
         try {
@@ -334,7 +358,10 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_CASH',
-            data: { requiredCents: asset.repairCostCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: asset.repairCostCents,
+            },
           };
         }
         try {
@@ -641,7 +668,11 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { fieldId, repairCostCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              fieldId,
+              repairCostCents,
+            },
           };
         }
         const ledger = costAlreadyPosted
@@ -736,6 +767,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: costCents,
               cashCents: state.finance.cashCents,
             },
@@ -826,7 +858,8 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             code: 'NO_FLOOD',
             data: {
               reason: 'no active or forecast flood',
-              enablingTool: 'payForSandbags',
+              enablingTool: 'protect_flood_assets',
+              enablingArgs: { payForSandbags: true },
               sandbaggingCostCents: SANDBAGGING_COST_CENTS,
             },
           };
@@ -985,7 +1018,14 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         }
         const costCents = tileBlowoutRepairCostCents(field.drainage);
         if (costCents > state.finance.cashCents) {
-          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents,
+            },
+          };
         }
         const ledger = postLedgerEntry(
           state.ledger,

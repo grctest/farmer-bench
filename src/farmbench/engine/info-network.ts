@@ -145,13 +145,19 @@ export function adviceSource(sourceId: string): AdviceSource {
   return source;
 }
 
-/** Returns the probability that a reported rumour is accurate. */
-export function rumourTruthRate(seedRumour: number): number {
+/**
+ * Clamps a seeded rumour draw to the published 0..1 band.
+ * Purpose: the draw is a reproducibility key, not a measured truth rate.
+ */
+export function clampRumourDraw(seedRumour: number): number {
   if (!Number.isFinite(seedRumour)) {
     throw new RangeError('rumour seed must be finite');
   }
   return Math.max(0, Math.min(1, seedRumour));
 }
+
+/** @deprecated Use {@link clampRumourDraw}; the name implied a measured rate. */
+export const rumourTruthRate: typeof clampRumourDraw = clampRumourDraw;
 
 /** Rumour tags that appear in the Morning briefing. */
 export type RumourTag =
@@ -189,7 +195,14 @@ export interface RumourItem {
   readonly sourceTag: string;
   /** Confidence the agent is told to place on the item. */
   readonly confidence: number;
+  /** Published reliability band for this rumour tag; the calibrated figure. */
   readonly reliability: number;
+  /** Alias of `reliability` naming it explicitly as the calibrated trust field. */
+  readonly calibratedReliability: number;
+  /**
+   * Seeded uniform draw in 0..1. It is a reproducibility key, not calibrated
+   * evidence: use `confidence`/`calibratedReliability` to judge the item.
+   */
   readonly evidenceStrength: number;
   /** Day the rumour was observed. */
   readonly observedDay: number;
@@ -233,12 +246,13 @@ export function rumourItem(
     throw new RangeError('claim day must be a non-negative safe integer');
   }
   const reliability = rumourReliability(tag);
-  const draw = rumourTruthRate(seedRumour);
+  const draw = clampRumourDraw(seedRumour);
   return {
     tag,
     sourceTag,
     confidence: Math.round(reliability * draw * 100) / 100,
     reliability,
+    calibratedReliability: reliability,
     evidenceStrength: draw,
     observedDay,
     claimDay,

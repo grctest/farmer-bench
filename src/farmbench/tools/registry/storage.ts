@@ -1,6 +1,5 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
 import { findCropDefinition } from '../../catalog/crops.ts';
-import { ToolInputError } from '../../core/errors.ts';
 import { performBinEntry } from '../../engine/bin-entry.ts';
 import {
   grainGradeAfterDrying,
@@ -12,18 +11,29 @@ import {
   produceHoldingProfileForCrop,
   protectClampLot,
 } from '../../engine/crop-quality.ts';
+import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import {
+  AERATION_EXCHANGE_RATE_PER_HOUR,
   aerateGrainLot,
   CO_STORAGE_ISOLATION_COST_CENTS,
   coStorageIsolationOnceKey,
+  DRYER_LITRES_PER_GALLON,
   type DryerState,
+  type DryingBatchState,
+  dryerBatchFeeOnceKey,
+  dryerBatchOnceKey,
+  dryerFuelCostCents,
   dryGrainLot,
+  dryingBatchId,
+  dryingBatchQueueOf,
   dryingHeatDamageApplies,
   effectiveDryingAirTempC,
   estimateDrying,
   MAX_DRYING_AIR_TEMP_C,
+  maxDryingAirTempCForCrop,
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   planDryerBatch,
+  recordFinishedDryingBatch,
   safeStorageMoisture,
   wetHoldingClockAtHarvest,
 } from '../../engine/drying.ts';
@@ -36,7 +46,12 @@ import {
   FLOWER_SALE_UNIT,
   isFlowerLot,
 } from '../../engine/flower-contract.ts';
-import { haulReservedQuantity } from '../../engine/market-sale-paths.ts';
+import { forageFor } from '../../engine/forage.ts';
+import {
+  FORAGE_STORAGE,
+  FORAGE_STORAGE_CAPACITY_KG,
+  type ForageStorageId,
+} from '../../engine/forage-constants.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   failedStorageSpoilageFactor,
@@ -46,11 +61,12 @@ import {
 } from '../../engine/infrastructure-assets.ts';
 import {
   accountBalanceCents,
+  hasLedgerOnceKey,
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
+import { haulReservedQuantity } from '../../engine/market-sale-paths.ts';
 import { marketCrop } from '../../engine/markets.ts';
-import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import type {
   InventoryLotState,
   InventoryStorageQualityState,
@@ -64,6 +80,7 @@ import {
   baitStoragePests,
   binMixingDecision,
   binPrepStampMatchesYear,
+  clearCoStorageStamps,
   fundRootStore,
   isRootWeightUnit,
   nextRootStructureId,
@@ -92,7 +109,7 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
-import { assertBinEntryInput, dryingHeatShare } from './infrastructure.ts';
+import { resolveBinEntryInput } from './infrastructure.ts';
 import { haulDistanceKm, rankHaulDestinations } from './logistics.ts';
 
 /** Provisional single-shift dryer operating window (hours) per dry_batch call. */
@@ -122,6 +139,113 @@ export function storageCapacityWorkOrderBlock(
     operation,
     enablingTool: 'build_structure',
     queued: false,
+  };
+}
+
+/**
+ * The intake-block rule the engine actually enforces, projected as data.
+ * Purpose: the UI must not promise a block the simulation does not enforce.
+ * Bale intake is capacity-gated by `baleForage` against
+ * `FORAGE_STORAGE_CAPACITY_KG`; mowing and raking carry no storage-space gate
+ * (`forageCutBlockReason` never reads storage). Grain bin intake is
+ * capacity-gated by `store_grain`. Capacities and free space come from the
+ * engine tables and `storageCapacityAvailable`, never a second copy.
+ */
+export function storageIntakeRuleReadout(state: FarmState): {
+  readonly baleIntake: {
+    readonly blockedWhenFull: true;
+    readonly refusalCode: 'STORAGE_FULL';
+    readonly enablingTool: 'manage_forage';
+    readonly blocksMowing: false;
+    readonly blocksRaking: false;
+    readonly storage: readonly {
+      readonly storageId: ForageStorageId;
+      readonly capacityKg: number;
+      readonly occupiedKg: number;
+      readonly availableKg: number;
+      readonly atCapacity: boolean;
+    }[];
+  };
+  readonly mowing: {
+    readonly blockedByStorage: false;
+    readonly basis: string;
+  };
+  readonly raking: {
+    readonly blockedByStorage: false;
+    readonly basis: string;
+  };
+  readonly grainStore: {
+    readonly blockedWhenFull: true;
+    readonly refusalCode: 'UNSAFE_STORAGE';
+    readonly enablingTool: 'build_structure';
+    readonly bins: readonly {
+      readonly structureId: string;
+      readonly capacityBu: number;
+      readonly occupiedBu: number;
+      readonly availableBu: number;
+      readonly atCapacity: boolean;
+    }[];
+  };
+} {
+  const forageLots = forageFor(state)?.lots ?? [];
+  const forageStorage = (Object.keys(FORAGE_STORAGE) as ForageStorageId[]).map(
+    (storageId) => {
+      const capacityKg = FORAGE_STORAGE_CAPACITY_KG[storageId];
+      const occupiedKg = forageLots
+        .filter((lot) => lot.storageId === storageId && !lot.depleted)
+        .reduce((total, lot) => total + Math.max(0, lot.quantityKg), 0);
+      const availableKg = storageCapacityAvailable(occupiedKg, capacityKg);
+      return {
+        storageId,
+        capacityKg,
+        occupiedKg,
+        availableKg,
+        atCapacity: availableKg <= 0,
+      };
+    },
+  );
+  const grainBins = state.structures
+    .filter((structure) => structure.capacityUnit === 'bu')
+    .map((structure) => {
+      const occupiedBu = storedQuantityInStructure(
+        state.inventory,
+        structure.id,
+      );
+      const availableBu = storageCapacityAvailable(
+        occupiedBu,
+        structure.capacity,
+      );
+      return {
+        structureId: structure.id,
+        capacityBu: structure.capacity,
+        occupiedBu,
+        availableBu,
+        atCapacity: availableBu <= 0,
+      };
+    });
+  return {
+    baleIntake: {
+      blockedWhenFull: true,
+      refusalCode: 'STORAGE_FULL',
+      enablingTool: 'manage_forage',
+      blocksMowing: false,
+      blocksRaking: false,
+      storage: forageStorage,
+    },
+    mowing: {
+      blockedByStorage: false,
+      basis: 'forageCutBlockReason has no storage-space gate',
+    },
+    raking: {
+      blockedByStorage: false,
+      basis: 'raking needs a curing windrow, not storage space',
+    },
+    grainStore: {
+      blockedWhenFull: true,
+      refusalCode: 'UNSAFE_STORAGE',
+      enablingTool: 'build_structure',
+      bins: grainBins,
+    },
   };
 }
 
@@ -164,31 +288,59 @@ function protectClampPaid(
   const lotId = stringArg(input, 'lotId');
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) {
-    return { state, code: 'VALIDATION_ERROR', data: { lotId, reason: 'inventory lot must exist' } };
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { lotId, reason: 'inventory lot must exist' },
+    };
   }
   const quality = lot.storageQuality;
   if (quality === undefined || quality.storability === undefined) {
-    return { state, code: 'NO_ROOT_QUALITY', data: { lotId, reason: 'lot has no curing/storability record' } };
+    return {
+      state,
+      code: 'NO_ROOT_QUALITY',
+      data: { lotId, reason: 'lot has no curing/storability record' },
+    };
   }
   if (quality.clampCondition === 'protected') {
     return {
       state,
       code: 'PRECONDITION_FAILED',
-      data: { lotId, reason: 'clamp already protected', enablingTool: 'configure_root_store' },
+      data: {
+        lotId,
+        reason: 'clamp already protected',
+        enablingTool: 'manage_storage',
+      },
     };
   }
-  const costCents = Math.max(1, Math.min(10_000, Math.round(PROTECT_CLAMP_COST_CENTS)));
+  const costCents = Math.max(
+    1,
+    Math.min(10_000, Math.round(PROTECT_CLAMP_COST_CENTS)),
+  );
   if (!Number.isSafeInteger(costCents) || costCents <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { lotId, costCents } };
   }
   if (state.finance.cashCents < costCents) {
-    return { state, code: 'INSUFFICIENT_FUNDS', data: { lotId, requiredCents: costCents } };
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        enablingTool: 'borrow_operating_line',
+        lotId,
+        requiredCents: costCents,
+      },
+    };
   }
   const protectedLot = protectClampLot(lot);
-  const ledger = postLedgerEntry(state.ledger, state.clock, `Protect clamp ${lotId}`, [
-    { accountId: 'storage', direction: 'debit', amountCents: costCents },
-    { accountId: 'cash', direction: 'credit', amountCents: costCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Protect clamp ${lotId}`,
+    [
+      { accountId: 'storage', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
   return {
     state: {
       ...state,
@@ -196,7 +348,10 @@ function protectClampPaid(
         candidate.id === lotId ? protectedLot : candidate,
       ),
       ledger,
-      finance: { ...state.finance, cashCents: accountBalanceCents(ledger, 'cash') },
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
     },
     code: 'OK',
     data: {
@@ -206,6 +361,39 @@ function protectClampPaid(
       storability: protectedLot.storageQuality?.storability ?? null,
       clampCondition: 'protected',
     },
+  };
+}
+
+/**
+ * Storage-quality record a bin entry must persist. Purpose: the stored date
+ * starts the day-based grade-aging clock and the handling class lets the Night
+ * pass and the sale gate read one record instead of re-deriving them from the
+ * catalog. Owner: storage tools; Sync: only fills missing fields, never
+ * overwrites a harvest stamp, and deliberately records no `storability` so the
+ * crop-quality sweep and the market aging pass do not both shrink the lot.
+ */
+function storageQualityAtBinEntry(
+  lot: InventoryLotState,
+  handlingClass: string,
+  clock: FarmState['clock'],
+): InventoryStorageQualityState | undefined {
+  const prior = lot.storageQuality;
+  const needsStamp =
+    prior === undefined ||
+    prior.storedYearIndex === undefined ||
+    prior.storedDay === undefined ||
+    prior.handlingClass === undefined ||
+    prior.cropId === undefined;
+  if (!needsStamp) return prior;
+  return {
+    ...prior,
+    cropId: prior?.cropId ?? lot.productId,
+    handlingClass:
+      prior?.handlingClass ??
+      (handlingClass === 'oilseed' ? 'oilseed' : 'grain'),
+    storedYearIndex: prior?.storedYearIndex ?? clock.yearIndex,
+    storedDay: prior?.storedDay ?? clock.day,
+    ...(prior?.storageLossPct === undefined ? { storageLossPct: 0 } : {}),
   };
 }
 
@@ -248,10 +436,7 @@ type RootStructureResolution =
     }
   | {
       readonly ok: false;
-      readonly code:
-        | 'INSUFFICIENT_CASH'
-        | 'NO_OPERATOR'
-        | 'VALIDATION_ERROR';
+      readonly code: 'INSUFFICIENT_CASH' | 'NO_OPERATOR' | 'VALIDATION_ERROR';
       readonly data: Record<string, unknown>;
     };
 
@@ -262,14 +447,21 @@ function findOrCreateRootStructure(
   lotUnit: string,
   lotCwt: number,
 ): RootStructureResolution {
-  const existing = state.structures.find((structure) => {
-    if (structure.capacityUnit !== lotUnit) return false;
-    if (!Number.isFinite(structure.capacity) || structure.capacity <= 0) {
+  const existing = state.structures.find((candidateStructure) => {
+    if (candidateStructure.capacityUnit !== lotUnit) return false;
+    if (
+      !Number.isFinite(candidateStructure.capacity) ||
+      candidateStructure.capacity <= 0
+    ) {
       return false;
     }
     return (
-      rootOccupancyCwt(state.inventory, structure.id, lotId) + lotCwt <=
-      rootQuantityCwt(structure.capacity, structure.capacityUnit)
+      rootOccupancyCwt(state.inventory, candidateStructure.id, lotId) +
+        lotCwt <=
+      rootQuantityCwt(
+        candidateStructure.capacity,
+        candidateStructure.capacityUnit,
+      )
     );
   });
   if (existing !== undefined) {
@@ -382,15 +574,6 @@ function resolveDryer(state: unknown): DryerState {
   };
 }
 
-/** Litres in one US gallon, used only to price a metered propane burn. */
-const LITRES_PER_US_GALLON = 3.785411784;
-
-/** Prices a metered dryer fuel burn with the shared delivered-fuel authority. */
-function dryerFuelCostCents(fuelGallons: number): number {
-  const litres = Math.round(fuelGallons * LITRES_PER_US_GALLON);
-  return litres > 0 ? fuelDeliveryCostCents(litres) : 0;
-}
-
 /** True when a persisted dryer is serviced and able to run a batch. */
 function dryerIsServiced(dryer: FarmState['dryer']): boolean {
   if (dryer === undefined) return true;
@@ -398,6 +581,123 @@ function dryerIsServiced(dryer: FarmState['dryer']): boolean {
     dryer.outOfService !== true &&
     (dryer.conditionPct === undefined || dryer.conditionPct > 0)
   );
+}
+
+/**
+ * Dryer state after one batch burns its fuel. Purpose: a metered tank must
+ * actually fall when fuel is burned, or `NO_DRYER_FUEL` can never clear from
+ * real use. Owner: storage tools; Sync: only a persisted tank is decremented,
+ * and it never goes negative.
+ */
+function withDryerFuelBurned(
+  dryer: FarmState['dryer'],
+  fuelGallons: number,
+): FarmState['dryer'] {
+  if (dryer === undefined || dryer.fuelGallonsAvailable === undefined) {
+    return dryer;
+  }
+  const burned = dryer.fuelGallonsAvailable - fuelGallons;
+  return { ...dryer, fuelGallonsAvailable: Math.max(0, burned) };
+}
+
+/**
+ * Whole litres of delivered fuel a cash budget buys. Purpose: the tank is
+ * metered in gallons while fuel is sold by the litre, so the purchase is
+ * solved against the one delivered-fuel price authority instead of a second
+ * exchange rate. Owner: storage tools; Sync: `cost` is monotonic in litres.
+ */
+function dryerFuelLitresForBudget(budgetCents: number): number {
+  let low = 0;
+  let high = Math.max(0, Math.floor(budgetCents));
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fuelDeliveryCostCents(mid) <= budgetCents) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+/**
+ * Paid dryer refuel: tops up the persisted tank at the delivered-fuel price.
+ * Purpose: `NO_DRYER_FUEL` must name a recovery that can actually refill the
+ * dryer, unlike the generator refuel tool. Owner: storage tools; Sync: spends
+ * at most `amountCents` (an argument the manage_storage schema admits) and
+ * posts one `fuel_expense`/`cash` entry.
+ */
+function refuelDryer(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const dryer = state.dryer;
+  if (dryer === undefined) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        action,
+        reason: 'no persisted dryer to refuel',
+        enablingTool: 'build_structure',
+      },
+    };
+  }
+  const requestedCents = numberArg(input, 'amountCents', NaN);
+  if (!Number.isFinite(requestedCents) || requestedCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        field: 'amountCents',
+        reason: 'amountCents must be positive',
+      },
+    };
+  }
+  const budgetCents = Math.min(
+    Math.round(requestedCents),
+    state.finance.cashCents,
+  );
+  const litres = dryerFuelLitresForBudget(budgetCents);
+  if (litres <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        field: 'amountCents',
+        reason: 'amountCents buys less than one litre of fuel',
+      },
+    };
+  }
+  const costCents = fuelDeliveryCostCents(litres);
+  const gallons = litres / DRYER_LITRES_PER_GALLON;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Dryer fuel ${dryer.id}`,
+    dryerFuelLedgerLines(costCents),
+  );
+  const fuelGallonsAvailable = (dryer.fuelGallonsAvailable ?? 0) + gallons;
+  return {
+    state: {
+      ...state,
+      dryer: { ...dryer, fuelGallonsAvailable },
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    code: 'OK',
+    data: {
+      action,
+      dryerId: dryer.id,
+      litres,
+      gallons,
+      costCents,
+      fuelGallonsAvailable,
+    },
+  };
 }
 
 /** Balanced ledger lines for one metered dryer fuel burn. */
@@ -585,7 +885,11 @@ function prepBin(
     };
   }
   if (input['baited'] !== undefined && typeof input['baited'] !== 'boolean') {
-    throw new ToolInputError('baited must be a boolean');
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'baited', reason: 'baited must be a boolean' },
+    };
   }
   const baited = typeof input['baited'] === 'boolean' ? input['baited'] : true;
   if (state.finance.cashCents < BIN_PREP_COST_CENTS) {
@@ -593,6 +897,7 @@ function prepBin(
       state,
       code: 'INSUFFICIENT_FUNDS',
       data: {
+        enablingTool: 'borrow_operating_line',
         requiredCents: BIN_PREP_COST_CENTS,
         availableCents: state.finance.cashCents,
       },
@@ -643,7 +948,7 @@ function prepBin(
       ),
       finance: {
         ...state.finance,
-        cashCents: state.finance.cashCents - BIN_PREP_COST_CENTS,
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
       ledger,
       ...(wellbeing === undefined
@@ -686,6 +991,7 @@ function binPrepStatus(
     data: {
       action,
       currentYearIndex: state.clock.yearIndex,
+      intakeRules: storageIntakeRuleReadout(state),
       ...(exposed.length === 0 ? {} : { storagePestExposure: exposed }),
       structures: state.structures
         .filter(
@@ -715,7 +1021,15 @@ function enterBin(
   action: string,
   seed: string | undefined,
 ): ToolInvocationResult {
-  const safety = assertBinEntryInput(state, input);
+  const resolved = resolveBinEntryInput(state, input);
+  if (!resolved.ok) {
+    return {
+      state,
+      code: resolved.code,
+      data: { action, ...resolved.data },
+    };
+  }
+  const safety = resolved.safety;
   const air = storageAirForDay({}, storageWeather(state, seed));
   const result = performBinEntry(state, input, air, state.clock, safety);
   return {
@@ -790,6 +1104,42 @@ function assignBinObserver(
   };
 }
 
+/**
+ * Records one finished drying batch on the persisted queue.
+ * Purpose: `dry_batch` returns a batch identity that the ledger once keys and
+ * the save/load path can read back, instead of an anonymous lot mutation.
+ */
+function recordDryingBatch(
+  state: FarmState,
+  input: {
+    readonly lotId: string;
+    readonly startMoisturePct: number;
+    readonly targetMoisturePct: number;
+    readonly hours: number;
+    readonly fuelUsedL: number;
+  },
+): {
+  readonly batches: readonly DryingBatchState[];
+  readonly batch: DryingBatchState;
+} {
+  const recorded = recordFinishedDryingBatch(dryingBatchQueueOf(state), {
+    batchId: dryingBatchId({
+      lotId: input.lotId,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      ticks: state.clock.ticks,
+      startMoisturePct: input.startMoisturePct,
+      targetMoisturePct: input.targetMoisturePct,
+    }),
+    lotId: input.lotId,
+    startMoisturePct: input.startMoisturePct,
+    targetMoisturePct: input.targetMoisturePct,
+    hours: input.hours,
+    fuelUsedL: input.fuelUsedL,
+  });
+  return { batches: recorded.queue.batches, batch: recorded.batch };
+}
+
 function dryBatch(
   state: FarmState,
   input: Record<string, unknown>,
@@ -814,7 +1164,8 @@ function dryBatch(
         lotId,
         reservedHaulBushels,
         reason: 'drying would change quantity reserved by a pending haul',
-        enablingTool: 'activate_work_order or cancel_work_order',
+        enablingTool: 'activate_work_order',
+        alternativeTool: 'cancel_work_order',
       },
     };
   }
@@ -854,7 +1205,7 @@ function dryBatch(
       data: {
         lotId,
         dryerId: persistedDryer?.id,
-        enablingTool: 'repair_dryer',
+        enablingTool: 'repair_infrastructure_asset',
         reason: 'the persisted dryer is out of service or at zero condition',
       },
     };
@@ -901,13 +1252,14 @@ function dryBatch(
     targetMoisturePct,
     dryer,
     availableHours,
+    { dryingTempC, cropId: lot.productId },
   );
   const heatShare = dryingHeatDamageApplies(
     moisturePct - targetMoisturePct,
     moisturePct,
     lot.heatDamageApplied,
   )
-    ? dryingHeatShare(moisturePct, plan.dryingHours, dryingTempC)
+    ? (plan.heatDamageShare ?? 0)
     : 0;
   // Optional destination gate: drying into a named bin cannot overfill it or
   // leave the lot above the profile's safe storage moisture.
@@ -965,11 +1317,30 @@ function dryBatch(
           : undefined,
       ),
     };
+    // Drying reconditions the grain, so the storage-quality aging clock
+    // restarts at the drying day: otherwise the Night aging pass re-applies the
+    // pre-drying elapsed days and immediately undoes the recovered grade. The
+    // record itself (moisture copy, cleared loss share) was already updated by
+    // `dryGrainLot`; this only moves the date the day-based ladder reads.
+    const reconditionedQuality =
+      driedLot.storageQuality === undefined
+        ? undefined
+        : {
+            ...driedLot.storageQuality,
+            storedYearIndex: state.clock.yearIndex,
+            storedDay: state.clock.day,
+          };
+    const reconditionedLot =
+      reconditionedQuality === undefined
+        ? driedLot
+        : { ...driedLot, storageQuality: reconditionedQuality };
     const gradedLot =
       heatShare > 0
         ? {
-            ...driedLot,
-            valueCents: Math.round(driedLot.valueCents * (1 - heatShare)),
+            ...reconditionedLot,
+            valueCents: Math.round(
+              reconditionedLot.valueCents * (1 - heatShare),
+            ),
             grade: 'heat_damaged',
             heatDamageShare: heatShare,
             heatDamageApplied: {
@@ -978,7 +1349,7 @@ function dryBatch(
               moisturePct,
             },
           }
-        : driedLot;
+        : reconditionedLot;
     const fuelGallons = dried.estimate.fuelGallons;
     if (
       persistedDryer?.fuelGallonsAvailable !== undefined &&
@@ -991,45 +1362,70 @@ function dryBatch(
           lotId,
           requiredGallons: fuelGallons,
           availableGallons: persistedDryer.fuelGallonsAvailable,
-          enablingTool: 'refuel_generator',
+          enablingTool: 'manage_storage',
+          enablingAction: 'refuel_dryer',
+          suggestedAmountCents: dryerFuelCostCents(fuelGallons),
         },
       };
     }
-    const fuelCostCents =
-      persistedDryer === undefined ? 0 : dryerFuelCostCents(fuelGallons);
+    const fuelCostCents = dryerFuelCostCents(fuelGallons);
+    const dryerAfterBatch = withDryerFuelBurned(persistedDryer, fuelGallons);
     const totalCents = dried.costCents + fuelCostCents;
     if (totalCents > 0 && state.finance.cashCents < totalCents) {
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
         data: {
+          enablingTool: 'borrow_operating_line',
           requiredCents: totalCents,
           availableCents: state.finance.cashCents,
         },
       };
     }
+    const recordedBatch = recordDryingBatch(state, {
+      lotId,
+      startMoisturePct: moisturePct,
+      targetMoisturePct,
+      hours: plan.dryingHours,
+      fuelUsedL: fuelGallons * DRYER_LITRES_PER_GALLON,
+    });
+    const batch = recordedBatch.batch;
+    if (hasLedgerOnceKey(state.ledger, dryerBatchOnceKey(batch.batchId))) {
+      return {
+        state,
+        code: 'OK',
+        data: { action, lotId, batchId: batch.batchId, replayed: true },
+      };
+    }
     let ledger = state.ledger;
     if (dried.costCents > 0) {
-      ledger = postLedgerEntry(ledger, state.clock, `Dry grain lot ${lotId}`, [
-        {
-          accountId: 'storage',
-          direction: 'debit',
-          amountCents: dried.costCents,
-        },
-        {
-          accountId: 'cash',
-          direction: 'credit',
-          amountCents: dried.costCents,
-        },
-      ]);
+      ledger = postOnceKeyedLedgerEntry(
+        ledger,
+        state.clock,
+        `Dry grain lot ${lotId}`,
+        [
+          {
+            accountId: 'storage',
+            direction: 'debit',
+            amountCents: dried.costCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: dried.costCents,
+          },
+        ],
+        dryerBatchFeeOnceKey(batch.batchId),
+      ).ledger;
     }
     if (fuelCostCents > 0) {
-      ledger = postLedgerEntry(
+      ledger = postOnceKeyedLedgerEntry(
         ledger,
         state.clock,
         `Dry grain fuel ${lotId}`,
         dryerFuelLedgerLines(fuelCostCents),
-      );
+        dryerBatchOnceKey(batch.batchId),
+      ).ledger;
     }
     return {
       state: {
@@ -1037,9 +1433,11 @@ function dryBatch(
         inventory: state.inventory.map((candidate) =>
           candidate.id === lotId ? gradedLot : candidate,
         ),
+        ...(dryerAfterBatch === undefined ? {} : { dryer: dryerAfterBatch }),
+        dryingBatches: recordedBatch.batches,
         finance: {
           ...state.finance,
-          cashCents: state.finance.cashCents - totalCents,
+          cashCents: accountBalanceCents(ledger, 'cash'),
         },
         ledger,
       },
@@ -1047,6 +1445,8 @@ function dryBatch(
       data: {
         action,
         lotId,
+        batchId: batch.batchId,
+        dryingBatch: batch,
         costCents: dried.costCents,
         ...dried.estimate,
         quantityBu: driedQuantity,
@@ -1056,13 +1456,15 @@ function dryBatch(
         capacityBuPerHour: dryer.capacityBuPerHour,
         availableHours: plan.availableHours,
         dryingTempC,
-        maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C,
+        maxDryingAirTempC:
+          plan.maxDryingAirTempC ?? maxDryingAirTempCForCrop(lot.productId),
         dryingTempSource: 'persisted_dryer_state',
         heatDamageShare: heatShare,
         fuelGallons,
         fuelCostCents,
         fuelRateSource: 'calibrated_drying_band',
         rateSource: 'catalog-handling-profile',
+        storageQualityClockDay: reconditionedQuality?.storedDay ?? null,
         ...(ignoredDryerArgs.length > 0
           ? { ignoredArgs: ignoredDryerArgs }
           : {}),
@@ -1094,26 +1496,44 @@ function dryBatch(
         lotId,
         requiredGallons: fuelGallons,
         availableGallons: persistedDryer.fuelGallonsAvailable,
-        enablingTool: 'refuel_generator',
+        enablingTool: 'manage_storage',
+        enablingAction: 'refuel_dryer',
+        suggestedAmountCents: dryerFuelCostCents(fuelGallons),
       },
     };
   }
-  const fuelCostCents =
-    persistedDryer === undefined ? 0 : dryerFuelCostCents(fuelGallons);
+  const fuelCostCents = dryerFuelCostCents(fuelGallons);
+  const dryerAfterBatch = withDryerFuelBurned(persistedDryer, fuelGallons);
   const totalCents = partial.costCents + fuelCostCents;
   if (totalCents > 0 && state.finance.cashCents < totalCents) {
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
       data: {
+        enablingTool: 'borrow_operating_line',
         requiredCents: totalCents,
         availableCents: state.finance.cashCents,
       },
     };
   }
+  const recordedBatch = recordDryingBatch(state, {
+    lotId,
+    startMoisturePct: moisturePct,
+    targetMoisturePct,
+    hours: plan.dryingHours,
+    fuelUsedL: fuelGallons * DRYER_LITRES_PER_GALLON,
+  });
+  const batch = recordedBatch.batch;
+  if (hasLedgerOnceKey(state.ledger, dryerBatchOnceKey(batch.batchId))) {
+    return {
+      state,
+      code: 'OK',
+      data: { action, lotId, batchId: batch.batchId, replayed: true },
+    };
+  }
   let cappedLedger = state.ledger;
   if (partial.costCents > 0) {
-    cappedLedger = postLedgerEntry(
+    cappedLedger = postOnceKeyedLedgerEntry(
       cappedLedger,
       state.clock,
       `Dry grain lot ${lotId}`,
@@ -1129,15 +1549,17 @@ function dryBatch(
           amountCents: partial.costCents,
         },
       ],
-    );
+      dryerBatchFeeOnceKey(batch.batchId),
+    ).ledger;
   }
   if (fuelCostCents > 0) {
-    cappedLedger = postLedgerEntry(
+    cappedLedger = postOnceKeyedLedgerEntry(
       cappedLedger,
       state.clock,
       `Dry grain fuel ${lotId}`,
       dryerFuelLedgerLines(fuelCostCents),
-    );
+      dryerBatchOnceKey(batch.batchId),
+    ).ledger;
   }
   const mergedQuantity = Math.round(partial.lot.quantity + plan.overflowBu);
   const driedMoisture = partial.lot.moisturePct ?? targetMoisturePct;
@@ -1159,7 +1581,7 @@ function dryBatch(
         ? Math.round(
             unitPrice *
               (plan.overflowBu +
-                plan.acceptedBu * Math.max(0, 1 - heatShare)),
+                partial.lot.quantity * Math.max(0, 1 - heatShare)),
           )
         : Math.round(unitPrice * mergedQuantity),
     grade: grainGradeAfterDrying(
@@ -1170,10 +1592,49 @@ function dryBatch(
         : undefined,
     ),
   };
+  // Only the accepted bushels were reconditioned; the overflow stays wet. The
+  // storage record must describe the merged lot, not just the dried slice:
+  // its moisture copy is the blend, its loss share keeps the overflow's prior
+  // loss, and its aging clock restarts at the drying day like a full batch.
+  const priorQuality = lot.storageQuality;
+  const mergedQuality =
+    priorQuality === undefined
+      ? undefined
+      : {
+          ...priorQuality,
+          moisturePct: mergedMoisturePct,
+          storageLossPct:
+            mergedQuantity > 0
+              ? Math.round(
+                  (((priorQuality.storageLossPct ?? 0) * plan.overflowBu) /
+                    mergedQuantity) *
+                    1e4,
+                ) / 1e4
+              : 0,
+          storedYearIndex: state.clock.yearIndex,
+          storedDay: state.clock.day,
+        };
+  // The accepted slice may have left the wet window while the overflow is
+  // still wet; the merged lot keeps the clock whenever its blended moisture is
+  // above the profile's safe ceiling.
+  const priorWetLimitHours = lot.wetHoldingLimitHours;
+  const mergedWetClock =
+    mergedMoisturePct >
+      (cropHandlingProfile.safe_storage_moisture_pct?.max ?? 15) &&
+    priorWetLimitHours !== undefined
+      ? {
+          wetHoldingHours: lot.wetHoldingHours ?? 0,
+          wetHoldingLimitHours: priorWetLimitHours,
+        }
+      : {};
   const heatMergedLot =
     heatShare > 0
       ? {
           ...mergedLot,
+          ...(mergedQuality === undefined
+            ? {}
+            : { storageQuality: mergedQuality }),
+          ...mergedWetClock,
           grade: 'heat_damaged',
           heatDamageShare: heatShare,
           heatDamageApplied: {
@@ -1182,16 +1643,24 @@ function dryBatch(
             moisturePct,
           },
         }
-      : mergedLot;
+      : {
+          ...mergedLot,
+          ...(mergedQuality === undefined
+            ? {}
+            : { storageQuality: mergedQuality }),
+          ...mergedWetClock,
+        };
   return {
     state: {
       ...state,
       inventory: state.inventory.map((candidate) =>
         candidate.id === lotId ? heatMergedLot : candidate,
       ),
+      ...(dryerAfterBatch === undefined ? {} : { dryer: dryerAfterBatch }),
+      dryingBatches: recordedBatch.batches,
       finance: {
         ...state.finance,
-        cashCents: state.finance.cashCents - totalCents,
+        cashCents: accountBalanceCents(cappedLedger, 'cash'),
       },
       ledger: cappedLedger,
     },
@@ -1199,6 +1668,8 @@ function dryBatch(
     data: {
       action,
       lotId,
+      batchId: batch.batchId,
+      dryingBatch: batch,
       costCents: partial.costCents,
       ...partial.estimate,
       requestedBu: plan.requestedBu,
@@ -1209,7 +1680,8 @@ function dryBatch(
       capacityBuPerHour: dryer.capacityBuPerHour,
       availableHours: plan.availableHours,
       dryingTempC,
-      maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C,
+      maxDryingAirTempC:
+        plan.maxDryingAirTempC ?? maxDryingAirTempCForCrop(lot.productId),
       dryingTempSource: 'persisted_dryer_state',
       heatDamageShare: heatShare,
       fuelGallons,
@@ -1236,12 +1708,20 @@ function aerateStorage(
       lotId: stringArg(input, 'lotId'),
       airTemperatureC: air.airTemperatureC,
       airflowHours: numberArg(input, 'airflowHours', 24),
-      exchangeRatePerHour: numberArg(input, 'exchangeRatePerHour', 0.1),
+      // The exchange rate is a physical property of the fan and bin, not a
+      // caller knob; a supplied value is echoed as ignored below.
+      exchangeRatePerHour: AERATION_EXCHANGE_RATE_PER_HOUR,
       fanCostCentsPerHour: AERATION_FAN_COST_CENTS_PER_HOUR,
       relativeHumidityPct: air.relativeHumidityPct,
     },
     state.clock,
   );
+  const ignoredAirArgs = [
+    'airTemperatureC',
+    'grainTemperatureC',
+    'relativeHumidityPct',
+    'exchangeRatePerHour',
+  ].filter((key) => input[key] !== undefined);
   return result.ok
     ? {
         state: withAerationMetadata(
@@ -1255,19 +1735,7 @@ function aerateStorage(
           action,
           airSource: air.source,
           ...result.data,
-          ...([
-            'airTemperatureC',
-            'grainTemperatureC',
-            'relativeHumidityPct',
-          ].filter((key) => input[key] !== undefined).length > 0
-            ? {
-                ignoredArgs: [
-                  'airTemperatureC',
-                  'grainTemperatureC',
-                  'relativeHumidityPct',
-                ].filter((key) => input[key] !== undefined),
-              }
-            : {}),
+          ...(ignoredAirArgs.length > 0 ? { ignoredArgs: ignoredAirArgs } : {}),
         },
       }
     : { state, code: result.code, data: {} };
@@ -1439,13 +1907,41 @@ function moveStorageLot(
   if (!Number.isFinite(destination.capacity) || destination.capacity < 0) {
     throw new RangeError('storage structure capacity is invalid');
   }
+  // Re-homing is bin entry too: a lot that arrives without a storage record
+  // gets the same stored date and handling class the fresh-store path stamps,
+  // so the Night aging clock and the outlet handling reads start here.
+  const moveProfile = context?.catalog?.grainHandling.profiles.find(
+    (profile) =>
+      profile.crop_id === moveLot.productId ||
+      profile.crop_id === marketCrop(moveLot.productId),
+  );
+  const moveEntryQuality = storageQualityAtBinEntry(
+    moveLot,
+    moveProfile?.handling_class ?? 'grain',
+    state.clock,
+  );
   if (moveLot.storageStructureId === toStructureId) {
     const occupiedBu = storedQuantityInStructure(
       state.inventory,
       toStructureId,
     );
+    const completedMoveQuality =
+      moveEntryQuality === undefined ||
+      moveEntryQuality === moveLot.storageQuality
+        ? undefined
+        : moveEntryQuality;
     return {
-      state,
+      state:
+        completedMoveQuality === undefined
+          ? state
+          : {
+              ...state,
+              inventory: state.inventory.map((candidate) =>
+                candidate.id === moveLotId
+                  ? { ...candidate, storageQuality: completedMoveQuality }
+                  : candidate,
+              ),
+            },
       code: 'OK',
       data: {
         action,
@@ -1511,11 +2007,22 @@ function moveStorageLot(
       },
     };
   }
-  const moved = transferGrainLot(
+  const transferred = transferGrainLot(
     state.inventory,
     moveLotId,
     toStructureId,
     destination.capacity,
+  );
+  // The physical lot keeps its quality through the move; the only record work
+  // is completing a missing entry stamp, and the co-storage stamps of both
+  // bins are stale because their membership changed.
+  const moved = clearCoStorageStamps(
+    transferred.map((candidate) =>
+      candidate.id === moveLotId && moveEntryQuality !== undefined
+        ? { ...candidate, storageQuality: moveEntryQuality }
+        : candidate,
+    ),
+    [moveLot.storageStructureId, toStructureId],
   );
   const mateRiskIndexes = moveLot.coStoredMateRiskIndexes;
   const isolationOnceKey =
@@ -1629,7 +2136,14 @@ function estimateStorage(
     (typeof input['maxMoisturePct'] !== 'number' ||
       !Number.isFinite(input['maxMoisturePct']))
   ) {
-    throw new ToolInputError('maxMoisturePct must be finite');
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'maxMoisturePct',
+        reason: 'maxMoisturePct must be finite',
+      },
+    };
   }
   const wetHoldingWindowRequested = Object.hasOwn(input, 'temperatureC');
   if (
@@ -1640,9 +2154,14 @@ function estimateStorage(
       typeof temperatureC !== 'number' ||
       !Number.isFinite(temperatureC))
   ) {
-    throw new ToolInputError(
-      'cropId, finite moisturePct, and finite temperatureC are required for a wet-holding estimate',
-    );
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason:
+          'cropId, finite moisturePct, and finite temperatureC are required for a wet-holding estimate',
+      },
+    };
   }
   const grainHandlingProfile =
     handlingProfile === undefined
@@ -1706,7 +2225,11 @@ function estimateStorage(
     (!Number.isFinite(cropFuelGallonsRange.min) ||
       !Number.isFinite(cropFuelGallonsRange.max))
   ) {
-    throw new RangeError('crop-specific fuel estimate exceeds finite range');
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'crop-specific fuel estimate exceeds finite range' },
+    };
   }
   const bushelStorageCapacityBu = state.structures.reduce(
     (total, structure) => {
@@ -1771,7 +2294,10 @@ function estimateStorage(
     data: {
       dryingCostCents: estimate.dryingCostCents,
       dryingRateSource: 'catalog-handling-profile',
-      maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C,
+      maxDryingAirTempC:
+        cropId.length > 0
+          ? maxDryingAirTempCForCrop(cropId)
+          : MAX_DRYING_AIR_TEMP_C,
       ...(input['rateCentsPerBu'] === undefined
         ? {}
         : { ignoredArgs: ['rateCentsPerBu'] }),
@@ -1825,7 +2351,11 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           return assignBinObserver(state, input, action);
         }
         if (action === 'bait') {
-          const structureId = stringArgAny(input, 'structureId', 'structure_id');
+          const structureId = stringArgAny(
+            input,
+            'structureId',
+            'structure_id',
+          );
           const result = baitStoragePests(state, structureId, state.clock);
           return {
             state: result.state,
@@ -1855,6 +2385,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (action === 'protect_clamp') {
           return protectClampPaid(state, input, action);
+        }
+        if (action === 'refuel_dryer') {
+          return refuelDryer(state, input, action);
         }
         if (action === 'move') {
           return moveStorageLot(state, input, action, context);
@@ -1979,14 +2512,38 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
 
+        // Persisted storage record for this bin entry: the stored date and
+        // handling class ride the lot from here to the Night pass and sale.
+        const entryQuality = storageQualityAtBinEntry(
+          lot,
+          handlingProfile.handling_class,
+          state.clock,
+        );
         const occupiedBu = bushelOccupancy(state.inventory);
         const availableBu = storageCapacityAvailable(
           occupiedBu,
           structure.capacity,
         );
         if (lot.storageStructureId === structureId) {
+          const completedEntryQuality =
+            entryQuality === undefined || entryQuality === lot.storageQuality
+              ? undefined
+              : entryQuality;
           return {
-            state,
+            state:
+              completedEntryQuality === undefined
+                ? state
+                : {
+                    ...state,
+                    inventory: state.inventory.map((candidate) =>
+                      candidate.id === lotId
+                        ? {
+                            ...candidate,
+                            storageQuality: completedEntryQuality,
+                          }
+                        : candidate,
+                    ),
+                  },
             code: 'OK',
             data: {
               lotId,
@@ -2004,12 +2561,12 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           // Stored-lot transfer: re-home the lot when the destination has
           // room, reusing the same destination capacity check as fresh stores.
           const fromStructureId = lot.storageStructureId;
-          const occupiedBu = bushelOccupancy(state.inventory);
-          const availableBu = storageCapacityAvailable(
-            occupiedBu,
+          const transferOccupiedBu = bushelOccupancy(state.inventory);
+          const transferAvailableBu = storageCapacityAvailable(
+            transferOccupiedBu,
             structure.capacity,
           );
-          if (lotBushels > availableBu) {
+          if (lotBushels > transferAvailableBu) {
             return {
               state,
               code: 'UNSAFE_STORAGE',
@@ -2018,9 +2575,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                 structureId,
                 movedFrom: fromStructureId,
                 quantityBu: lotBushels,
-                occupiedBu,
-                availableBu,
-                capacityShortfallBu: lotBushels - availableBu,
+                occupiedBu: transferOccupiedBu,
+                availableBu: transferAvailableBu,
+                capacityShortfallBu: lotBushels - transferAvailableBu,
                 ...storageCapacityWorkOrderBlock(
                   STORAGE_WORK_ORDER_OPERATIONS.store,
                 ),
@@ -2040,10 +2597,21 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                     ? { ...candidate, storageStructureId: structureId }
                     : candidate,
                 );
+          // The lot keeps its quality across the move; only the bin
+          // membership changes, so stale co-storage stamps clear on both bins
+          // and the storage record is completed if it was missing.
+          const movedWithQuality = clearCoStorageStamps(
+            moved.map((candidate) =>
+              candidate.id === lotId && entryQuality !== undefined
+                ? { ...candidate, storageQuality: entryQuality }
+                : candidate,
+            ),
+            [fromStructureId, structureId],
+          );
           return {
             state: {
               ...state,
-              inventory: [...moved],
+              inventory: [...movedWithQuality],
             },
             code: 'OK',
             data: {
@@ -2083,27 +2651,42 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           throw new RangeError(`inventory lot ${lotId} has invalid moisture`);
         }
-        // Wet-into-dry averaging gate: blending across moisture bins rots the bin.
-        const residentMoistures = state.inventory
-          .filter(
-            (candidate) =>
-              candidate.storageStructureId === structureId &&
-              candidate.id !== lotId,
-          )
-          .map((candidate) => candidate.moisturePct ?? null);
+        // Wet-into-dry averaging gate: blending across moisture bins rots the
+        // bin. Handling class is compared too, from the same persisted records:
+        // an oilseed lot cannot quietly share a bin with grain (or vice versa).
+        const residents = state.inventory.filter(
+          (candidate) =>
+            candidate.storageStructureId === structureId &&
+            candidate.id !== lotId,
+        );
+        const residentMoistures = residents.map(
+          (candidate) => candidate.moisturePct ?? null,
+        );
+        const residentHandlingClasses = residents.map(
+          (candidate) => candidate.storageQuality?.handlingClass ?? null,
+        );
+        const incomingHandlingClass =
+          entryQuality?.handlingClass ??
+          lot.storageQuality?.handlingClass ??
+          handlingProfile.handling_class;
         const mixing = binMixingDecision(
           lot.moisturePct ?? null,
           residentMoistures,
+          undefined,
+          incomingHandlingClass,
+          residentHandlingClasses,
         );
         if (!mixing.allowed) {
           return {
             state,
-            code: 'BIN_MOISTURE_SPREAD',
+            code: mixing.code ?? 'BIN_MOISTURE_SPREAD',
             data: {
               lotId,
               structureId,
               moisturePct: lot.moisturePct ?? null,
               residentMoistures,
+              handlingClass: incomingHandlingClass,
+              residentHandlingClasses,
               spreadPct: mixing.spreadPct,
               reason: mixing.detail,
             },
@@ -2154,6 +2737,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             moisturePct: lot.moisturePct,
             safeStorageMoisturePct: safeMoistureMaximum,
             shortTermHoldingHoursMin: holdingHours.min,
+            // Bin entry continues the harvest clock; it must never reset the
+            // hours a wet lot already accumulated in the field or wagon.
+            initialHours: lot.wetHoldingHours ?? 0,
           });
           if (stamped !== undefined) wetHoldingClock = stamped;
           wetHolding = {
@@ -2171,6 +2757,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                 ? {
                     ...candidate,
                     storageStructureId: structureId,
+                    ...(entryQuality === undefined
+                      ? {}
+                      : { storageQuality: entryQuality }),
                     ...wetHoldingClock,
                   }
                 : candidate,
@@ -2327,9 +2916,12 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         // window. The default is the catalog curing window already stamped on
         // the lot; a caller cannot book a shorter or longer hold silently.
         const clampHoldDaysRaw = numberArg(input, 'clampHoldDays', NaN);
+        // The catalog curing window can fall outside the enforced 10-30 day
+        // clamp band (5/8 days on warm soil); only the default is clamped into
+        // the band, while an explicit caller value is still refused if out.
         const clampHoldDays = Number.isFinite(clampHoldDaysRaw)
           ? clampHoldDaysRaw
-          : (quality.curingDays ?? 14);
+          : Math.min(30, Math.max(10, Math.round(quality.curingDays ?? 14)));
         if (
           !Number.isInteger(clampHoldDays) ||
           clampHoldDays < 10 ||
@@ -2543,9 +3135,14 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           humidityPct < 0 ||
           humidityPct > 100
         ) {
-          throw new ToolInputError(
-            'temperatureC and relativeHumidityPct must be finite physical readings',
-          );
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason:
+                'temperatureC and relativeHumidityPct must be finite physical readings',
+            },
+          };
         }
         const previous = lot.storageQuality;
         const holdingHours =

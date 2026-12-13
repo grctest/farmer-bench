@@ -107,21 +107,59 @@ function applyProportionalFieldEffect(
   );
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
+  // Zones may leave a headland remainder unplanned. Normalising each zone's
+  // share by the covered fraction keeps committing every zone equal to the
+  // legacy whole-field multiplier even when the zones do not sum to acres.
+  const coveredAcres = (order.zones ?? []).reduce(
+    (total, zone) => total + zone.acres,
+    0,
+  );
+  const coveredFraction =
+    order.acres > 0 ? Math.min(1, coveredAcres / order.acres) : 1;
+  const effectiveFraction =
+    coveredFraction > 0 ? Math.min(1, fraction / coveredFraction) : fraction;
   const fields = [...state.fields];
   switch (order.operation) {
     case 'till': {
       const incorporatesLime =
         field.lime?.status === 'applied_pending_incorporation';
+      const finalZone =
+        (order.committedZones?.length ?? 0) + 1 >= (order.zones?.length ?? 1);
       fields[fieldIndex] = {
         ...field,
-        residueKgHa: (field.residueKgHa ?? 0) * zoneFactor(0.5, fraction),
-        weedSeedbank: (field.weedSeedbank ?? 0.15) * zoneFactor(0.9, fraction),
+        residueKgHa:
+          (field.residueKgHa ?? 0) * zoneFactor(0.5, effectiveFraction),
+        weedSeedbank:
+          (field.weedSeedbank ?? 0.15) * zoneFactor(0.9, effectiveFraction),
         phosphorusStratification:
-          (field.phosphorusStratification ?? 0.2) * zoneFactor(0.7, fraction),
+          (field.phosphorusStratification ?? 0.2) *
+          zoneFactor(0.7, effectiveFraction),
         lastTillageYearIndex: completedClock.yearIndex,
         lastTillageDay: completedClock.day,
         ...(incorporatesLime
-          ? { lime: { ...field.lime, status: 'incorporated' as const } }
+          ? {
+              // pH credit composes across zones to the whole-field 20% step;
+              // the lime lifecycle only flips on the final zone so a partial
+              // till cannot consume the pending application.
+              soil: {
+                ...field.soil,
+                ph:
+                  Math.round(
+                    Math.max(
+                      4.5,
+                      Math.min(
+                        8.5,
+                        6.8 -
+                          (6.8 - field.soil.ph) *
+                            zoneFactor(0.8, effectiveFraction),
+                      ),
+                    ) * 1000,
+                  ) / 1000,
+              },
+              ...(finalZone
+                ? { lime: { ...field.lime, status: 'incorporated' as const } }
+                : {}),
+            }
           : {}),
       };
       return { ...state, fields };
@@ -129,7 +167,8 @@ function applyProportionalFieldEffect(
     case 'mulch': {
       fields[fieldIndex] = {
         ...field,
-        residueKgHa: (field.residueKgHa ?? 0) * zoneFactor(0.6, fraction),
+        residueKgHa:
+          (field.residueKgHa ?? 0) * zoneFactor(0.6, effectiveFraction),
         lastMulchYearIndex: completedClock.yearIndex,
         lastMulchDay: completedClock.day,
       };
@@ -138,7 +177,8 @@ function applyProportionalFieldEffect(
     case 'roll': {
       fields[fieldIndex] = {
         ...field,
-        residueKgHa: (field.residueKgHa ?? 0) * zoneFactor(0.9, fraction),
+        residueKgHa:
+          (field.residueKgHa ?? 0) * zoneFactor(0.9, effectiveFraction),
         lastRollYearIndex: completedClock.yearIndex,
         lastRollDay: completedClock.day,
       };
@@ -147,7 +187,8 @@ function applyProportionalFieldEffect(
     case 'weed': {
       fields[fieldIndex] = {
         ...field,
-        weedSeedbank: (field.weedSeedbank ?? 0.15) * zoneFactor(0.5, fraction),
+        weedSeedbank:
+          (field.weedSeedbank ?? 0.15) * zoneFactor(0.5, effectiveFraction),
       };
       return { ...state, fields };
     }

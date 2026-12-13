@@ -1,8 +1,9 @@
 /** Implements the `farmbench models` provider-discovery command. */
 import { type CliFlagSpec, enumFlag, parseCliOptions } from '../cli/args.ts';
-import { loadSettings } from '../settings.ts';
+import { loadSettings, providerSecrets } from '../settings.ts';
 import { MockProvider } from './mock.ts';
 import { OllamaProvider } from './ollama.ts';
+import { OpencodeProvider } from './opencode.ts';
 import { OpenRouterProvider } from './openrouter.ts';
 import {
   type ProviderAdapter,
@@ -11,7 +12,7 @@ import {
   redactProviderText,
 } from './types.ts';
 
-type ModelsProvider = 'all' | 'mock' | 'openrouter' | 'ollama';
+type ModelsProvider = 'all' | 'mock' | 'openrouter' | 'opencode' | 'ollama';
 
 interface ModelsCliOptions {
   readonly provider: ModelsProvider;
@@ -26,7 +27,7 @@ interface ProviderModelsReport {
 }
 
 const MODELS_HELP =
-  'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]';
+  'Usage: farmbench models [--provider <all|mock|openrouter|opencode|ollama>] [--model <id>]';
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Lists configured provider models and preflight state without starting a run. */
@@ -54,12 +55,13 @@ export async function runModelsCli(
 
   const selected: Exclude<ModelsProvider, 'all'>[] =
     options.provider === 'all'
-      ? ['openrouter', 'ollama', 'mock']
+      ? ['openrouter', 'opencode', 'ollama', 'mock']
       : [options.provider];
   const providers: ProviderModelsReport[] = [];
+  const secrets = providerSecrets(settings);
   for (const provider of selected) {
     const adapter = createAdapter(provider, options.model, settings);
-    providers.push(await describeAdapter(adapter));
+    providers.push(await describeAdapter(adapter, secrets));
   }
   writeOutput(
     JSON.stringify(
@@ -84,6 +86,11 @@ function createAdapter(
   if (provider === 'openrouter') {
     return new OpenRouterProvider(settings.openRouterApiKey);
   }
+  if (provider === 'opencode') {
+    return new OpencodeProvider(settings.opencodeApiKey, {
+      baseUrl: settings.opencodeBaseUrl,
+    });
+  }
   if (provider === 'ollama') {
     return new OllamaProvider(settings.ollamaBaseUrl);
   }
@@ -97,6 +104,7 @@ function createAdapter(
 /** Collects preflight and model-list state for one adapter. */
 async function describeAdapter(
   adapter: ProviderAdapter,
+  secrets: readonly string[],
 ): Promise<ProviderModelsReport> {
   try {
     const preflight =
@@ -121,7 +129,7 @@ async function describeAdapter(
       models: [],
       error:
         error instanceof Error
-          ? redactProviderText(error.message)
+          ? redactProviderText(error.message, secrets)
           : 'provider discovery failed',
     };
   }
@@ -133,8 +141,8 @@ const MODELS_SPECS = [
   enumFlag(
     '--provider',
     'provider',
-    ['all', 'mock', 'openrouter', 'ollama'],
-    '--provider must be one of all, mock, openrouter, or ollama.',
+    ['all', 'mock', 'openrouter', 'opencode', 'ollama'],
+    '--provider must be one of all, mock, openrouter, opencode, or ollama.',
   ),
   {
     flag: '--model',
@@ -150,7 +158,7 @@ function parseModelsOptions(
 ): ModelsCliOptions | null {
   if (args.includes('--help') || args.includes('-h')) {
     writeError(
-      'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]',
+      'Usage: farmbench models [--provider <all|mock|openrouter|opencode|ollama>] [--model <id>]',
     );
     return null;
   }

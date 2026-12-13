@@ -46,3 +46,18 @@ describe('entity options', () => {
     expect(buildEntityOptions(undefined)).toEqual({});
   });
 });
+
+describe('compound entity aliases', () => {
+  test('maps lot, contract, ticket and policy ids to their compound keys', () => {
+    const options = buildEntityOptions(context());
+    expect(options['inventoryLotId']?.map((entry) => entry.value)).toEqual([
+      'LOT-001',
+    ]);
+    expect(options['sourceLotId']?.map((entry) => entry.value)).toEqual([
+      'LOT-001',
+    ]);
+    expect(options['marketingContractId']?.map((entry) => entry.value)).toEqual(
+      ['C-001'],
+    );
+  });
+});

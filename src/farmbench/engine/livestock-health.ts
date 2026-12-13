@@ -1,4 +1,5 @@
 /** Tracks livestock treatments, withdrawal timelines, and sale eligibility. */
+import { ToolInputError } from '../core/errors.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { calibratedFeedConversionRatio } from './calibrated-livestock.ts';
 import { WELFARE_MINIMUM_STANDARD } from './livestock-constants.ts';
@@ -176,7 +177,7 @@ export function withdrawalTicksRemaining(
   currentTick: number,
 ): number {
   if (!Number.isSafeInteger(currentTick) || currentTick < 0) {
-    throw new RangeError('current tick must be a non-negative integer');
+    throw new ToolInputError('current tick must be a non-negative integer');
   }
   return Math.max(0, record.startedTick + record.withdrawalTicks - currentTick);
 }

@@ -9,7 +9,6 @@ import {
   DIGESTER_ANNUAL_REVENUE_CENTS,
   DIGESTER_MIN_HEAD,
   diversifiedDecommissionLiabilityCents,
-  diversifiedDisposalProceedsCents,
   ENERGY_CONTRACTED_FLOOR_SHARE,
   ENERGY_ECONOMICS,
   ENERGY_GRID_EXPORT_SHARE,
@@ -25,6 +24,7 @@ import {
   hostAgritourism,
   isAgritourismOffering,
   isEnergyTechnology,
+  retireDiversifiedEnterprise,
   settleBiogasRevenue,
   settleEnergyContracts,
   windResourceMultiplier,
@@ -36,7 +36,6 @@ import {
   flowerEnterpriseObservation,
   settleFloristDemand,
 } from '../../engine/flower-enterprise.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   powerExportQuoteCents,
@@ -566,7 +565,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_flower_enterprise_budget',
       phase: '*',
       description:
-        'Read the state-derived flower-enterprise budget (revenue, labour, cooler cost and margin) for one flower crop or all flower crops in a year.',
+        'Read the state-derived flower-enterprise budget for one flower crop or all flower crops in a year: revenue with posting ids, the per-crop labour/cooler/packing/cull-loss cost stack with provenance, margin, cull share and demand headroom.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const yearRaw = numberArg(input, 'yearIndex', NaN);
@@ -648,6 +647,19 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.',
+      // Hand-written because the generated closed argument schema has no
+      // enterprise alias keys, which rejects the documented `target` form.
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          target: { type: 'string' },
+          enterpriseId: { type: 'string' },
+          enterprise: { type: 'string' },
+          id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const target = stringArgAny(
@@ -657,11 +669,6 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           'enterprise',
           'id',
         );
-        const diversified = state.extendedSystems?.diversified ?? {
-          events: [],
-          energySites: [],
-          digesters: [],
-        };
         if (target === 'livestock') {
           const retired = state.livestock.filter(
             (herd) => herd.head > 0,
@@ -696,198 +703,15 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             data: { target, retired: state.apiary.length },
           };
         }
-        if (target === 'energy') {
-          if (diversified.energySites.length === 0) {
-            return { state, code: 'NOT_FOUND', data: { target } };
-          }
-          const removedIds = new Set(
-            diversified.energySites.map((site) => site.id),
+        if (target === 'energy' || target === 'digester') {
+          const result = retireDiversifiedEnterprise(
+            state,
+            state.clock,
+            target,
           );
-          const realizedProceedsCents = [...removedIds].reduce(
-            (total, id) => total + diversifiedDisposalProceedsCents(state, id),
-            0,
-          );
-          const liabilityCents = diversified.energySites.reduce(
-            (total, site) => total + site.decommissionLiabilityCents,
-            0,
-          );
-          const payableCents = Math.max(
-            0,
-            Math.min(
-              liabilityCents,
-              accountBalanceCents(state.ledger, 'accounts_payable'),
-            ),
-          );
-          const cashPaidCents = Math.max(
-            0,
-            Math.min(payableCents, state.finance.cashCents),
-          );
-          const proceedsLedger =
-            realizedProceedsCents > 0
-              ? postLedgerEntry(
-                  state.ledger,
-                  state.clock,
-                  'Energy disposal proceeds',
-                  [
-                    {
-                      accountId: 'cash',
-                      direction: 'debit',
-                      amountCents: realizedProceedsCents,
-                    },
-                    {
-                      accountId: 'other_income',
-                      direction: 'credit',
-                      amountCents: realizedProceedsCents,
-                    },
-                  ],
-                )
-              : state.ledger;
-          const ledger =
-            cashPaidCents > 0
-              ? postLedgerEntry(
-                  proceedsLedger,
-                  state.clock,
-                  'Pay energy decommission liability on divestiture',
-                  [
-                    {
-                      accountId: 'accounts_payable',
-                      direction: 'debit',
-                      amountCents: cashPaidCents,
-                    },
-                    {
-                      accountId: 'cash',
-                      direction: 'credit',
-                      amountCents: cashPaidCents,
-                    },
-                  ],
-                )
-              : proceedsLedger;
-          return {
-            state: {
-              ...state,
-              ledger,
-              finance: {
-                ...state.finance,
-                cashCents: accountBalanceCents(ledger, 'cash'),
-              },
-              structures: state.structures.filter(
-                (structure) => !removedIds.has(structure.id),
-              ),
-              fields: state.fields.map((field) => {
-                if (field.energyUse === undefined) return field;
-                const { energyUse, ...withoutEnergyUse } = field;
-                void energyUse;
-                return withoutEnergyUse;
-              }),
-              extendedSystems: {
-                ...state.extendedSystems,
-                diversified: { ...diversified, energySites: [] },
-              },
-            },
-            code: 'OK',
-            data: {
-              target,
-              retired: removedIds.size,
-              realizedProceedsCents,
-              releasedDecommissionLiabilityCents: liabilityCents,
-              decommissionCashPaidCents: cashPaidCents,
-              unpaidDecommissionCents: payableCents - cashPaidCents,
-            },
-          };
-        }
-        if (target === 'digester') {
-          if (diversified.digesters.length === 0) {
-            return { state, code: 'NOT_FOUND', data: { target } };
-          }
-          const removedIds = new Set(
-            diversified.digesters.map((digester) => digester.id),
-          );
-          const realizedProceedsCents = [...removedIds].reduce(
-            (total, id) => total + diversifiedDisposalProceedsCents(state, id),
-            0,
-          );
-          const liabilityCents = diversified.digesters.reduce(
-            (total, digester) =>
-              total + (digester.decommissionLiabilityCents ?? 0),
-            0,
-          );
-          const payableCents = Math.max(
-            0,
-            Math.min(
-              liabilityCents,
-              accountBalanceCents(state.ledger, 'accounts_payable'),
-            ),
-          );
-          const cashPaidCents = Math.max(
-            0,
-            Math.min(payableCents, state.finance.cashCents),
-          );
-          const proceedsLedger =
-            realizedProceedsCents > 0
-              ? postLedgerEntry(
-                  state.ledger,
-                  state.clock,
-                  'Digester disposal proceeds',
-                  [
-                    {
-                      accountId: 'cash',
-                      direction: 'debit',
-                      amountCents: realizedProceedsCents,
-                    },
-                    {
-                      accountId: 'other_income',
-                      direction: 'credit',
-                      amountCents: realizedProceedsCents,
-                    },
-                  ],
-                )
-              : state.ledger;
-          const ledger =
-            cashPaidCents > 0
-              ? postLedgerEntry(
-                  proceedsLedger,
-                  state.clock,
-                  'Pay digester decommission liability on divestiture',
-                  [
-                    {
-                      accountId: 'accounts_payable',
-                      direction: 'debit',
-                      amountCents: cashPaidCents,
-                    },
-                    {
-                      accountId: 'cash',
-                      direction: 'credit',
-                      amountCents: cashPaidCents,
-                    },
-                  ],
-                )
-              : proceedsLedger;
-          return {
-            state: {
-              ...state,
-              ledger,
-              finance: {
-                ...state.finance,
-                cashCents: accountBalanceCents(ledger, 'cash'),
-              },
-              structures: state.structures.filter(
-                (structure) => !removedIds.has(structure.id),
-              ),
-              extendedSystems: {
-                ...state.extendedSystems,
-                diversified: { ...diversified, digesters: [] },
-              },
-            },
-            code: 'OK',
-            data: {
-              target,
-              retired: removedIds.size,
-              realizedProceedsCents,
-              releasedDecommissionLiabilityCents: liabilityCents,
-              decommissionCashPaidCents: cashPaidCents,
-              unpaidDecommissionCents: payableCents - cashPaidCents,
-            },
-          };
+          return result.ok
+            ? { state: result.state, code: 'OK', data: result.data }
+            : { state, code: result.code, data: result.data };
         }
         return {
           state,

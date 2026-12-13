@@ -54,6 +54,8 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
           question: { type: 'string' },
           id: { type: 'string' },
           requestId: { type: 'string' },
+          secondId: { type: 'string' },
+          secondConsultationId: { type: 'string' },
           requestKey: { type: 'string' },
           key: { type: 'string' },
           consultationId: { type: 'string' },
@@ -276,29 +278,39 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'resolve_second_opinion': {
             const id = stringArgAny(input, 'id', 'requestId');
+            const secondId = stringArgAny(
+              input,
+              'secondId',
+              'secondConsultationId',
+            );
             const result = resolveSecondOpinion(
               state,
               id,
               state.clock,
               context?.seed ?? 'farmbench',
+              secondId.length > 0 ? secondId : undefined,
             );
-            return result.ok
-              ? {
-                  state: result.state,
-                  code: 'OK' as const,
-                  data: {
-                    id,
-                    cleared:
-                      consultationsFor(result.state).find(
-                        (request) => request.id === id,
-                      )?.secondOpinion?.cleared ?? false,
-                  },
-                }
-              : {
-                  state: result.state,
-                  code: result.code,
-                  data: { id },
-                };
+            if (!result.ok) {
+              return {
+                state: result.state,
+                code: result.code,
+                data: { id },
+              };
+            }
+            const opinion = consultationsFor(result.state).find(
+              (request) => request.id === id,
+            )?.secondOpinion;
+            return {
+              state: result.state,
+              code: 'OK' as const,
+              data: {
+                id,
+                cleared: opinion?.cleared ?? false,
+                confidence: opinion?.confidence ?? null,
+                sourceIds: opinion?.sourceIds ?? [],
+                reconciled: opinion?.reconciled ?? false,
+              },
+            };
           }
           default:
             return { state, code: 'VALIDATION_ERROR', data: { action } };

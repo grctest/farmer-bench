@@ -10,5 +10,6 @@ export interface DeskProps {
   readonly onOpenAction: (
     id: string,
     prefill?: Record<string, unknown>,
+    targetId?: string,
   ) => void;
 }

@@ -1,24 +1,28 @@
-/** Realism zone/pen observation readers: additive, empty in standard.
+/** Realism zone/pen observation readers: additive, empty without zone/pen detail.
  *
- * Purpose: everything here is a pure reader over zone/pen truth that is
- * absent in `standard` runs (no zones, no cohorts, no grid), so standard
- * observations are byte-identical with this module present or absent.
+ * Purpose: everything here is a pure reader over zone/pen truth; a state
+ * without zones, cohorts or a grid (the legacy standard shape) gets empty
+ * slices, so its observations are byte-identical with this module present or
+ * absent.
  * Owner: engine/realism/. Sync: observe.ts delegates its zone slices here;
  * the wake/quiet-day helpers are consumed by tools/registry/clock.ts.
  */
 import type { AlertObservation } from '../observe.ts';
-import type { WorkOrderState } from '../scheduler/work-orders.ts';
+import type {
+  WorkOrderState,
+  WorkOrderStatus,
+} from '../scheduler/work-orders.ts';
 import type { FarmState } from '../state/types.ts';
 import { buildZoneAlerts, type ZoneAlert } from '../zone-observability.ts';
 
-/** Additive per-zone slice of a work-order observation; empty in standard. */
+/** Additive per-zone slice of a work-order observation; empty without zone detail. */
 export interface ZoneWorkOrderSlice {
   readonly zoneId?: string;
   readonly zoneProgress?: Readonly<Record<string, number>>;
   readonly doneAcres?: number;
 }
 
-/** Reads the additive zone truth off a work order (absent in standard). */
+/** Reads the additive zone truth off a work order (absent without zones). */
 export function zoneWorkOrderSlice(order: WorkOrderState): ZoneWorkOrderSlice {
   return {
     ...(order.zoneId === undefined ? {} : { zoneId: order.zoneId }),
@@ -32,7 +36,7 @@ export function zoneWorkOrderSlice(order: WorkOrderState): ZoneWorkOrderSlice {
 }
 
 // @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
-/** Zone briefing deltas with cause chains; empty in standard. */
+/** Zone briefing deltas with cause chains; empty when no zones or herd detail exist. */
 export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
   return buildZoneAlerts(state).map((alert) => ({
     id: alert.id,
@@ -54,18 +58,36 @@ export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
 /** Multi-day sleep interrupt mode. `critical` wakes early on critical zone/pen events. */
 export type WakeInterrupt = 'critical' | 'none';
 
+/** Terminal work-order statuses, exhaustive over the shared status union. */
+const TERMINAL_WORK_ORDER_STATUS: Readonly<Record<WorkOrderStatus, boolean>> = {
+  proposed: false,
+  reserved: false,
+  queued: false,
+  active: false,
+  paused_weather: false,
+  paused_operator: false,
+  paused_zone_blocked: false,
+  complete: true,
+  cancelled: true,
+  failed: true,
+};
+
+/** True when one zone alert must interrupt a multi-day critical sleep. */
+function isWakeWorthy(alert: ZoneAlert): boolean {
+  return (
+    (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
+    (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
+    alert.type === 'WITHDRAWAL_ACTIVE'
+  );
+}
+
 /**
  * Wake-worthy alerts for a multi-day sleep: critical `ZONE_STRESS_ALERT`,
  * critical `PEN_HEALTH_ALERT`, or any `WITHDRAWAL_ACTIVE` (sale-blocking).
  * Single-phase sleeps are unchanged and never consult this list.
  */
 export function criticalWakeAlerts(state: FarmState): readonly ZoneAlert[] {
-  return buildZoneAlerts(state).filter(
-    (alert) =>
-      (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
-      (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
-      alert.type === 'WITHDRAWAL_ACTIVE',
-  );
+  return buildZoneAlerts(state).filter(isWakeWorthy);
 }
 
 /**
@@ -78,12 +100,7 @@ export function shouldWakeEarlyForAlerts(
   interrupt: WakeInterrupt = 'critical',
 ): boolean {
   if (interrupt === 'none') return false;
-  return alerts.some(
-    (alert) =>
-      (alert.type === 'ZONE_STRESS_ALERT' && alert.severity === 'critical') ||
-      (alert.type === 'PEN_HEALTH_ALERT' && alert.severity === 'critical') ||
-      alert.type === 'WITHDRAWAL_ACTIVE',
-  );
+  return alerts.some(isWakeWorthy);
 }
 
 /**
@@ -92,13 +109,8 @@ export function shouldWakeEarlyForAlerts(
  * and no warn-or-worse zone/pen alerts. Pure reader; never mutates state.
  */
 export function quietDayHint(state: FarmState): string | null {
-  // Keep in sync with TERMINAL_WORK_ORDER_STATUSES in observe.ts (duplicated
-  // rather than imported to keep the engine/realism dependency one-way).
   const unfinished = state.workOrders.some(
-    (order) =>
-      order.status !== 'complete' &&
-      order.status !== 'cancelled' &&
-      order.status !== 'failed',
+    (order) => !TERMINAL_WORK_ORDER_STATUS[order.status],
   );
   if (unfinished) return null;
   const nearDeadline =

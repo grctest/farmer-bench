@@ -360,7 +360,10 @@ export function colostrumStatus(
       : clockOrdinal(clock) -
         (colostrum.lastBirthYearIndex * 365 + colostrum.lastBirthDay);
   return {
-    windowOpen: ageDays !== null && ageDays <= COLOSTRUM_WINDOW_DAYS,
+    // A birth stamped after the clock (rollback or a future year index) is
+    // not a newborn window: negative ages stay closed.
+    windowOpen:
+      ageDays !== null && ageDays >= 0 && ageDays <= COLOSTRUM_WINDOW_DAYS,
     reserveL: colostrum?.reserveL ?? 0,
     calvesFed: colostrum?.calvesFed ?? 0,
     calvesMissed: colostrum?.calvesMissed ?? 0,
@@ -650,8 +653,11 @@ export function assessCopperRisk(input: {
 }): CopperRiskAssessment {
   const poisoning = assessCopperPoisoning(input);
   const band = copperRiskBandFor(poisoning);
+  // Same normalized species the poisoning assessment uses: a sheep alias
+  // must receive the copper-free product recommendation, not a null.
   const sheepMismatch =
-    input.speciesId === 'sheep' && input.productId === 'mineral-mix';
+    normalizeLivestockSpeciesId(input.speciesId) === 'sheep' &&
+    input.productId === 'mineral-mix';
   return {
     band,
     severity: poisoning.severity,
@@ -806,9 +812,7 @@ export function applyCopperPoisoning(
       dosedHead: 0,
       capped: head > COPPER_DOSING_PER_HEAD_CAP,
       attributionCapped: head > COPPER_DOSING_PER_HEAD_CAP,
-      ...(attributionDisclosure === undefined
-        ? {}
-        : { attributionDisclosure }),
+      ...(attributionDisclosure === undefined ? {} : { attributionDisclosure }),
       deathsHead: deaths,
       treatment,
     };

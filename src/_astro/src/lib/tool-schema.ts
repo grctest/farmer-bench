@@ -103,7 +103,7 @@ export function missingRequired(
     ) {
       return `${key} is required`;
     }
-    if (isEntityKey(key) && (entityOptions[key]?.length ?? 0) === 0) {
+    if (isEntityKey(key) && entityOptions[key]?.length === 0) {
       return `No ${key} records are available`;
     }
   }

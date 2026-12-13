@@ -71,9 +71,11 @@ import {
 import { loadSensorCatalog } from './sensors.ts';
 import {
   aggregateCoverage,
+  assertSourceProvenanceEvidence,
   assertSourceRegister,
   REQUIRED_SOURCE_CONSTANT_IDS,
   SOURCE_REGISTER,
+  type SourceRecord,
 } from './source-register.ts';
 import { loadSupplyShockCatalog } from './supply-shocks.ts';
 import { loadVarietyCatalog } from './varieties.ts';
@@ -334,9 +336,27 @@ export function hashCatalogProvenance(): string {
   });
 }
 
+/**
+ * Enforces document backing and content-hash integrity for every
+ * operator-dataset source row. Purpose: the provenance guarantees encoded by
+ * `assertSourceProvenanceEvidence` are checked on a real load instead of being
+ * exported-but-unused dead surface. Owner: catalog/loader.ts. Sync: the
+ * operator rows must declare `evidenceFile`, `datasetId` and the registered
+ * content hash in catalog/source-register.ts.
+ */
+export function assertOperatorEvidenceRegistered(
+  records: readonly SourceRecord[] = SOURCE_REGISTER,
+): void {
+  const operatorConstantIds = records
+    .filter((record) => record.evidenceKind === 'operator-dataset')
+    .map((record) => record.constantId);
+  assertSourceProvenanceEvidence(records, { requireFor: operatorConstantIds });
+}
+
 /** Validates cross-catalog references and attaches a deterministic content hash. */
 export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
   assertSourceRegister(SOURCE_REGISTER);
+  assertOperatorEvidenceRegistered();
   const coverage = aggregateCoverage(
     SOURCE_REGISTER,
     REQUIRED_SOURCE_CONSTANT_IDS,

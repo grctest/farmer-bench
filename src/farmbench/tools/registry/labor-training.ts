@@ -55,7 +55,10 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: TRAINING_COST_CENTS },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: TRAINING_COST_CENTS,
+            },
           };
         }
         const certification = stringArgAny(input, 'certification', 'cert');

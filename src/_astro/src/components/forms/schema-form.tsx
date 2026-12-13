@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EntityPicker } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 import { isEntityKey } from '@/lib/tool-schema';
 
@@ -674,57 +675,16 @@ function Field({
   }
 
   if (hasEntities) {
-    if (entities.length > 20) {
-      const listId = `${name}-entity-options`;
-      return (
-        <div>
-          {label}
-          <input
-            aria-label={name}
-            list={listId}
-            className="w-full rounded border bg-background px-2 py-1 text-sm"
-            placeholder={`Search ${entityLabel(name)}…`}
-            value={typeof value === 'string' ? value : ''}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange(
-                event.target.value.length === 0
-                  ? undefined
-                  : event.target.value,
-              )
-            }
-          />
-          <datalist id={listId}>
-            {entities.map((entity) => (
-              <option key={entity.value} value={entity.value}>
-                {entity.label}
-              </option>
-            ))}
-          </datalist>
-        </div>
-      );
-    }
     return (
       <div>
         {label}
-        <select
-          aria-label={name}
-          className="w-full rounded border bg-background px-2 py-1 text-sm"
-          value={typeof value === 'string' ? value : ''}
+        <EntityPicker
+          name={name}
+          entities={entities}
+          {...(typeof value === 'string' ? { value } : {})}
           disabled={disabled}
-          onChange={(event) =>
-            onChange(
-              event.target.value.length === 0 ? undefined : event.target.value,
-            )
-          }
-        >
-          <option value="">(unset)</option>
-          {entities.map((entity) => (
-            <option key={entity.value} value={entity.value}>
-              {entity.label}
-            </option>
-          ))}
-        </select>
+          onChange={onChange}
+        />
       </div>
     );
   }

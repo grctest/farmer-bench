@@ -87,8 +87,8 @@ import {
   sproutDamagePctForHarvest,
 } from './harvest.ts';
 import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
+import { upsertHarvestSummary } from './harvest-summary.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { productMode } from './sprayer-hygiene.ts';
 import {
   COMBINE_ROTOR_LOSS_BASE_PCT,
   dayOrdinal,
@@ -104,10 +104,6 @@ import {
   profileForCropState,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
-import {
-  birdDamagePctForExposure,
-  wildlifeDamageRemainingForSpecies,
-} from './wildlife.ts';
 import {} from './scheduler/capacity.ts';
 import type {
   WorkOrderEffectData,
@@ -125,6 +121,7 @@ import {
 import {} from './soil-amendments.ts';
 import { soilGradingQualityFactor } from './soil-grading.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import type {} from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -139,6 +136,10 @@ import {
   shatterLossFactor,
 } from './timing-curves.ts';
 import { dailyWeather, fieldWeatherProfileForField } from './weather.ts';
+import {
+  birdDamagePctForExposure,
+  wildlifeDamageRemainingForSpecies,
+} from './wildlife.ts';
 import { workerSkillFactor } from './workforce.ts';
 import {
   biologicalYield,
@@ -911,8 +912,7 @@ export function applyHarvestCompletion(
           ...(effectData.growthStageAtApplication === undefined
             ? {}
             : {
-                growthStageAtApplication:
-                  effectData.growthStageAtApplication,
+                growthStageAtApplication: effectData.growthStageAtApplication,
               }),
           completedOrdinal,
         },
@@ -1105,8 +1105,7 @@ export function applyHarvestCompletion(
   // lifter on sugar beet prices ~6% tare/breakage. No caller label clears them.
   const nettingRemaining =
     crop.id === 'sunflower'
-      ? 1 -
-        wildlifeDamageRemainingForSpecies(field, 'crow', completedClock)
+      ? 1 - wildlifeDamageRemainingForSpecies(field, 'crow', completedClock)
       : 0;
   const birdDamagePct = clampHarvestLossPct(
     crop.id === 'sunflower'
@@ -1146,8 +1145,7 @@ export function applyHarvestCompletion(
   const lifterScoped =
     harvestMachine?.equipmentId?.includes('beet') === true ||
     harvestMachine?.equipmentId?.includes('lifter') === true;
-  const lifterBreakagePct =
-    crop.id === 'sugar_beet' && !lifterScoped ? 6 : 0;
+  const lifterBreakagePct = crop.id === 'sugar_beet' && !lifterScoped ? 6 : 0;
   // Pumpkin frost quantity is already folded by the harvest overlay's produce
   // branch; the exposure factor carries only bird/shatter/breakage here.
   const exposureQuantityFactor =
@@ -1167,8 +1165,7 @@ export function applyHarvestCompletion(
           ? 'US No. 2'
           : null
       : null;
-  const exposureGrade =
-    birdGrade ?? shatterGrade ?? bruiseGrade ?? null;
+  const exposureGrade = birdGrade ?? shatterGrade ?? bruiseGrade ?? null;
   const combinedGrade =
     exposureGrade !== null &&
     (diseaseGrade === null || exposureGrade === 'sample')
@@ -1401,16 +1398,19 @@ export function applyHarvestCompletion(
         : { programmeId: field.specialtyIdentity.programmeId }),
       ...(bruisePct <= 0 ? {} : { bruisePct }),
       ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
-      ...(pumpkinFrostInjury <= 0 ? {} : { frostInjuryPct: pumpkinFrostInjury }),
+      ...(pumpkinFrostInjury <= 0
+        ? {}
+        : { frostInjuryPct: pumpkinFrostInjury }),
       ...(dryBeanShatterLbTotal <= 0
         ? {}
         : { dryBeanShatterLb: dryBeanShatterLbTotal }),
       ...(lifterBreakagePct <= 0 ? {} : { lifterBreakagePct }),
       ...(crop.id === 'potato'
         ? {
-            solanaceousPressure: Math.round(
-              solanaceousSuccessorPressure(field.fieldHistory) * 100,
-            ) / 100,
+            solanaceousPressure:
+              Math.round(
+                solanaceousSuccessorPressure(field.fieldHistory) * 100,
+              ) / 100,
           }
         : {}),
       ...(overNOverlay.moistureUpliftPct > 0
@@ -1592,6 +1592,40 @@ export function applyHarvestCompletion(
       ),
     };
   }
+  // Harvest summary: one bounded row per field/crop-year, derived from the lot
+  // this completion actually minted. Revenue is the lot's harvest book value
+  // and cost is the stand's harvest cost terms plus the repairs this completion
+  // posted; the sale path remains the cash authority. A replayed order returns
+  // the same series reference, so the state patch is skipped.
+  const summaryBasis = state.harvestSummaries ?? [];
+  const harvestSummaries = upsertHarvestSummary(summaryBasis, {
+    fieldId: field.id,
+    cropId: crop.id,
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    orderId: order.id,
+    acres: field.acres,
+    bushels: harvestLogBushels,
+    quantity: lot.quantity,
+    unit: lot.unit,
+    moisturePct: lot.moisturePct ?? null,
+    grade: lot.grade ?? null,
+    ...(lot.testWeight === undefined || lot.testWeight === null
+      ? {}
+      : { testWeightLbPerBu: lot.testWeight }),
+    revenueCents: lot.valueCents,
+    costCents:
+      Math.round(
+        lot.quantity * (stand.valuation?.harvestCostCentsPerUnit ?? 0),
+      ) +
+      Math.max(
+        0,
+        accountBalanceCents(ledger, 'repairs') -
+          accountBalanceCents(state.ledger, 'repairs'),
+      ),
+  });
+  const summaryPatch =
+    harvestSummaries === summaryBasis ? {} : { harvestSummaries };
   const combineNotices =
     rotorLossPct > 0 || combineLoss.dockageCentsPerBu > 0
       ? [
@@ -1616,6 +1650,7 @@ export function applyHarvestCompletion(
       ledger,
       finance,
       machinery,
+      ...summaryPatch,
       notices: combineNotices,
       harvestLog: [
         ...(state.harvestLog ?? []),
@@ -1634,6 +1669,7 @@ export function applyHarvestCompletion(
       { ...state, fields, inventory, ledger, finance, machinery },
       { kind: 'spray_label', fieldId: field.id },
     ),
+    ...summaryPatch,
     notices: combineNotices,
     harvestLog: [
       ...(state.harvestLog ?? []),

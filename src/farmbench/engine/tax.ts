@@ -1,4 +1,5 @@
 /** Calculates farm tax liabilities and payment amounts from accounting inputs. */
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import {
   agAssessmentCentsPerAcre,
   bonusDepreciationPct,
@@ -10,7 +11,11 @@ import {
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { taxableIncomeIncludingPatronageCents } from './finance/transfers-night.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerPosting,
+  postLedgerEntry,
+} from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Funds prefix recording the acquisition basis of a depreciable asset. */
@@ -83,8 +88,12 @@ export function taxYearFor(state: FarmState): number {
   return 2025 + Math.max(0, Math.round(state.clock.yearIndex ?? 0));
 }
 
-/** Income measured from the same ledger postings the financial reports use. */
-export function measuredTaxIncomeCents(state: FarmState): number {
+/**
+ * Ordinary ledger income, excluding capital gains. Purpose: election caps and
+ * qualified-farmer tests stay on operating income, so a capital gain cannot
+ * inflate the prepaid-input cap or the Section 179 allowance.
+ */
+function ordinaryTaxIncomeCents(state: FarmState): number {
   const incomeAccounts = [
     'crop_sales',
     'livestock_sales',
@@ -102,6 +111,16 @@ export function measuredTaxIncomeCents(state: FarmState): number {
   // Coop patronage is an income account when received; the canonical helper
   // includes it without double-counting the ordinary sales accounts above.
   return Math.max(measured, taxableIncomeIncludingPatronageCents(state));
+}
+
+/**
+ * Income measured from the same ledger postings the financial reports use,
+ * plus realized capital gains not yet assessed on a filed return. Capital
+ * gains are reclassified out of other_income when posted, so adding the
+ * untaxed remainder restores the total instead of double-counting it.
+ */
+export function measuredTaxIncomeCents(state: FarmState): number {
+  return ordinaryTaxIncomeCents(state) + untaxedCapitalGainsCents(state);
 }
 
 /** Derives every calibrated tax election from state rather than tool args. */
@@ -136,7 +155,7 @@ export function taxElectionState(
   const depreciationCents =
     bonusCents +
     depreciationExpenseCents(remainingBasisCents - bonusCents, usefulLifeYears);
-  const incomeCents = measuredTaxIncomeCents(state);
+  const incomeCents = ordinaryTaxIncomeCents(state);
   return {
     eligibleSpendCents,
     expensingLimitCents,
@@ -320,6 +339,8 @@ export function stateDerivedTaxPosition(
   rateBps = 2000,
 ): TaxFormReadout {
   const election = taxElectionState(state);
+  // measuredTaxIncomeCents includes realized capital gains not yet assessed
+  // on a filed return, so a reclassified gain still enters tax due.
   const incomeCents = measuredTaxIncomeCents(state);
   const prepaidCents = Math.max(
     0,
@@ -841,7 +862,14 @@ export function deferredIncomePosition(
   return { amountCents, fromYear, toYear: fromYear + 1 };
 }
 
-/** Named account holding capital gains from parcel sales. */
+/**
+ * Named account holding capital gains from parcel sales.
+ *
+ * Purpose: records gain character separately from ordinary income. The
+ * simplified filing applies the same provisional rate to both, so the account
+ * marks classification rather than a preferential rate; assessed filing
+ * markers keep the cumulative balance from being taxed twice.
+ */
 export const CAPITAL_GAINS_ACCOUNT_ID = 'capital_gains';
 
 /** Funds prefix persisting the acquisition basis of a sold parcel. */
@@ -852,6 +880,21 @@ export const LAND_SALE_TAX_PREFIX = 'land_sale_tax:';
 
 /** Memo prefix written by the sell_land tool's ledger posting. */
 export const LAND_SALE_MEMO_PREFIX = 'Sell land ';
+
+/**
+ * Days an asset must be held before its gain earns long-term capital
+ * treatment. Purpose: a same-season flip cannot be labelled a capital gain by
+ * the caller. Sync: measured from the latest persisted acquisition posting to
+ * the sale posting, both on the absolute tick clock.
+ */
+export const LONG_TERM_CAPITAL_GAIN_HOLDING_DAYS = 365;
+
+/** Marker prefix recording capital gains already assessed on a filed return. */
+export const CAPITAL_GAINS_TAXED_PREFIX = 'capital_gains_taxed:';
+
+/** Purchase memos that establish when an asset's holding period began. */
+const LAND_PURCHASE_MEMO_PREFIX = 'Buy land ';
+const EQUIPMENT_PURCHASE_MEMO_PREFIX = 'Equipment purchase ';
 
 /** Funds key for the persisted acquisition basis of a parcel. */
 export function landBasisKey(parcelId: string): string {
@@ -865,6 +908,37 @@ export function landBasisKey(parcelId: string): string {
 export function capitalGainsAccountCents(state: FarmState): number {
   const value = state.programsState?.funds?.[CAPITAL_GAINS_ACCOUNT_ID] ?? 0;
   return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+/**
+ * Realized capital gains not yet assessed on a filed return. Purpose: the
+ * cumulative gains account persists across years, so filing markers subtract
+ * what was already taxed instead of charging the same gain every season.
+ */
+export function untaxedCapitalGainsCents(state: FarmState): number {
+  const assessedCents = (state.programsState?.applications ?? []).reduce(
+    (total, entry) => {
+      if (!entry.startsWith(CAPITAL_GAINS_TAXED_PREFIX)) return total;
+      const amount = Number(entry.split(':')[2]);
+      return total + (Number.isSafeInteger(amount) && amount > 0 ? amount : 0);
+    },
+    0,
+  );
+  // The funds account is cumulative; the ledger account is period-scoped and
+  // may also carry gains posted outside the funds seam. The larger is the
+  // recorded total, and assessed markers prevent charging it twice.
+  const ledgerAccount = state.ledger.accounts.find(
+    (account) => account.accountId === CAPITAL_GAINS_ACCOUNT_ID,
+  );
+  const ledgerGainsCents =
+    ledgerAccount === undefined
+      ? 0
+      : Math.max(0, ledgerAccount.creditsCents - ledgerAccount.debitsCents);
+  const recordedCents = Math.max(
+    capitalGainsAccountCents(state),
+    ledgerGainsCents,
+  );
+  return Math.max(0, recordedCents - assessedCents);
 }
 
 /** Positive gain of a parcel sale over its recorded acquisition basis. */
@@ -881,11 +955,106 @@ export function landSaleGainCents(
   return Math.max(0, salePriceCents - costBasisCents);
 }
 
+/** Asset id embedded in a purchase or sale memo after its known prefix. */
+function memoAssetId(memo: string, prefix: string): string {
+  return memo.slice(prefix.length).split(' ')[0] ?? '';
+}
+
+/** Latest acquisition tick for an asset at or before a sale, if recorded. */
+function acquisitionTickFor(
+  state: FarmState,
+  assetId: string,
+  saleTick: number,
+): number | undefined {
+  let latest: number | undefined;
+  for (const posting of state.ledger.postings) {
+    if (posting.tick > saleTick) continue;
+    let prefix: string | undefined;
+    if (posting.memo.startsWith(LAND_PURCHASE_MEMO_PREFIX)) {
+      prefix = LAND_PURCHASE_MEMO_PREFIX;
+    } else if (posting.memo.startsWith(EQUIPMENT_PURCHASE_MEMO_PREFIX)) {
+      prefix = EQUIPMENT_PURCHASE_MEMO_PREFIX;
+    } else if (posting.memo.startsWith(STRUCTURE_PURCHASE_MEMO_PREFIX)) {
+      prefix = STRUCTURE_PURCHASE_MEMO_PREFIX;
+    }
+    if (prefix === undefined || memoAssetId(posting.memo, prefix) !== assetId) {
+      continue;
+    }
+    if (latest === undefined || posting.tick > latest) latest = posting.tick;
+  }
+  return latest;
+}
+
+/**
+ * Holding-period gate for capital-gain treatment. Every in-run acquisition
+ * posts a dated purchase memo, so an asset with no such memo is an opening or
+ * inherited asset and is presumed long-held. A dated acquisition must clear
+ * the long-term threshold.
+ */
+function heldLongEnoughForCapitalGain(
+  state: FarmState,
+  assetId: string,
+  saleTick: number,
+): boolean {
+  const acquiredTick = acquisitionTickFor(state, assetId, saleTick);
+  if (acquiredTick === undefined) return true;
+  return (
+    saleTick - acquiredTick >=
+    LONG_TERM_CAPITAL_GAIN_HOLDING_DAYS * PHASES_PER_DAY
+  );
+}
+
+/** Exact ledger posting for a sale, matched by id or memo asset id. */
+function findSalePosting(
+  state: FarmState,
+  memoPrefixes: readonly string[],
+  assetId: string,
+  postingId?: string,
+): LedgerPosting | undefined {
+  if (postingId !== undefined) {
+    const direct = state.ledger.postings.find(
+      (posting) => posting.id === postingId,
+    );
+    if (
+      direct !== undefined &&
+      memoPrefixes.some((prefix) => direct.memo.startsWith(prefix))
+    ) {
+      return direct;
+    }
+  }
+  return [...state.ledger.postings].reverse().find((posting) => {
+    const prefix = memoPrefixes.find((candidate) =>
+      posting.memo.startsWith(candidate),
+    );
+    return (
+      prefix !== undefined && memoAssetId(posting.memo, prefix) === assetId
+    );
+  });
+}
+
+/** One account leg of a posting, or zero when the leg is absent. */
+function postingLegCents(
+  posting: LedgerPosting,
+  accountId: string,
+  direction: 'debit' | 'credit',
+): number {
+  return (
+    posting.entries.find(
+      (entry) => entry.accountId === accountId && entry.direction === direction,
+    )?.amountCents ?? 0
+  );
+}
+
 /**
  * Persists a parcel's acquisition basis and posts its sale gain to the
  * capital-gains account. When the chart exposes a capital_gains ledger
  * account the ordinary-income credit is reclassified; otherwise the named
  * funds account carries the gain and the ledger stays chart-balanced.
+ *
+ * The gain is re-derived from the persisted sale posting, recorded basis and
+ * holding period. `capitalGainCents` remains in the input for caller
+ * compatibility but is never authority: a loss, an ordinary-income sale or a
+ * short holding cannot be relabelled as capital gain.
  */
 export function postLandSaleGain(
   state: FarmState,
@@ -910,9 +1079,41 @@ export function postLandSaleGain(
   const marker = `${LAND_SALE_TAX_PREFIX}${input.postingId ?? input.parcelId}`;
   const applications = state.programsState?.applications ?? [];
   if (applications.includes(marker)) return state;
+  const posting = findSalePosting(
+    state,
+    [LAND_SALE_MEMO_PREFIX],
+    input.parcelId,
+    input.postingId,
+  );
+  // No persisted sale means no capital treatment: the caller's gain label is
+  // never authority on its own.
+  if (posting === undefined) return state;
+  const recordedGainCents = postingLegCents(posting, 'other_income', 'credit');
+  const saleBasisCents = postingLegCents(posting, 'land', 'credit');
+  const proceedsCents = saleBasisCents + recordedGainCents;
+  const funds = state.programsState?.funds ?? {};
+  const persistedBasisCents =
+    funds[taxBasisKey(landBasisKey(input.parcelId))] ??
+    funds[landBasisKey(input.parcelId)];
+  const persistedBasisIsValid =
+    persistedBasisCents !== undefined &&
+    Number.isSafeInteger(persistedBasisCents) &&
+    persistedBasisCents >= 0;
+  const basisCents =
+    persistedBasisIsValid && persistedBasisCents !== undefined
+      ? persistedBasisCents
+      : saleBasisCents;
+  const economicGainCents = Math.max(0, proceedsCents - basisCents);
+  const capitalGainCents = heldLongEnoughForCapitalGain(
+    state,
+    input.parcelId,
+    posting.tick,
+  )
+    ? Math.min(recordedGainCents, economicGainCents)
+    : 0;
   let ledger = state.ledger;
   if (
-    input.capitalGainCents > 0 &&
+    capitalGainCents > 0 &&
     ledger.accounts.some(
       (account) => account.accountId === CAPITAL_GAINS_ACCOUNT_ID,
     )
@@ -925,22 +1126,16 @@ export function postLandSaleGain(
         {
           accountId: 'other_income',
           direction: 'debit',
-          amountCents: input.capitalGainCents,
+          amountCents: capitalGainCents,
         },
         {
           accountId: CAPITAL_GAINS_ACCOUNT_ID,
           direction: 'credit',
-          amountCents: input.capitalGainCents,
+          amountCents: capitalGainCents,
         },
       ],
     );
   }
-  const gains = capitalGainsAccountCents(state) + input.capitalGainCents;
-  const funds = {
-    ...(state.programsState?.funds ?? {}),
-    [landBasisKey(input.parcelId)]: input.costBasisCents,
-    [CAPITAL_GAINS_ACCOUNT_ID]: gains,
-  };
   const next: FarmState = {
     ...state,
     ledger,
@@ -950,10 +1145,19 @@ export function postLandSaleGain(
     },
     programsState: {
       applications: [...applications, marker],
-      funds,
+      funds: {
+        ...funds,
+        [landBasisKey(input.parcelId)]: basisCents,
+        ...(capitalGainCents > 0
+          ? {
+              [CAPITAL_GAINS_ACCOUNT_ID]:
+                capitalGainsAccountCents(state) + capitalGainCents,
+            }
+          : {}),
+      },
     },
   };
-  if (input.capitalGainCents <= 0) return next;
+  if (capitalGainCents <= 0) return next;
   return {
     ...next,
     notices: [
@@ -964,7 +1168,7 @@ export function postLandSaleGain(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'CAPITAL_GAIN_RECORDED',
-        message: `Land sale ${input.parcelId}: basis ${input.costBasisCents}c, gain ${input.capitalGainCents}c posted to ${CAPITAL_GAINS_ACCOUNT_ID}`,
+        message: `Land sale ${input.parcelId}: basis ${basisCents}c, gain ${capitalGainCents}c posted to ${CAPITAL_GAINS_ACCOUNT_ID}`,
       },
     ],
   };
@@ -997,8 +1201,47 @@ function postAssetDisposalGain(
   const marker = `${ASSET_SALE_TAX_PREFIX}${input.postingId ?? input.assetId}`;
   const applications = state.programsState?.applications ?? [];
   if (applications.includes(marker)) return state;
+  const posting = findSalePosting(
+    state,
+    ASSET_SALE_MEMO_PREFIXES,
+    input.assetId,
+    input.postingId,
+  );
+  // The caller's gain label is never authority: only a persisted disposal
+  // posting can establish a capital gain.
+  if (posting === undefined) return state;
+  const recordedGainCents = postingLegCents(posting, 'other_income', 'credit');
+  const assetCreditCents =
+    postingLegCents(posting, 'equipment', 'credit') +
+    postingLegCents(posting, 'structures', 'credit');
+  const lossDebitCents =
+    postingLegCents(posting, 'equipment_disposal_loss', 'debit') +
+    postingLegCents(posting, 'losses', 'debit');
+  const cashProceedsCents = postingLegCents(posting, 'cash', 'debit');
+  const proceedsCents =
+    cashProceedsCents > 0
+      ? cashProceedsCents
+      : Math.max(0, assetCreditCents + recordedGainCents - lossDebitCents);
+  const funds = state.programsState?.funds ?? {};
+  const persistedBasisCents = funds[taxBasisKey(input.assetId)];
+  const persistedBasisIsValid =
+    persistedBasisCents !== undefined &&
+    Number.isSafeInteger(persistedBasisCents) &&
+    persistedBasisCents >= 0;
+  const basisCents =
+    persistedBasisIsValid && persistedBasisCents !== undefined
+      ? persistedBasisCents
+      : assetCreditCents;
+  const economicGainCents = Math.max(0, proceedsCents - basisCents);
+  const capitalGainCents = heldLongEnoughForCapitalGain(
+    state,
+    input.assetId,
+    posting.tick,
+  )
+    ? Math.min(recordedGainCents, economicGainCents)
+    : 0;
   let ledger = state.ledger;
-  if (input.capitalGainCents > 0) {
+  if (capitalGainCents > 0) {
     ledger = postLedgerEntry(
       ledger,
       clock,
@@ -1007,17 +1250,16 @@ function postAssetDisposalGain(
         {
           accountId: 'other_income',
           direction: 'debit',
-          amountCents: input.capitalGainCents,
+          amountCents: capitalGainCents,
         },
         {
           accountId: CAPITAL_GAINS_ACCOUNT_ID,
           direction: 'credit',
-          amountCents: input.capitalGainCents,
+          amountCents: capitalGainCents,
         },
       ],
     );
   }
-  const gains = capitalGainsAccountCents(state) + input.capitalGainCents;
   return {
     ...state,
     ledger,
@@ -1028,13 +1270,18 @@ function postAssetDisposalGain(
     programsState: {
       applications: [...applications, marker],
       funds: {
-        ...(state.programsState?.funds ?? {}),
-        [taxBasisKey(input.assetId)]: input.costBasisCents,
-        [CAPITAL_GAINS_ACCOUNT_ID]: gains,
+        ...funds,
+        [taxBasisKey(input.assetId)]: basisCents,
+        ...(capitalGainCents > 0
+          ? {
+              [CAPITAL_GAINS_ACCOUNT_ID]:
+                capitalGainsAccountCents(state) + capitalGainCents,
+            }
+          : {}),
       },
     },
     notices:
-      input.capitalGainCents <= 0
+      capitalGainCents <= 0
         ? state.notices
         : [
             ...state.notices,
@@ -1044,10 +1291,19 @@ function postAssetDisposalGain(
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'CAPITAL_GAIN_RECORDED',
-              message: `Asset ${input.assetId}: basis ${input.costBasisCents}c, gain ${input.capitalGainCents}c posted to ${CAPITAL_GAINS_ACCOUNT_ID}`,
+              message: `Asset ${input.assetId}: basis ${basisCents}c, gain ${capitalGainCents}c posted to ${CAPITAL_GAINS_ACCOUNT_ID}`,
             },
           ],
   };
+}
+
+/** Appends a notice once per id so a repeated Night pass cannot duplicate it. */
+function withNoticeOnce(
+  state: FarmState,
+  notice: FarmState['notices'][number],
+): FarmState {
+  if (state.notices.some((existing) => existing.id === notice.id)) return state;
+  return { ...state, notices: [...state.notices, notice] };
 }
 
 /** Applies tax treatment to unprocessed machine/structure sale postings. */
@@ -1066,7 +1322,24 @@ export function applyPendingAssetSaleGains(
     const assetId = posting.memo.slice(prefix.length).split(' ')[0] ?? '';
     if (assetId.length === 0) continue;
     const basisCents = next.programsState?.funds?.[taxBasisKey(assetId)] ?? 0;
-    if (!(basisCents > 0)) continue;
+    if (!(basisCents > 0)) {
+      // No basis means no provable capital gain. The sale's other-income
+      // credit stays ordinary (and taxed); mark it settled as ordinary and
+      // surface the gap instead of silently skipping it.
+      next = withApplications(next, [
+        ...(next.programsState?.applications ?? []),
+        marker,
+      ]);
+      next = withNoticeOnce(next, {
+        id: `NOTICE-ASSET-BASIS-MISSING-${posting.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'BASIS_MISSING',
+        message: `Asset sale ${assetId} has no recorded acquisition basis; its gain stays in ordinary income`,
+      });
+      continue;
+    }
     const gainCents =
       posting.entries.find(
         (entry) =>
@@ -1104,7 +1377,24 @@ export function applyPendingLandSaleGains(
         (entry) =>
           entry.accountId === 'other_income' && entry.direction === 'credit',
       )?.amountCents ?? 0;
-    if (basisCents <= 0) continue;
+    if (basisCents <= 0) {
+      // The land credit is the persisted sale basis; without it there is no
+      // provable gain. Keep the other-income credit ordinary, mark it
+      // settled, and disclose.
+      next = withApplications(next, [
+        ...(next.programsState?.applications ?? []),
+        marker,
+      ]);
+      next = withNoticeOnce(next, {
+        id: `NOTICE-LAND-BASIS-MISSING-${posting.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'BASIS_MISSING',
+        message: `Land sale ${parcelId} has no recorded basis; its gain stays in ordinary income`,
+      });
+      continue;
+    }
     next = postLandSaleGain(next, clock, {
       parcelId,
       costBasisCents: basisCents,

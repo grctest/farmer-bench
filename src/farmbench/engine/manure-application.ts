@@ -728,7 +728,17 @@ export function manureIncorporationTiming(input: {
   if (input.applicationMethod !== 'surface_broadcast') {
     return { onTime: true, efficacyFactor: 1, warnings: [] };
   }
-  const hours = input.hoursToIncorporation ?? 0;
+  // An unreported incorporation time is not evidence of timely incorporation:
+  // surface manure defaults to the past-four-days band, matching the
+  // worst-case volatilization the nutrient calculation already assumes.
+  const hours = input.hoursToIncorporation;
+  if (hours === undefined) {
+    return {
+      onTime: false,
+      efficacyFactor: 0.7,
+      warnings: ['incorporation_late:surface_manure_past_4_days'],
+    };
+  }
   if (hours <= 96) {
     return { onTime: true, efficacyFactor: 1, warnings: [] };
   }

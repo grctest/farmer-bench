@@ -1,22 +1,24 @@
 # Provider Adapters
 
-| File                             | Implemented feature                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------- |
-| [types.ts](./types.ts)           | Provider-neutral request, response, tool-call, usage, error and capability contracts. |
-| [mock.ts](./mock.ts)             | Deterministic mock provider for local and test workflows.                             |
-| [scripted.ts](./scripted.ts)     | Scripted adapter for deterministic evaluation-contract and season tests.              |
-| [ollama.ts](./ollama.ts)         | Local Ollama adapter with model listing, effective context and tool calls.            |
-| [openrouter.ts](./openrouter.ts) | OpenRouter adapter with model/context metadata, tool calls, usage and latency.        |
-| [preflight.ts](./preflight.ts)   | Credential, model, context-window, and tool-schema preflight checks.                  |
-| [session.ts](./session.ts)       | Full-day provider loop, prompt windows, failure classes and telemetry hooks.          |
-| [cli.ts](./cli.ts)               | `farmbench models` discovery/preflight command with redacted failure diagnostics.     |
+| File                             | Implemented feature                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [types.ts](./types.ts)           | Provider-neutral request, response, tool-call, usage, error and capability contracts.          |
+| [mock.ts](./mock.ts)             | Deterministic mock provider for local and test workflows.                                      |
+| [scripted.ts](./scripted.ts)     | Scripted adapter for deterministic evaluation-contract and season tests.                       |
+| [ollama.ts](./ollama.ts)         | Local Ollama adapter with model listing, effective context and tool calls.                     |
+| [opencode.ts](./opencode.ts)     | opencode OpenAI-compatible adapter with function tools, usage normalization and model listing. |
+| [openrouter.ts](./openrouter.ts) | OpenRouter adapter with model/context metadata, tool calls, usage and latency.                 |
+| [preflight.ts](./preflight.ts)   | Credential, model, context-window, and tool-schema preflight checks.                           |
+| [session.ts](./session.ts)       | Full-day provider loop, prompt windows, failure classes and telemetry hooks.                   |
+| [cli.ts](./cli.ts)               | `farmbench models` discovery/preflight command with redacted failure diagnostics.              |
 
 Adapters normalize provider-specific interactions at the boundary; they do not
 own farm state or simulation rules. A scored run uses the same normalized
-contract for OpenRouter, Ollama, scripted and mock adapters. `farmbench models`
-reports configured adapters, preflight state and advertised models without
-starting a season or exposing credentials. Live OpenRouter/Ollama integration
-tests are opt-in; mock/scripted paths cover the default test run.
+contract for OpenRouter, opencode, Ollama, scripted and mock adapters.
+`farmbench models` reports configured adapters, preflight state and advertised
+models without starting a season or exposing credentials. Live
+OpenRouter/opencode/Ollama integration tests are opt-in; mock/scripted paths
+cover the default test run.
 
 ## Provider session contract
 

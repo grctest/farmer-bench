@@ -6,7 +6,11 @@
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { marketCrop, recordMarketClose } from './markets.ts';
-import type { FarmState, SupplyShockRecordState } from './state/types.ts';
+import type {
+  FarmState,
+  NoticeState,
+  SupplyShockRecordState,
+} from './state/types.ts';
 import {
   activeSupplyShocks,
   supplyShockPriceMultiplier,
@@ -47,6 +51,8 @@ export interface WeightClassAssessment {
 /** Optional market-rhythm seam. */
 export interface MarketRhythmState {
   readonly appliedReports: readonly string[];
+  /** Applied step in basis points per `${reportId}@${yearIndex}`, for audit. */
+  readonly appliedReportBps?: Readonly<Record<string, number>>;
 }
 
 /** Augmentation: market rhythm is optional and canonically omitted. */
@@ -56,15 +62,121 @@ declare module './state/types.ts' {
   }
 }
 
-/** Seeded report-day price step in basis points, within the band. */
+/**
+ * Seeded report-day price step in basis points, within the band. The band
+ * defaults to the published band of the named report so a caller that omits
+ * it can never apply an out-of-contract magnitude; an unknown report with no
+ * band is rejected instead of drawing an arbitrary one.
+ */
 export function reportStepBps(
   seed: string,
   reportId: string,
   day: number,
-  bandBps = 200,
+  bandBps?: number,
 ): number {
+  const band =
+    bandBps ?? MARKET_REPORTS.find((report) => report.id === reportId)?.bandBps;
+  if (band === undefined) {
+    throw new RangeError(
+      `unknown market report ${reportId}; pass an explicit bandBps`,
+    );
+  }
   const draw = uniform(seed, 'markets.report', day, `report:${reportId}`, 0);
-  return Math.round((draw - 0.5) * 2 * Math.max(0, bandBps));
+  return Math.round((draw - 0.5) * 2 * Math.max(0, band));
+}
+
+/** Cap on market lifecycle notices one crop day may add to the inbox. */
+export const MARKET_NOTICE_DAILY_LIMIT = 24;
+
+const MARKET_NOTICE_ID_PREFIXES = [
+  'NOTICE-MARKET-',
+  'NOTICE-PRICE-SPIKE-',
+  'NOTICE-LIMIT-',
+] as const;
+
+function isBoundedMarketNotice(notice: { readonly id: string }): boolean {
+  return MARKET_NOTICE_ID_PREFIXES.some((prefix) =>
+    notice.id.startsWith(prefix),
+  );
+}
+
+/**
+ * Appends market lifecycle notices once each. A replay re-emits the same
+ * stable id, so the inbox keeps exactly one copy, and the per-day cap bounds
+ * how many market notices a single day can add.
+ */
+export function appendBoundedMarketNotices(
+  state: FarmState,
+  notices: readonly NoticeState[],
+): FarmState {
+  if (notices.length === 0) return state;
+  const seen = new Set(state.notices.map((notice) => notice.id));
+  const perDay = new Map<string, number>();
+  for (const notice of state.notices) {
+    if (!isBoundedMarketNotice(notice)) continue;
+    const key = `${notice.yearIndex}:${notice.day}`;
+    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+  }
+  const accepted: NoticeState[] = [];
+  for (const notice of notices) {
+    if (seen.has(notice.id)) continue;
+    const key = `${notice.yearIndex}:${notice.day}`;
+    const count = perDay.get(key) ?? 0;
+    if (count >= MARKET_NOTICE_DAILY_LIMIT) continue;
+    seen.add(notice.id);
+    perDay.set(key, count + 1);
+    accepted.push(notice);
+  }
+  return accepted.length === 0
+    ? state
+    : { ...state, notices: [...state.notices, ...accepted] };
+}
+
+/** Readout of the persisted market-rhythm seam and the next report day. */
+export interface MarketRhythmStatus {
+  readonly enabled: boolean;
+  readonly source: 'persisted-state';
+  readonly appliedReports: readonly string[];
+  readonly nextReport?: {
+    readonly id: string;
+    readonly day: number;
+    readonly daysUntil: number;
+  };
+}
+
+/**
+ * Reads whether report days are on from the persisted rhythm seam, never from
+ * a default assumption. `enabled` is exactly the presence of the seam that
+ * `enableMarketRhythm` stamps.
+ */
+export function marketRhythmStatus(state: FarmState): MarketRhythmStatus {
+  const rhythm = state.extendedSystems?.marketRhythm;
+  if (rhythm === undefined) {
+    return { enabled: false, source: 'persisted-state', appliedReports: [] };
+  }
+  const applied = rhythm.appliedReports;
+  const next = MARKET_REPORTS.filter(
+    (report) => !applied.includes(`${report.id}@${state.clock.yearIndex}`),
+  )
+    .map((report) => {
+      const delta = report.day - state.clock.day;
+      return {
+        id: report.id,
+        day: report.day,
+        daysUntil: delta >= 0 ? delta : delta + 365,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.daysUntil - right.daysUntil ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    )[0];
+  return {
+    enabled: true,
+    source: 'persisted-state',
+    appliedReports: [...applied],
+    ...(next === undefined ? {} : { nextReport: next }),
+  };
 }
 
 /** Opts a run into market report days; absent, no steps are applied. */
@@ -94,47 +206,62 @@ export function advanceMarketRhythmNight(
   );
   if (due.length === 0 || state.market === undefined) return state;
   const bpsByCrop = new Map<string, number>();
+  const bpsByReport: Record<string, number> = {};
   for (const report of due) {
     const bps = reportStepBps(seed, report.id, clock.day, report.bandBps);
+    bpsByReport[`${report.id}@${clock.yearIndex}`] = bps;
     for (const crop of report.crops) {
       bpsByCrop.set(crop, (bpsByCrop.get(crop) ?? 0) + bps);
     }
   }
   const prices = { ...state.market.pricesCents };
+  // The report is a persistent repricing, not a one-day overlay: the evening
+  // stepper re-derives the close from `basePricesCents`, so the step must move
+  // the unshocked base too or it is discarded by the next close.
+  const basePrices = {
+    ...(state.market.basePricesCents ?? state.market.pricesCents),
+  };
   for (const [crop, bps] of bpsByCrop) {
     const key = marketCrop(crop);
     const current = prices[key];
     if (current === undefined) continue;
     prices[key] = Math.max(1, Math.round(current * (1 + bps / 10_000)));
+    const base = basePrices[key];
+    if (base !== undefined) {
+      basePrices[key] = Math.max(1, Math.round(base * (1 + bps / 10_000)));
+    }
   }
   const market = recordMarketClose(
-    { ...state.market, pricesCents: prices },
+    { ...state.market, pricesCents: prices, basePricesCents: basePrices },
     { yearIndex: clock.yearIndex, day: clock.day },
   );
-  return {
-    ...state,
-    market,
-    extendedSystems: {
-      ...state.extendedSystems,
-      marketRhythm: {
-        appliedReports: [
-          ...applied,
-          ...due.map((report) => `${report.id}@${clock.yearIndex}`),
-        ],
+  return appendBoundedMarketNotices(
+    {
+      ...state,
+      market,
+      extendedSystems: {
+        ...state.extendedSystems,
+        marketRhythm: {
+          appliedReports: [
+            ...applied,
+            ...due.map((report) => `${report.id}@${clock.yearIndex}`),
+          ],
+          appliedReportBps: {
+            ...state.extendedSystems.marketRhythm.appliedReportBps,
+            ...bpsByReport,
+          },
+        },
       },
     },
-    notices: [
-      ...state.notices,
-      ...due.map((report) => ({
-        id: `NOTICE-MARKET-REPORT-${report.id}-${clock.yearIndex}`,
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'MARKET_REPORT',
-        message: `Scheduled ${report.id} moved prices`,
-      })),
-    ],
-  };
+    due.map((report) => ({
+      id: `NOTICE-MARKET-REPORT-${report.id}-${clock.yearIndex}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'MARKET_REPORT',
+      message: `Scheduled ${report.id} moved prices ${bpsByReport[`${report.id}@${clock.yearIndex}`] ?? 0} bps`,
+    })),
+  );
 }
 
 /** Read-only noisy daily bid around the market close or an authoritative lot quote. */

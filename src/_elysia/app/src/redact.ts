@@ -49,6 +49,7 @@ export function configView(
     logLevel: settings.logLevel,
     providerConfigured: {
       openrouter: settings.openRouterApiKey !== undefined,
+      opencode: settings.opencodeApiKey !== undefined,
       ollama: settings.ollamaBaseUrl.length > 0,
     },
     ollamaBaseUrl: settings.ollamaBaseUrl,

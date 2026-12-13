@@ -1,5 +1,7 @@
 import { assessHiveSiting } from '../../engine/apiary-quality.ts';
 import { convectiveRainCorrelation } from '../../engine/calibrated-weather.ts';
+import { activeCertifications } from '../../engine/certifications.ts';
+import { nearestSensitiveNeighbour } from '../../engine/community.ts';
 import {
   grainTestWeightBand,
   SUGAR_BEET_QUALITY_BANDS,
@@ -66,6 +68,7 @@ import {
 } from '../../engine/options.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
+  FROST_POCKET_OFFSET_LIMIT_C,
   fieldLocationFromId,
   fieldWeatherProfileForField,
   weatherForField,
@@ -285,9 +288,19 @@ const getMarketChannels: Entry = {
       const input = asRecord(args);
       const cropId = stringArgAny(input, 'cropId', 'crop');
       const channels = context?.catalog?.markets?.channels ?? [];
-      const defaults = state.extendedSystems?.marketSalePaths?.defaults ?? 0;
-      const directSales =
-        state.extendedSystems?.marketSalePaths?.directSales ?? {};
+      const salePaths = state.extendedSystems?.marketSalePaths;
+      const defaults = salePaths?.defaults ?? 0;
+      // The sale path discards the direct counters when the tracked day or
+      // year is stale, so the read must not report yesterday's sold units.
+      const sameDay =
+        salePaths?.directSalesDay === state.clock.day &&
+        salePaths?.directSalesYearIndex === state.clock.yearIndex;
+      const directSales = sameDay ? (salePaths?.directSales ?? {}) : {};
+      const activeCertificationsForState = activeCertifications(
+        state.extendedSystems?.certifications,
+        context?.catalog?.certifications.certifications ?? [],
+        state.clock,
+      );
       const rows = channels
         .filter(
           (channel) => cropId.length === 0 || channel.crop_ids.includes(cropId),
@@ -314,25 +327,30 @@ const getMarketChannels: Entry = {
                       0,
                     )
               : 0;
-          const capacity = channel.daily_capacity_units ?? 0;
+          const capacity = channel.daily_capacity_units;
           const requiredCertification =
             channel.requires_certification === undefined
               ? undefined
               : channel.requires_certification;
+          // Same clock-derived certification authority as the sale path, so a
+          // lapsed or suspended certification cannot read as satisfied.
           const certified =
             requiredCertification === undefined ||
-            (state.extendedSystems?.certifications?.applications ?? []).some(
-              (record) =>
-                record.certificationId === requiredCertification &&
-                record.status === 'certified',
+            activeCertificationsForState.some(
+              ({ definition }) => definition.id === requiredCertification,
             );
           return {
             ...channel,
-            effectivePremiumPct: (channel.price_premium_pct ?? 0) + defaults,
+            // `defaults` is a count of forward-contract defaults, not a
+            // percentage; publish it separately instead of inflating premium.
+            effectivePremiumPct: channel.price_premium_pct ?? 0,
+            contractDefaultCount: defaults,
             soldToday: sold,
             saleUnit,
             counterKey,
-            remainingCapacity: Math.max(0, capacity - sold),
+            capacity: capacity ?? null,
+            remainingCapacity:
+              capacity === undefined ? null : Math.max(0, capacity - sold),
             gateSatisfied: certified,
             enablingTool:
               channel.channel_type === 'direct' ? 'sell_direct' : 'sell_spot',
@@ -680,9 +698,10 @@ const getFuturesPositions: Entry = {
             position.side === 'long'
               ? (markCents - position.entryPriceCents) * position.quantityBu
               : (position.entryPriceCents - markCents) * position.quantityBu,
-          initialMarginCents: Math.round(
+          initialMarginAtMarkCents: Math.round(
             notional * FUTURES_INITIAL_MARGIN_RATE,
           ),
+          marginBasis: 'mark',
           maintenanceFloorCents: market
             ? futuresMaintenanceFloorCents(state, position, markCents)
             : Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE),
@@ -713,12 +732,12 @@ const getContractTerms: Entry = {
     invoke: (state, args) => {
       const input = asRecord(args);
       const contractId = stringArgAny(input, 'contractId', 'contract_id');
-      const contracts = (state.market?.contracts ?? []).filter(
-        (contract) =>
-          contractId.length === 0 ||
-          contract.id === contractId ||
-          contract.status === 'open',
-      );
+      const contracts =
+        contractId.length === 0
+          ? (state.market?.contracts ?? [])
+          : (state.market?.contracts ?? []).filter(
+              (contract) => contract.id === contractId,
+            );
       const market = state.market;
       const spotForCrop = (cropId: string): number =>
         market === undefined ? 0 : marketPrice(market, cropId);
@@ -1029,8 +1048,8 @@ const setFieldMicroclimate: Entry = {
             'frostPocketOffsetC',
             current.frostPocketOffsetC ?? 0,
           ),
-          -5,
-          5,
+          -FROST_POCKET_OFFSET_LIMIT_C,
+          FROST_POCKET_OFFSET_LIMIT_C,
         ),
         drydownRatePctPerDay: bounded(
           numberArg(
@@ -1091,12 +1110,17 @@ const getFieldHarvestOutlook: Entry = {
       const rows = fields.map((candidate) => {
         const stand = candidate.cropStand;
         const profile = fieldWeatherProfileForField(candidate);
+        const profileDrydownRate = profile.drydownRatePctPerDay ?? 0;
         const weatherDays = Array.from({ length: 7 }, (_, offset) => {
-          const day = ((state.clock.day + offset - 1) % 365) + 1;
+          // Roll the year index with the day so a window crossing New Year
+          // quotes next year's weather regime instead of this year's.
+          const ordinal = state.clock.day + offset - 1;
+          const yearIndex = state.clock.yearIndex + Math.floor(ordinal / 365);
+          const day = (ordinal % 365) + 1;
           return weatherForField({
             seed,
             climate: state.climate,
-            yearIndex: state.clock.yearIndex,
+            yearIndex,
             day,
             fieldId: candidate.id,
             profile,
@@ -1107,10 +1131,13 @@ const getFieldHarvestOutlook: Entry = {
         });
         const moisturePct = estimateCalibratedHarvestMoisturePct({
           cropId: stand?.cropId ?? 'corn',
-          baseDrydownRatePctPerDay: profile.drydownRatePctPerDay ?? 0.6,
-          ...(profile.drydownRatePctPerDay === undefined
-            ? {}
-            : { drydownRateOverridePctPerDay: profile.drydownRatePctPerDay }),
+          // A zero profile rate means "unset", not "no drydown": fall back to
+          // the calibrated default and only override when a rate is positive.
+          baseDrydownRatePctPerDay:
+            profileDrydownRate > 0 ? profileDrydownRate : 0.6,
+          ...(profileDrydownRate > 0
+            ? { drydownRateOverridePctPerDay: profileDrydownRate }
+            : {}),
           maturityMoisturePct: numberArg(input, 'maturityMoisturePct', 30),
           rewetPctPerMm: 0.4,
           baseTemperatureC: 10,
@@ -1147,28 +1174,20 @@ const assessHiveSitingTool: Entry = {
     invoke: (state, args) => {
       const input = asRecord(args);
       const siteKind = stringArgAny(input, 'siteKind', 'site_kind') || 'yard';
+      const sensitive = nearestSensitiveNeighbour(state);
       const neighbourDistanceKm = numberArg(
         input,
         'neighbourDistanceKm',
-        numberArg(input, 'distanceKm', 5),
+        numberArg(input, 'distanceKm', sensitive?.distanceKm ?? 5),
       );
       const assessment = assessHiveSiting(siteKind, { neighbourDistanceKm });
-      const neighbours = [...state.fields]
-        .map((field) => {
-          const location = fieldLocationFromId(field.id);
-          return {
-            id: field.id,
-            distanceKm: Math.hypot(location.xM, location.yM) / 1000,
-          };
-        })
-        .sort((left, right) => left.distanceKm - right.distanceKm);
       return {
         state,
         code: 'OK',
         data: {
           siteKind,
           ...assessment,
-          nearestSensitiveNeighbour: neighbours[0] ?? null,
+          nearestSensitiveNeighbour: sensitive ?? null,
           enablingTool: 'manage_bees',
         },
       };

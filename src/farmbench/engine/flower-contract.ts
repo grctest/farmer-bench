@@ -73,7 +73,7 @@ export function isFlowerCropId(cropId: string): cropId is FlowerCropId {
  */
 export function isFlowerLot(lot: {
   readonly productId?: string;
-  readonly storageQuality?: { readonly handlingClass?: string | null };
+  readonly storageQuality?: { readonly handlingClass?: string | null } | null;
 }): boolean {
   return (
     (lot.productId !== undefined && isFlowerCropId(lot.productId)) ||

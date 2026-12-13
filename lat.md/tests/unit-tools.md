@@ -323,3 +323,9 @@ Covers [[tests/unit/tools/crew-hint.test.ts]] with 1 test.
 Verifies p0 land integrity: sell_land ignores caller price and basis and settles from the engine quote, and auction bid paths keep caller-controlled terms from changing settlement.
 
 Covers [[tests/unit/tools/p0-land-integrity.test.ts]] with 6 tests.
+
+## enabling-tool coverage
+
+Verifies that every scanned tool refusal names a registered enabling tool, is allowlisted as terminal, or is accepted by the enabling-tools baseline, and that no published hint points at a phantom tool.
+
+Covers [[tests/unit/tools/enhancing-tool-coverage.test.ts]] with 6 tests.

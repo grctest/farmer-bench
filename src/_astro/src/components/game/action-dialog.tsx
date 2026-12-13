@@ -1,11 +1,24 @@
 import { useEffect, useState } from 'react';
-import type { PreviewResult } from '@/api/types.ts';
+import type { PreviewResult, TurnResultView } from '@/api/types.ts';
+import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
+import { LedgerTable, RiskBadge } from '@/components/common/game-ui';
 import { ErrorState } from '@/components/common/states';
-import { PreviewResults } from '@/components/play/preview-results';
+import {
+  OutcomeBanner,
+  type TurnResultLike,
+} from '@/components/game/outcome-banner';
 import { Button } from '@/components/ui/button';
 import { planGameAction } from '@/game/action-catalog';
+import { glossaryTermsIn } from '@/game/glossary';
+import {
+  explainTicketLine,
+  settlementPreview,
+  ticketCheck,
+  ticketWaterfall,
+} from '@/game/settlement-preview';
 import type { GameActionView, GameChoice, GameInput } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
+import { money } from '@/lib/format';
 
 export function ActionDialog({
   action,
@@ -21,9 +34,12 @@ export function ActionDialog({
   onAddToPlan,
   planBlockedReason,
   error,
+  lastResult,
   hint,
   onCancel,
   onManual,
+  onOpenGlossary,
+  onOpenTool,
 }: {
   action: GameActionView;
   choice: GameChoice;
@@ -38,12 +54,20 @@ export function ActionDialog({
   onAddToPlan?: () => void;
   planBlockedReason?: string;
   error?: unknown;
+  lastResult?: TurnResultView;
   hint?: string;
   onCancel: () => void;
   onManual?: () => void;
+  onOpenGlossary?: (term: string) => void;
+  onOpenTool?: (tool: string) => void;
 }) {
   const dialogRef = useFocusTrap<HTMLDivElement>(true);
+  const [stage, setStage] = useState<'step' | 'preview'>('step');
+  useEffect(() => {
+    setStage('step');
+  }, [action.id]);
   const plan = planGameAction(action, choice);
+  const errorOutcome = outcomeFromError(error);
   const requiredInputs = action.inputs.filter(
     (input) => input.optional !== true,
   );
@@ -86,134 +110,301 @@ export function ActionDialog({
                 {hint}
               </p>
             )}
+            {hint === undefined || onOpenGlossary === undefined ? null : (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {glossaryTermsIn(hint).map((term) => (
+                  <button
+                    key={term.id}
+                    type="button"
+                    onClick={() => onOpenGlossary(term.term)}
+                    className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+                  >
+                    ? {term.term}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <Button size="sm" variant="outline" onClick={onCancel}>
             Close
           </Button>
         </div>
 
-        <div className="mt-4 space-y-3">
-          {action.targets.length === 0 ? null : (
-            <div className="text-sm">
-              <span className="mb-1 block text-muted-foreground">
-                {action.targetEntity === 'herd' ? 'Herd' : 'Field'}
-              </span>
-              <select
-                aria-label="Target"
-                className="w-full rounded border bg-background px-2 py-1"
-                value={choice.targetId ?? ''}
-                onChange={(event) => onTarget(event.target.value)}
-              >
-                {action.targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.label}
-                    {target.detail === undefined ? '' : ` · ${target.detail}`}
-                  </option>
-                ))}
-              </select>
-              {action.targets.find((target) => target.id === choice.targetId)
-                ?.detail === undefined ? null : (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {
-                    action.targets.find(
-                      (target) => target.id === choice.targetId,
-                    )?.detail
-                  }
-                </p>
+        <div className="mt-4">
+          <ActionWizard
+            steps={[
+              { id: 'details', label: 'Details' },
+              { id: 'review', label: 'Review' },
+            ]}
+            activeStep={stage === 'step' ? 0 : 1}
+            stage={stage}
+            busy={busy}
+            canNext={ready}
+            nextLabel="Review"
+            confirmLabel="Do it"
+            onNext={() => {
+              setStage('preview');
+              onPreview();
+            }}
+            onBack={() => setStage('step')}
+            onConfirm={onConfirm}
+          >
+            <div className="space-y-3">
+              {action.targets.length === 0 ? null : (
+                <div className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">
+                    {action.targetEntity === 'herd' ? 'Herd' : 'Field'}
+                  </span>
+                  <select
+                    aria-label="Target"
+                    className="w-full rounded border bg-background px-2 py-1"
+                    value={choice.targetId ?? ''}
+                    onChange={(event) => onTarget(event.target.value)}
+                  >
+                    {action.targets.map((target) => (
+                      <option key={target.id} value={target.id}>
+                        {target.label}
+                        {target.detail === undefined
+                          ? ''
+                          : ` · ${target.detail}`}
+                      </option>
+                    ))}
+                  </select>
+                  {action.targets.find(
+                    (target) => target.id === choice.targetId,
+                  )?.detail === undefined ? null : (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {
+                        action.targets.find(
+                          (target) => target.id === choice.targetId,
+                        )?.detail
+                      }
+                    </p>
+                  )}
+                </div>
               )}
-            </div>
-          )}
 
-          {requiredInputs.map(renderInput)}
+              {requiredInputs.map(renderInput)}
 
-          {optionalInputs.length === 0 ? null : (
-            <details className="rounded border p-2">
-              <summary className="cursor-pointer text-sm text-muted-foreground">
-                More options ({optionalInputs.length})
-              </summary>
-              <div className="mt-2 space-y-3">
-                {optionalInputs.map(renderInput)}
+              {optionalInputs.length === 0 ? null : (
+                <details className="rounded border p-2">
+                  <summary className="cursor-pointer text-sm text-muted-foreground">
+                    More options ({optionalInputs.length})
+                  </summary>
+                  <div className="mt-2 space-y-3">
+                    {optionalInputs.map(renderInput)}
+                  </div>
+                </details>
+              )}
+
+              <details className="rounded border p-2">
+                <summary className="cursor-pointer text-sm text-muted-foreground">
+                  Expert: extra arguments (JSON)
+                </summary>
+                <div className="mt-2">
+                  <RawArgsEditor
+                    value={choice.values['__raw']}
+                    onChange={(value) => onChange('__raw', value)}
+                  />
+                </div>
+              </details>
+
+              {action.inputs.length === 0 && action.targets.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No choices needed.
+                </p>
+              ) : null}
+
+              {devMode ? (
+                <details className="rounded border p-2">
+                  <summary className="cursor-pointer text-xs text-muted-foreground">
+                    Developer: underlying call
+                  </summary>
+                  <pre className="mt-1 max-h-40 overflow-auto text-[11px]">
+                    {JSON.stringify(plan.calls, null, 2)}
+                  </pre>
+                </details>
+              ) : null}
+
+              <div className="flex flex-wrap gap-2">
+                {onAddToPlan === undefined ? null : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!ready || busy || planBlockedReason !== undefined}
+                    title={planBlockedReason}
+                    data-game-action="add-to-plan"
+                    onClick={onAddToPlan}
+                  >
+                    Add to plan
+                  </Button>
+                )}
+                {onManual === undefined ? null : (
+                  <Button size="sm" variant="ghost" onClick={onManual}>
+                    Advanced: manual mode
+                  </Button>
+                )}
               </div>
-            </details>
-          )}
-
-          <details className="rounded border p-2">
-            <summary className="cursor-pointer text-sm text-muted-foreground">
-              Expert: extra arguments (JSON)
-            </summary>
-            <div className="mt-2">
-              <RawArgsEditor
-                value={choice.values['__raw']}
-                onChange={(value) => onChange('__raw', value)}
-              />
             </div>
-          </details>
-
-          {action.inputs.length === 0 && action.targets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No choices needed.</p>
-          ) : null}
-        </div>
-
-        {devMode ? (
-          <details className="mt-3 rounded border p-2">
-            <summary className="cursor-pointer text-xs text-muted-foreground">
-              Developer: underlying call
-            </summary>
-            <pre className="mt-1 max-h-40 overflow-auto text-[11px]">
-              {JSON.stringify(plan.calls, null, 2)}
-            </pre>
-          </details>
-        ) : null}
-
-        <PreviewResults results={preview} />
-        <ErrorState error={error} />
-
-        <p className="mt-3 text-xs text-muted-foreground">
-          This uses 1 round and submits {plan.calls.length} call
-          {plan.calls.length === 1 ? '' : 's'}.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!ready || busy}
-            data-game-action="preview"
-            onClick={onPreview}
-          >
-            Preview
-          </Button>
-          <Button
-            size="sm"
-            disabled={!ready || busy}
-            data-game-action="confirm"
-            onClick={onConfirm}
-          >
-            Do it
-          </Button>
-          {onAddToPlan === undefined ? null : (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!ready || busy || planBlockedReason !== undefined}
-              title={planBlockedReason}
-              data-game-action="add-to-plan"
-              onClick={onAddToPlan}
-            >
-              Add to plan
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          {onManual === undefined ? null : (
-            <Button size="sm" variant="ghost" onClick={onManual}>
-              Advanced: manual mode
-            </Button>
-          )}
+            preview=
+            {
+              <div className="space-y-2">
+                {preview.length === 0 ? null : (
+                  <ul className="space-y-1">
+                    {preview.map((result, index) => (
+                      <li key={`${result.name}-${index}`}>
+                        <OutcomeBanner
+                          result={result}
+                          onOpenTool={onOpenTool}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {preview.map((result, index) => {
+                  const ticket = settlementPreview(result.details);
+                  const waterfall = ticketWaterfall(result.details);
+                  const check = ticketCheck(result.details);
+                  const math = Object.keys(result.details ?? {})
+                    .map((key) => [key, explainTicketLine(key)] as const)
+                    .filter(
+                      (entry): entry is readonly [string, string] =>
+                        entry[1] !== undefined,
+                    );
+                  if (
+                    ticket === undefined &&
+                    waterfall.length === 0 &&
+                    math.length === 0
+                  ) {
+                    return null;
+                  }
+                  return (
+                    <div key={`${result.name}-${index}`} className="space-y-1">
+                      {ticket === undefined ? null : (
+                        <SettlementTicket
+                          subtitle={result.name}
+                          rows={ticket.rows}
+                          netCents={ticket.netCents}
+                        />
+                      )}
+                      {waterfall.length === 0 ? null : (
+                        <LedgerTable
+                          title={`${result.name} line items`}
+                          rows={waterfall.map((line) => ({
+                            label: line.label,
+                            ...(line.direction === 'debit'
+                              ? { debitCents: Math.abs(line.cents) }
+                              : { creditCents: line.cents }),
+                            ...(line.runningCents === undefined
+                              ? {}
+                              : { balanceCents: line.runningCents }),
+                          }))}
+                        />
+                      )}
+                      {check === undefined || check.matches ? null : (
+                        <div
+                          role="alert"
+                          className="rounded border border-warning/50 bg-warning/10 p-2 text-[11px]"
+                        >
+                          <span className="flex flex-wrap items-baseline gap-2">
+                            <RiskBadge level="medium" />
+                            <span className="font-medium">
+                              Ticket lines do not add up
+                            </span>
+                          </span>
+                          <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                            <span>
+                              Lines:{' '}
+                              <span className="font-mono">
+                                {money(check.componentsCents)}
+                              </span>
+                            </span>
+                            <span>
+                              Net:{' '}
+                              <span className="font-mono">
+                                {money(check.netCents)}
+                              </span>
+                            </span>
+                            <span>
+                              Difference:{' '}
+                              <span className="font-mono">
+                                {money(check.differenceCents)}
+                              </span>
+                            </span>
+                          </p>
+                          <p className="mt-1 text-muted-foreground">
+                            Request review before confirming.
+                          </p>
+                        </div>
+                      )}
+                      {math.length === 0 ? null : (
+                        <details className="text-[11px]">
+                          <summary className="cursor-pointer text-muted-foreground">
+                            Show the math
+                          </summary>
+                          <ul className="mt-1 space-y-0.5">
+                            {math.map(([key, explanation]) => (
+                              <li key={key}>
+                                <span className="font-mono">{key}</span>:{' '}
+                                {explanation}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </div>
+                  );
+                })}
+                {lastResult === undefined ? null : (
+                  <section className="space-y-1" aria-label="Turn result">
+                    <OutcomeBanner
+                      result={lastResult}
+                      onOpenTool={onOpenTool}
+                    />
+                    {lastResult.results.map((result, index) => (
+                      <OutcomeBanner
+                        key={`${result.name ?? 'action'}-${index}`}
+                        result={result}
+                        onOpenTool={onOpenTool}
+                      />
+                    ))}
+                  </section>
+                )}
+                {errorOutcome === undefined ? (
+                  <ErrorState error={error} />
+                ) : (
+                  <OutcomeBanner
+                    result={errorOutcome}
+                    onOpenTool={onOpenTool}
+                  />
+                )}
+              </div>
+            }
+          </ActionWizard>
         </div>
       </div>
     </div>
   );
+}
+
+function outcomeFromError(error: unknown): TurnResultLike | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const record = error as Record<string, unknown>;
+  const code = typeof record['code'] === 'string' ? record['code'] : undefined;
+  if (code === undefined) return undefined;
+  const message =
+    typeof record['message'] === 'string' ? record['message'] : undefined;
+  const rawDetails = record['details'];
+  const details =
+    typeof rawDetails === 'object' && rawDetails !== null
+      ? (rawDetails as Record<string, string | number | boolean>)
+      : undefined;
+  return {
+    ok: false,
+    code,
+    ...(message === undefined ? {} : { message }),
+    ...(details === undefined ? {} : { details }),
+  };
 }
 
 function RawArgsEditor({

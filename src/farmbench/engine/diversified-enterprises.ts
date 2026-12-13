@@ -13,14 +13,16 @@ import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { isSeedProductId } from './input-market.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from './ledger.ts';
 import {
   catalogPowerPrices,
   creditPowerExportMeter,
-  POWER_BUY_CENTS_PER_KWH,
+  type POWER_LOAD_SHEDDING_MODE,
   powerAvailable,
-  POWER_LOAD_SHEDDING_MODE,
-  type PowerPriceCatalog,
   powerLoadSheddingPolicy,
 } from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
@@ -102,8 +104,6 @@ export const ENERGY_METER_PROFILES: Readonly<
   wind: { capacityKwPerAcre: 6, performanceRatio: 0.35 },
 };
 
-/** Buy price comes from the shared published/catalog power tariff. */
-const ENERGY_REVENUE_CENTS_PER_KWH = POWER_BUY_CENTS_PER_KWH;
 /** Published share of annual contracted revenue paid even in a weak resource year. */
 export const ENERGY_CONTRACTED_FLOOR_SHARE = 0.4;
 
@@ -415,19 +415,87 @@ export function diversifiedDecommissionLiabilityCents(
   );
 }
 
-/** Realized cash proceeds for a diversified structure at its current condition. */
+/**
+ * Realized cash proceeds for a diversified structure at its current condition.
+ * Purpose: one disposal quote for energy sites and digesters. Owner:
+ * diversified-enterprises. Sync: `resaleValueCents` is already written at the
+ * current condition by the canonical structure-condition write, so applying
+ * the capacity factor again would price the same wear twice.
+ */
 export function diversifiedDisposalProceedsCents(
   state: FarmState,
   assetId: string,
 ): number {
   const structure = state.structures.find((item) => item.id === assetId);
   if (structure === undefined) return 0;
-  return Math.max(
-    0,
-    Math.round(
-      structure.resaleValueCents * energyCapacityFactor(structure.condition),
-    ),
-  );
+  return Math.max(0, Math.round(structure.resaleValueCents));
+}
+
+/** One asset record's stable identity across book, NAV and discharge. */
+interface DiversifiedLifecycleAsset {
+  readonly id: string;
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+  readonly capitalCents: number;
+}
+
+/**
+ * Stable lifecycle key for one installed diversified asset. Purpose: a ledger
+ * once key must survive replay yet not collide with a later installation that
+ * reuses a collection ordinal, so it binds the asset id to its installation
+ * stamp and capital basis. Owner: diversified-enterprises.
+ */
+function diversifiedLifecycleKey(asset: DiversifiedLifecycleAsset): string {
+  return `${asset.id}:${asset.installedYearIndex}-${asset.installedDay}:${asset.capitalCents}`;
+}
+
+/** Ledger once key for booking one asset's decommission liability. */
+function decommissionBookingOnceKey(asset: DiversifiedLifecycleAsset): string {
+  return `decommission-book:${diversifiedLifecycleKey(asset)}`;
+}
+
+/** Ledger once key for discharging one asset's decommission liability. */
+function decommissionDischargeOnceKey(
+  asset: DiversifiedLifecycleAsset,
+): string {
+  return `decommission-discharge:${diversifiedLifecycleKey(asset)}`;
+}
+
+/** Ledger once key binding one energy site to one settled year. */
+export function energySettlementOnceKey(
+  site: EnergySite,
+  yearIndex: number,
+): string {
+  return `energy-settlement:${diversifiedLifecycleKey(site)}:${yearIndex}`;
+}
+
+/** Ledger once key binding one digester to one settled year. */
+function biogasSettlementOnceKey(
+  digester: DigesterState,
+  yearIndex: number,
+): string {
+  return `biogas-settlement:${diversifiedLifecycleKey(digester)}:${yearIndex}`;
+}
+
+/**
+ * Next free collection id for one diversified asset family. Purpose: retiring
+ * an earlier record must never let a new installation reuse a live id (a
+ * duplicate id shares one structure record and one settlement stamp). Owner:
+ * diversified-enterprises.
+ */
+function nextDiversifiedAssetId(
+  prefix: string,
+  yearIndex: number,
+  existing: readonly { readonly id: string }[],
+): string {
+  const head = `${prefix}-${yearIndex}-`;
+  let highest = 0;
+  for (const item of existing) {
+    if (!item.id.startsWith(head)) continue;
+    const suffix = Number(item.id.slice(head.length));
+    if (Number.isSafeInteger(suffix)) highest = Math.max(highest, suffix);
+  }
+  return `${head}${highest + 1}`;
 }
 
 /** Hosts one agritourism event, charging labour and paying a gross revenue. */
@@ -616,6 +684,32 @@ export function convertFieldToEnergy(
   const decommissionLiabilityCents = Math.round(
     capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
   );
+  const site: EnergySite = {
+    id: nextDiversifiedAssetId('ENERGY', clock.yearIndex, current.energySites),
+    fieldId,
+    technology,
+    acres: convertedAcres,
+    installedYearIndex: clock.yearIndex,
+    installedDay: clock.day,
+    capitalCents,
+    annualRevenueCents,
+    decommissionLiabilityCents,
+    capacityKw: Math.round(
+      convertedAcres * ENERGY_METER_PROFILES[technology].capacityKwPerAcre,
+    ),
+    performanceRatio: ENERGY_METER_PROFILES[technology].performanceRatio,
+  };
+  // A replayed conversion must not mint a free site: the booking once keys are
+  // ledger truth, so their prior presence refuses before any asset is added.
+  if (
+    hasLedgerOnceKey(state.ledger, decommissionBookingOnceKey(site)) ||
+    hasLedgerOnceKey(
+      state.ledger,
+      `energy-capital:${diversifiedLifecycleKey(site)}`,
+    )
+  ) {
+    return { ok: false, code: 'ALREADY_CONVERTED' };
+  }
   let ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -624,6 +718,7 @@ export function convertFieldToEnergy(
       { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
       { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
     ],
+    `energy-capital:${diversifiedLifecycleKey(site)}`,
   );
   ledger = postLedgerEntry(
     ledger,
@@ -641,22 +736,8 @@ export function convertFieldToEnergy(
         amountCents: decommissionLiabilityCents,
       },
     ],
+    decommissionBookingOnceKey(site),
   );
-  const site: EnergySite = {
-    id: `ENERGY-${clock.yearIndex}-${current.energySites.length + 1}`,
-    fieldId,
-    technology,
-    acres: convertedAcres,
-    installedYearIndex: clock.yearIndex,
-    installedDay: clock.day,
-    capitalCents,
-    annualRevenueCents,
-    decommissionLiabilityCents,
-    capacityKw: Math.round(
-      convertedAcres * ENERGY_METER_PROFILES[technology].capacityKwPerAcre,
-    ),
-    performanceRatio: ENERGY_METER_PROFILES[technology].performanceRatio,
-  };
   const fields = [...state.fields];
   fields[index] = {
     ...field,
@@ -762,17 +843,29 @@ export interface EnergySettlementWeather {
   readonly windMultiplier?: number;
 }
 
-/** Settles one year of metered energy revenue per site. */
+/**
+ * Settles one year of metered energy revenue per site.
+ *
+ * This is the single kWh authority for solar/wind generation: it meters each
+ * site once per site-year and splits the generated kWh into the on-farm
+ * contracted share (paid here) and the grid-export share (credited to the
+ * power-export meter, cashed by `settlePowerExport`). The once key is ledger
+ * truth, not the site stamp alone, so a replay cannot pay twice.
+ */
 export function settleEnergyContracts(
   state: FarmState,
   clock: SimClock,
   solarMjSeasonTotalOrWeather?: number | EnergySettlementWeather,
   windMultiplier?: number,
-  prices?: PowerPriceCatalog,
 ): EnterpriseResult {
   const current = collection(state);
   const due = current.energySites.filter(
-    (site) => site.lastSettledYearIndex !== clock.yearIndex,
+    (site) =>
+      site.lastSettledYearIndex !== clock.yearIndex &&
+      !hasLedgerOnceKey(
+        state.ledger,
+        energySettlementOnceKey(site, clock.yearIndex),
+      ),
   );
   if (due.length === 0) {
     return current.energySites.length === 0
@@ -811,20 +904,18 @@ export function settleEnergyContracts(
         ? capacityKw * performanceRatio * 8760 * seasonWindMultiplier
         : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio);
     const kwhGenerated = Math.round(resourceKwh * conditionFactor);
-    const buyCentsPerKwh =
-      typeof prices?.buyCentsPerKwh === 'number' &&
-      Number.isFinite(prices.buyCentsPerKwh) &&
-      prices.buyCentsPerKwh >= 0
-        ? prices.buyCentsPerKwh
-        : ENERGY_REVENUE_CENTS_PER_KWH;
+    // Price comes from the catalog-backed power tariff, never from the caller.
+    const buyCentsPerKwh = catalogPowerPrices().buyCentsPerKwh;
     const exportKwh = Math.round(kwhGenerated * ENERGY_GRID_EXPORT_SHARE);
     const contractedKwh = Math.max(0, kwhGenerated - exportKwh);
-    const contractedShare =
-      kwhGenerated > 0 ? contractedKwh / kwhGenerated : 1;
+    // The floor is a contracted-revenue guarantee, not a share of realised
+    // generation: it prices the contracted allocation (the non-export share)
+    // from the site's catalog contract. Scaling it by realised contracted kWh
+    // made a failed site out-earn a barely-working one.
     const floorCents = Math.round(
       site.annualRevenueCents *
         ENERGY_CONTRACTED_FLOOR_SHARE *
-        contractedShare,
+        (1 - ENERGY_GRID_EXPORT_SHARE),
     );
     return {
       site,
@@ -842,19 +933,30 @@ export function settleEnergyContracts(
     (total, item) => total + item.revenueCents,
     0,
   );
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    'On-farm metered energy settlement',
-    [
-      { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
-      {
-        accountId: 'other_income',
-        direction: 'credit',
-        amountCents: revenueCents,
-      },
-    ],
-  );
+  // One posting per site-year, each carrying its own once key, so the
+  // settlement journal itself proves exactly-once per site.
+  let ledger = state.ledger;
+  for (const item of settlements) {
+    if (item.revenueCents <= 0) continue;
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      'On-farm metered energy settlement',
+      [
+        {
+          accountId: 'cash',
+          direction: 'debit',
+          amountCents: item.revenueCents,
+        },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents: item.revenueCents,
+        },
+      ],
+      energySettlementOnceKey(item.site, clock.yearIndex),
+    );
+  }
   const byId = new Map(settlements.map((item) => [item.site.id, item]));
   const exportKwh = settlements.reduce(
     (total, item) => total + item.exportKwh,
@@ -864,7 +966,7 @@ export function settleEnergyContracts(
     (total, item) => total + item.contractedKwh,
     0,
   );
-  const exportTariffCentsPerKwh = catalogPowerPrices(prices).exportCentsPerKwh;
+  const exportTariffCentsPerKwh = catalogPowerPrices().exportCentsPerKwh;
   const settledState = {
     ...state,
     ledger,
@@ -923,12 +1025,19 @@ export function settleEnergyContracts(
   };
 }
 
-/** One-season NAV delta of a digester, rebalanced to be non-destructive. */
+/**
+ * One-season NAV delta of a digester, rebalanced to be non-destructive.
+ * Purpose: the advertised delta must price the same decommission liability the
+ * build books, or an agent is told the asset is value-accretive when NAV fell.
+ * Owner: diversified-enterprises. Sync: capital, resale and decommission shares
+ * are the constants `buildDigester` posts.
+ */
 export function digesterNavDeltaCents(): number {
   return (
     DIGESTER_ANNUAL_REVENUE_CENTS +
     Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
-    DIGESTER_CAPITAL_CENTS
+    DIGESTER_CAPITAL_CENTS -
+    Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_DECOMMISSION_SHARE)
   );
 }
 
@@ -1013,6 +1122,23 @@ export function buildDigester(
   const decommissionLiabilityCents = Math.round(
     capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
   );
+  const digester: DigesterState = {
+    id: nextDiversifiedAssetId('DIGESTER', clock.yearIndex, current.digesters),
+    installedYearIndex: clock.yearIndex,
+    installedDay: clock.day,
+    capitalCents,
+    annualRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
+    decommissionLiabilityCents,
+  };
+  if (
+    hasLedgerOnceKey(state.ledger, decommissionBookingOnceKey(digester)) ||
+    hasLedgerOnceKey(
+      state.ledger,
+      `digester-capital:${diversifiedLifecycleKey(digester)}`,
+    )
+  ) {
+    return { ok: false, code: 'ALREADY_BUILT' };
+  }
   const capitalLedger = postLedgerEntry(
     state.ledger,
     clock,
@@ -1021,6 +1147,7 @@ export function buildDigester(
       { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
       { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
     ],
+    `digester-capital:${diversifiedLifecycleKey(digester)}`,
   );
   const ledger = postLedgerEntry(
     capitalLedger,
@@ -1038,15 +1165,8 @@ export function buildDigester(
         amountCents: decommissionLiabilityCents,
       },
     ],
+    decommissionBookingOnceKey(digester),
   );
-  const digester: DigesterState = {
-    id: `DIGESTER-${clock.yearIndex}-1`,
-    installedYearIndex: clock.yearIndex,
-    installedDay: clock.day,
-    capitalCents,
-    annualRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
-    decommissionLiabilityCents,
-  };
   return {
     ok: true,
     revenueCents: 0,
@@ -1104,7 +1224,11 @@ export function settleBiogasRevenue(
       data: { enablingTool: 'build_digester' },
     };
   }
-  if (digester.lastSettledYearIndex === clock.yearIndex) {
+  const settlementOnceKey = biogasSettlementOnceKey(digester, clock.yearIndex);
+  if (
+    digester.lastSettledYearIndex === clock.yearIndex ||
+    hasLedgerOnceKey(state.ledger, settlementOnceKey)
+  ) {
     return { ok: false, code: 'ALREADY_SETTLED' };
   }
   const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
@@ -1127,6 +1251,7 @@ export function settleBiogasRevenue(
         amountCents: digester.annualRevenueCents,
       },
     ],
+    settlementOnceKey,
   );
   const inventoryLedger = postLedgerEntry(
     revenueLedger,
@@ -1211,6 +1336,175 @@ export function settleBiogasRevenue(
           digesters: [{ ...digester, lastSettledYearIndex: clock.yearIndex }],
         },
       },
+    },
+  };
+}
+
+/** Outcome of retiring one diversified enterprise. */
+export type EnterpriseRetirementResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: Record<string, unknown>;
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data: Record<string, unknown>;
+    };
+
+/**
+ * Retires the energy or digester enterprise as one lifecycle.
+ *
+ * Purpose: pay condition-scaled disposal proceeds, discharge each asset's
+ * booked decommission payable exactly once under a ledger once key, and remove
+ * the sites, structures and field energy seams together. Owner:
+ * diversified-enterprises. Sync: NAV reads the payable through
+ * `accounts_payable`; this is its only discharge path.
+ *
+ * Behavior change: when cash (including proceeds) cannot cover the payable,
+ * retirement is refused with INSUFFICIENT_FUNDS instead of paying part and
+ * leaving an unattributed payable with no owning asset.
+ */
+export function retireDiversifiedEnterprise(
+  state: FarmState,
+  clock: SimClock,
+  target: 'energy' | 'digester',
+): EnterpriseRetirementResult {
+  const current = collection(state);
+  const assets: readonly (EnergySite | DigesterState)[] =
+    target === 'energy' ? current.energySites : current.digesters;
+  if (assets.length === 0) {
+    return { ok: false, code: 'NOT_FOUND', data: { target } };
+  }
+  const removedIds = new Set(assets.map((asset) => asset.id));
+  const realizedProceedsCents = [...removedIds].reduce(
+    (total, id) => total + diversifiedDisposalProceedsCents(state, id),
+    0,
+  );
+  const liabilityCents = assets.reduce(
+    (total, asset) => total + (asset.decommissionLiabilityCents ?? 0),
+    0,
+  );
+  // The payable is pooled by account; an asset may discharge at most its own
+  // booked liability and never another asset's.
+  const payableCents = Math.max(
+    0,
+    Math.min(
+      liabilityCents,
+      accountBalanceCents(state.ledger, 'accounts_payable'),
+    ),
+  );
+  const cashAfterProceedsCents =
+    state.finance.cashCents + realizedProceedsCents;
+  if (payableCents > cashAfterProceedsCents) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        target,
+        requiredCents: payableCents,
+        cashCents: state.finance.cashCents,
+        realizedProceedsCents,
+        enablingTool: 'borrow_operating_line',
+      },
+    };
+  }
+  let ledger =
+    realizedProceedsCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          target === 'energy'
+            ? 'Energy disposal proceeds'
+            : 'Digester disposal proceeds',
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: realizedProceedsCents,
+            },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: realizedProceedsCents,
+            },
+          ],
+        )
+      : state.ledger;
+  let cashPaidCents = 0;
+  for (const asset of assets) {
+    const liability = asset.decommissionLiabilityCents ?? 0;
+    if (liability <= 0) continue;
+    const onceKey = decommissionDischargeOnceKey(asset);
+    if (hasLedgerOnceKey(ledger, onceKey)) continue;
+    const remainingPayable = Math.max(
+      0,
+      accountBalanceCents(ledger, 'accounts_payable'),
+    );
+    const amountCents = Math.min(liability, remainingPayable);
+    if (amountCents <= 0) continue;
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      target === 'energy'
+        ? 'Pay energy decommission liability on divestiture'
+        : 'Pay digester decommission liability on divestiture',
+      [
+        {
+          accountId: 'accounts_payable',
+          direction: 'debit',
+          amountCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents },
+      ],
+      onceKey,
+    );
+    cashPaidCents += amountCents;
+  }
+  const divested: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    structures: state.structures.filter(
+      (structure) => !removedIds.has(structure.id),
+    ),
+  };
+  const next: FarmState =
+    target === 'energy'
+      ? {
+          ...divested,
+          fields: state.fields.map((field) => {
+            if (field.energyUse === undefined) return field;
+            const { energyUse, ...withoutEnergyUse } = field;
+            void energyUse;
+            return withoutEnergyUse;
+          }),
+          extendedSystems: {
+            ...state.extendedSystems,
+            diversified: { ...current, energySites: [] },
+          },
+        }
+      : {
+          ...divested,
+          extendedSystems: {
+            ...state.extendedSystems,
+            diversified: { ...current, digesters: [] },
+          },
+        };
+  return {
+    ok: true,
+    state: next,
+    data: {
+      target,
+      retired: removedIds.size,
+      realizedProceedsCents,
+      releasedDecommissionLiabilityCents: liabilityCents,
+      decommissionCashPaidCents: cashPaidCents,
+      unpaidDecommissionCents: Math.max(0, payableCents - cashPaidCents),
     },
   };
 }

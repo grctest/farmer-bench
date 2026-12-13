@@ -6,6 +6,7 @@ import rawWaterCatalog from '../catalog/data/water/water.json' with {
 };
 import {
   parseWaterCatalog,
+  selectWaterSource,
   waterSourceCostCents,
   waterSourceDailyCapacityLpm,
   waterSourceDroughtAvailability,
@@ -19,12 +20,12 @@ import {
   weekdayForRunDay,
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
-import {
-  ENABLING_TOOL_NAME_ALIASES,
-  enablingToolCoverageReport,
-} from './enabling-tool-aliases.ts';
 import { domainCapabilityMap } from './active-domains.ts';
-import { fieldMoaResistance, waterStressKyDiagnostics } from './agronomy.ts';
+import {
+  fieldMoaResistance,
+  sprayModeOfAction,
+  waterStressKyDiagnostics,
+} from './agronomy.ts';
 import { fishGrade, fishPondStatus } from './animal-enterprises.ts';
 import { apiaryStorageQuality } from './apiary-quality.ts';
 import {
@@ -51,6 +52,7 @@ import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
+import { harvestDelayDays } from './crop-completion.ts';
 import {
   canolaShatterPct,
   DRY_BEAN_SHATTER_DEADLINE_DAY,
@@ -62,12 +64,18 @@ import {
   tankDumpNotice,
   tankDumpShare,
 } from './dairy-operations.ts';
+import {
+  ENABLING_TOOL_NAME_ALIASES,
+  enablingToolCoverageReport,
+} from './enabling-tool-aliases.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import { isEventActive } from './events.ts';
 import { farmPlanAlerts } from './farm-plan.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { buildFinancialReport } from './financial-report.ts';
 import { honeyLotHoldUntilTick, lotConsumptionBlock } from './food-safety.ts';
-import { infoNotExpired } from './info-state.ts';
+import { clampHarvestLossPct } from './harvest.ts';
+import { adviceAlerts, infoNotExpired } from './info-state.ts';
 import {
   COOLER_FULL_CODE,
   COOLING_REQUIRED_CODE,
@@ -78,7 +86,6 @@ import {
 } from './infrastructure-assets.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { coverTerminationReady } from './intercropping.ts';
-import { signedSpecialtyContractsFor } from './specialty-contracts.ts';
 import type { WorkerState } from './labor.ts';
 import { LABOUR_FILING_REQUIREMENTS } from './labour-compliance.ts';
 import { onboardingRampDaysRemaining } from './labour-ramp.ts';
@@ -133,6 +140,7 @@ import type {
 } from './observe.ts';
 import {
   PERENNIAL_PROFILES,
+  PERENNIAL_RUN_HORIZON_YEARS,
   perennialBlockValueCents,
   perennialBlockView,
 } from './perennial-blocks.ts';
@@ -141,6 +149,9 @@ import {
   leafWetnessHours,
   PEST_PROFILES,
   pestDegreeDayPressure,
+  pestDegreeDayShare,
+  pestScoutingAccumulatedPressure,
+  profileForCropState,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
 import type { CropStand } from './phenology.ts';
@@ -171,6 +182,7 @@ import {
   deepCompactionCarryover,
   limeStaleStatus,
 } from './soil-grading.ts';
+import { signedSpecialtyContractsFor } from './specialty-contracts.ts';
 import type {
   FarmState,
   ObligationState,
@@ -189,18 +201,29 @@ import {
 import type { ValueAddedState } from './value-added-processing.ts';
 import { verificationFieldsFor } from './verification.ts';
 import {
+  checkIrrigationFeasibility,
   droughtSeverityForState,
+  ensureFieldWater,
   irrigationWindowAdvice,
+  LITRES_PER_ACRE_MM,
+  pivotUniformityFactor,
+  WATER_RIGHT_EXPIRED_CODE,
+  waterPriorityAdvisory,
+  wellCapacityMm,
   winterisationStatus,
 } from './water-rights.ts';
 import {
   type dailyWeather,
   dailyWeather as dailyWeatherForDay,
+  FORECAST_ADVISORY_BASIS,
+  type ForecastFieldOptions,
   forecastWeatherWithConfidence,
+  type WeatherForecast,
   weatherForRunDay,
 } from './weather.ts';
 import {
   birdDamagePctForExposure,
+  observedWildlifePressureStatus,
   wildlifeDamageRemainingForSpecies,
 } from './wildlife.ts';
 import { lodgingPercentFromWeather } from './yield.ts';
@@ -755,8 +778,11 @@ export function namedDeadlines(
   for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
     if (requirement.dueDay === undefined) continue;
     if (
-      complianceFiledDay(applications, requirement.id, state.clock.yearIndex) !==
-      null
+      complianceFiledDay(
+        applications,
+        requirement.id,
+        state.clock.yearIndex,
+      ) !== null
     ) {
       continue;
     }
@@ -1015,6 +1041,7 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
     if (profile === undefined) continue;
     const ageYears = state.clock.yearIndex - block.establishedYearIndex + 1;
     const yearsToBearing = Math.max(0, profile.bearingAgeYears - ageYears);
+    const bearsWithinHorizon = yearsToBearing <= PERENNIAL_RUN_HORIZON_YEARS;
     const establishmentCents = perennialBlockValueCents(
       field,
       block.cropId as keyof typeof PERENNIAL_PROFILES,
@@ -1028,7 +1055,9 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
       id: `perennial:${field.id}:payback`,
       kind: 'event',
       severity: yearsToBearing > 0 ? 'medium' : 'low',
-      message: `Perennial block on ${field.id} cannot repay within the 365-day horizon: ${yearsToBearing} year(s) to bearing, realizable ${realizableCents}c against ${establishmentCents}c establishment cost`,
+      basis: 'advisory-projection',
+      settlementInput: false,
+      message: `Perennial block on ${field.id} bears in ${yearsToBearing} year(s), run horizon ${PERENNIAL_RUN_HORIZON_YEARS} year(s) (${bearsWithinHorizon ? 'horizon reaches bearing' : 'horizon ends before bearing'}): realizable ${realizableCents}c against ${establishmentCents}c establishment cost`,
     });
   }
   return alerts.map((alert) => finalizeAlert(noticeEnablingTool(alert)));
@@ -1703,9 +1732,12 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   }
   for (const herd of state.livestock) {
     if (herd.speciesId === 'dairy_cow') {
-      const coolerFailure = state.notices.some(
-        (notice) =>
-          notice.code === 'COOLER_FAILURE' && notice.day === clock.day,
+      // Same authority as the Night tick: the cooler_failure event, not a
+      // same-day notice scan that can disagree with it.
+      const coolerFailure = isEventActive(
+        state.events,
+        'cooler_failure',
+        clock.ticks,
       );
       const dump = tankDumpNotice({
         herdId: herd.id,
@@ -1875,6 +1907,114 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   return alerts.map(finalizeAlert);
 }
 
+/** Label carried by every provisional pest profile wherever it is published. */
+export const PROVISIONAL_PEST_LABEL = 'provisional-advisory';
+
+/**
+ * Disclosure block for one pest profile (P-02-5).
+ *
+ * Purpose: a provisional (estimate/low) profile must never appear on a desk,
+ * alert or triage surface as if it were calibrated settlement truth. Callers
+ * spread this next to the profile id, and the label doubles as the UI string.
+ * Owner: engine/observe-alerts.ts. Sync: `provisional` mirrors
+ * `PestProfile.provisional`; it is not a second confidence model.
+ */
+export function pestProfileDisclosure(profile: {
+  readonly provisional?: true;
+}): {
+  readonly provisional: boolean;
+  readonly label?: typeof PROVISIONAL_PEST_LABEL;
+} {
+  return profile.provisional === true
+    ? { provisional: true, label: PROVISIONAL_PEST_LABEL }
+    : { provisional: false };
+}
+
+/** Display label naming the published forecast band (P-02-3). */
+export const FORECAST_UNCERTAINTY_LABEL = 'central-80-band' as const;
+
+/** One forecast variable as its central 80% interval. */
+export interface PublishedForecastBand {
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+}
+
+/**
+ * One decision-relevant forecast day published as bands, never bare points.
+ * Purpose: planting and spray surfaces read lower/upper bounds from the same
+ * engine forecast, so no UI has to draw its own. The accuracy/bias draw stays
+ * inside the interval and is disclosed only through `uncertaintyLabel`.
+ * Owner: engine/observe-alerts.ts. Sync: every value is copied from
+ * `forecastWeatherWithConfidence`; nothing is re-drawn or re-scaled here.
+ */
+export interface PublishedForecastBandDay {
+  readonly targetDay: number;
+  readonly horizonDays: number;
+  readonly uncertaintyLabel: typeof FORECAST_UNCERTAINTY_LABEL;
+  readonly basis: 'advisory-forecast';
+  readonly settlementInput: false;
+  readonly tMinC: PublishedForecastBand;
+  readonly tMaxC: PublishedForecastBand;
+  readonly precipMm: PublishedForecastBand;
+  readonly et0Mm: PublishedForecastBand;
+  readonly solarMj: PublishedForecastBand;
+  readonly windMs: PublishedForecastBand;
+  readonly relativeHumidityPct: PublishedForecastBand;
+}
+
+function publishedBand(interval: {
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+}): PublishedForecastBand {
+  return { p10: interval.p10, p50: interval.p50, p90: interval.p90 };
+}
+
+/**
+ * Projects one engine forecast into its published band form.
+ * Purpose: the point values and the band come from one forecast object, so a
+ * surface cannot show a median that disagrees with its own interval.
+ * Owner: engine/observe-alerts.ts.
+ */
+export function publishedForecastBand(
+  forecast: WeatherForecast,
+): PublishedForecastBandDay {
+  return {
+    targetDay: forecast.targetDay,
+    horizonDays: forecast.horizonDays,
+    uncertaintyLabel: FORECAST_UNCERTAINTY_LABEL,
+    basis: FORECAST_ADVISORY_BASIS,
+    settlementInput: false,
+    tMinC: publishedBand(forecast.confidence.tMinC),
+    tMaxC: publishedBand(forecast.confidence.tMaxC),
+    precipMm: publishedBand(forecast.confidence.precipMm),
+    et0Mm: publishedBand(forecast.confidence.et0Mm),
+    solarMj: publishedBand(forecast.confidence.solarMj),
+    windMs: publishedBand(forecast.confidence.windMs),
+    relativeHumidityPct: publishedBand(forecast.confidence.relativeHumidityPct),
+  };
+}
+
+/** Engine forecast for one day, published as bands (see above). */
+export function forecastBandDay(input: {
+  readonly seed: string;
+  readonly targetDay: number;
+  readonly horizonDays: number;
+  readonly issuedDay: number;
+  readonly field?: ForecastFieldOptions;
+}): PublishedForecastBandDay {
+  return publishedForecastBand(
+    forecastWeatherWithConfidence(
+      input.seed,
+      input.targetDay,
+      input.horizonDays,
+      input.issuedDay,
+      input.field,
+    ),
+  );
+}
+
 /** Next-day infection-pressure forecast from the published pest profiles. */
 export function pestForecastAlerts(
   state: FarmState,
@@ -1886,7 +2026,7 @@ export function pestForecastAlerts(
   for (const field of state.fields) {
     const stand = field.cropStand;
     if (stand === undefined) continue;
-    const point = forecastWeatherWithConfidence(
+    const forecast = forecastWeatherWithConfidence(
       seed,
       targetDay,
       Math.max(1, targetDay - state.clock.day),
@@ -1896,7 +2036,8 @@ export function pestForecastAlerts(
         ...(state.climate === undefined ? {} : { climate: state.climate }),
         yearIndex: state.clock.yearIndex,
       },
-    ).point;
+    );
+    const point = forecast.point;
     const wetness = leafWetnessHours({
       precipMm: point.precipMm,
       tMinC: point.tMinC,
@@ -1911,6 +2052,8 @@ export function pestForecastAlerts(
           readonly name: string;
           readonly pressure: number;
           readonly threshold: number;
+          readonly provisional: boolean;
+          readonly label?: typeof PROVISIONAL_PEST_LABEL;
         }
       | undefined;
     for (const profile of Object.values(PEST_PROFILES)) {
@@ -1938,6 +2081,7 @@ export function pestForecastAlerts(
           name: profile.name,
           pressure,
           threshold: profile.actionThreshold,
+          ...pestProfileDisclosure(profile),
         };
       }
     }
@@ -1946,12 +2090,17 @@ export function pestForecastAlerts(
       id: `pest:forecast:${field.id}:${best.id}`,
       kind: 'event',
       severity: best.pressure >= 0.6 ? 'high' : 'medium',
-      message: `${best.name} forecast pressure on ${field.id} is ${Math.round(best.pressure * 100)}% next day (threshold ${Math.round(best.threshold * 100)}%); scout_field before spraying`,
+      message: `${best.name} forecast pressure on ${field.id} is ${Math.round(best.pressure * 100)}% next day (threshold ${Math.round(best.threshold * 100)}%)${best.provisional ? ` [${PROVISIONAL_PEST_LABEL}: estimate/low profile, not settlement]` : ''}; scout_field before spraying`,
       enablingTool: 'scout_field',
       data: {
+        profileId: best.id,
+        provisional: best.provisional,
+        ...(best.label === undefined ? {} : { label: best.label }),
+        ...(best.provisional ? { advisoryOnly: true } : {}),
         forecastPressure: Math.round(best.pressure * 1000) / 1000,
         actionThreshold: best.threshold,
         forecastDay: targetDay,
+        forecastBand: publishedForecastBand(forecast),
       },
     });
   }
@@ -2006,6 +2155,16 @@ export function valueAddedAlerts(state: FarmState): AlertObservation[] {
   }
   const pendingAlerts: AlertObservation[] = [];
   for (const row of pending) {
+    // The stored deadline is an absolute ordinal: wrap it back into a valid
+    // crop-year day instead of publishing a day above 365.
+    const deadlineOrdinal =
+      row.batch.producedYearIndex * DAYS_PER_CROP_YEAR +
+      row.batch.producedDay +
+      row.batch.shelfLifeDays;
+    const deadlineYearIndex = Math.floor(
+      (deadlineOrdinal - 1) / DAYS_PER_CROP_YEAR,
+    );
+    const deadlineDay = ((deadlineOrdinal - 1) % DAYS_PER_CROP_YEAR) + 1;
     pendingAlerts.push({
       id: `value_added:pending_expiry:${row.batch.id}`,
       kind: 'finance',
@@ -2013,11 +2172,12 @@ export function valueAddedAlerts(state: FarmState): AlertObservation[] {
       message: `${row.batch.outputLotId} batch ${row.batch.id} expires in ${row.daysToExpiry} day(s) (age ${row.ageDays}d); sell through the direct channel before the haircut`,
       requires: `sell within ${row.daysToExpiry} day(s)`,
       enablingTool: 'sell_direct',
-      deadlineDay: row.batch.producedDay + row.batch.shelfLifeDays,
+      deadlineDay,
       data: {
         ageDays: row.ageDays,
         daysToExpiry: row.daysToExpiry,
         freshAsOfDay: state.clock.day,
+        deadlineYearIndex,
       },
     });
   }
@@ -2139,6 +2299,10 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
           fieldId: field.id,
           persistedSeedbank: seedbank,
           projectedSeedbank: projected ?? seedbank,
+          // A next-season projection is a forecast, not an observed value.
+          forecast: true,
+          projectionSeasons: 1,
+          forecastLabel: 'next-season forecast',
           basis: 'advisory-projection',
           settlementInput: false,
           persistedId: `weed:${field.id}:seedbank`,
@@ -2353,22 +2517,15 @@ export function flowerCoolerAlerts(state: FarmState): AlertObservation[] {
 export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
   for (const colony of state.apiary) {
-    const view = colony as unknown as {
-      readonly moisturePct?: number;
-      readonly floralPurityPct?: number;
-      readonly smokeTaintPct?: number;
-      readonly storageTempC?: number;
-      readonly storageHumidityPct?: number;
-      readonly storedDays?: number;
-      readonly honeyWithdrawalUntilTick?: number;
-    };
+    // Read the fields ApiaryState actually persists; the storage defaults match
+    // the manage_bees_storage action so the warning and the action agree.
     const stored = apiaryStorageQuality({
-      moisturePct: view.moisturePct ?? 18,
-      floralPurityPct: view.floralPurityPct ?? 90,
-      smokeTaintPct: view.smokeTaintPct ?? 0,
-      tempC: view.storageTempC ?? 15,
-      humidityPct: view.storageHumidityPct ?? 60,
-      days: view.storedDays ?? 0,
+      moisturePct: colony.honeyMoisturePct ?? 17.5,
+      floralPurityPct: colony.honeyFloralPurityPct ?? 92,
+      smokeTaintPct: colony.smokeTaintPct ?? 0,
+      tempC: colony.storageTempC ?? 20,
+      humidityPct: colony.storageHumidityPct ?? 55,
+      days: colony.storageDays ?? 0,
     });
     alerts.push({
       id: `apiary_taint:${colony.colony.id}:${stored.grade}`,
@@ -2384,7 +2541,7 @@ export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
         settlementInput: true,
       },
     });
-    const holdUntil = honeyLotHoldUntilTick(view.honeyWithdrawalUntilTick);
+    const holdUntil = honeyLotHoldUntilTick(colony.honeyWithdrawalUntilTick);
     if (holdUntil !== undefined) {
       const remaining = Math.max(0, holdUntil - state.clock.ticks);
       alerts.push({
@@ -2681,6 +2838,30 @@ export function domainObservationAlerts(
       ),
     );
   }
+  alerts.push(
+    ...adviceAlerts(state.extendedSystems?.infoNetwork?.adviceReads, {
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    })
+      .slice(0, 8)
+      .map((alert) => ({
+        id: alert.id,
+        kind: 'event' as const,
+        severity:
+          alert.daysToExpiry <= 1 ? ('high' as const) : ('medium' as const),
+        message: `${alert.message} for ${alert.sourceId}/${alert.topic}; re-buy with get_advice before it lapses`,
+        enablingTool: alert.enablingTool,
+        deadlineDay: alert.expiresAt.day,
+        data: {
+          adviceReadId: alert.adviceReadId,
+          sourceId: alert.sourceId,
+          topic: alert.topic,
+          expiresAt: alert.expiresAt,
+          daysToExpiry: alert.daysToExpiry,
+          freshAsOfDay: clock.day,
+        },
+      })),
+  );
   for (const signal of Object.values(
     state.extendedSystems?.infoNetwork?.deliveredSignals ?? {},
   )) {
@@ -2906,6 +3087,130 @@ export function domainObservationAlerts(
   return alerts.map(finalizeAlert);
 }
 
+/**
+ * One-sentence explanation for every water rejection code the engine returns
+ * from `checkIrrigationFeasibility`, plus the expiry code the caller-input
+ * contract documents. Purpose: the water desk maps codes to prose; the UI
+ * never invents its own wording. Owner: engine/observe-alerts.ts. Sync: add a
+ * sentence whenever water-rights.ts adds a code.
+ */
+export const WATER_REJECTION_SENTENCES: Readonly<Record<string, string>> = {
+  PIPE_BURST_ACTIVE:
+    'The irrigation pipe is burst and out of service; repair it before watering.',
+  NO_WATER_RIGHT:
+    'No water right is held for this field; buy a right before irrigating.',
+  WATER_RIGHT_EXPIRED:
+    'The water right for this field has expired; renew or buy a new right.',
+  SOIL_SATURATED:
+    'The soil is already at field capacity; more water would run off.',
+  BELOW_WILTING_POINT:
+    'The field is below wilting point with no standing crop; plant or wait for rain.',
+  WATER_RIGHT_ACREAGE_EXCEEDED:
+    "The requested acres exceed the right's permitted acres; water fewer acres.",
+  WATER_RIGHT_EXCEEDED:
+    'This year of allocation is used up; wait for the yearly reset or buy more volume.',
+  WELL_CAPACITY_EXCEEDED:
+    'The well cannot deliver the next pass today; reduce the depth or split it across days.',
+};
+
+/** Tool that resolves a water rejection code, when one applies. */
+function waterRejectionEnablingTool(code: string | undefined): string {
+  if (code === undefined) return 'manage_water_ops';
+  if (code === 'PIPE_BURST_ACTIVE') return 'repair_burst_pipe';
+  if (
+    code === 'NO_WATER_RIGHT' ||
+    code === 'WATER_RIGHT_EXPIRED' ||
+    code === 'WATER_RIGHT_ACREAGE_EXCEEDED' ||
+    code === 'WATER_RIGHT_EXCEEDED'
+  ) {
+    return 'buy_water_right';
+  }
+  return 'irrigate_field';
+}
+
+/** Display bands over a published advice accuracy (P-05-6). */
+export const ADVICE_CONFIDENCE_BANDS = [
+  { minAccuracy: 0.8, label: 'high' },
+  { minAccuracy: 0.65, label: 'medium' },
+  { minAccuracy: 0, label: 'low' },
+] as const;
+
+/** Display label for a published advice accuracy. */
+export type AdviceConfidenceLabel =
+  (typeof ADVICE_CONFIDENCE_BANDS)[number]['label'];
+
+/**
+ * Turns the published accuracy/bias draw into a display label.
+ * Purpose: confidence is the only form in which accuracy reaches a student;
+ * no surface recomputes accuracy from outcomes. Owner: engine/observe-alerts.ts.
+ * Sync: bands are display thresholds over `PUBLISHED_ADVICE_SOURCES` accuracy.
+ */
+export function adviceConfidenceLabel(accuracy: number): AdviceConfidenceLabel {
+  if (!Number.isFinite(accuracy)) return 'low';
+  return (
+    ADVICE_CONFIDENCE_BANDS.find((band) => accuracy >= band.minAccuracy)
+      ?.label ?? 'low'
+  );
+}
+
+/** Cap on resolved forecast outcomes published in the advice journal. */
+export const MAX_RESOLVED_FORECAST_OUTCOMES = 8;
+
+/** One resolved forecast outcome read straight from persisted records. */
+export interface ResolvedForecastOutcome {
+  readonly forecastId: string;
+  readonly topic: string;
+  readonly subjectId: string;
+  readonly resolvedAt: { readonly yearIndex: number; readonly day: number };
+  readonly realizedValue: number | null;
+  readonly error: number | null;
+  /** Realized value inside the submitted p10/p90 band; null when unscored. */
+  readonly intervalHit: boolean | null;
+  readonly basis: 'persisted-state';
+  readonly settlementInput: false;
+}
+
+/**
+ * Resolved engine forecast outcomes, id-sorted and bounded.
+ * Purpose: the advice journal renders what actually happened from the
+ * persisted records instead of letting a UI score the forecasts itself.
+ * Owner: engine/observe-alerts.ts. Sync: values are copied from
+ * `ForecastRecordState`; `intervalHit` is band containment, not an accuracy
+ * statistic.
+ */
+export function resolvedForecastOutcomes(
+  forecasts: FarmState['forecasts'],
+): readonly ResolvedForecastOutcome[] {
+  return (forecasts ?? [])
+    .filter(
+      (forecast) =>
+        forecast.resolvedYearIndex !== undefined &&
+        forecast.resolvedDay !== undefined,
+    )
+    .map((forecast) => ({
+      forecastId: forecast.id,
+      topic: forecast.topic,
+      subjectId: forecast.subjectId,
+      resolvedAt: {
+        yearIndex: forecast.resolvedYearIndex ?? 0,
+        day: forecast.resolvedDay ?? 0,
+      },
+      realizedValue: forecast.realizedValue ?? null,
+      error: forecast.error ?? null,
+      intervalHit:
+        forecast.realizedValue === undefined ||
+        forecast.p10 === undefined ||
+        forecast.p90 === undefined
+          ? null
+          : forecast.realizedValue >= forecast.p10 &&
+            forecast.realizedValue <= forecast.p90,
+      basis: 'persisted-state' as const,
+      settlementInput: false as const,
+    }))
+    .sort((left, right) => compareCodeUnits(left.forecastId, right.forecastId))
+    .slice(0, MAX_RESOLVED_FORECAST_OUTCOMES);
+}
+
 export function fieldDecisionProjection(
   field: FarmState['fields'][number],
   state: FarmState,
@@ -3012,6 +3317,118 @@ export function fieldDecisionProjection(
       sources: sourceViews,
       enablingTool: 'buy_water_right',
     },
+    // Water service readout (P-05-3): one block built from the same right,
+    // well, source-ordering, curtailment and uniformity helpers the irrigation
+    // gates use. Read-only; the displayed flow is an engine capacity, never a
+    // UI sum.
+    ...(() => {
+      const clock = state.clock;
+      const persistedRight = rights.find(
+        (right) => right.id === `WR-${field.id}`,
+      );
+      const persistedWell = (state.water?.wells ?? []).find(
+        (well) => well.id === `WELL-${field.id}`,
+      );
+      const resolved = ensureFieldWater(
+        state.water,
+        field,
+        clock.yearIndex,
+        field.parcelFeatures,
+        clock.day,
+      );
+      const serviceRight = resolved?.right ?? persistedRight;
+      const serviceWell = resolved?.well ?? persistedWell;
+      const priority = waterPriorityAdvisory(state, field.id);
+      const remainingMl =
+        serviceRight === undefined
+          ? 1
+          : Math.max(0.001, serviceRight.annualLimitMl - serviceRight.usedMl);
+      const selected = selectWaterSource({
+        catalog: waterCatalog,
+        requiredMl: remainingMl,
+        droughtSeverity,
+      });
+      const kind = serviceRight?.sourceType ?? selected?.source_type ?? 'well';
+      const servedSource =
+        waterCatalog.sources.find((source) => source.source_type === kind) ??
+        selected;
+      // Flow reuses the engine's own capacity basis: the well's drought-cut
+      // depth over the field's acres, or the catalog source's daily capacity.
+      const flowLpm =
+        serviceWell !== undefined && serviceWell.capacityLpm > 0
+          ? (wellCapacityMm(serviceWell, field.acres, droughtSeverity) *
+              field.acres *
+              LITRES_PER_ACRE_MM) /
+            1_440
+          : servedSource === undefined
+            ? 0
+            : waterSourceDailyCapacityLpm(servedSource, droughtSeverity);
+      // Probe the real gate with the smallest meaningful pass (1 mm) so the
+      // code is the engine's first refusal in its own gate order.
+      const feasibility = checkIrrigationFeasibility({
+        ...(state.water === undefined ? {} : { water: state.water }),
+        field,
+        mm: 1,
+        acres: field.acres,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        ...(field.parcelFeatures === undefined
+          ? {}
+          : { parcelFeatures: field.parcelFeatures }),
+        droughtSeverity,
+      });
+      const rightExpired =
+        persistedRight?.expiresYearIndex !== undefined &&
+        persistedRight.expiresYearIndex < clock.yearIndex;
+      const nextRejectionCode = feasibility.ok
+        ? undefined
+        : feasibility.code === 'NO_WATER_RIGHT' && rightExpired
+          ? WATER_RIGHT_EXPIRED_CODE
+          : feasibility.code;
+      const curtailmentPct = serviceRight?.curtailmentPct ?? null;
+      const uniformity = pivotUniformityFactor(field.pivotUniformityPct);
+      return {
+        waterService: {
+          sourceId: serviceRight?.id ?? selected?.id ?? 'none',
+          kind,
+          flowPerHour: Math.round(flowLpm * 60 * 100) / 100,
+          tariffCentsPerUnit:
+            servedSource === undefined
+              ? 0
+              : waterSourceCostCents(servedSource, 1),
+          tariffUnit: 'ML' as const,
+          reliabilityPct: servedSource?.reliability_pct ?? 0,
+          curtailment: {
+            rightPct: curtailmentPct,
+            advisoryRisk: priority.curtailmentRisk,
+          },
+          status:
+            nextRejectionCode !== undefined
+              ? ('blocked' as const)
+              : (curtailmentPct ?? 0) > 0
+                ? ('curtailed' as const)
+                : ('ok' as const),
+          ...(nextRejectionCode === undefined
+            ? {}
+            : {
+                nextRejectionCode,
+                nextRejectionReason:
+                  WATER_REJECTION_SENTENCES[nextRejectionCode] ??
+                  'The water gate refused this order; call get_water_status.',
+              }),
+          probeMm: 1,
+          pivotUniformityPct: field.pivotUniformityPct ?? null,
+          pivotUniformityFactor: uniformity.factor,
+          pivotClogged: uniformity.clogged,
+          droughtSeverity: Math.round(droughtSeverity * 100) / 100,
+          priorityYear: priority.priorityYear,
+          expiresYearIndex: persistedRight?.expiresYearIndex ?? null,
+          basis: 'advisory-projection' as const,
+          settlementInput: false as const,
+          enablingTool: waterRejectionEnablingTool(nextRejectionCode),
+        },
+      };
+    })(),
     establishment: {
       populationFactor: stand?.populationFactor ?? null,
       seedQuality: stand?.seedQuality ?? null,
@@ -3039,12 +3456,143 @@ export function fieldDecisionProjection(
               cropId: block.cropId,
               ageYears: block.ageYears,
               yearsToBearing: block.yearsToBearing,
+              nextHarvestYearIndex: block.nextHarvestYearIndex,
+              horizonYears: block.horizonYears,
+              bearsWithinHorizon: block.bearsWithinHorizon,
               cropLoadPct: block.cropLoadPct,
               lastPruneYearIndex: block.lastPruneYearIndex,
               lastThinYearIndex: block.lastThinYearIndex,
               enablingTool: block.nextTool,
+              basis: 'advisory-projection' as const,
+              settlementInput: false as const,
+              projectedFields: [
+                'yearsToBearing',
+                'nextHarvestYearIndex',
+                'horizonYears',
+                'bearsWithinHorizon',
+              ],
             },
           };
+    })(),
+    // Noisy scouting estimate with its age: advisory reading only, while
+    // hidden wildlife pressure keeps settling crop damage through harvest.
+    ...(field.wildlife === undefined
+      ? {}
+      : (() => {
+          const status = observedWildlifePressureStatus(field, state.clock);
+          // The same engine functions the harvest settlement calls, in the
+          // same order: this is the bird-exposure share the lot will persist
+          // as `birdDamagePct`, not a second formula.
+          const birdDamagePct = clampHarvestLossPct(
+            stand?.cropId === 'sunflower'
+              ? Math.max(
+                  stand.birdDamagePct ?? 0,
+                  birdDamagePctForExposure({
+                    cropId: stand.cropId,
+                    daysPastMaturity: harvestDelayDays(stand, state.clock),
+                    nettingRemaining:
+                      1 -
+                      wildlifeDamageRemainingForSpecies(
+                        field,
+                        'crow',
+                        state.clock,
+                      ),
+                  }),
+                )
+              : 0,
+          );
+          return {
+            wildlifeObservation: {
+              pressure: status.pressure,
+              observationAgeDays: status.observationAgeDays,
+              confidencePct: status.confidencePct,
+              stale: status.stale,
+              ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
+              basis: 'advisory-projection' as const,
+              settlementInput: false as const,
+              enablingTool: 'get_wildlife_status',
+            },
+          };
+        })()),
+    // Advisory pest-profile desk read. A provisional profile is disclosed with
+    // `provisional` and `label`, so an estimate/low profile can never be read
+    // as calibrated settlement truth (P-02-5).
+    ...(() => {
+      const pressure = pestScoutingAccumulatedPressure(
+        field.scoutingHistory ?? [],
+      );
+      if (!(pressure > 0)) return {};
+      const profile = profileForCropState(
+        stand?.cropId ?? '',
+        { weeds: pressure, insects: pressure, disease: pressure },
+        {
+          ...(stand?.stage === undefined ? {} : { stage: stand.stage }),
+          includeProvisional: true,
+        },
+      );
+      if (profile === undefined) return {};
+      return {
+        pestPressure: {
+          profileId: profile.id,
+          profileName: profile.name,
+          kind: profile.kind,
+          pressure: Math.round(pressure * 1000) / 1000,
+          actionThreshold: profile.actionThreshold,
+          degreeDayShare:
+            Math.round(
+              pestDegreeDayShare(profile, stand?.gddAccrued ?? 0) * 1000,
+            ) / 1000,
+          ...pestProfileDisclosure(profile),
+          basis: 'advisory-projection' as const,
+          settlementInput: false as const,
+          enablingTool: 'scout_field',
+        },
+      };
+    })(),
+    // Persisted same-mode resistance and the last spray that moved it: after a
+    // pass the student sees the record instead of meeting it only as a hidden
+    // efficacy haircut (P-02-5).
+    ...(() => {
+      const sameModeResistance = fieldMoaResistance(state.workOrders, field.id);
+      const latestSpray = state.workOrders
+        .filter(
+          (order) =>
+            order.fieldId === field.id &&
+            order.operation === 'spray' &&
+            order.status === 'complete' &&
+            order.effectData?.kind === 'spray_field' &&
+            typeof order.lastProgressTick === 'number',
+        )
+        .sort(
+          (left, right) =>
+            (right.lastProgressTick ?? 0) - (left.lastProgressTick ?? 0),
+        )[0];
+      if (latestSpray === undefined && sameModeResistance <= 0) return {};
+      const appliedAt =
+        latestSpray?.lastProgressTick === undefined ||
+        latestSpray.lastProgressTick === null
+          ? undefined
+          : clockAtTick(latestSpray.lastProgressTick);
+      return {
+        sprayResistance: {
+          sameModeResistance,
+          lastSpray:
+            latestSpray === undefined ||
+            latestSpray.effectData?.kind !== 'spray_field' ||
+            appliedAt === undefined
+              ? null
+              : {
+                  orderId: latestSpray.id,
+                  productId: latestSpray.effectData.productId,
+                  modeOfAction: sprayModeOfAction(latestSpray.effectData),
+                  yearIndex: appliedAt.yearIndex,
+                  day: appliedAt.day,
+                },
+          basis: 'persisted-state' as const,
+          settlementInput: true as const,
+          enablingTool: 'scout_field',
+        },
+      };
     })(),
     ...(flowering && stand !== undefined
       ? (() => {
@@ -3514,12 +4062,16 @@ function finalizeAlert(alert: AlertObservation): AlertObservation {
   };
 }
 
+const ALERT_SEVERITY_PRIORITY: Readonly<Record<string, number>> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
+
 /** Alert priority. */
 export function alertPriority(alert: AlertObservation): number {
-  if (alert.severity === 'high') return 0;
-  if (alert.severity === 'medium') return 1;
-  if (alert.severity === 'low') return 2;
-  return 3;
+  return ALERT_SEVERITY_PRIORITY[alert.severity ?? ''] ?? 4;
 }
 
 /** Orders records by id with code-unit comparison (never locale-sensitive).

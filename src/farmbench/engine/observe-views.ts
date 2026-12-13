@@ -4,9 +4,14 @@ import certificationCatalog from '../catalog/data/certifications/certifications.
 import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
   type: 'json',
 };
+import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
 import marketsCatalog from '../catalog/data/markets/markets.json' with {
   type: 'json',
 };
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
   isRowCrop,
@@ -43,6 +48,7 @@ import {
   WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
   waterStressKyDiagnostics,
 } from './agronomy.ts';
+import { canonicalPollinationFactor } from './agronomy-field-weather.ts';
 import { seasonAncillaryRemainingCents } from './ancillary-income.ts';
 import { fishPondStatus } from './animal-enterprises.ts';
 import { splitGate } from './apiary-gates.ts';
@@ -59,12 +65,17 @@ import {
   automationAssetConditionAlerts,
   automationLoadKw,
   automationLoadWithinBackup,
+  pausedAutomationAssetsForState,
 } from './automation-assets.ts';
 import {
+  activePollinationContractColonyIds,
   apiaryAlerts,
   apiaryBloomActive,
   colonyWaterObservation,
   deriveWinterRisk,
+  effectiveHives,
+  pollinationSensitivity,
+  rentedHivesForField,
   WINTER_RISK_MITE_THRESHOLD,
 } from './bees.ts';
 import { binDustFireRisk } from './bin-entry.ts';
@@ -78,6 +89,7 @@ import { APIARY_BLOOM_CALENDAR } from './calibrated-livestock.ts';
 import {
   amesPrecipitationAnchorGapForSeason,
   amesSolarAnchorGapMm,
+  soybeanShatterBushelsPerAcre,
 } from './calibrated-weather.ts';
 import { careStatus, latestHerdDiagnostics } from './care.ts';
 import {
@@ -105,10 +117,22 @@ import {
   nextWeekWithCapacityFor,
 } from './contractor-capacity.ts';
 import {
+  daysBeforeMaturityForStand,
+  estimateHarvestMoisture,
+  excessNitrogenHarvestOverlay,
+  FALLBACK_SAFE_MOISTURE_PCT,
+  HARVEST_BASE_LOSS_PCT,
+  harvestDelayDays,
+  harvestTestWeightLbPerBu,
+} from './crop-completion.ts';
+import {
   alfalfaStandAgeFactor,
   cropQualitySaleOverlay,
+  forageMaturityFeedFactor,
+  harvestQualityOverlay,
   potatoFieldCureForecast,
 } from './crop-quality.ts';
+import { dynamicWaterFilledPoreSpace } from './crop-zones.ts';
 import { bulkTankObservation } from './dairy-operations.ts';
 import {
   FOREMAN_BLOCKED_OPERATIONS,
@@ -151,6 +175,7 @@ import {
   customWorkBuyerStanding,
   publishedCustomWorkOffers,
 } from './finance.ts';
+import { isFlowerCropId } from './flower-contract.ts';
 import { flowerEnterpriseObservation } from './flower-enterprise.ts';
 import {
   apiarySaleBlocked,
@@ -174,8 +199,13 @@ import {
   greenhouseDiseaseFactor,
   STICKY_PEST_ALERT_THRESHOLD,
 } from './greenhouse-climate.ts';
-import { moistureSettlementPreview, readGrainLotQuality } from './harvest.ts';
+import {
+  moistureSettlementPreview,
+  readGrainLotQuality,
+  sproutDamagePctForHarvest,
+} from './harvest.ts';
 import { harvestLogisticsAlerts } from './harvest-logistics.ts';
+import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
 import { herdHealthAlerts } from './herd-health-programme.ts';
 import { herdWorkAlerts } from './herd-work.ts';
 import {
@@ -183,11 +213,18 @@ import {
   grazingReserveView,
 } from './housing-grazing.ts';
 import { imageryAlerts } from './imagery.ts';
+import type { InfrastructureAssetKind } from './infrastructure-assets.ts';
+import {
+  infrastructureKindFactor,
+  infrastructureOverdueDays,
+  STRUCTURE_FAILED_CONDITION_PCT,
+} from './infrastructure-service.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { intercropAlerts } from './intercropping.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
+import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import {
   coldStressIndex,
   heatStressDanger,
@@ -211,7 +248,10 @@ import {
   auctionHammerWithReserve,
   lowFuelReserveObservation,
   machineBookValueCents,
+  machineColdExposureComparator,
+  machineGrounded,
   machineHoursUntilService,
+  machineWorkRateFactor,
   realisticResaleValueCents,
 } from './machinery.ts';
 import { manureAlerts } from './manure-storage.ts';
@@ -229,12 +269,21 @@ import {
 import type {
   AlertObservation,
   ApiaryObservation,
+  AssetWatchAffect,
+  AssetWatchKind,
+  AssetWatchServiceState,
+  AssetWatchView,
   CrewReadinessObservation,
   DayEventObservation,
   DayPostingObservation,
+  FieldExplainObservation,
+  FieldYieldLimiterObservation,
   HerdCareObservation,
+  HerdDetailView,
+  HerdObservation,
   NoticeObservation,
   ObservationOptions,
+  PoultryBatchView,
   SalesObservation,
   WorkOrderObservation,
 } from './observe.ts';
@@ -244,6 +293,7 @@ import {
   daysUntilYearDay,
   enterpriseAlerts,
   environmentalReadinessAlerts,
+  forecastBandDay,
   labourComplianceObservation,
   labourReserveObservation,
   NAMED_DEADLINE_HORIZON_DAYS,
@@ -254,6 +304,7 @@ import {
   pestForecastAlerts,
   postharvestAlerts,
   previousDayResult,
+  publishedForecastBand,
   resolveDate,
   salesAlertEnablingTool,
   scheduledDeadline,
@@ -268,7 +319,14 @@ import {
   parcelSaleQuoteCents,
 } from './parcel-transfers.ts';
 import { perennialBlockAlerts } from './perennial-blocks.ts';
-import { pestObservationAlerts } from './pests.ts';
+import {
+  PEST_PROFILES,
+  pestDegreeDayPressure,
+  pestDegreeDayShare,
+  pestLossBand,
+  pestObservationAlerts,
+  profileForCropState,
+} from './pests.ts';
 import {
   alfalfaForageStageForGdd,
   coverMixBiomassKgHa,
@@ -283,6 +341,7 @@ import {
 } from './postharvest.ts';
 import { poultryAlerts, poultryNextActions } from './poultry.ts';
 import {
+  generatorReserveHoursForState,
   installedAutomationLoadKw,
   lowGeneratorReserveAlert,
   powerExportQuoteCents,
@@ -304,9 +363,14 @@ import {
   isTruckMachine,
   phaseCapacity,
 } from './scheduler/capacity.ts';
+import { isPaused } from './scheduler/carry-over.ts';
 import { operatorQualifiedForOperation } from './scheduler/index.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
-import { WORK_ORDER_OPERATIONS } from './scheduler/work-orders.ts';
+import {
+  isResourceHoldingStatus,
+  orderHoldsMachine,
+  WORK_ORDER_OPERATIONS,
+} from './scheduler/work-orders.ts';
 import { environmentalQualityBreakdown } from './scoring.ts';
 import { shopAlerts } from './shop.ts';
 import {
@@ -322,7 +386,14 @@ import {
   waterFilledPoreSpace,
 } from './soil.ts';
 import { amendmentAlerts as soilAmendmentAlerts } from './soil-amendments.ts';
-import { stoneBruiseRiskPct, stoneCeilingByCrop } from './soil-grading.ts';
+import {
+  isStoneSensitiveCrop,
+  limeStaleStatus,
+  soilGradingQualityFactor,
+  stoneBruiseRiskPct,
+  stoneCeilingByCrop,
+} from './soil-grading.ts';
+import { gridQualityFactorFor } from './spatial/grid-tick.ts';
 import { specialtyProgrammePremiumCentsPerBu } from './specialty-contracts.ts';
 import {
   speciesChoreAlerts,
@@ -330,7 +401,7 @@ import {
 } from './species-husbandry.ts';
 import { sprayerHygieneAlerts } from './sprayer-hygiene.ts';
 import type { TaskKind } from './state/foundation-seams.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
 import {
   FARM_CDL_EXEMPT_MILES,
   noShowProbFor,
@@ -339,6 +410,7 @@ import {
 } from './task-assignments.ts';
 import { stateDerivedTaxPosition } from './tax.ts';
 import { effectiveDrainageCoefficientMmPerDay } from './tile-drainage.ts';
+import { shatterLossFactor } from './timing-curves.ts';
 import { transplantAlerts } from './transplants.ts';
 import {
   deadStockConditionSeverity,
@@ -356,8 +428,10 @@ import {
 } from './water-rights.ts';
 import {
   type DailyWeather,
+  dailyWeather,
   driftDepositionFactor,
   driftSetbackDistanceM,
+  FORECAST_ADVISORY_BASIS,
   fieldWeather,
   fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
@@ -374,7 +448,12 @@ import {
   workerPerformanceReport,
 } from './worker-performance.ts';
 import { standingDutiesFor, standingDutyAlerts } from './workforce.ts';
-import { WATERLOGGING_ONSET_WFPS } from './yield.ts';
+import {
+  biologicalYield,
+  diseaseSeverityYieldFactor,
+  harvestedYield,
+  WATERLOGGING_ONSET_WFPS,
+} from './yield.ts';
 
 export interface NectarWindowReadout {
   readonly bloomActive: boolean;
@@ -1780,6 +1859,31 @@ function projectWeatherView(
         'weather.ts#dailyWeather seeded heat-spike draw for crop-year months 6-8',
       enablingTool: 'get_weather_forecast',
     },
+    ...(seed === undefined
+      ? {}
+      : {
+          // Bounded three-day outlook, each variable as its central 80% band:
+          // a planting or spray decision never has to draw its own forecast.
+          forecastOutlook: Array.from(
+            { length: 3 },
+            (_unused, index) => clock.day + index + 1,
+          )
+            .filter((targetDay) => targetDay <= 365)
+            .map((targetDay) =>
+              forecastBandDay({
+                seed,
+                targetDay,
+                horizonDays: targetDay - clock.day,
+                issuedDay: clock.day,
+                field: {
+                  yearIndex: clock.yearIndex,
+                  ...(state.climate === undefined
+                    ? {}
+                    : { climate: state.climate }),
+                },
+              }),
+            ),
+        }),
     ...(wetState === undefined
       ? {}
       : {
@@ -1817,6 +1921,315 @@ function projectWeatherView(
   };
 }
 
+/** Maximum rows in one asset watch projection (P-05-1). */
+export const MAX_ASSET_WATCH_ROWS = 48;
+
+/** Maximum paused work-order ids attached to one asset watch row. */
+export const MAX_ASSET_WATCH_PAUSED_ORDERS = 8;
+
+/** Canonical affect order so the projection stays hash-stable. */
+export const ASSET_WATCH_AFFECT_ORDER: readonly AssetWatchAffect[] = [
+  'field_access',
+  'drainage',
+  'irrigation',
+  'theft',
+];
+
+/**
+ * Watch kind for each infrastructure inventory kind.
+ *
+ * Purpose: one table groups the inventory into the proposal's closed watch
+ * kinds. Fence shares the gate row because both are perimeter access-control
+ * assets under `THEFT_UPLIFT_BY_ASSET`; a well shares the pump row because
+ * `pumpDependentOrdersGate` gates them as one paired water unit. Owner:
+ * engine/observe-views; Sync: every inventory kind must have a row.
+ */
+export const ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND: Readonly<
+  Record<InfrastructureAssetKind, AssetWatchKind>
+> = {
+  ditch: 'ditch',
+  culvert: 'ditch',
+  lane: 'lane',
+  field_entrance: 'entrance',
+  fence: 'gate',
+  gate: 'gate',
+  barn: 'structure',
+  silo: 'structure',
+  grain_bin: 'structure',
+  well: 'pump',
+  pump: 'pump',
+  generator: 'structure',
+  flower_cooler: 'structure',
+};
+
+/**
+ * Baseline engine surface each watch kind feeds when no order is paused.
+ *
+ * Purpose: the watch list names the service a row exists for, not a UI label.
+ * Access kinds mirror `DRAINAGE_ASSET_KINDS` through `infrastructureFieldGate`;
+ * the ditch row also carries the drainage service those assets derate. Pump
+ * rows mirror `pumpDependentOrdersGate`/`waterSystemStatus`, and perimeter
+ * rows mirror `THEFT_UPLIFT_BY_ASSET`. Owner: engine/observe-views; Sync: the
+ * test asserts this table covers those engine tables.
+ */
+export const ASSET_WATCH_AFFECTS_BY_KIND: Readonly<
+  Record<AssetWatchKind, readonly AssetWatchAffect[]>
+> = {
+  machine: ['field_access'],
+  structure: [],
+  pump: ['irrigation'],
+  gate: ['theft'],
+  lane: ['field_access'],
+  entrance: ['field_access'],
+  ditch: ['field_access', 'drainage'],
+};
+
+/**
+ * Persisted pause-reason prefixes mapped to the engine surface they gate.
+ *
+ * Purpose: a paused order's own record says what it was blocked on, so the
+ * watch row can expose the same affect without re-running the gate. Only
+ * prefixes the engine writes are listed; an unrecognised caller reason maps to
+ * no affect and keeps the kind baseline. Owner: engine/observe-views; Sync:
+ * the scheduler pause reasons in `scheduler/index.ts` and `machinery-system.ts`.
+ */
+export const ASSET_WATCH_AFFECTS_BY_PAUSE_REASON: readonly {
+  readonly prefix: string;
+  readonly affects: readonly AssetWatchAffect[];
+}[] = [
+  { prefix: 'field blocked by ', affects: ['field_access'] },
+  { prefix: 'field not trafficable', affects: ['field_access'] },
+  { prefix: 'machine breakdown', affects: ['field_access'] },
+  { prefix: 'machine grounded', affects: ['field_access'] },
+  { prefix: 'machine refuel', affects: ['field_access'] },
+  { prefix: 'machine fire', affects: ['field_access'] },
+  { prefix: 'assigned machine unavailable', affects: ['field_access'] },
+  { prefix: 'PUMP_DEPENDENT', affects: ['irrigation'] },
+];
+
+/** Recovery tool for each persisted pause-reason prefix. */
+export const ASSET_WATCH_TOOL_BY_PAUSE_REASON: readonly {
+  readonly prefix: string;
+  readonly tool: string;
+}[] = [
+  { prefix: 'field blocked by ', tool: 'repair_infrastructure_asset' },
+  { prefix: 'machine breakdown', tool: 'repair_machine' },
+  { prefix: 'machine grounded', tool: 'repair_machine' },
+  { prefix: 'machine refuel', tool: 'refuel' },
+  { prefix: 'machine fire', tool: 'repair_machine' },
+  { prefix: 'assigned machine unavailable', tool: 'get_action_capacity' },
+  { prefix: 'PUMP_DEPENDENT', tool: 'repair_infrastructure_asset' },
+];
+
+interface AssetWatchDraft {
+  readonly assetId: string;
+  readonly kind: AssetWatchKind;
+  readonly condition: number;
+  readonly serviceState: AssetWatchServiceState;
+  readonly enablingTool: string;
+  readonly affects: Set<AssetWatchAffect>;
+  readonly pausedWorkOrderIds: string[];
+  pauseTool?: string;
+}
+
+/** Status tool for a healthy row of each watch kind. */
+function okToolForWatchKind(kind: AssetWatchKind): string {
+  switch (kind) {
+    case 'machine':
+      return 'get_machinery_status';
+    case 'structure':
+      return 'get_structure_status';
+    case 'pump':
+      return 'get_water_status';
+    case 'gate':
+      return 'get_security_status';
+    case 'lane':
+    case 'entrance':
+    case 'ditch':
+      return 'get_infrastructure_status';
+  }
+}
+
+/** Affects implied by one persisted pause reason (empty when unrecognised). */
+function affectsForPauseReason(reason: string): readonly AssetWatchAffect[] {
+  return ASSET_WATCH_AFFECTS_BY_PAUSE_REASON.filter((row) =>
+    reason.startsWith(row.prefix),
+  ).flatMap((row) => row.affects);
+}
+
+/** Recovery tool implied by one persisted pause reason. */
+function toolForPauseReason(reason: string): string | undefined {
+  return ASSET_WATCH_TOOL_BY_PAUSE_REASON.find((row) =>
+    reason.startsWith(row.prefix),
+  )?.tool;
+}
+
+/**
+ * Unified bounded asset watch list (P-05-1).
+ *
+ * Purpose: one read for every durable asset that can gate work - machines,
+ * structures, infrastructure inventory and their water/perimeter services -
+ * with the persisted work-order ids each one holds. It reads the same records
+ * the gates read (`infrastructureKindFactor`, `machineGrounded`, pause
+ * statuses and `pausedReason`) and never recomputes a gate. Rows are ordered
+ * blocked first, then by paused-order count, and capped by
+ * `MAX_ASSET_WATCH_ROWS`; each row's paused ids are capped by
+ * `MAX_ASSET_WATCH_PAUSED_ORDERS`. Observation-only: nothing is written.
+ */
+export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
+  const structures = state.structures ?? [];
+  const infrastructureAssets =
+    state.extendedSystems?.infrastructure?.assets ?? [];
+  const drafts: AssetWatchDraft[] = [];
+  for (const machine of state.machinery.machines) {
+    const serviceState: AssetWatchServiceState =
+      machine.outOfService === true ||
+      machineGrounded(machine) ||
+      machine.condition <= 0
+        ? 'blocked'
+        : machine.laidUp === true ||
+            machineWorkRateFactor(machine.condition) < 1
+          ? 'degraded'
+          : 'ok';
+    drafts.push({
+      assetId: machine.machineId,
+      kind: 'machine',
+      condition: machine.condition,
+      serviceState,
+      enablingTool:
+        serviceState === 'ok' ? 'get_machinery_status' : 'repair_machine',
+      affects: new Set(ASSET_WATCH_AFFECTS_BY_KIND.machine),
+      pausedWorkOrderIds: [],
+    });
+  }
+  for (const structure of structures) {
+    const serviceState: AssetWatchServiceState =
+      structure.condition <= STRUCTURE_FAILED_CONDITION_PCT
+        ? 'blocked'
+        : structure.condition < 100
+          ? 'degraded'
+          : 'ok';
+    drafts.push({
+      assetId: structure.id,
+      kind: 'structure',
+      condition: structure.condition,
+      serviceState,
+      enablingTool:
+        serviceState === 'ok' ? 'get_structure_status' : 'repair_structure',
+      affects: new Set(ASSET_WATCH_AFFECTS_BY_KIND.structure),
+      pausedWorkOrderIds: [],
+    });
+  }
+  for (const asset of infrastructureAssets) {
+    const kind = ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND[asset.kind];
+    const factor = infrastructureKindFactor(state, asset.kind, asset.fieldId);
+    const serviceState: AssetWatchServiceState =
+      asset.failed === true || factor <= 0
+        ? 'blocked'
+        : factor < 1
+          ? 'degraded'
+          : 'ok';
+    const overdue = infrastructureOverdueDays(state, asset) > 0;
+    drafts.push({
+      assetId: asset.id,
+      kind,
+      condition: asset.conditionPct,
+      serviceState,
+      enablingTool:
+        asset.failed === true
+          ? 'repair_infrastructure_asset'
+          : overdue
+            ? 'inspect_infrastructure_asset'
+            : serviceState === 'degraded'
+              ? 'repair_infrastructure_asset'
+              : okToolForWatchKind(kind),
+      affects: new Set(ASSET_WATCH_AFFECTS_BY_KIND[kind]),
+      pausedWorkOrderIds: [],
+    });
+  }
+
+  const draftsById = new Map<string, AssetWatchDraft[]>();
+  for (const draft of drafts) {
+    const rows = draftsById.get(draft.assetId);
+    if (rows === undefined) draftsById.set(draft.assetId, [draft]);
+    else rows.push(draft);
+  }
+  const pausedOrders = state.workOrders
+    .filter((order) => isPaused(order) && isResourceHoldingStatus(order.status))
+    .sort((left, right) => compareCodeUnits(left.id, right.id));
+  for (const order of pausedOrders) {
+    const reason = order.pausedReason ?? '';
+    const targets = new Set<string>();
+    if (orderHoldsMachine(order) && order.machineId !== null) {
+      targets.add(order.machineId);
+    }
+    for (const asset of infrastructureAssets) {
+      if (reason.includes(asset.id)) targets.add(asset.id);
+    }
+    for (const structure of structures) {
+      if (reason.includes(structure.id)) targets.add(structure.id);
+    }
+    if (
+      order.effectData?.kind === 'irrigate_field' &&
+      /pump|well|water/i.test(reason)
+    ) {
+      for (const asset of infrastructureAssets) {
+        if (
+          (asset.kind === 'pump' || asset.kind === 'well') &&
+          (asset.fieldId === undefined || asset.fieldId === order.fieldId)
+        ) {
+          targets.add(asset.id);
+        }
+      }
+    }
+    const reasonAffects = affectsForPauseReason(reason);
+    const reasonTool = toolForPauseReason(reason);
+    for (const assetId of targets) {
+      for (const draft of draftsById.get(assetId) ?? []) {
+        draft.pausedWorkOrderIds.push(order.id);
+        for (const affect of reasonAffects) draft.affects.add(affect);
+        if (reasonTool !== undefined) draft.pauseTool = reasonTool;
+      }
+    }
+  }
+
+  const rank: Readonly<Record<AssetWatchServiceState, number>> = {
+    blocked: 0,
+    degraded: 1,
+    ok: 2,
+  };
+  return drafts
+    .map((draft): AssetWatchView => {
+      const pausedWorkOrderIds = [...new Set(draft.pausedWorkOrderIds)]
+        .sort(compareCodeUnits)
+        .slice(0, MAX_ASSET_WATCH_PAUSED_ORDERS);
+      return {
+        assetId: draft.assetId,
+        kind: draft.kind,
+        condition: draft.condition,
+        serviceState: draft.serviceState,
+        affects: ASSET_WATCH_AFFECT_ORDER.filter((affect) =>
+          draft.affects.has(affect),
+        ),
+        enablingTool:
+          draft.pauseTool ??
+          (pausedWorkOrderIds.length > 0
+            ? 'resume_work_order'
+            : draft.enablingTool),
+        pausedWorkOrderIds,
+      };
+    })
+    .sort(
+      (left, right) =>
+        rank[left.serviceState] - rank[right.serviceState] ||
+        right.pausedWorkOrderIds.length - left.pausedWorkOrderIds.length ||
+        right.affects.length - left.affects.length ||
+        compareCodeUnits(left.assetId, right.assetId) ||
+        compareCodeUnits(left.kind, right.kind),
+    )
+    .slice(0, MAX_ASSET_WATCH_ROWS);
+}
+
 // @lat: [[providers#Cross-cutting provider and observation]]
 function projectInfrastructureView(
   state: FarmState,
@@ -1826,6 +2239,7 @@ function projectInfrastructureView(
 ) {
   const { clock } = state;
   const powerSeam = state.extendedSystems?.power;
+  const pausedAutomation = pausedAutomationAssetsForState(state);
   const freezeForecast = winterisationFreezeForecast({
     fields: state.fields,
     weather: todayWeather,
@@ -1836,6 +2250,7 @@ function projectInfrastructureView(
   });
   return {
     derived: projectEnvironmentalDerived(state, weatherView),
+    assetWatch: projectAssetWatch(state),
     machines: state.machinery.machines.map((machine) => ({
       machineId: machine.machineId,
       coldStartRiskPct: machine.coldStartRiskPct ?? 0,
@@ -1890,6 +2305,11 @@ function projectInfrastructureView(
             outageDaysRemaining: powerSeam.outageDaysRemaining,
             generatorFuelL: powerSeam.generatorFuelL,
             installedAutomationLoadKw: installedAutomationLoadKw(state),
+            generatorReserveHours: generatorReserveHoursForState(state),
+            pausedAutomation,
+            pausedAutomationAssetIds: pausedAutomation.map(
+              (asset) => asset.assetId,
+            ),
           },
     binDustRisk: state.inventory
       .filter(
@@ -1908,6 +2328,9 @@ function projectInfrastructureView(
         };
       }),
     winterisation: {
+      basis: FORECAST_ADVISORY_BASIS,
+      settlementInput: false as const,
+      projectedFields: ['forecastMinC', 'freezeRiskTonight'],
       deadlineDay: WINTERISATION_DEADLINE_DAY,
       dueCount: state.fields.filter(
         (field) =>
@@ -1926,6 +2349,383 @@ function projectInfrastructureView(
       forecastMinC: freezeForecast.forecastMinC,
       freezeRiskTonight: freezeForecast.freezeRiskTonight,
     },
+  };
+}
+
+/** Cap on the settlement-derived limiters in one field explain block. */
+export const MAX_EXPLAIN_YIELD_LIMITERS = 8;
+
+const GRAIN_HANDLING_PROFILES: GrainHandlingCatalog['profiles'] = (
+  grainHandlingCatalog as unknown as GrainHandlingCatalog
+).profiles;
+
+/**
+ * Bounded settlement-derived explain block for one field (P-02-1).
+ *
+ * Purpose: publish the harvest inputs - yield limiters, moisture/test-weight/
+ * damage split and pollination - without exposing the whole biological model.
+ * Every number is produced by the same helper harvest completion calls with
+ * the same state inputs; nothing here is a second model. Combine loss and
+ * operator skill are machine/assignment specific and are deliberately not
+ * projected, so `damagePct` is the field-side loss only. Observation-only:
+ * the block is read from state and never written back.
+ */
+export function harvestExplainView(
+  field: FarmState['fields'][number],
+  state: FarmState,
+  seed: string | undefined,
+): FieldExplainObservation | undefined {
+  const stand = field.cropStand;
+  if (stand === undefined) return undefined;
+  // Repeat-cut flowers and cover crops settle through their own paths
+  // (bunch grading / termination), so the grain explain block does not apply.
+  if (isFlowerCropId(stand.cropId) || stand.cropId === 'cover_mix') {
+    return undefined;
+  }
+  const { clock } = state;
+  const cropId = stand.cropId;
+  const handlingProfile = GRAIN_HANDLING_PROFILES.find(
+    (profile) =>
+      profile.crop_id === cropId ||
+      (cropId === 'corn_early' && profile.crop_id === 'corn'),
+  );
+  const resolvedProfile = fieldWeatherProfileForField(field);
+  const explicitDrydownRate = (
+    field as FarmState['fields'][number] & {
+      readonly microclimate?: { readonly drydownRatePctPerDay?: number };
+    }
+  ).microclimate?.drydownRatePctPerDay;
+  const drydownRateOverride =
+    explicitDrydownRate !== undefined
+      ? explicitDrydownRate
+      : (resolvedProfile.drydownRatePctPerDay ?? 0) > 0
+        ? resolvedProfile.drydownRatePctPerDay
+        : undefined;
+  // Grid truth enters settlement before the stand is read; apply it here with
+  // the same helper so every downstream explain number matches the lot.
+  const gridFactor = gridQualityFactorFor(state, field.id);
+  const settlementStand = {
+    ...(gridFactor === 1
+      ? stand
+      : {
+          ...stand,
+          cumulativeQuality: Math.max(
+            0,
+            Math.min(1, stand.cumulativeQuality * gridFactor),
+          ),
+        }),
+    // Partial test fixtures may omit the history; the settlement helpers
+    // iterate it, so publish the same empty history a fresh stand carries.
+    qualityHistory: stand.qualityHistory ?? [],
+  };
+  const harvestMoisturePct = estimateHarvestMoisture(
+    settlementStand,
+    handlingProfile,
+    clock,
+    seed,
+    drydownRateOverride,
+    state.climate,
+  );
+  const overNOverlay = excessNitrogenHarvestOverlay({
+    cropId,
+    soilNitrogenKgHa: field.soil.nitrogenKgHa,
+    soilUptakeNitrogenKgHa:
+      settlementStand.soilNutrientUptakeKgHa?.nitrogenKgHa,
+  });
+  // Same rounding and over-N uplift harvest completion applies to the lot.
+  const settledHarvestMoisturePct =
+    harvestMoisturePct === null
+      ? null
+      : Math.round(
+          Math.min(100, harvestMoisturePct + overNOverlay.moistureUpliftPct) *
+            100,
+        ) / 100;
+  const daysDelayed = harvestDelayDays(settlementStand, clock);
+  const harvestWeather = dailyWeather(seed ?? 'farmbench', clock.day);
+  const rainDamagePct =
+    cropId === 'alfalfa'
+      ? Math.min(
+          1,
+          Array.from({ length: 4 }, (_, index) => {
+            const day = ((((clock.day - index - 1) % 365) + 365) % 365) + 1;
+            return dailyWeather(seed ?? 'farmbench', day).precipMm;
+          }).reduce((total, mm) => total + mm, 0) / 30,
+        )
+      : 0;
+  const frostNightsBelowMinusOne =
+    cropId === 'pumpkin'
+      ? Array.from({ length: 14 }, (_, index) => {
+          const day = ((((clock.day - index - 1) % 365) + 365) % 365) + 1;
+          return dailyWeather(seed ?? 'farmbench', day).tMinC;
+        }).filter((tMinC) => tMinC < -1).length
+      : 0;
+  const quality = harvestQualityOverlay({
+    cropId,
+    stand: settlementStand,
+    field,
+    daysDelayed,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    harvestMoisturePct,
+    rainDamagePct,
+    daysBeforeMaturity:
+      cropId === 'potato' ? daysBeforeMaturityForStand(settlementStand) : 0,
+    ...(cropId === 'pumpkin' && frostNightsBelowMinusOne > 0
+      ? { frostNightsBelowMinusOne }
+      : {}),
+  });
+  const testWeight = harvestTestWeightLbPerBu(
+    cropId,
+    settlementStand.yieldUnit,
+    settlementStand.cumulativeQuality,
+  );
+  const isProduceHarvest = handlingProfile?.handling_class === 'produce';
+  const harvestLossPct =
+    harvestMoisturePct === null || isProduceHarvest
+      ? 0
+      : moistureCoupledHarvestLossPct({
+          moisturePct: harvestMoisturePct,
+          safeMoisturePct:
+            handlingProfile?.safe_storage_moisture_pct?.max ??
+            FALLBACK_SAFE_MOISTURE_PCT,
+          dryShatterMoisturePct: 0,
+          daysDelayed,
+          baseLossPct: HARVEST_BASE_LOSS_PCT,
+        });
+  const biologicalYieldPerAcre = biologicalYield(
+    settlementStand.yieldPotentialPerAcre,
+    settlementStand.cumulativeQuality,
+  );
+  const calibratedShatterFactor =
+    harvestMoisturePct === null || isProduceHarvest
+      ? 1
+      : cropId === 'soybean'
+        ? Math.max(
+            0.5,
+            1 -
+              Math.min(
+                0.5,
+                soybeanShatterBushelsPerAcre(harvestMoisturePct) /
+                  Math.max(1, biologicalYieldPerAcre),
+              ),
+          )
+        : shatterLossFactor(harvestMoisturePct, daysDelayed);
+  const harvestedYieldPerAcre = harvestedYield(
+    biologicalYieldPerAcre,
+    (1 - harvestLossPct / 100) * calibratedShatterFactor,
+    1,
+    { fieldHistory: field.fieldHistory, cropId },
+  );
+  const damagePct =
+    biologicalYieldPerAcre > 0
+      ? Math.round(
+          (1 - harvestedYieldPerAcre / biologicalYieldPerAcre) * 1000,
+        ) / 10
+      : 0;
+  const foragingIds = activePollinationContractColonyIds(
+    state.apiaryContracts,
+    clock.yearIndex,
+    clock.day,
+  );
+  const rawHarvestPollination = canonicalPollinationFactor({
+    cropId,
+    effectiveHives:
+      effectiveHives(state.apiary, foragingIds) +
+      rentedHivesForField(state, field.id, clock.yearIndex, clock.day),
+    acres: field.acres,
+    tMinC: harvestWeather.tMinC,
+    tMaxC: harvestWeather.tMaxC,
+    windMs: harvestWeather.windMs,
+    precipMm: harvestWeather.precipMm,
+  });
+  const harvestPollination =
+    cropId === 'potato' || cropId === 'sugar_beet'
+      ? Math.min(1, rawHarvestPollination)
+      : rawHarvestPollination;
+
+  const limiters: FieldYieldLimiterObservation[] = [];
+  const pushLimiter = (
+    factor: string,
+    lossShare: number,
+    source: string,
+    extra: { readonly provisional?: true } = {},
+  ): void => {
+    const magnitudePct = Math.round(lossShare * 1000) / 10;
+    if (!(magnitudePct > 0)) return;
+    limiters.push({ factor, magnitudePct, source, ...extra });
+  };
+  pushLimiter(
+    'stand-quality',
+    1 - settlementStand.cumulativeQuality,
+    'cropStand.cumulativeQuality (biologicalYield input)',
+  );
+  pushLimiter(
+    'harvest-moisture-loss',
+    harvestLossPct / 100,
+    'harvest-moisture.ts#moistureCoupledHarvestLossPct',
+  );
+  pushLimiter(
+    'shatter-loss',
+    1 - calibratedShatterFactor,
+    'timing-curves.ts#shatterLossFactor',
+  );
+  pushLimiter(
+    'harvest-quality',
+    1 - quality.valueFactor,
+    'crop-quality.ts#harvestQualityOverlay',
+  );
+  const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
+  const gradingFactor = soilGradingQualityFactor({
+    soilClass: undefined,
+    compaction: field.compaction ?? 0,
+    ...(field.deepCompaction === undefined
+      ? {}
+      : { deepCompaction: field.deepCompaction }),
+    ...(field.rootingDepthCm === undefined
+      ? {}
+      : { rootingDepthCm: field.rootingDepthCm }),
+    stoneLoad: isStoneSensitiveCrop(cropId) ? field.stoneLoad : undefined,
+    cropId,
+    ...(field.lime?.status === undefined
+      ? {}
+      : {
+          lime: limeStaleStatus({
+            status: field.lime.status,
+            ...(field.lime.appliedYearIndex === undefined
+              ? {}
+              : { appliedYearIndex: field.lime.appliedYearIndex }),
+            ...(field.lime.appliedDay === undefined
+              ? {}
+              : { appliedDay: field.lime.appliedDay }),
+            ...(latestSoilTest === undefined
+              ? {}
+              : {
+                  lastSoilTestYearIndex: latestSoilTest.yearIndex,
+                  lastSoilTestDay: latestSoilTest.day,
+                }),
+            clockYearIndex: clock.yearIndex,
+            clockDay: clock.day,
+          }),
+        }),
+    waterFilledPoreSpace: dynamicWaterFilledPoreSpace(field.soil),
+    saturation: field.soil.saturation,
+  });
+  pushLimiter(
+    'soil-grading',
+    1 - gradingFactor,
+    'soil-grading.ts#soilGradingQualityFactor',
+  );
+  if (pollinationSensitivity(cropId) > 0) {
+    pushLimiter(
+      'pollination',
+      1 - harvestPollination,
+      'agronomy-field-weather.ts#canonicalPollinationFactor',
+    );
+  }
+  pushLimiter(
+    'excess-nitrogen',
+    1 - overNOverlay.valueFactor,
+    'crop-completion.ts#excessNitrogenHarvestOverlay',
+  );
+  // Corn and soybean settle disease through this exact helper/input pair;
+  // other crops funnel disease through bespoke timing paths and are left to
+  // their own published alerts rather than a parallel explain number.
+  const diseasePressure =
+    cropId === 'corn' || cropId === 'corn_early' || cropId === 'soybean'
+      ? Math.max(0, Math.min(1, settlementStand.infectionPressure ?? 0))
+      : 0;
+  if (diseasePressure > 0) {
+    const candidate = profileForCropState(
+      cropId,
+      { weeds: 0, insects: 0, disease: diseasePressure },
+      {
+        stage: settlementStand.stage,
+        ...(field.cropQuality?.settledPestProfileId === undefined
+          ? {}
+          : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+      },
+    );
+    const profile = candidate?.kind === 'disease' ? candidate : undefined;
+    pushLimiter(
+      'disease-pressure',
+      1 - diseaseSeverityYieldFactor(diseasePressure, profile?.maxYieldLossPct),
+      'yield.ts#diseaseSeverityYieldFactor',
+      profile?.provisional === true ? { provisional: true } : {},
+    );
+  }
+  const sproutDamagePct =
+    cropId === 'winter_wheat'
+      ? sproutDamagePctForHarvest({
+          moisturePct: harvestMoisturePct,
+          daysDelayed,
+          rainMm: harvestWeather.precipMm,
+        })
+      : 0;
+  pushLimiter(
+    'sprout-damage',
+    Math.min(0.25, (sproutDamagePct / 100) * 2),
+    'harvest.ts#sproutDamagePctForHarvest',
+  );
+  if (cropId === 'alfalfa') {
+    pushLimiter(
+      'forage-maturity',
+      1 -
+        forageMaturityFeedFactor({
+          daysDelayed,
+          cumulativeQuality: settlementStand.cumulativeQuality,
+          standAgeYears: clock.yearIndex - settlementStand.plantingYear + 1,
+        }),
+      'crop-quality.ts#forageMaturityFeedFactor',
+    );
+  }
+  limiters.sort(
+    (left, right) =>
+      right.magnitudePct - left.magnitudePct ||
+      compareCodeUnits(left.factor, right.factor),
+  );
+  const advisory: FieldYieldLimiterObservation[] = [];
+  // Partial fixtures may omit GDD; a missing thermal record is zero, never a
+  // thrown observation.
+  const standDegreeDays = Number.isFinite(settlementStand.gddAccrued)
+    ? Math.max(0, settlementStand.gddAccrued)
+    : 0;
+  for (const profileId of ['corn_rootworm', 'fusarium_head_blight']) {
+    const profile = PEST_PROFILES[profileId];
+    if (profile === undefined) continue;
+    if (!(profile.cropIds ?? []).includes(cropId)) continue;
+    const share = pestDegreeDayShare(profile, standDegreeDays);
+    if (!(share > 0)) continue;
+    const pressure = pestDegreeDayPressure({
+      profile,
+      degreeDays: standDegreeDays,
+    });
+    const band = pestLossBand({
+      profile,
+      cropValueCentsPerAcre: 1,
+      pressure,
+    });
+    advisory.push({
+      factor: `${profile.id}-degree-day-band`,
+      magnitudePct: Math.round(band.untreatedLossPct * 1000) / 10,
+      source: `${profile.id} degree-day band (${profile.degreeDayThreshold} DD, ${Math.round(share * 100)}% accumulated) - advisory, never settlement`,
+      advisoryOnly: true,
+      ...(profile.provisional === true ? { provisional: true } : {}),
+    });
+  }
+  const settlementLimiters = limiters.slice(
+    0,
+    Math.max(0, MAX_EXPLAIN_YIELD_LIMITERS - advisory.length),
+  );
+  return {
+    yieldLimiters: [...settlementLimiters, ...advisory],
+    qualitySplit: {
+      moisturePct: settledHarvestMoisturePct,
+      testWeight,
+      damagePct,
+    },
+    ...(pollinationSensitivity(cropId) > 0
+      ? { pollinationPct: Math.round(harvestPollination * 10000) / 100 }
+      : {}),
   };
 }
 
@@ -2335,6 +3135,25 @@ function projectFieldBlocks(
           workWindowStatus: window.spray.status,
           workWindowCode: window.spray.code,
           enablingTool: window.spray.enablingTool ?? 'manage_work_windows',
+          ...(seed === undefined
+            ? {}
+            : {
+                // Tomorrow's band beside the spray verdict, so a hold can be
+                // read against the uncertainty instead of a point value.
+                forecastBand: forecastBandDay({
+                  seed,
+                  targetDay: Math.min(365, clock.day + 1),
+                  horizonDays: Math.min(365, clock.day + 1) - clock.day,
+                  issuedDay: clock.day,
+                  field: {
+                    fieldId: field.id,
+                    yearIndex: clock.yearIndex,
+                    ...(state.climate === undefined
+                      ? {}
+                      : { climate: state.climate }),
+                  },
+                }),
+              }),
           ...(drift.proceed
             ? {}
             : {
@@ -2382,7 +3201,8 @@ function projectFieldBlocks(
             ...(state.climate === undefined ? {} : { climate: state.climate }),
             yearIndex: clock.yearIndex,
           },
-        ).point;
+        );
+        const point = forecast.point;
         return {
           weatherOutlook: {
             fieldId: field.id,
@@ -2394,10 +3214,15 @@ function projectFieldBlocks(
               relativeHumidityPct: settled.relativeHumidityPct,
             },
             forecast: {
-              tMinC: forecast.tMinC,
-              tMaxC: forecast.tMaxC,
-              precipMm: forecast.precipMm,
-              relativeHumidityPct: forecast.relativeHumidityPct,
+              basis: FORECAST_ADVISORY_BASIS,
+              settlementInput: false as const,
+              tMinC: point.tMinC,
+              tMaxC: point.tMaxC,
+              precipMm: point.precipMm,
+              relativeHumidityPct: point.relativeHumidityPct,
+              // The point values above are the band's p50; every decision
+              // reads this band, never a bare point.
+              band: publishedForecastBand(forecast),
             },
             enablingTool: 'get_weather_forecast',
           },
@@ -2485,6 +3310,10 @@ function projectFieldBlocks(
       })(),
       nectarWindow: fieldNectarWindow(field, clock),
       ...(() => {
+        const explain = harvestExplainView(field, state, seed);
+        return explain === undefined ? {} : { explain };
+      })(),
+      ...(() => {
         const readout = vernalizationReadout(field.cropStand);
         return readout === undefined ? {} : { vernalization: readout };
       })(),
@@ -2498,6 +3327,152 @@ function projectFieldBlocks(
     .sort(byId);
 }
 
+/** Days (rounded up) covered by a tick countdown; one day is four phases. */
+export function withdrawalDaysRemaining(ticksRemaining: number): number {
+  return Math.ceil(Math.max(0, ticksRemaining) / PHASES_PER_DAY);
+}
+
+/**
+ * Active treatment withdrawal clocks for one herd, longest remainder first.
+ *
+ * Purpose: the animals desk needs the clock together with the treatment that
+ * caused it. This enumerates persisted treatment records with the published
+ * `withdrawalTicksRemaining` helper; it never decides whether a sale is
+ * allowed (the sale gate remains that authority).
+ */
+export function herdWithdrawalClocks(
+  herd: HerdState,
+  currentTick: number,
+): readonly {
+  readonly treatmentId: string;
+  readonly product: string;
+  readonly startedTick: number;
+  readonly withdrawalUntilTick: number;
+  readonly ticksRemaining: number;
+  readonly daysRemaining: number;
+  readonly animalIds?: readonly string[];
+}[] {
+  return (herd.treatments ?? [])
+    .map((treatment) => {
+      const ticksRemaining = withdrawalTicksRemaining(treatment, currentTick);
+      return {
+        treatmentId: treatment.id,
+        product: treatment.product,
+        startedTick: treatment.startedTick,
+        withdrawalUntilTick: treatment.startedTick + treatment.withdrawalTicks,
+        ticksRemaining,
+        daysRemaining: withdrawalDaysRemaining(ticksRemaining),
+        ...(treatment.animalIds === undefined
+          ? {}
+          : { animalIds: treatment.animalIds }),
+      };
+    })
+    .filter((clock) => clock.ticksRemaining > 0)
+    .sort(
+      (left, right) =>
+        right.ticksRemaining - left.ticksRemaining ||
+        compareCodeUnits(left.treatmentId, right.treatmentId),
+    );
+}
+
+/**
+ * Names the treatment behind a withdrawal refusal. The countdown is passed in
+ * from the sale gate/observation, never recomputed here.
+ */
+export function withdrawalCauseView(
+  herd: HerdState,
+  ticksRemaining: number,
+  treatmentId: string | null | undefined,
+): {
+  readonly treatmentId: string | null;
+  readonly product: string | null;
+  readonly ticksRemaining: number;
+  readonly daysRemaining: number;
+} {
+  const treatments = herd.treatments ?? [];
+  const treatment =
+    treatmentId === null || treatmentId === undefined
+      ? undefined
+      : treatments.find((record) => record.id === treatmentId);
+  return {
+    treatmentId: treatment?.id ?? null,
+    product: treatment?.product ?? null,
+    ticksRemaining,
+    daysRemaining: withdrawalDaysRemaining(ticksRemaining),
+  };
+}
+
+/** Structured poultry batch rows copied from the herd's lifecycle seam. */
+function poultryBatchViews(
+  batches: readonly NonNullable<HerdState['poultryCycle']>['batches'][number][],
+): readonly PoultryBatchView[] {
+  return batches
+    .map((batch) => ({
+      id: batch.id,
+      kind: batch.kind,
+      phase: batch.phase,
+      eggsSet: batch.eggsSet,
+      hatched: batch.hatched,
+      birdCount: batch.birdCount,
+      ...(batch.setYearIndex === undefined
+        ? {}
+        : { setYearIndex: batch.setYearIndex }),
+      ...(batch.setDay === undefined ? {} : { setDay: batch.setDay }),
+      ...(batch.hatchYearIndex === undefined
+        ? {}
+        : { hatchYearIndex: batch.hatchYearIndex }),
+      ...(batch.hatchDay === undefined ? {} : { hatchDay: batch.hatchDay }),
+      ...(batch.placementYearIndex === undefined
+        ? {}
+        : { placementYearIndex: batch.placementYearIndex }),
+      ...(batch.placementDay === undefined
+        ? {}
+        : { placementDay: batch.placementDay }),
+      ...(batch.photoperiodHours === undefined
+        ? {}
+        : { photoperiodHours: batch.photoperiodHours }),
+      ...(batch.moltYearIndex === undefined
+        ? {}
+        : { moltYearIndex: batch.moltYearIndex }),
+      ...(batch.moltDay === undefined ? {} : { moltDay: batch.moltDay }),
+      ...(batch.shellQualityPct === undefined
+        ? {}
+        : { shellQualityPct: batch.shellQualityPct }),
+    }))
+    .sort((left, right) => compareCodeUnits(left.id, right.id));
+}
+
+/**
+ * Typed herd detail projection (P-04-1): copies only fields already present
+ * on the herd observation, so absent source fields stay absent.
+ */
+export function herdDetailView(herd: HerdObservation): HerdDetailView {
+  return {
+    id: herd.id,
+    speciesId: herd.speciesId,
+    head: herd.head,
+    ...(herd.healthPct === undefined ? {} : { healthPct: herd.healthPct }),
+    ...(herd.feedReserveKg === undefined
+      ? {}
+      : { feedReserveKg: herd.feedReserveKg }),
+    ...(herd.productUnits === undefined
+      ? {}
+      : { productUnits: herd.productUnits }),
+    ...(herd.beddingDry === undefined ? {} : { beddingDry: herd.beddingDry }),
+    ...(herd.heatDanger === undefined ? {} : { heatDanger: herd.heatDanger }),
+    ...(herd.welfare === undefined ? {} : { welfare: herd.welfare }),
+    ...(herd.breeding === undefined ? {} : { breeding: herd.breeding }),
+    ...(herd.calvingDue === undefined ? {} : { calvingDue: herd.calvingDue }),
+    ...(herd.withdrawal === undefined ? {} : { withdrawal: herd.withdrawal }),
+    ...(herd.capacityHead === undefined
+      ? {}
+      : { capacityHead: herd.capacityHead }),
+    ...(herd.poultryBatches === undefined
+      ? {}
+      : { poultryBatches: herd.poultryBatches }),
+  };
+}
+
 function projectHerdBlocks(
   state: FarmState,
   todayWeather: DailyWeather | undefined,
@@ -2506,6 +3481,10 @@ function projectHerdBlocks(
 ) {
   const { clock } = state;
   const riskViews = predationRiskView(state, seed ?? 'farmbench');
+  const dairyHerds = state.livestock.filter(
+    (herd) => herd.speciesId === 'dairy_cow',
+  );
+  const bulkTank = bulkTankObservation(dairyHerds);
   return state.livestock
     .map((herd) => ({
       id: herd.id,
@@ -2528,6 +3507,24 @@ function projectHerdBlocks(
         ? {}
         : { lactationDay: herd.lactationDay }),
       ...(herd.breeding === undefined ? {} : { breeding: herd.breeding }),
+      ...(() => {
+        const housing =
+          herd.housingId === undefined
+            ? undefined
+            : (state.housings ?? []).find(
+                (candidate) => candidate.id === herd.housingId,
+              );
+        const capacityHead =
+          housing?.capacityHead ?? HERD_HOUSING_CAPS[herd.speciesId];
+        return capacityHead === undefined ? {} : { capacityHead };
+      })(),
+      ...(herd.poultryCycle === undefined
+        ? {}
+        : { poultryBatches: poultryBatchViews(herd.poultryCycle.batches) }),
+      ...(() => {
+        const clocks = herdWithdrawalClocks(herd, clock.ticks);
+        return clocks.length === 0 ? {} : { withdrawalClocks: clocks };
+      })(),
       ...(() => {
         const parturition = state.scheduled.find(
           (item) =>
@@ -2650,7 +3647,7 @@ function projectHerdBlocks(
             return {
               coolerWorking: cooler?.working ?? true,
               coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
-              dumpShare: bulkTankObservation([herd]).dumpShare,
+              dumpShare: bulkTank.dumpShare,
             };
           })()
         : {}),
@@ -2658,12 +3655,9 @@ function projectHerdBlocks(
         const risk = riskViews.find((view) => view.herdId === herd.id);
         if (risk === undefined) return {};
         return {
-          predationRiskBand:
-            risk.nightlyRiskPct >= 2
-              ? 'high'
-              : risk.nightlyRiskPct >= 1
-                ? 'medium'
-                : 'low',
+          predationRiskBand: risk.riskBand,
+          predationProtectionPct: risk.protection.avoidedRiskPct,
+          predationRecoverySteps: risk.recovery.steps.map((step) => step.code),
           daysToPeak: risk.daysToPeak,
           historicalEvents: herd.predation?.events.length ?? 0,
         };
@@ -2673,7 +3667,7 @@ function projectHerdBlocks(
       ),
       ...(herd.tankTempC === undefined
         ? {}
-        : { tankTempC: bulkTankObservation([herd]).tankTempC }),
+        : { tankTempC: bulkTank.tankTempC }),
       ...(todayWeather === undefined
         ? {}
         : (() => {
@@ -3394,7 +4388,11 @@ export function buildObservationTail(
     ...reviewBacklogAlert,
     ...foremanBlockedAlert,
     ...zoneAlerts,
-    ...wildlifeAlerts(state),
+    ...wildlifeAlerts(state).map((alert) => ({
+      ...alert,
+      basis: 'advisory-projection' as const,
+      settlementInput: false as const,
+    })),
     ...operationsLogAlerts(state),
     ...herdHealthAlerts(state),
     ...incidentAlerts(state),
@@ -3492,19 +4490,55 @@ export function buildObservationTail(
   ].sort(
     (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
   );
-  const allNotices = state.notices.map((notice): NoticeObservation => {
-    const enablingTool = noticeEnablingTool(notice.code);
-    return {
-      id: notice.id,
-      code: notice.code,
-      message: notice.message,
-      day: notice.day,
-      yearIndex: notice.yearIndex ?? state.clock.yearIndex,
-      phase: notice.phase,
-      date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
-      ...(enablingTool === undefined ? {} : { enablingTool }),
-    };
-  });
+  const coldExposureNotices: NoticeObservation[] =
+    state.machinery.machines.flatMap((machine) => {
+      const comparator = machineColdExposureComparator({
+        machineId: machine.machineId,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        temperatureC:
+          ((context.todayWeather?.tMinC ?? 10) +
+            (context.todayWeather?.tMaxC ?? 20)) /
+          2,
+        winterDiesel: machine.winterDiesel === true,
+        ...(machine.fuelTankL === undefined
+          ? {}
+          : { fuelTankL: machine.fuelTankL }),
+        ...(machine.winterExposureEligible === undefined
+          ? {}
+          : { winterExposureEligible: machine.winterExposureEligible }),
+        laidUp: machine.laidUp === true,
+      });
+      if (comparator === undefined) return [];
+      return [
+        {
+          id: comparator.id,
+          code: 'MACHINE_COLD_EXPOSURE_COMPARATOR',
+          message: `${comparator.machineId} night ${comparator.yearIndex}:${comparator.day} at ${comparator.temperatureC.toFixed(1)} C: exposed loss ${comparator.exposedLossPct}% vs laid-up ${comparator.laidUpLossPct}% (avoided ${comparator.avoidedLossPct}%); enabling tool ${comparator.enablingTool}. Advisory only; no settlement change.`,
+          day: comparator.day,
+          yearIndex: comparator.yearIndex,
+          phase: clock.phase,
+          date: resolveDate(comparator.yearIndex, comparator.day, clock.phase),
+          enablingTool: comparator.enablingTool,
+        },
+      ];
+    });
+  const allNotices = [
+    ...state.notices.map((notice): NoticeObservation => {
+      const enablingTool = noticeEnablingTool(notice.code);
+      return {
+        id: notice.id,
+        code: notice.code,
+        message: notice.message,
+        day: notice.day,
+        yearIndex: notice.yearIndex ?? state.clock.yearIndex,
+        phase: notice.phase,
+        date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
+        ...(enablingTool === undefined ? {} : { enablingTool }),
+      };
+    }),
+    ...coldExposureNotices,
+  ];
   const actionableNotices = allNotices.filter(
     (notice) => notice.enablingTool !== undefined,
   );
@@ -3646,8 +4680,11 @@ export function buildObservationTail(
   const salesView = buildSalesObservationSlices(state);
   const storageView = grainStorageView(state);
   const flowerEnterpriseView = flowerEnterpriseObservation(state);
-  const parlourCrew = state.livestock
-    .filter((herd) => herd.speciesId === 'dairy_cow')
+  const dairyHerds = state.livestock.filter(
+    (herd) => herd.speciesId === 'dairy_cow',
+  );
+  const bulkTank = bulkTankObservation(dairyHerds);
+  const parlourCrew = dairyHerds
     .map((herd) => {
       const qualifiedCrew = (state.labour?.workers ?? []).filter(
         (worker) =>
@@ -3664,7 +4701,7 @@ export function buildObservationTail(
         milkingsDue: due,
         milkingsDone: done,
         milkingsMissed: Math.max(0, due - done),
-        tankTempC: bulkTankObservation([herd]).tankTempC,
+        tankTempC: bulkTank.tankTempC,
         scc: herd.scc ?? null,
         withdrawalTicks,
         qualifiedCrew: qualifiedCrew.length,
@@ -4102,6 +5139,7 @@ export function buildObservationTail(
     allAlerts,
     deadlines,
     notices,
+    noticeCount: allNotices.length,
     noticesDropped,
     actionableNotices: actionableNotices.length,
     storageView,

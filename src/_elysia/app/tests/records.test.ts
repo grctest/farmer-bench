@@ -20,4 +20,21 @@ describe('farm entity records', () => {
     expect(ids).toContain('agreement:L-001');
     expect(ids).toContain('lot:LOT-001');
   });
+
+  test('records link to ids they reference, bounded and deduped', () => {
+    const state = {
+      workOrders: [
+        {
+          id: 'WO-1',
+          fieldId: 'F-1',
+          machineId: 'M-1',
+          operatorIds: ['W-1', 'W-1', 'W-2'],
+        },
+      ],
+    } as unknown as FarmState;
+    const order = collectEntityRecords(state).find(
+      (record) => record.id === 'WO-1',
+    );
+    expect(order?.links).toEqual(['F-1', 'M-1', 'W-1', 'W-2']);
+  });
 });

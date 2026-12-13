@@ -29,13 +29,13 @@
     },
     {
       "id": "n-burn-ratio-trigger",
-      "description": "Legacy-identical (confidence: medium): N burn starts above 2.5x crop demand; shared burnFactorsForSoil keeps standard magnitudes (CHANGELOG provisional fertilizer burn).",
-      "value": 2.5
+      "description": "Mirrors engine constant (confidence: medium): N burn starts above 1.4x crop demand; value equals N_BURN_RATIO_TRIGGER in engine/spatial-nutrients-spray-health.ts.",
+      "value": 1.4
     },
     {
       "id": "n-burn-slope",
-      "description": "Legacy-identical (confidence: medium): N burn quality slope 0.2 toward the 0.3 floor.",
-      "value": 0.2
+      "description": "Mirrors engine constant (confidence: medium): N burn quality slope 0.25 toward the 0.3 floor; value equals N_BURN_SLOPE.",
+      "value": 0.25
     },
     {
       "id": "n-burn-floor",
@@ -44,8 +44,8 @@
     },
     {
       "id": "pk-burn-ratio-trigger",
-      "description": "Legacy-identical (confidence: medium): P/K burn starts above 10x demand with 2000 kg/ha soil minimum.",
-      "value": 10
+      "description": "Mirrors engine constant (confidence: medium): P/K burn starts above 25x demand; value equals PK_BURN_RATIO_TRIGGER (the soil-pool minimum is the separate pk-burn-min-soil-kgha row).",
+      "value": 25
     },
     {
       "id": "pk-burn-floor",
@@ -59,8 +59,8 @@
     },
     {
       "id": "pk-burn-min-soil-kgha",
-      "description": "Legacy-identical (confidence: medium): P/K burn needs 2000 kg/ha soil pool before the ratio binds.",
-      "value": 2000
+      "description": "Mirrors engine constant (confidence: medium): P/K burn needs 1500 kg/ha soil pool before the ratio binds; value equals PK_BURN_MIN_SOIL_KGHA.",
+      "value": 1500
     },
     {
       "id": "q-day-category-weights",

@@ -174,18 +174,33 @@ export function usablePPEQuantity(state: FarmState, line: PPEStock): number {
   return Math.min(Math.max(0, Math.floor(line.quantity)), heads);
 }
 
-/** Hazard multiplier from PPE stock; 1 when none is allocated. */
+/**
+ * Hazard multiplier from PPE stock; 1 when none is allocated.
+ * Purpose: one respirator must not protect a whole crew, so the strongest
+ * stocked line is scaled by how many hands it actually covers.
+ * Owner: engine/labour-compliance. Sync: coverage is allocated units over
+ * employed headcount, and the factor is `1 - coverage * (1 - best)`.
+ */
 export function ppeHazardFactor(state: FarmState): number {
   const stock = state.extendedSystems?.labourCompliance?.ppe ?? [];
   if (stock.length === 0) return 1;
-  let factor = 1;
+  const heads = Math.max(1, ppeEligibleWorkers(state));
+  let bestFactor = 1;
+  let bestAllocated = 0;
   for (const line of stock) {
     const profile = PPE_PROFILES[line.ppeId];
-    if (usablePPEQuantity(state, line) > 0 && profile !== undefined) {
-      factor = Math.min(factor, profile.hazardFactor);
+    const allocated = usablePPEQuantity(state, line);
+    if (profile === undefined || allocated <= 0) continue;
+    if (profile.hazardFactor < bestFactor) {
+      bestFactor = profile.hazardFactor;
+      bestAllocated = allocated;
+    } else if (profile.hazardFactor === bestFactor) {
+      bestAllocated = Math.max(bestAllocated, allocated);
     }
   }
-  return factor;
+  if (bestFactor >= 1) return 1;
+  const coverage = Math.min(1, bestAllocated / heads);
+  return 1 - coverage * (1 - bestFactor);
 }
 
 /**
@@ -440,7 +455,7 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
       yearIndex: state.clock.yearIndex,
       phase: state.clock.phase,
       code: 'LABOUR_FILING_OVERDUE',
-      message: `${requirement.name} was never filed: ${chargedCents} cents charged. File now to stop further liability.`,
+      message: `${requirement.name} was never filed: ${chargedCents} cents assessed once for the year. File now to settle the remaining late penalty.`,
       enablingTool: 'file_labour_compliance',
     });
   }
@@ -494,14 +509,16 @@ export function buyPPE(
   }
   const compliance = state.extendedSystems?.labourCompliance;
   const stock = compliance?.ppe ?? [];
-  if (stock.length >= MAX_PPE_LINES) {
+  const index = stock.findIndex((line) => line.ppeId === ppeId);
+  // The cap bounds distinct lines, not units: a merge into a stocked line adds
+  // no line and must stay allowed when the list is full.
+  if (index < 0 && stock.length >= MAX_PPE_LINES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const costCents = profile.costCents * quantity;
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const index = stock.findIndex((line) => line.ppeId === ppeId);
   const nextStock: PPEStock[] =
     index < 0
       ? [...stock, { ppeId, quantity }]

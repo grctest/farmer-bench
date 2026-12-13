@@ -14,7 +14,12 @@ const FIELD_TOOL =
   /field|crop|plant|harvest|spray|fertil|scout|irrigat|soil|till|lime|amend|pasture|zone|perennial/i;
 
 type Scalar = string | number | boolean;
-type LabelledValue = { readonly label: string; readonly value: Scalar };
+type HintTone = 'danger' | 'warning' | 'info';
+type LabelledValue = {
+  readonly label: string;
+  readonly value: Scalar;
+  readonly tone?: HintTone;
+};
 
 function formatValue(key: string, value: Scalar): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
@@ -55,7 +60,15 @@ function FieldList({ entries }: { entries: readonly LabelledValue[] }) {
       {entries.map((entry, index) => (
         <div key={`${entry.label}-${index}`} className="contents">
           <dt className="text-muted-foreground">{titleCase(entry.label)}</dt>
-          <dd className="text-right tabular-nums">
+          <dd
+            className={`text-right tabular-nums ${
+              entry.tone === 'danger'
+                ? 'text-destructive'
+                : entry.tone === 'warning'
+                  ? 'text-warning'
+                  : ''
+            }`}
+          >
             {formatValue(entry.label, entry.value)}
           </dd>
         </div>
@@ -115,7 +128,36 @@ function scalarEntries(
   return entries;
 }
 
-function agronomyHints(
+const MAX_HINTS = 10;
+
+function entryValue(
+  entries: Map<string, Scalar>,
+  key: string,
+): Scalar | undefined {
+  const exact = entries.get(key);
+  if (exact !== undefined) return exact;
+  for (const [entryKey, value] of entries) {
+    if (entryKey.endsWith(`.${key}`)) return value;
+  }
+  return undefined;
+}
+
+function numberValue(
+  entries: Map<string, Scalar>,
+  key: string,
+): number | undefined {
+  const value = entryValue(entries, key);
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function millimetres(value: number): string {
+  return `${Math.round(value * 10) / 10} mm`;
+}
+
+/** Agronomy hints for a field record: what blocks work and how the season is going. */
+export function agronomyHints(
   record: EntityRecordView | undefined,
   context: TurnContext,
   live: readonly RecordMetric[],
@@ -123,6 +165,54 @@ function agronomyHints(
   if (record === undefined || !FIELD_KIND.test(record.kind)) return [];
   const entries = scalarEntries(record, context, live);
   const hints: LabelledValue[] = [];
+  const push = (hint: LabelledValue): void => {
+    if (hints.length < MAX_HINTS) hints.push(hint);
+  };
+
+  if (entryValue(entries, 'trafficable') === false) {
+    const reason = entryValue(entries, 'trafficabilityReason');
+    push({
+      label: 'Trafficability',
+      value:
+        typeof reason === 'string' && reason.trim().length > 0
+          ? reason
+          : 'blocked until dry',
+      tone: 'danger',
+    });
+  }
+
+  const rain24h = numberValue(entries, 'rainMmLast24h');
+  if (rain24h !== undefined) {
+    push({ label: 'Weather exposure · Rain 24h', value: millimetres(rain24h) });
+  }
+  const rain48h = numberValue(entries, 'rainMmLast48h');
+  if (rain48h !== undefined) {
+    push({ label: 'Weather exposure · Rain 48h', value: millimetres(rain48h) });
+  }
+  const ponded = numberValue(entries, 'pondedMm');
+  if (ponded !== undefined) {
+    push({ label: 'Weather exposure · Ponding', value: millimetres(ponded) });
+  }
+
+  const gddFraction = numberValue(entries, 'gddFraction');
+  if (gddFraction !== undefined) {
+    push({
+      label: 'Growth · Season progress',
+      value: `${Math.round(gddFraction * 100)}%`,
+    });
+  }
+  const standGdd = numberValue(entries, 'standGddAccrued');
+  const gddTarget = numberValue(entries, 'gddTarget');
+  if (standGdd !== undefined) {
+    push({
+      label: 'Growth · GDD',
+      value:
+        gddTarget === undefined || gddTarget <= 0
+          ? `${Math.round(standGdd)} GDD`
+          : `${Math.round(standGdd)}/${Math.round(gddTarget)} GDD`,
+    });
+  }
+
   for (const group of HINT_GROUPS) {
     const matches = [...entries.entries()]
       .filter(([key]) => group.pattern.test(key))
@@ -132,7 +222,7 @@ function agronomyHints(
         matches.length > 1
           ? `${group.label} · ${titleCase(key.split('.').pop() ?? key)}`
           : group.label;
-      hints.push({ label, value });
+      push({ label, value });
     }
   }
   return hints;

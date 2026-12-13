@@ -10,372 +10,672 @@ const { class: className = '' } = Astro.props;
   class:list={['fb-hero-shadow w-full', className]}
   viewBox="0 0 720 520"
   role="img"
-  aria-label="A detailed farmstead at golden hour: crop fields, red barn, silo, farmhouse, windmill, greenhouse, pond with ducks, orchard, tractor, sheep, cattle, chickens and a farmer"
+  aria-labelledby="fb-title fb-desc"
 >
+  <title id="fb-title">Farming Bench farmstead</title>
+  <desc id="fb-desc">A warm golden-hour farm: a red barn and silo, a farmhouse with a porch and chimney, a windmill, crop fields and an orchard, a pond with ducks, cows, sheep, a horse, chickens, a tractor on a dirt road and a farmer, framed by wheat.</desc>
+
   <defs>
-    <clipPath id="fb2-clip">
-      <rect x="0" y="0" width="720" height="520" rx="28" />
+    <clipPath id="fb-clip">
+      <rect width="720" height="520" rx="28" />
     </clipPath>
-    <linearGradient id="fb2-sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#fdf7e6" />
-      <stop offset="58%" stop-color="#f8ebce" />
-      <stop offset="100%" stop-color="#eaf0d6" />
+
+    <linearGradient id="fb-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdf8ea" />
+      <stop offset=".55" stop-color="#f9edd2" />
+      <stop offset="1" stop-color="#f0d8a8" />
     </linearGradient>
-    <radialGradient id="fb2-sun-glow">
-      <stop offset="0%" stop-color="#f5c65b" stop-opacity="0.5" />
-      <stop offset="55%" stop-color="#f5c65b" stop-opacity="0.16" />
-      <stop offset="100%" stop-color="#f5c65b" stop-opacity="0" />
+
+    <radialGradient id="fb-sun-glow">
+      <stop offset="0" stop-color="#f5c65b" stop-opacity=".5" />
+      <stop offset=".55" stop-color="#f5c65b" stop-opacity=".16" />
+      <stop offset="1" stop-color="#f5c65b" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="fb2-water" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#a9d6d8" />
-      <stop offset="100%" stop-color="#5f96a3" />
+
+    <linearGradient id="fb-meadow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#aac57f" />
+      <stop offset=".5" stop-color="#93b369" />
+      <stop offset="1" stop-color="#7a9c53" />
     </linearGradient>
-    <pattern
-      id="fb2-grass"
-      width="14"
-      height="14"
-      patternUnits="userSpaceOnUse"
-    >
-      <circle cx="3" cy="4" r="0.8" fill="#7d9a54" opacity="0.45" />
-      <circle cx="10" cy="9" r="0.7" fill="#7d9a54" opacity="0.35" />
-      <path d="M6 12l1-3" stroke="#7d9a54" stroke-width="0.6" opacity="0.4" />
-    </pattern>
-    <pattern
-      id="fb2-soil"
-      width="18"
-      height="11"
-      patternUnits="userSpaceOnUse"
-    >
-      <path d="M2 3h5M9 8h4M4 9h3" stroke="#6f4530" stroke-width="1" opacity="0.35" />
-    </pattern>
-    <pattern
-      id="fb2-rows"
-      width="10"
-      height="10"
-      patternUnits="userSpaceOnUse"
-    >
-      <path d="M0 5h10" stroke="#00000022" stroke-width="1.4" />
+
+    <linearGradient id="fb-water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b9dfe0" />
+      <stop offset="1" stop-color="#5f96a3" />
+    </linearGradient>
+
+    <linearGradient id="fb-silo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b3aa97" />
+      <stop offset=".35" stop-color="#ded7c6" />
+      <stop offset=".7" stop-color="#f0eadb" />
+      <stop offset="1" stop-color="#c9c0ac" />
+    </linearGradient>
+
+    <linearGradient id="fb-roof" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6b3227" />
+      <stop offset=".6" stop-color="#8f4636" />
+      <stop offset="1" stop-color="#a4503a" />
+    </linearGradient>
+
+    <linearGradient id="fb-haze" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6e8c9" stop-opacity=".45" />
+      <stop offset="1" stop-color="#f6e8c9" stop-opacity="0" />
+    </linearGradient>
+
+    <radialGradient id="fb-light" cx="82%" cy="12%" r="90%">
+      <stop offset="0" stop-color="#ffe3a3" stop-opacity=".22" />
+      <stop offset=".55" stop-color="#ffe3a3" stop-opacity=".07" />
+      <stop offset="1" stop-color="#ffe3a3" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="fb-vignette" cx="50%" cy="45%" r="75%">
+      <stop offset="62%" stop-color="#3b2f22" stop-opacity="0" />
+      <stop offset="100%" stop-color="#3b2f22" stop-opacity=".12" />
+    </radialGradient>
+
+    <pattern id="fb-wheat" width="12" height="8" patternUnits="userSpaceOnUse">
+      <rect width="12" height="8" fill="#ddc469" />
+      <path d="M0 6.5h12" stroke="#c6a844" stroke-width="1.2" />
+      <circle cx="6" cy="3" r=".9" fill="#b8952f" />
     </pattern>
 
-    <g id="fb2-tree">
-      <ellipse cx="0" cy="27" rx="20" ry="5" fill="#5d4028" opacity="0.16" />
-      <rect x="-3" y="2" width="6" height="24" rx="2" fill="#7a5638" />
-      <circle cx="0" cy="-8" r="18" fill="#7fa05c" />
-      <circle cx="-10" cy="0" r="12" fill="#94b36a" />
-      <circle cx="10" cy="2" r="10" fill="#5f8248" />
+    <pattern id="fb-green-rows" width="10" height="7" patternUnits="userSpaceOnUse">
+      <rect width="10" height="7" fill="#a9c47c" />
+      <path d="M0 5.5h10" stroke="#88a95e" stroke-width="1.3" />
+    </pattern>
+
+    <pattern id="fb-soil-rows" width="14" height="9" patternUnits="userSpaceOnUse">
+      <rect width="14" height="9" fill="#b78f61" />
+      <path d="M0 6.5h14" stroke="#9b7448" stroke-width="1.5" />
+      <path d="M3 2h2M9 2h2" stroke="#9b7448" stroke-width=".7" opacity=".6" />
+    </pattern>
+
+    <pattern id="fb-pasture" width="9" height="9" patternUnits="userSpaceOnUse">
+      <rect width="9" height="9" fill="#c9d6a2" />
+      <circle cx="2.5" cy="3" r=".8" fill="#9db075" />
+      <circle cx="6.5" cy="7" r=".6" fill="#9db075" />
+    </pattern>
+
+    <pattern id="fb-grass" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="5" r=".7" fill="#7d9a54" opacity=".35" />
+      <circle cx="11" cy="11" r=".6" fill="#7d9a54" opacity=".3" />
+      <path d="M7 14l1-3" stroke="#7d9a54" stroke-width=".6" opacity=".3" />
+    </pattern>
+
+    <filter id="fb-soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.2" />
+    </filter>
+
+    <g id="fb-tree">
+      <ellipse cx="0" cy="16" rx="14" ry="4" fill="#5d4028" opacity=".18" />
+      <rect x="-2.5" y="2" width="5" height="14" rx="2" fill="#7a5638" />
+      <circle cx="0" cy="-6" r="13" fill="#7fa05c" />
+      <circle cx="-7" cy="1" r="9" fill="#94b36a" />
+      <circle cx="7" cy="0" r="8" fill="#5f8248" />
     </g>
-    <g id="fb2-conifer">
-      <ellipse cx="0" cy="26" rx="14" ry="4" fill="#5d4028" opacity="0.16" />
-      <rect x="-2.5" y="2" width="5" height="22" fill="#7a5638" />
-      <path d="M0 -28l-12 19h24z" fill="#5f8248" />
-      <path d="M0 -13l-15 24h30z" fill="#6f8f45" />
+
+    <g id="fb-conifer">
+      <ellipse cx="0" cy="16" rx="10" ry="3" fill="#5d4028" opacity=".18" />
+      <rect x="-2" y="4" width="4" height="12" fill="#7a5638" />
+      <path d="M0 -18l-9 14h18z" fill="#5f8248" />
+      <path d="M0 -8l-11 18h22z" fill="#6f8f45" />
     </g>
-    <g id="fb2-sheep">
-      <ellipse cx="0" cy="8" rx="11" ry="7" fill="#f6f1e4" />
-      <circle cx="9" cy="4" r="4.5" fill="#4a3b30" />
-      <path d="M-6 13v5M-1 13v5M5 13v5" stroke="#4a3b30" stroke-width="1.6" stroke-linecap="round" />
+
+    <g id="fb-chicken">
+      <ellipse cx="0" cy="1" rx="4" ry="3" fill="#f6ead2" />
+      <circle cx="3.4" cy="-2" r="1.8" fill="#f6ead2" />
+      <path d="M3.4 -4.2l.8-1.6" stroke="#c9563f" stroke-width="1.2" />
+      <path d="M-1.6 4v2.4M1 4v2.4" stroke="#b08a3e" stroke-width="1" />
     </g>
-    <g id="fb2-cow">
-      <ellipse cx="0" cy="6" rx="15" ry="9" fill="#e8d9c0" />
-      <circle cx="14" cy="2" r="5" fill="#c4a985" />
-      <path d="M14-3l-2-3M17-2l3-2" stroke="#8a7458" stroke-width="1.6" stroke-linecap="round" />
-      <ellipse cx="-5" cy="3" rx="4" ry="3" fill="#8a6f52" />
-      <ellipse cx="4" cy="8" rx="3" ry="2.5" fill="#8a6f52" />
-      <path d="M-9 14v6M-2 15v6M7 14v6" stroke="#6b5a45" stroke-width="1.6" stroke-linecap="round" />
+
+    <g id="fb-duck">
+      <ellipse cx="0" cy="0" rx="4.6" ry="2.4" fill="#f6ead2" />
+      <circle cx="4.4" cy="-2" r="1.7" fill="#f6ead2" />
+      <path d="M6 -2h2.4" stroke="#e8a13a" stroke-width="1.1" stroke-linecap="round" />
     </g>
-    <g id="fb2-horse">
-      <ellipse cx="0" cy="5" rx="14" ry="7.5" fill="#a9714c" />
-      <path d="M12 0l4-8 4 2-3 8z" fill="#8a5a3b" />
-      <path d="M13-4l-2-4M16-4l3-3" stroke="#6b4a30" stroke-width="1.6" stroke-linecap="round" />
-      <path d="M-9 11v7M-2 12v7M7 11v7" stroke="#6b4a30" stroke-width="1.8" stroke-linecap="round" />
-      <path d="M-12 3c-2 4-1 7 2 8" stroke="#8a5a3b" stroke-width="2" fill="none" />
+
+    <g id="fb-hay">
+      <ellipse cx="0" cy="0" rx="10" ry="6.4" fill="#d8b45a" stroke="#b08a3e" stroke-width="1.2" />
+      <path d="M0 -6.4v12.8M-4.4 -4.8l3.2 9.6M4.4 -4.8l-3.2 9.6" stroke="#b08a3e" stroke-width=".7" opacity=".6" />
     </g>
-    <g id="fb2-chicken">
-      <ellipse cx="0" cy="2" rx="4.5" ry="3.5" fill="#f6ead2" />
-      <circle cx="4" cy="-2" r="2.2" fill="#f6ead2" />
-      <path d="M4-5l1-2" stroke="#c9563f" stroke-width="1.5" />
-      <path d="M-2 5v3M1 5v3" stroke="#b08a3e" stroke-width="1.2" />
+
+    <g id="fb-cow">
+      <ellipse cx="0" cy="11" rx="11" ry="2.4" fill="#5d4028" opacity=".18" />
+      <ellipse cx="0" cy="4" rx="11" ry="6.4" fill="#eadbc2" />
+      <circle cx="10" cy="0" r="4.2" fill="#d8c3a4" />
+      <path d="M9 -4l-1.6-2.4M12 -3.6l2-2" stroke="#8a7458" stroke-width="1.3" stroke-linecap="round" />
+      <ellipse cx="-4" cy="1.6" rx="3.2" ry="2.4" fill="#8a6f52" />
+      <ellipse cx="3" cy="6" rx="2.6" ry="2" fill="#8a6f52" />
+      <path d="M-7 9.6v3.4M-2 10.2v3.4M6 9.6v3.4" stroke="#6b5a45" stroke-width="1.4" stroke-linecap="round" />
     </g>
-    <g id="fb2-hay">
-      <ellipse cx="0" cy="0" rx="13" ry="8" fill="#d8b45a" stroke="#b08a3e" stroke-width="1.5" />
-      <path d="M0-8v16M-6-6l4 12M6-6l-4 12" stroke="#b08a3e" stroke-width="0.8" opacity="0.6" />
+
+    <g id="fb-sheep">
+      <ellipse cx="0" cy="9" rx="9" ry="2" fill="#5d4028" opacity=".18" />
+      <ellipse cx="0" cy="3" rx="8" ry="5.4" fill="#f6f1e4" />
+      <circle cx="7" cy="0" r="3.4" fill="#4a3b30" />
+      <path d="M-4 8v3M0 8v3M4 8v3" stroke="#4a3b30" stroke-width="1.3" stroke-linecap="round" />
     </g>
-    <g id="fb2-duck">
-      <ellipse cx="0" cy="0" rx="6" ry="3" fill="#f6ead2" />
-      <circle cx="6" cy="-3" r="2" fill="#f6ead2" />
-      <path d="M8-3h3" stroke="#e8a13a" stroke-width="1.4" stroke-linecap="round" />
+
+    <g id="fb-horse">
+      <ellipse cx="0" cy="10" rx="12" ry="2.4" fill="#5d4028" opacity=".18" />
+      <ellipse cx="0" cy="3" rx="10" ry="5.6" fill="#a9714c" />
+      <path d="M8 1l4-6 3 1.6-3 6z" fill="#8a5a3b" />
+      <path d="M9 -3l-1.4-3M12 -2.6l2.4-2.2" stroke="#6b4a30" stroke-width="1.4" stroke-linecap="round" />
+      <path d="M-7 8v4M-1 8.6v4M6 8v4" stroke="#6b4a30" stroke-width="1.5" stroke-linecap="round" />
+      <path d="M-9 1c-1.6 3-.8 5.4 1.6 6.2" stroke="#8a5a3b" stroke-width="1.8" fill="none" />
+    </g>
+
+    <g id="fb-dog">
+      <ellipse cx="0" cy="7" rx="6" ry="1.6" fill="#5d4028" opacity=".18" />
+      <ellipse cx="0" cy="3" rx="5.6" ry="3.2" fill="#2f2a24" />
+      <circle cx="5" cy="0" r="2.6" fill="#2f2a24" />
+      <path d="M4 -2l.4-2.4" stroke="#2f2a24" stroke-width="1.4" stroke-linecap="round" />
+      <path d="M-4 5v3M0 5.4v3M4 5v3" stroke="#2f2a24" stroke-width="1.2" stroke-linecap="round" />
     </g>
   </defs>
 
-  <g clip-path="url(#fb2-clip)">
-    <rect width="720" height="520" fill="url(#fb2-sky)" />
-    <circle cx="566" cy="92" r="140" fill="url(#fb2-sun-glow)" />
-    <circle cx="566" cy="92" r="40" fill="#f2bd45" />
-    <circle cx="557" cy="83" r="13" fill="#ffe9a8" opacity="0.55" />
+  <g clip-path="url(#fb-clip)">
+    <!-- sky -->
+    <rect width="720" height="520" fill="url(#fb-sky)" />
+    <circle cx="588" cy="84" r="150" fill="url(#fb-sun-glow)" />
+    <circle cx="588" cy="84" r="38" fill="#f2bd45" />
+    <circle cx="578" cy="74" r="12" fill="#ffe9a8" opacity=".55" />
 
-    <g fill="#fffaf0" opacity="0.92">
-      <ellipse cx="142" cy="84" rx="60" ry="14" />
-      <ellipse cx="190" cy="74" rx="36" ry="11" />
-      <ellipse cx="102" cy="74" rx="26" ry="9" />
-      <ellipse cx="154" cy="90" rx="42" ry="8" opacity="0.55" />
+    <g fill="#fffaf0" opacity=".9">
+      <ellipse cx="116" cy="80" rx="58" ry="13" />
+      <ellipse cx="160" cy="70" rx="34" ry="10" />
+      <ellipse cx="84" cy="72" rx="24" ry="8" />
+      <ellipse cx="130" cy="88" rx="42" ry="7" opacity=".55" />
     </g>
-    <g fill="#fffaf0" opacity="0.68">
-      <ellipse cx="352" cy="118" rx="46" ry="10" />
-      <ellipse cx="386" cy="110" rx="24" ry="8" />
+    <g fill="#fffaf0" opacity=".65">
+      <ellipse cx="330" cy="54" rx="42" ry="9" />
+      <ellipse cx="362" cy="47" rx="22" ry="7" />
     </g>
-    <g fill="#fffaf0" opacity="0.5">
-      <ellipse cx="500" cy="50" rx="30" ry="7" />
-    </g>
-
-    <g stroke="#7c6a4c" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.55">
-      <path d="M270 132c4-4 8-4 12 0" />
-      <path d="M282 132c4-4 8-4 12 0" />
-      <path d="M328 108c3-3 6-3 9 0" />
-      <path d="M337 108c3-3 6-3 9 0" />
-      <path d="M396 74c2-2 5-2 7 0" />
-      <path d="M403 74c2-2 5-2 7 0" />
+    <g fill="#fffaf0" opacity=".5">
+      <ellipse cx="470" cy="128" rx="30" ry="6" />
+      <ellipse cx="494" cy="122" rx="15" ry="5" />
     </g>
 
-    <path d="M0 222c90-34 176-30 254-6s170 22 250-6 148-18 216 2v84H0z" fill="#dde5c9" />
-    <path d="M0 246c90-22 170-18 250 4s170 16 240-4 160-12 230 8v92H0z" fill="#c6d5a6" />
-    <g fill="#a9bf87" opacity="0.8">
-      <circle cx="70" cy="236" r="10" />
-      <circle cx="88" cy="240" r="7" />
-      <circle cx="632" cy="234" r="11" />
-      <circle cx="650" cy="238" r="8" />
-      <circle cx="610" cy="240" r="6" />
+    <g fill="#fff6e6" opacity=".7">
+      <ellipse cx="252" cy="142" rx="34" ry="7" />
+      <ellipse cx="278" cy="136" rx="18" ry="5" />
+    </g>
+    <g fill="#fff6e6" opacity=".55">
+      <ellipse cx="636" cy="160" rx="26" ry="5" />
+      <ellipse cx="656" cy="155" rx="13" ry="4" />
+    </g>
+    <g stroke="#7c6a4c" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".5">
+      <path d="M232 108c3-3 6-3 9 0M241 108c3-3 6-3 9 0" />
+      <path d="M298 82c2.4-2.4 5-2.4 7.4 0M305.4 82c2.4-2.4 5-2.4 7.4 0" />
+      <path d="M414 60c2-2 4.4-2 6.4 0M420.4 60c2-2 4.4-2 6.4 0" />
     </g>
 
-    <ellipse cx="360" cy="480" rx="316" ry="36" fill="#4f3a2a" opacity="0.16" />
-    <path d="M58 308c0-34 28-60 60-60h484c34 0 60 26 60 60v116c0 34-26 60-60 60H118c-34 0-60-26-60-60z" fill="#8a5a3b" />
-    <path d="M58 308c0-34 28-60 60-60h484c34 0 60 26 60 60v84c0 34-26 60-60 60H118c-34 0-60-26-60-60z" fill="#a9c47c" />
-    <path d="M58 308c0-34 28-60 60-60h484c34 0 60 26 60 60v84c0 34-26 60-60 60H118c-34 0-60-26-60-60z" fill="url(#fb2-grass)" />
-    <path d="M58 392c70 18 150 26 302 26s232-8 302-26v32c0 34-26 60-60 60H118c-34 0-60-26-60-60z" fill="url(#fb2-soil)" opacity="0.75" />
-    <path d="M78 454c84 16 166 22 282 22s198-6 282-22" stroke="#6f4530" stroke-width="4" fill="none" opacity="0.45" />
-    <path d="M96 472c80 12 164 16 264 16s184-4 264-16" stroke="#6f4530" stroke-width="3" fill="none" opacity="0.35" />
+    <!-- distant land -->
+    <path d="M0 258c70-18 140-22 210-10s140 16 210 2 160-14 300 8v54H0z" fill="#e4ead6" />
+    <path d="M0 276c80-16 160-14 240 2s160 12 240-4 160-10 240 8v48H0z" fill="#d3debc" />
 
-    <path d="M282 494c18-46 46-76 66-106s18-42 38-62" stroke="#c2a172" stroke-width="32" fill="none" stroke-linecap="round" />
-    <path d="M282 494c18-46 46-76 66-106s18-42 38-62" stroke="#d9bb8c" stroke-width="24" fill="none" stroke-linecap="round" />
-    <path d="M282 494c18-46 46-76 66-106s18-42 38-62" stroke="#c2a172" stroke-width="2" stroke-dasharray="6 8" fill="none" opacity="0.5" />
+    <g fill="#c0cf9f">
+      <circle cx="20" cy="272" r="6" /><circle cx="32" cy="268" r="8" /><circle cx="46" cy="273" r="5" />
+      <circle cx="120" cy="270" r="7" /><circle cx="134" cy="266" r="9" /><circle cx="150" cy="272" r="6" />
+      <circle cx="250" cy="268" r="7" /><circle cx="264" cy="272" r="5" />
+      <circle cx="360" cy="272" r="6" /><circle cx="374" cy="268" r="8" />
+      <circle cx="500" cy="270" r="7" /><circle cx="514" cy="266" r="9" /><circle cx="530" cy="272" r="6" />
+      <circle cx="640" cy="270" r="7" /><circle cx="654" cy="266" r="9" />
+    </g>
 
-    <g transform="translate(392 286) skewX(-14) scale(1 0.68)">
-      <rect x="0" y="0" width="148" height="64" rx="6" fill="#8fb15f" stroke="#6f8f45" stroke-width="2" />
-      <rect x="0" y="0" width="148" height="64" rx="6" fill="url(#fb2-rows)" opacity="0.5" />
-      <g stroke="#5f8248" stroke-width="1.6" stroke-linecap="round">
-        <path d="M12 52v-14M24 54v-16M36 52v-14M48 54v-16M60 52v-14M72 54v-16M84 52v-14M96 54v-16M108 52v-14M120 54v-16M132 52v-14" />
+    <g opacity=".55">
+      <rect x="430" y="258" width="22" height="12" fill="#b5523c" />
+      <path d="M427 258l14-9 14 9z" fill="#8f4636" />
+      <rect x="454" y="252" width="8" height="18" rx="2" fill="#d9d2c2" />
+    </g>
+
+    <!-- meadow -->
+    <path d="M0 292c120-10 240-6 360 0s240 6 360-2v230H0z" fill="url(#fb-meadow)" />
+    <path d="M0 292c120-10 240-6 360 0s240 6 360-2v230H0z" fill="url(#fb-grass)" />
+
+    <g fill="#6f8f45" opacity=".05">
+      <path d="M0 336c180 14 360 18 720 2v24c-360 16-540 12-720-2z" />
+      <path d="M0 398c180 14 360 18 720 2v24c-360 16-540 12-720-2z" />
+    </g>
+
+
+    <!-- hedgerow -->
+    <g opacity=".9">
+      <circle cx="330" cy="291" r="9" fill="#6f8f45" />
+      <circle cx="344" cy="289" r="9" fill="#6f8f45" />
+      <circle cx="356" cy="291" r="7" fill="#6f8f45" />
+      <circle cx="368" cy="291" r="10" fill="#8fa866" />
+      <circle cx="380" cy="287" r="9" fill="#8fa866" />
+      <circle cx="391" cy="291" r="10" fill="#6f8f45" />
+      <circle cx="403" cy="288" r="10" fill="#7fa05c" />
+      <circle cx="416" cy="285" r="10" fill="#6f8f45" />
+      <circle cx="428" cy="285" r="6" fill="#8fa866" />
+      <circle cx="437" cy="285" r="10" fill="#7fa05c" />
+      <circle cx="451" cy="289" r="9" fill="#8fa866" />
+      <circle cx="463" cy="288" r="8" fill="#8fa866" />
+      <circle cx="473" cy="290" r="9" fill="#7fa05c" />
+      <circle cx="487" cy="291" r="10" fill="#8fa866" />
+      <circle cx="501" cy="291" r="8" fill="#8fa866" />
+      <circle cx="513" cy="285" r="6" fill="#6f8f45" />
+      <circle cx="521" cy="285" r="9" fill="#7fa05c" />
+      <circle cx="535" cy="285" r="6" fill="#6f8f45" />
+      <circle cx="543" cy="286" r="7" fill="#8fa866" />
+      <circle cx="555" cy="290" r="9" fill="#7fa05c" />
+      <circle cx="569" cy="289" r="6" fill="#6f8f45" />
+      <circle cx="578" cy="287" r="8" fill="#8fa866" />
+      <circle cx="590" cy="285" r="8" fill="#7fa05c" />
+      <circle cx="600" cy="286" r="7" fill="#6f8f45" />
+      <circle cx="609" cy="285" r="6" fill="#7fa05c" />
+      <circle cx="620" cy="290" r="7" fill="#6f8f45" />
+      <circle cx="630" cy="289" r="9" fill="#8fa866" />
+      <circle cx="642" cy="290" r="9" fill="#7fa05c" />
+      <circle cx="653" cy="288" r="9" fill="#8fa866" />
+      <circle cx="664" cy="291" r="8" fill="#6f8f45" />
+      <circle cx="676" cy="286" r="6" fill="#8fa866" />
+      <circle cx="687" cy="290" r="10" fill="#6f8f45" />
+      <circle cx="699" cy="286" r="6" fill="#8fa866" />
+      <circle cx="710" cy="285" r="8" fill="#6f8f45" />
+    </g>
+    <!-- meadow life -->
+    <g fill="none" opacity=".55">
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(309 398) scale(0.75)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(219 449) scale(1.11)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(621 394) scale(0.94)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(136 450) scale(1.01)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(144 398) scale(0.82)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(324 358) scale(1.23)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(200 340) scale(1.18)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(207 475) scale(1.32)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(624 320) scale(0.97)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(117 309) scale(1.03)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(250 489) scale(1.16)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(436 452) scale(1.02)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(185 484) scale(1.34)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(239 422) scale(1.06)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(635 318) scale(0.88)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(22 317) scale(0.87)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(261 315) scale(0.73)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(383 435) scale(1.07)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(100 392) scale(0.79)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(344 468) scale(1.18)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(604 335) scale(1.08)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(492 391) scale(1.16)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(27 453) scale(1.11)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(74 487) scale(0.9)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(80 319) scale(0.99)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(51 488) scale(1.18)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(355 390) scale(0.76)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(85 406) scale(1.31)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(517 446) scale(0.71)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(397 397) scale(1.08)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(79 320) scale(0.76)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(269 406) scale(1.17)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(600 417) scale(0.99)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(91 432) scale(1.19)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(323 453) scale(0.76)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(241 478) scale(0.77)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(681 424) scale(0.87)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(382 377) scale(0.79)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(213 432) scale(0.81)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(681 413) scale(1.02)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(340 403) scale(1.13)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(655 410) scale(1.22)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(225 398) scale(0.84)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(220 334) scale(0.79)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(47 482) scale(0.74)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(179 328) scale(0.99)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(225 405) scale(0.95)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(511 472) scale(0.9)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(469 382) scale(0.75)" stroke="#7d9a54" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(290 455) scale(0.73)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(293 446) scale(0.93)" stroke="#8fa866" stroke-width="1" stroke-linecap="round" />
+      <path d="M0 0l-1.6-5.5M0 0l0-6.5M0 0l1.6-5.5" transform="translate(583 304) scale(1.12)" stroke="#6f8f45" stroke-width="1" stroke-linecap="round" />
+    </g>
+    <g opacity=".85">
+      <circle cx="475" cy="348" r="1.7" fill="#e8b84b" opacity=".8" />
+      <circle cx="282" cy="360" r="1.7" fill="#e8b84b" opacity=".8" />
+      <circle cx="58" cy="461" r="1.7" fill="#e8b84b" opacity=".8" />
+      <circle cx="467" cy="327" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="558" cy="467" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="387" cy="319" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="212" cy="351" r="1.7" fill="#c9563f" opacity=".8" />
+      <circle cx="272" cy="345" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="21" cy="493" r="1.7" fill="#c9563f" opacity=".8" />
+      <circle cx="557" cy="482" r="1.7" fill="#e8b84b" opacity=".8" />
+      <circle cx="193" cy="357" r="1.7" fill="#c9563f" opacity=".8" />
+      <circle cx="364" cy="438" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="542" cy="428" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="173" cy="400" r="1.7" fill="#f6ead2" opacity=".8" />
+      <circle cx="239" cy="322" r="1.7" fill="#c9563f" opacity=".8" />
+      <circle cx="407" cy="333" r="1.7" fill="#c9563f" opacity=".8" />
+    </g>
+
+    <!-- fields -->
+    <g stroke="#c2a172" stroke-width="3" stroke-linejoin="round">
+      <path d="M398 292H552L558 332H392Z" fill="url(#fb-wheat)" />
+      <path d="M564 292H702L708 332H560Z" fill="url(#fb-pasture)" />
+      <path d="M392 334H706L712 382H384Z" fill="url(#fb-green-rows)" />
+      <path d="M384 388H708L714 432H376Z" fill="url(#fb-soil-rows)" />
+    </g>
+
+    <!-- orchard rows -->
+    <g>
+      <use href="#fb-tree" transform="translate(582 300) scale(.48)" />
+      <use href="#fb-tree" transform="translate(612 302) scale(.48)" />
+      <use href="#fb-tree" transform="translate(642 304) scale(.48)" />
+      <use href="#fb-tree" transform="translate(672 306) scale(.48)" />
+      <use href="#fb-tree" transform="translate(594 320) scale(.52)" />
+      <use href="#fb-tree" transform="translate(624 322) scale(.52)" />
+      <use href="#fb-tree" transform="translate(654 324) scale(.52)" />
+      <use href="#fb-tree" transform="translate(684 326) scale(.52)" />
+    </g>
+
+
+    <!-- scarecrow -->
+    <g transform="translate(472 368)">
+      <path d="M0 0v-34" stroke="#8a6a4a" stroke-width="2" />
+      <path d="M-11 -24h22" stroke="#8a6a4a" stroke-width="2" />
+      <path d="M-7 -28h14l2 10h-18z" fill="#c9563f" />
+      <circle cx="0" cy="-32" r="4" fill="#d8b45a" />
+      <path d="M-6 -34h12l-2-3h-8z" fill="#8a6a4a" />
+      <path d="M-9 -26l-4 3M9 -26l4 3" stroke="#d8b45a" stroke-width="1.4" />
+    </g>
+    <g stroke="#5d4028" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".6">
+      <path d="M450 330c2-2 4-2 6 0M456 330c2-2 4-2 6 0" />
+      <path d="M492 338c2-2 4-2 6 0M498 338c2-2 4-2 6 0" />
+    </g>
+    <rect x="0" y="292" width="720" height="52" fill="url(#fb-haze)" />
+
+    <!-- dirt road -->
+    <path d="M336 522C326 476 306 442 276 414S226 376 218 358" fill="none" stroke="#c2a172" stroke-width="30" stroke-linecap="round" />
+    <path d="M336 522C326 476 306 442 276 414S226 376 218 358" fill="none" stroke="#d9bb8c" stroke-width="24" stroke-linecap="round" />
+    <path d="M336 522C326 476 306 442 276 414S226 376 218 358" fill="none" stroke="#c2a172" stroke-width="1.4" stroke-dasharray="7 11" opacity=".5" />
+
+    <!-- farmstead shadows -->
+    <g fill="#4f3a2a" opacity=".12" filter="url(#fb-soft)">
+      <path d="M150 356h102l-30 14H120z" />
+      <path d="M64 356h58l-16 10H48z" />
+      <path d="M316 356h54l-16 10h-54z" />
+      <ellipse cx="302" cy="357" rx="18" ry="4" />
+    </g>
+
+    <!-- farmstead -->
+    <!-- silo (behind barn) -->
+    <g>
+      <rect x="248" y="270" width="28" height="86" fill="url(#fb-silo)" />
+      <path d="M248 270c0-8 6-13 14-13s14 5 14 13z" fill="#ded7c6" />
+      <path d="M248 270c0-8 6-13 14-13" fill="none" stroke="#b3aa97" stroke-width="1" />
+      <path d="M248 288h28M248 308h28M248 328h28M248 348h28" stroke="#b3aa97" stroke-width="1.2" opacity=".7" />
+      <rect x="260" y="264" width="4" height="6" fill="#8a7a62" />
+      <path d="M272 280v74" stroke="#8a7a62" stroke-width="1" />
+      <path d="M269 284h6M269 292h6M269 300h6M269 308h6M269 316h6M269 324h6M269 332h6M269 340h6M269 348h6" stroke="#8a7a62" stroke-width=".8" />
+    </g>
+
+    <!-- barn -->
+    <g>
+      <rect x="152" y="350" width="98" height="8" fill="#b3a48a" />
+      <rect x="152" y="300" width="98" height="52" fill="#b5523c" />
+      <rect x="152" y="300" width="10" height="52" fill="#8f3f2f" />
+      <rect x="240" y="300" width="10" height="52" fill="#c96f45" opacity=".35" />
+      <path d="M142 302L168 270H236L262 302Z" fill="url(#fb-roof)" />
+      <path d="M142 302H262" stroke="#5c2a22" stroke-width="2" />
+      <rect x="152" y="300" width="98" height="4" fill="#8f3f2f" opacity=".6" />
+
+      <rect x="204" y="256" width="16" height="14" fill="#f3ead7" />
+      <path d="M200 256h24l-4-8h-16z" fill="#7c3528" />
+      <path d="M212 248v-10" stroke="#6b4f36" stroke-width="1.6" />
+      <path d="M208 242h8" stroke="#6b4f36" stroke-width="1.6" />
+      <path d="M212 232l-3-5M212 232l3-5" stroke="#6b4f36" stroke-width="1.6" />
+
+      <rect x="186" y="316" width="38" height="3" fill="#8f3f2f" />
+      <rect x="190" y="320" width="30" height="36" fill="#5c3325" />
+      <path d="M190 320L220 356M220 320L190 356" stroke="#f3ead7" stroke-width="1.8" opacity=".8" />
+      <path d="M195 320v36M200 320v36M205 320v36M210 320v36M215 320v36" stroke="#4a2820" stroke-width=".8" opacity=".8" />
+
+      <rect x="160" y="322" width="9" height="9" fill="#f2d27a" />
+      <path d="M164.5 322v9M160 326.5h9" stroke="#8f3f2f" stroke-width="1" />
+      <rect x="232" y="322" width="9" height="9" fill="#f2d27a" />
+      <path d="M236.5 322v9M232 326.5h9" stroke="#8f3f2f" stroke-width="1" />
+
+      <rect x="198" y="304" width="20" height="12" fill="#4a2820" />
+      <path d="M198 311c4-3 7 2 10-1s4 2 10 0v6h-20z" fill="#d8b45a" />
+    </g>
+
+    <!-- farmhouse -->
+    <g>
+      <rect x="66" y="350" width="55" height="6" rx="1" fill="#b3a48a" />
+      <rect x="66" y="316" width="55" height="36" fill="#f6e8c9" />
+      <rect x="66" y="316" width="8" height="36" fill="#e3d2ad" />
+      <rect x="113" y="316" width="8" height="36" fill="#fff6e0" opacity=".6" />
+      <path d="M56 318L80 292H108L132 318Z" fill="#a44a38" />
+      <path d="M56 318L80 292H94L70 318Z" fill="#7c3528" />
+      <path d="M56 318H132" stroke="#6b3227" stroke-width="1.8" />
+      <path d="M80 292H108" stroke="#c96f45" stroke-width="1.4" />
+
+      <rect x="106" y="280" width="9" height="18" fill="#9c4a3a" />
+      <rect x="106" y="280" width="9" height="3" fill="#7c3528" />
+      <g fill="#f7f2e7" opacity=".2">
+        <circle cx="114" cy="272" r="4" />
+        <circle cx="110" cy="264" r="5" />
+        <circle cx="105" cy="255" r="6" />
       </g>
-      <rect x="158" y="0" width="102" height="64" rx="6" fill="#d9c46a" stroke="#b09a42" stroke-width="2" />
-      <rect x="158" y="0" width="102" height="64" rx="6" fill="url(#fb2-rows)" opacity="0.4" />
-      <g fill="#a8862f">
-        <circle cx="170" cy="16" r="1.5" /><circle cx="182" cy="16" r="1.5" /><circle cx="194" cy="16" r="1.5" /><circle cx="206" cy="16" r="1.5" /><circle cx="218" cy="16" r="1.5" /><circle cx="230" cy="16" r="1.5" /><circle cx="242" cy="16" r="1.5" />
-        <circle cx="170" cy="34" r="1.5" /><circle cx="182" cy="34" r="1.5" /><circle cx="194" cy="34" r="1.5" /><circle cx="206" cy="34" r="1.5" /><circle cx="218" cy="34" r="1.5" /><circle cx="230" cy="34" r="1.5" /><circle cx="242" cy="34" r="1.5" />
+
+      <rect x="74" y="326" width="9" height="9" fill="#f2d27a" />
+      <path d="M78.5 326v9M74 330.5h9" stroke="#8a6a4a" stroke-width="1" />
+      <rect x="102" y="326" width="9" height="9" fill="#f2d27a" />
+      <path d="M106.5 326v9M102 330.5h9" stroke="#8a6a4a" stroke-width="1" />
+
+      <rect x="88" y="334" width="11" height="18" fill="#7a4b34" />
+      <circle cx="96.5" cy="343" r=".8" fill="#d8c8a6" />
+      <path d="M84 334h19l-3-5H87z" fill="#7c3528" />
+      <rect x="86" y="350" width="15" height="3" fill="#c9bda3" />
+      <rect x="88" y="353" width="11" height="3" fill="#b3a48a" />
+    </g>
+
+
+    <!-- kitchen garden -->
+    <g transform="translate(28 364)">
+      <rect x="0" y="0" width="36" height="28" rx="2" fill="#b78f61" />
+      <path d="M2 7h32M2 14h32M2 21h32" stroke="#9b7448" stroke-width="1.4" />
+      <g fill="#6f8f45">
+        <circle cx="8" cy="9" r="1.7" /><circle cx="17" cy="10" r="1.7" /><circle cx="26" cy="9" r="1.7" />
+        <circle cx="10" cy="16" r="1.7" /><circle cx="21" cy="17" r="1.7" /><circle cx="30" cy="16" r="1.7" />
       </g>
-      <rect x="0" y="74" width="104" height="58" rx="6" fill="#b7c96b" stroke="#6f8f45" stroke-width="2" />
-      <rect x="0" y="74" width="104" height="58" rx="6" fill="url(#fb2-rows)" opacity="0.45" />
-      <g fill="#5f8248">
-        <circle cx="14" cy="90" r="2" /><circle cx="28" cy="90" r="2" /><circle cx="42" cy="90" r="2" /><circle cx="56" cy="90" r="2" /><circle cx="70" cy="90" r="2" /><circle cx="84" cy="90" r="2" />
-        <circle cx="14" cy="108" r="2" /><circle cx="28" cy="108" r="2" /><circle cx="42" cy="108" r="2" /><circle cx="56" cy="108" r="2" /><circle cx="70" cy="108" r="2" /><circle cx="84" cy="108" r="2" />
+      <g stroke="#c9563f" stroke-width="1.2">
+        <path d="M6 22v4M15 23v4M24 22v4M32 23v4" />
       </g>
-      <rect x="114" y="74" width="146" height="58" rx="6" fill="#7fa77a" stroke="#5f8f8a" stroke-width="2" />
-      <rect x="114" y="74" width="146" height="58" rx="6" fill="url(#fb2-rows)" opacity="0.45" />
-      <g stroke="#4f7a6f" stroke-width="1.6" stroke-linecap="round">
-        <path d="M128 122v-14M144 124v-16M160 122v-14M176 124v-16M192 122v-14M208 124v-16M224 122v-14M240 124v-16" />
+      <path d="M-2 1v27M38 1v27" stroke="#8a6a4a" stroke-width="1.6" />
+      <path d="M-2 6h42M-2 22h42" stroke="#8a6a4a" stroke-width="1.1" />
+    </g>
+    <!-- windmill -->
+    <g>
+      <path d="M294 356L300 308M308 356L302 308" stroke="#a9835a" stroke-width="2.4" />
+      <path d="M295 344h12M296 332h10M298 320h6" stroke="#a9835a" stroke-width="1.2" />
+      <path d="M295 344l12-12M307 344l-12-12" stroke="#a9835a" stroke-width=".8" opacity=".7" />
+      <circle cx="301" cy="304" r="17" fill="none" stroke="#8a6a4a" stroke-width="1.6" />
+      <path d="M318 304l14-4v8z" fill="#c8912f" />
+      <path d="M301 287v34M284 304h34M289 292l24 24M313 292l-24 24" stroke="#8a6a4a" stroke-width="1.1" />
+      <g fill="#e7dcc4" stroke="#8a6a4a" stroke-width=".8">
+        <path d="M301 304l-4-15h8z" />
+        <path d="M301 304l-4-15h8z" transform="rotate(60 301 304)" />
+        <path d="M301 304l-4-15h8z" transform="rotate(120 301 304)" />
+        <path d="M301 304l-4-15h8z" transform="rotate(180 301 304)" />
+        <path d="M301 304l-4-15h8z" transform="rotate(240 301 304)" />
+        <path d="M301 304l-4-15h8z" transform="rotate(300 301 304)" />
       </g>
-      <g fill="#8a6d2f" opacity="0.7">
-        <path d="M74 96l6-10 6 10zM188 96l6-10 6 10z" />
+      <circle cx="301" cy="304" r="3" fill="#6b4f36" />
+    </g>
+
+    <!-- machine shed -->
+    <g>
+      <rect x="316" y="332" width="54" height="24" fill="#d9c8a6" />
+      <rect x="316" y="332" width="8" height="24" fill="#c2ae8a" />
+      <path d="M310 332L343 310L376 332Z" fill="#8a6a4a" />
+      <path d="M310 332H376" stroke="#6b4f36" stroke-width="1.6" />
+      <rect x="338" y="338" width="24" height="18" fill="#4f3a2a" />
+      <rect x="322" y="340" width="10" height="8" fill="#f2d27a" opacity=".8" />
+      <path d="M344 338v18" stroke="#6b4f36" stroke-width="1" />
+    </g>
+
+    <!-- farmyard trees -->
+    <use href="#fb-conifer" transform="translate(22 344) scale(.9)" />
+    <use href="#fb-tree" transform="translate(40 330) scale(1.15)" />
+    <use href="#fb-tree" transform="translate(176 420) scale(.85)" />
+    <use href="#fb-conifer" transform="translate(714 340) scale(1)" />
+    <use href="#fb-tree" transform="translate(710 310) scale(.9)" />
+
+    <!-- hay bales -->
+    <use href="#fb-hay" transform="translate(138 372)" />
+    <use href="#fb-hay" transform="translate(158 378) scale(.9)" />
+    <use href="#fb-hay" transform="translate(128 382) scale(.7)" />
+
+    <!-- pond -->
+    <g>
+      <ellipse cx="104" cy="452" rx="70" ry="36" fill="#8fa866" />
+      <ellipse cx="104" cy="450" rx="62" ry="29" fill="url(#fb-water)" />
+      <ellipse cx="104" cy="450" rx="62" ry="29" fill="none" stroke="#6f8f45" stroke-width="1.5" opacity=".6" />
+      <ellipse cx="78" cy="442" rx="20" ry="5" fill="#ffe6b0" opacity=".22" />
+      <path d="M60 448c12-4 26-4 38 0M88 458c10-3 22-3 30 0M70 462c8-2 18-2 26 0" stroke="#e7f4f2" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".6" />
+      <path d="M48 440c-2-10 0-16 4-22M54 442c-1-8 1-13 4-17M158 456c2-9 0-15-4-21M152 454c1-7-1-12-4-16" stroke="#6f8f45" stroke-width="2" stroke-linecap="round" />
+      <g fill="#7fa05c">
+        <ellipse cx="72" cy="458" rx="6" ry="3" />
+        <ellipse cx="128" cy="444" rx="5" ry="2.6" />
+        <ellipse cx="140" cy="458" rx="4" ry="2.2" />
       </g>
+      <use href="#fb-duck" transform="translate(96 446)" />
+      <use href="#fb-duck" transform="translate(118 452) scale(.9)" />
     </g>
 
-    <g fill="#6f8f45" opacity="0.8">
-      <ellipse cx="386" cy="316" rx="6" ry="14" />
-      <ellipse cx="386" cy="352" rx="6" ry="14" />
-      <ellipse cx="548" cy="330" rx="6" ry="14" />
-      <ellipse cx="560" cy="306" rx="5" ry="11" />
+    <!-- livestock -->
+    <use href="#fb-horse" transform="translate(338 446) scale(1.1)" />
+    <use href="#fb-cow" transform="translate(424 444) scale(1.1)" />
+    <use href="#fb-cow" transform="translate(474 456) scale(1.05)" />
+    <use href="#fb-cow" transform="translate(526 442) scale(1.15)" />
+    <use href="#fb-sheep" transform="translate(382 458) scale(1.1)" />
+    <use href="#fb-sheep" transform="translate(408 462) scale(1)" />
+    <use href="#fb-sheep" transform="translate(360 464) scale(.95)" />
+    <use href="#fb-dog" transform="translate(216 382)" />
+
+
+    <g transform="translate(172 390)">
+      <ellipse cx="0" cy="7" rx="7" ry="1.8" fill="#5d4028" opacity=".18" />
+      <ellipse cx="0" cy="2" rx="7" ry="4" fill="#f6f1e4" />
+      <circle cx="6" cy="-2" r="2.6" fill="#e8dcc4" />
+      <path d="M6 -4l-1-2M8 -4l1.5-2" stroke="#8a7458" stroke-width="1" stroke-linecap="round" />
+      <path d="M-4 6v3M0 6.4v3M4 6v3" stroke="#4a3b30" stroke-width="1.2" stroke-linecap="round" />
+    </g>
+    <use href="#fb-chicken" transform="translate(356 398)" />
+    <use href="#fb-chicken" transform="translate(368 402) scale(.9)" />
+    <use href="#fb-chicken" transform="translate(346 404) scale(.8)" />
+
+    <!-- farmer -->
+    <g transform="translate(196 374)">
+      <ellipse cx="0" cy="17" rx="7" ry="2" fill="#5d4028" opacity=".2" />
+      <path d="M-3 4h6l1 8h-8z" fill="#4a6fa5" />
+      <path d="M-3 12l-2 5M3 12l2 5" stroke="#3f342c" stroke-width="2" stroke-linecap="round" />
+      <circle cx="0" cy="1" r="3" fill="#e8c39a" />
+      <path d="M-5 -1h10" stroke="#8a6a4a" stroke-width="2" />
+      <path d="M-3 -1v-2h6v2z" fill="#d8b45a" />
+      <path d="M-3 6l-2 4M3 6l2 4" stroke="#e8c39a" stroke-width="1.6" stroke-linecap="round" />
+      <path d="M-6 10h3" stroke="#8a6a4a" stroke-width="1.4" />
     </g>
 
-    <g>
-      <ellipse cx="170" cy="362" rx="70" ry="12" fill="#5d4028" opacity="0.2" />
-      <rect x="146" y="290" width="100" height="70" rx="3" fill="#b5523c" />
-      <path d="M138 292l58-42 58 42z" fill="#7c3a2e" />
-      <path d="M146 290l50-36 7 5-48 31z" fill="#8f4636" />
-      <path d="M146 308h100M146 326h100M146 344h100" stroke="#9c4534" stroke-width="1" opacity="0.4" />
-      <rect x="186" y="320" width="30" height="40" fill="#5c3325" />
-      <path d="M186 320h30M186 340h30M201 320v40" stroke="#7c3a2e" stroke-width="2" />
-      <rect x="158" y="306" width="12" height="12" fill="#f6ead2" />
-      <rect x="222" y="306" width="12" height="12" fill="#f6ead2" />
-      <path d="M164 306v12M158 312h12M228 306v12M222 312h12" stroke="#b5523c" stroke-width="1" />
-      <rect x="190" y="242" width="20" height="18" fill="#8a4a36" />
-      <path d="M188 242l12-14 12 14z" fill="#6b3227" />
-      <path d="M200 228v-16" stroke="#6b4f36" stroke-width="2" />
-      <path d="M192 218h16" stroke="#6b4f36" stroke-width="2" stroke-linecap="round" />
-      <path d="M200 206l-4-6M200 206l4-6" stroke="#6b4f36" stroke-width="2" stroke-linecap="round" />
+    <!-- fence -->
+    <g stroke="#8a6a4a" stroke-linecap="round" fill="none">
+      <path d="M180 464c40 2 78 4 106 6" stroke-width="2.4" />
+      <path d="M180 474c40 2 78 4 106 6" stroke-width="2.2" />
+      <path d="M344 478c120 4 240 6 356 10" stroke-width="2.4" />
+      <path d="M344 488c120 4 240 6 356 10" stroke-width="2.2" />
+    </g>
+    <g fill="#8a6a4a">
+      <rect x="178" y="448" width="4.5" height="20" rx="1.5" />
+      <rect x="222" y="450" width="4.5" height="20" rx="1.5" />
+      <rect x="266" y="452" width="4.5" height="20" rx="1.5" />
+      <rect x="286" y="451" width="6" height="24" rx="1.5" />
+      <rect x="342" y="461" width="6" height="24" rx="1.5" />
+      <rect x="390" y="464" width="4.5" height="20" rx="1.5" />
+      <rect x="438" y="466" width="4.5" height="20" rx="1.5" />
+      <rect x="486" y="468" width="4.5" height="20" rx="1.5" />
+      <rect x="534" y="469" width="4.5" height="20" rx="1.5" />
+      <rect x="582" y="471" width="4.5" height="20" rx="1.5" />
+      <rect x="630" y="472" width="4.5" height="20" rx="1.5" />
+      <rect x="678" y="473" width="4.5" height="20" rx="1.5" />
     </g>
 
-    <g>
-      <ellipse cx="284" cy="362" rx="30" ry="8" fill="#5d4028" opacity="0.2" />
-      <rect x="260" y="274" width="48" height="88" rx="20" fill="#c9714b" />
-      <ellipse cx="284" cy="274" rx="24" ry="9" fill="#8c4a32" />
-      <rect x="260" y="294" width="48" height="6" fill="#f2dcc4" opacity="0.85" />
-      <rect x="260" y="316" width="48" height="6" fill="#f2dcc4" opacity="0.85" />
-      <rect x="260" y="338" width="48" height="6" fill="#f2dcc4" opacity="0.85" />
-      <rect x="260" y="274" width="12" height="88" rx="6" fill="#ffffff" opacity="0.16" />
-      <path d="M284 265v-10" stroke="#8c4a32" stroke-width="2" />
-      <circle cx="284" cy="252" r="3" fill="#f2dcc4" />
+
+    <!-- cat on the fence -->
+    <g transform="translate(486 462)">
+      <ellipse cx="0" cy="0" rx="3.4" ry="4.4" fill="#3f342c" />
+      <circle cx="0" cy="-5" r="2.6" fill="#3f342c" />
+      <path d="M-2 -7l-1-2 2 1M2 -7l1-2 -2 1" fill="#3f342c" />
+      <path d="M2 3c3 1 4-2 3-5" stroke="#3f342c" stroke-width="1.4" fill="none" />
+    </g>
+    <!-- mailbox -->
+    <g transform="translate(306 442)">
+      <path d="M0 0v-14" stroke="#8a6a4a" stroke-width="2" />
+      <rect x="-7" y="-22" width="14" height="8" rx="3" fill="#b5523c" />
+      <path d="M7 -22v8" stroke="#8f3f2f" stroke-width="2" />
+      <path d="M-7 -18h-4" stroke="#8f3f2f" stroke-width="1.6" />
+    </g>
+    <!-- tractor at the gate -->
+    <g transform="translate(316 470) rotate(-6)">
+      <ellipse cx="0" cy="10" rx="20" ry="3" fill="#5d4028" opacity=".22" />
+      <rect x="-14" y="-8" width="24" height="12" rx="2" fill="#b3512b" />
+      <rect x="-14" y="-8" width="24" height="3" rx="1.5" fill="#c96f45" />
+      <rect x="0" y="-14" width="10" height="8" rx="1.5" fill="#c96f45" />
+      <rect x="2" y="-12" width="6" height="5" rx="1" fill="#a9d1d8" opacity=".8" />
+      <path d="M-12 -8v-6" stroke="#3f342c" stroke-width="1.6" />
+      <circle cx="-9" cy="5" r="5" fill="#3f342c" /><circle cx="-9" cy="5" r="2" fill="#8a7a62" />
+      <circle cx="9" cy="6" r="7" fill="#3f342c" /><circle cx="9" cy="6" r="3" fill="#8a7a62" />
     </g>
 
-    <g>
-      <ellipse cx="108" cy="356" rx="44" ry="8" fill="#5d4028" opacity="0.2" />
-      <rect x="74" y="316" width="62" height="42" rx="2" fill="#f6e8c9" />
-      <path d="M68 318l37-28 37 28z" fill="#a44a38" />
-      <path d="M74 316l31-23 4 3-29 20z" fill="#b95a45" />
-      <rect x="98" y="336" width="12" height="22" fill="#7a4b34" />
-      <rect x="116" y="330" width="10" height="10" fill="#7ea9b5" />
-      <rect x="82" y="330" width="10" height="10" fill="#7ea9b5" />
-      <path d="M126 288h9v22h-9z" fill="#9c4a3a" />
-      <path d="M124 288h13" stroke="#7c3a2e" stroke-width="2" />
-      <path d="M74 358h62" stroke="#d8c8a6" stroke-width="3" />
-      <path d="M82 358v6M128 358v6" stroke="#d8c8a6" stroke-width="2" />
+    <!-- foreground framing -->
+    <g stroke="#c79a3f" stroke-width="2.2" fill="none" stroke-linecap="round">
+      <path d="M14 520c0-28 4-48 14-68" />
+      <path d="M24 486c-8-4-12-10-14-18" />
+      <path d="M28 468c8-4 12-10 14-18" />
+      <path d="M56 520c0-24 3-42 12-60" />
+      <path d="M62 492c-7-4-11-9-13-16" />
+      <path d="M66 476c7-4 11-9 13-16" />
     </g>
-
-    <g>
-      <ellipse cx="330" cy="382" rx="42" ry="8" fill="#5d4028" opacity="0.18" />
-      <rect x="300" y="344" width="62" height="38" fill="#c9a07a" />
-      <path d="M294 346l37-24 37 24z" fill="#8a6a4a" />
-      <rect x="316" y="358" width="30" height="24" fill="#6b4f36" />
-      <path d="M316 370h30" stroke="#8a6a4a" stroke-width="2" />
-      <rect x="304" y="350" width="8" height="8" fill="#f6ead2" opacity="0.8" />
-    </g>
-
-    <g>
-      <path d="M356 352l8-58h10l8 58z" fill="#d8c8a6" />
-      <path d="M361 294l-2-10h18l-2 10z" fill="#8a4a36" />
-      <g stroke="#6b4f36" stroke-width="3" stroke-linecap="round">
-        <path d="M366 288v-26" />
-        <path d="M366 288l22 12" />
-        <path d="M366 288l-22 12" />
-        <path d="M366 288l-15 21" />
-        <path d="M366 288l15 21" />
-      </g>
-      <circle cx="366" cy="288" r="4" fill="#6b4f36" />
-    </g>
-
-    <g>
-      <ellipse cx="76" cy="432" rx="62" ry="20" fill="#5d4028" opacity="0.12" />
-      <path d="M66 424c14-12 42-14 64-8s34 18 24 28-38 14-60 6-38-14-28-26z" fill="url(#fb2-water)" />
-      <path d="M82 430c14-6 34-6 50 0s22 10 12 14-34 4-50-2-22-8-12-12z" fill="#4f8794" opacity="0.45" />
-      <path d="M88 426c10-3 22-3 32 0M116 434c10-3 20-3 28 0M96 440c10-3 18-3 26 0" stroke="#e7f4f2" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.7" />
-      <g stroke="#6f8f45" stroke-width="2" stroke-linecap="round">
-        <path d="M64 430c-2-10 0-18 4-24" />
-        <path d="M70 432c-1-8 1-14 4-18" />
-        <path d="M158 440c2-10 0-18-4-24" />
-        <path d="M152 438c1-8-1-14-4-18" />
-      </g>
-      <use href="#fb2-duck" transform="translate(104 432)" />
-      <use href="#fb2-duck" transform="translate(132 440) scale(0.9)" />
-    </g>
-
-    <g stroke="#b08a5e" stroke-width="3" stroke-linecap="round">
-      <path d="M344 468v-24M380 468v-22M416 468v-24M452 468v-22M488 468v-24M524 468v-22M560 468v-24M596 468v-22M632 468v-24" />
-      <path d="M338 452h300M338 462h300" />
-    </g>
-
-    <use href="#fb2-sheep" transform="translate(372 446)" />
-    <use href="#fb2-sheep" transform="translate(408 454) scale(0.9)" />
-    <use href="#fb2-cow" transform="translate(462 442)" />
-    <use href="#fb2-horse" transform="translate(526 446)" />
-    <use href="#fb2-cow" transform="translate(586 452) scale(0.85)" />
-
-    <use href="#fb2-chicken" transform="translate(322 396)" />
-    <use href="#fb2-chicken" transform="translate(336 402) scale(0.9)" />
-    <use href="#fb2-chicken" transform="translate(308 404) scale(0.8)" />
-
-    <g>
-      <ellipse cx="318" cy="392" rx="30" ry="6" fill="#5d4028" opacity="0.2" />
-      <rect x="296" y="370" width="38" height="14" rx="3" fill="#b64a3b" />
-      <rect x="306" y="356" width="16" height="16" rx="3" fill="#b64a3b" />
-      <rect x="309" y="358" width="10" height="8" rx="1" fill="#a9d1d8" opacity="0.85" />
-      <circle cx="302" cy="388" r="10" fill="#3f342c" />
-      <circle cx="326" cy="390" r="6.5" fill="#3f342c" />
-      <circle cx="302" cy="388" r="4.5" fill="#8a7a62" />
-      <circle cx="326" cy="390" r="2.8" fill="#8a7a62" />
-      <rect x="332" y="364" width="5" height="10" fill="#6b4f36" />
-      <path d="M334 364v-5" stroke="#6b4f36" stroke-width="2" />
-    </g>
-
-    <use href="#fb2-hay" transform="translate(242 366)" />
-    <use href="#fb2-hay" transform="translate(262 372) scale(0.9)" />
-    <use href="#fb2-hay" transform="translate(222 374) scale(0.8)" />
-
-    <g>
-      <rect x="62" y="410" width="58" height="30" rx="3" fill="#cfe3d8" opacity="0.9" />
-      <path d="M58 412l33-22 33 22z" fill="#e7f2ec" stroke="#f6f1e4" stroke-width="2" />
-      <path d="M74 410v30M90 410v30M106 410v30M62 422h58" stroke="#f6f1e4" stroke-width="1.5" opacity="0.8" />
-      <path d="M90 390v10" stroke="#8a6a4a" stroke-width="2" />
-      <circle cx="90" cy="386" r="4" fill="#d8b45a" />
-    </g>
-
-    <g>
-      <ellipse cx="560" cy="352" rx="34" ry="6" fill="#5d4028" opacity="0.12" />
-      <use href="#fb2-tree" transform="translate(548 330) scale(0.8)" />
-      <use href="#fb2-tree" transform="translate(586 340) scale(0.7)" />
-      <use href="#fb2-tree" transform="translate(618 326) scale(0.75)" />
-      <use href="#fb2-conifer" transform="translate(650 344) scale(0.8)" />
-    </g>
-    <g>
-      <ellipse cx="58" cy="318" rx="20" ry="5" fill="#5d4028" opacity="0.12" />
-      <use href="#fb2-tree" transform="translate(58 296) scale(0.9)" />
-      <use href="#fb2-conifer" transform="translate(30 312) scale(0.7)" />
-    </g>
-
-    <g>
-      <circle cx="152" cy="340" r="4.5" fill="#e8c39a" />
-      <path d="M152 345v13" stroke="#4a6fa5" stroke-width="6" stroke-linecap="round" />
-      <path d="M152 358l-5 9M152 358l5 9" stroke="#3f342c" stroke-width="3" stroke-linecap="round" />
-      <path d="M147 335h10" stroke="#6b4f36" stroke-width="2" stroke-linecap="round" />
-      <path d="M145 333h14" stroke="#8a6a4a" stroke-width="3" stroke-linecap="round" />
-      <path d="M152 350l-7 4M152 350l7 4" stroke="#e8c39a" stroke-width="2" stroke-linecap="round" />
-    </g>
-
-    <g stroke="#6f8f45" stroke-width="2" stroke-linecap="round">
-      <path d="M212 476c0-8 2-14 6-18" />
-      <path d="M220 476c0-6-2-10-4-14" />
-      <path d="M548 472c0-8 2-14 6-18" />
-      <path d="M556 472c0-6-2-10-4-14" />
-      <path d="M604 478c0-8 2-14 6-18" />
-      <path d="M612 478c0-6-2-10-4-14" />
+    <g stroke="#7fa05c" stroke-width="1.8" fill="none" stroke-linecap="round">
+      <path d="M40 520c0-18 2-30 8-42" />
+      <path d="M46 496c-5-2-8-6-9-11" />
+      <path d="M660 520c0-24 3-42 12-60" />
+      <path d="M668 492c-7-4-11-9-13-16" />
+      <path d="M672 476c7-4 11-9 13-16" />
+      <path d="M696 520c0-20 2-34 9-48" />
+      <path d="M702 492c-6-3-9-7-11-13" />
     </g>
     <g fill="#e8b84b">
-      <circle cx="230" cy="464" r="2" />
-      <circle cx="240" cy="472" r="1.6" />
-      <circle cx="568" cy="460" r="2" />
-      <circle cx="580" cy="470" r="1.6" />
+      <circle cx="34" cy="474" r="2" />
+      <circle cx="44" cy="486" r="1.6" />
+      <circle cx="684" cy="470" r="2" />
+      <circle cx="696" cy="482" r="1.6" />
     </g>
     <g fill="#c9563f">
-      <circle cx="252" cy="468" r="1.8" />
-      <circle cx="590" cy="464" r="1.8" />
+      <circle cx="50" cy="480" r="1.8" />
+      <circle cx="678" cy="488" r="1.8" />
     </g>
 
-    <g stroke="#d8b45a" stroke-width="2.5" stroke-linecap="round" fill="none">
-      <path d="M42 520c0-30 4-52 14-72" />
-      <path d="M50 486c-8-4-12-10-14-18" />
-      <path d="M54 466c8-4 12-10 14-18" />
-      <path d="M84 520c0-26 3-46 12-64" />
-      <path d="M90 492c-7-4-11-9-13-16" />
-      <path d="M94 476c7-4 11-9 13-16" />
-      <path d="M650 520c0-30 4-52 14-72" />
-      <path d="M658 486c-8-4-12-10-14-18" />
-      <path d="M662 466c8-4 12-10 14-18" />
-      <path d="M690 520c0-26 3-46 12-64" />
-      <path d="M696 492c-7-4-11-9-13-16" />
+    <g stroke="#c79a3f" stroke-width="1.8" fill="none" stroke-linecap="round">
+      <path d="M34 520c0-30 3-52 11-72" />
+      <path d="M42 508c-6-3-9-8-11-14" />
+      <path d="M70 520c0-22 2-38 9-52" />
+      <path d="M76 500c-5-3-8-7-10-12" />
+      <path d="M676 520c0-26 3-46 11-64" />
+      <path d="M684 504c-6-3-9-8-11-14" />
+      <path d="M706 520c0-18 2-32 7-44" />
     </g>
     <g fill="#c79a3f">
-      <ellipse cx="58" cy="446" rx="3" ry="8" transform="rotate(18 58 446)" />
-      <ellipse cx="36" cy="466" rx="2.6" ry="7" transform="rotate(-28 36 466)" />
-      <ellipse cx="98" cy="452" rx="2.8" ry="7" transform="rotate(16 98 452)" />
-      <ellipse cx="76" cy="472" rx="2.4" ry="6" transform="rotate(-24 76 472)" />
-      <ellipse cx="666" cy="446" rx="3" ry="8" transform="rotate(18 666 446)" />
-      <ellipse cx="644" cy="466" rx="2.6" ry="7" transform="rotate(-28 644 466)" />
-      <ellipse cx="706" cy="452" rx="2.8" ry="7" transform="rotate(16 706 452)" />
+      <ellipse cx="34" cy="446" rx="2.2" ry="5.4" transform="rotate(14 34 446)" />
+      <ellipse cx="38" cy="440" rx="1.8" ry="4.4" transform="rotate(-18 38 440)" />
+      <ellipse cx="70" cy="466" rx="2" ry="5" transform="rotate(12 70 466)" />
+      <ellipse cx="74" cy="460" rx="1.6" ry="4" transform="rotate(-16 74 460)" />
+      <ellipse cx="676" cy="454" rx="2.2" ry="5.4" transform="rotate(-12 676 454)" />
+      <ellipse cx="680" cy="448" rx="1.8" ry="4.4" transform="rotate(16 680 448)" />
     </g>
+    <!-- finishing -->
+    <rect width="720" height="520" fill="url(#fb-light)" />
+    <rect width="720" height="520" fill="url(#fb-vignette)" />
   </g>
 </svg>

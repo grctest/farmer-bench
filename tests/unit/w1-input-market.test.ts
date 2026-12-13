@@ -42,6 +42,7 @@ interface MarketData {
   readonly discountCents: number;
   readonly products: readonly MarketQuote[];
   readonly activeShocks: readonly unknown[];
+  readonly ignoredArgs?: readonly string[];
 }
 
 function marketData(
@@ -81,7 +82,11 @@ describe('get_input_market is state-grounded', () => {
       reputation: 1,
       supplierId: 'fuel_terminal',
     });
-    expect(spoofed).toEqual(baseline);
+    const { ignoredArgs, ...spoofedRest } = spoofed;
+    // The supplier filter is declared but not applied: it is echoed, never
+    // silently dropped, and changes no quote.
+    expect(ignoredArgs).toEqual(['supplier_id']);
+    expect(spoofedRest).toEqual(baseline);
     expect(spoofed.available).not.toBe(50);
     expect(spoofed.discountCents).not.toBe(250);
   });
@@ -117,10 +122,7 @@ describe('get_input_market is state-grounded', () => {
       (candidate) => candidate.price_index === null,
     );
     if (product === undefined) throw new Error('no unindexed product exists');
-    const quote = quoteFor(
-      marketData(buildStartingState(catalog)),
-      product.id,
-    );
+    const quote = quoteFor(marketData(buildStartingState(catalog)), product.id);
     expect(quote.priceIndexId).toBeNull();
     expect(quote.betaCommodity).toBeNull();
     expect(quote.betaEnergy).toBeNull();
@@ -236,7 +238,8 @@ describe('get_input_market is state-grounded', () => {
         break;
       }
     }
-    if (seed === undefined) throw new Error('no deterministic shock seed found');
+    if (seed === undefined)
+      throw new Error('no deterministic shock seed found');
 
     const quote = quoteFor(marketData(state, {}, seed), product.id);
     const order = placeInputOrder(state, product, supplier, 1, { seed });

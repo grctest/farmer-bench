@@ -447,28 +447,41 @@ export function advanceAdviceNight(
     const entry = deliveredSignals[ref];
     if (entry !== undefined) boundedSignals[ref] = entry;
   }
+  const lastPriceSignal =
+    latest ??
+    (info?.lastPriceSignal !== undefined &&
+    boundedSignals[info.lastPriceSignal.signalRef] !== undefined
+      ? info.lastPriceSignal
+      : undefined);
+  const infoNetwork = {
+    ...info,
+    rumours: info?.rumours ?? 0,
+    pendingAdviceRequests: marketPending.filter(
+      (request) => !deliveredMarketIds.has(request.id),
+    ),
+    ...(weatherPending.length === 0
+      ? {}
+      : {
+          weatherSignalRequests: weatherPending.filter(
+            (request) => !deliveredWeatherIds.has(request.id),
+          ),
+        }),
+    deliveredSignals: boundedSignals,
+  } as {
+    -readonly [K in keyof MarketAdviceExtension]: MarketAdviceExtension[K];
+  };
+  if (lastPriceSignal === undefined) {
+    delete infoNetwork.lastPriceSignal;
+  } else {
+    infoNetwork.lastPriceSignal = lastPriceSignal;
+  }
   return {
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
-      infoNetwork: {
-        ...info,
-        rumours: info?.rumours ?? 0,
-        pendingAdviceRequests: marketPending.filter(
-          (request) => !deliveredMarketIds.has(request.id),
-        ),
-        ...(weatherPending.length === 0
-          ? {}
-          : {
-              weatherSignalRequests: weatherPending.filter(
-                (request) => !deliveredWeatherIds.has(request.id),
-              ),
-            }),
-        deliveredSignals: boundedSignals,
-        ...(latest === undefined ? {} : { lastPriceSignal: latest }),
-      },
+      infoNetwork,
     },
-  };
+  } as FarmState;
 }
 
 /** Resolves a sale-time signal reference against persisted, fresh state. */

@@ -1,6 +1,6 @@
 /** Maintains the farm's accounting ledger and validates balanced financial postings. */
 import { assertSafeInteger } from '../core/money.ts';
-import type { Phase } from './clock.ts';
+import type { Phase, SimClock } from './clock.ts';
 
 /** Balance-sheet category deciding how an account's debits and credits behave. */
 export type AccountType =
@@ -351,6 +351,58 @@ export function postCappedLiabilityOnce(
     ),
     postedCents: cents,
   };
+}
+
+/**
+ * Pays a charge from cash and carries any shortfall to accounts payable.
+ * Purpose: fines and clawbacks book the full liability instead of vanishing
+ * when cash runs out; cash covers what it can and the remainder becomes an
+ * `accounts_payable` credit in the same balanced posting. Owner: engine
+ * ledger. Sync: available cash is read from the ledger, callers recompute
+ * `finance.cashCents` from the returned ledger, and a supplied `onceKey`
+ * makes a replay a no-op through `hasLedgerOnceKey`.
+ */
+export function payOrAccrue(
+  ledger: LedgerState,
+  clock: SimClock,
+  memo: string,
+  accountId: string,
+  cents: number,
+  options?: { readonly onceKey?: string },
+): LedgerState {
+  if (!Number.isSafeInteger(cents) || cents < 0) {
+    throw new RangeError('charge must be non-negative whole cents');
+  }
+  const onceKey = options?.onceKey;
+  if (onceKey !== undefined && hasLedgerOnceKey(ledger, onceKey)) {
+    return ledger;
+  }
+  if (cents === 0) return ledger;
+  const cashAvailable = Math.max(0, accountBalanceCents(ledger, 'cash'));
+  const cashPaid = Math.min(cashAvailable, cents);
+  const unpaidCents = cents - cashPaid;
+  const entries: LedgerEntry[] = [
+    { accountId, direction: 'debit', amountCents: cents },
+    ...(cashPaid > 0
+      ? [
+          {
+            accountId: 'cash',
+            direction: 'credit' as const,
+            amountCents: cashPaid,
+          },
+        ]
+      : []),
+    ...(unpaidCents > 0
+      ? [
+          {
+            accountId: 'accounts_payable',
+            direction: 'credit' as const,
+            amountCents: unpaidCents,
+          },
+        ]
+      : []),
+  ];
+  return postLedgerEntry(ledger, clock, memo, entries, onceKey);
 }
 
 /** Returns the signed balance in the account's normal direction. */

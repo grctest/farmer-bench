@@ -17,14 +17,22 @@ import {
 } from '../calibrated-finance.ts';
 import { PATRONAGE_CASH_PCT, patronageSplitCents } from '../coop.ts';
 import { coopPatronageCents } from '../coop-system.ts';
-import { applyEffects } from '../effects.ts';
 import { theftDeterrenceFactor } from '../farm-security.ts';
 import { applyLeaseClawback } from '../lease-engine.ts';
-import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  payOrAccrue,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from '../ledger.ts';
 import { crpPaidForYear, crpPaidKey } from '../programs.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
-import { postUncoveredObligation } from './obligations-night.ts';
+import {
+  postUncoveredObligation,
+  uncoveredObligationOnceKey,
+} from './obligations-night.ts';
 
 // @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /**
@@ -63,7 +71,13 @@ export function patronageNight(
   let next = state;
   if (clock.day === 365 && next.extendedSystems?.coop !== undefined) {
     const coop = next.extendedSystems.coop;
-    if (coop.lastPatronageYearIndex !== clock.yearIndex) {
+    const cashOnceKey = `settlement:coop-patronage-cash:coop:${clock.yearIndex}`;
+    const equityOnceKey = `settlement:coop-patronage-equity:coop:${clock.yearIndex}`;
+    if (
+      coop.lastPatronageYearIndex !== clock.yearIndex &&
+      !hasLedgerOnceKey(next.ledger, cashOnceKey) &&
+      !hasLedgerOnceKey(next.ledger, equityOnceKey)
+    ) {
       const eligibleBushels = Math.max(
         0,
         (coop.deliveredBushels ?? 0) - (coop.patronizedBushels ?? 0),
@@ -97,48 +111,55 @@ export function patronageNight(
             },
           ],
         };
-        next = applyEffects(
-          next,
-          [
-            {
-              type: 'post',
-              memo: 'Cooperative patronage (cash)',
-              entries: [
-                {
-                  accountId: 'cash',
-                  direction: 'debit',
-                  amountCents: split.cashCents,
-                },
-                {
-                  accountId: 'coop_patronage',
-                  direction: 'credit',
-                  amountCents: split.cashCents,
-                },
-              ],
-            },
-            ...(split.equityCents > 0
-              ? [
-                  {
-                    type: 'post' as const,
-                    memo: 'Cooperative patronage (allocated equity)',
-                    entries: [
-                      {
-                        accountId: 'coop_equity',
-                        direction: 'debit' as const,
-                        amountCents: split.equityCents,
-                      },
-                      {
-                        accountId: 'coop_patronage',
-                        direction: 'credit' as const,
-                        amountCents: split.equityCents,
-                      },
-                    ],
-                  },
-                ]
-              : []),
-          ],
-          clock,
-        );
+        let ledger = next.ledger;
+        if (split.cashCents > 0) {
+          ledger = postOnceKeyedLedgerEntry(
+            ledger,
+            clock,
+            'Cooperative patronage (cash)',
+            [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: split.cashCents,
+              },
+              {
+                accountId: 'coop_patronage',
+                direction: 'credit',
+                amountCents: split.cashCents,
+              },
+            ],
+            cashOnceKey,
+          ).ledger;
+        }
+        if (split.equityCents > 0) {
+          ledger = postOnceKeyedLedgerEntry(
+            ledger,
+            clock,
+            'Cooperative patronage (allocated equity)',
+            [
+              {
+                accountId: 'coop_equity',
+                direction: 'debit',
+                amountCents: split.equityCents,
+              },
+              {
+                accountId: 'coop_patronage',
+                direction: 'credit',
+                amountCents: split.equityCents,
+              },
+            ],
+            equityOnceKey,
+          ).ledger;
+        }
+        next = {
+          ...next,
+          ledger,
+          finance: {
+            ...next.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        };
       } else {
         next = {
           ...next,
@@ -169,6 +190,17 @@ export function theftNight(
     if (event.eventId !== 'theft' || event.startTick !== clock.ticks) {
       continue;
     }
+    const onceKey = `settlement:theft:${event.id}:${clock.yearIndex}`;
+    const uncoveredOnceKey = uncoveredObligationOnceKey(
+      `theft:${event.id}`,
+      clock.yearIndex,
+    );
+    if (
+      hasLedgerOnceKey(next.ledger, onceKey) ||
+      hasLedgerOnceKey(next.ledger, uncoveredOnceKey)
+    ) {
+      continue;
+    }
     const lossBySeverity =
       event.severity === 'high'
         ? 25000
@@ -183,28 +215,32 @@ export function theftNight(
       rawLossCents,
     );
     if (lossCents > 0) {
-      next = applyEffects(
-        next,
+      const posted = postOnceKeyedLedgerEntry(
+        next.ledger,
+        clock,
+        `Theft loss: ${event.id}`,
         [
           {
-            type: 'post',
-            memo: `Theft loss: ${event.id}`,
-            entries: [
-              {
-                accountId: 'losses',
-                direction: 'debit',
-                amountCents: lossCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: lossCents,
-              },
-            ],
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: lossCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: lossCents,
           },
         ],
-        clock,
+        onceKey,
       );
+      next = {
+        ...next,
+        ledger: posted.ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(posted.ledger, 'cash'),
+        },
+      };
     }
     const uncoveredCents = rawLossCents - lossCents;
     if (uncoveredCents > 0) {
@@ -240,30 +276,33 @@ export function grantReceiptsNight(
   if (dueGrantPayments.length > 0) {
     for (const item of dueGrantPayments) {
       const amountCents = item.amountCents ?? 0;
-      next = applyEffects(
-        next,
+      const onceKey = `settlement:grant:${item.id}:${clock.yearIndex}`;
+      if (hasLedgerOnceKey(next.ledger, onceKey)) continue;
+      const posted = postOnceKeyedLedgerEntry(
+        next.ledger,
+        clock,
+        `Grant receipt: ${item.productId ?? item.id}`,
         [
           {
-            type: 'post',
-            memo: `Grant receipt: ${item.productId ?? item.id}`,
-            entries: [
-              {
-                accountId: 'cash',
-                direction: 'debit',
-                amountCents,
-              },
-              {
-                accountId: 'receivables',
-                direction: 'credit',
-                amountCents,
-              },
-            ],
+            accountId: 'cash',
+            direction: 'debit',
+            amountCents,
+          },
+          {
+            accountId: 'receivables',
+            direction: 'credit',
+            amountCents,
           },
         ],
-        clock,
+        onceKey,
       );
       next = {
         ...next,
+        ledger: posted.ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(posted.ledger, 'cash'),
+        },
         notices: [
           ...next.notices,
           {
@@ -347,42 +386,22 @@ export function crpRentalNight(
         }
         const fine = 25000;
         if (activeLease === undefined) {
-          const paid = Math.min(Math.max(0, next.finance.cashCents), fine);
-          next = applyEffects(
-            next,
-            [
-              {
-                type: 'post',
-                memo: `CRP breach: ${parcelId}`,
-                entries: [
-                  {
-                    accountId: 'fines',
-                    direction: 'debit',
-                    amountCents: fine,
-                  },
-                  ...(paid > 0
-                    ? [
-                        {
-                          accountId: 'cash' as const,
-                          direction: 'credit' as const,
-                          amountCents: paid,
-                        },
-                      ]
-                    : []),
-                  ...(fine - paid > 0
-                    ? [
-                        {
-                          accountId: 'accounts_payable' as const,
-                          direction: 'credit' as const,
-                          amountCents: fine - paid,
-                        },
-                      ]
-                    : []),
-                ],
-              },
-            ],
+          const ledger = payOrAccrue(
+            next.ledger,
             clock,
+            `CRP breach: ${parcelId}`,
+            'fines',
+            fine,
+            { onceKey: `settlement:crp-breach:${parcelId}:${clock.yearIndex}` },
           );
+          next = {
+            ...next,
+            ledger,
+            finance: {
+              ...next.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
         }
         unenrolled.push(key);
         next = {

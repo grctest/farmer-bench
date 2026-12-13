@@ -1,0 +1,428 @@
+import type { EntityRecordView } from '@/api/types.ts';
+import { money, titleCase } from '@/lib/format';
+import { asRecord } from './format';
+
+export type PerennialTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
+
+export interface PerennialLine {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: PerennialTone;
+}
+
+export interface BlockChoice {
+  readonly id: string;
+  readonly kind: string;
+  readonly label?: string;
+  readonly fields: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface BlockPlan {
+  readonly lines: readonly PerennialLine[];
+  readonly warnings: readonly string[];
+}
+
+export interface VintageRow {
+  readonly year: number;
+  readonly status: string;
+  readonly yield?: number;
+  readonly price?: number;
+  readonly priceCents?: boolean;
+}
+
+export interface FruitLot {
+  readonly id: string;
+  readonly productId?: string;
+  readonly quantity?: number;
+  readonly unit?: string;
+  readonly grade?: string;
+  readonly valueCents?: number;
+}
+
+export type WindowKind = 'prune' | 'thin' | 'harvest';
+
+export interface WindowAlert {
+  readonly id: string;
+  readonly window: WindowKind;
+  readonly label: string;
+  readonly startDay?: number;
+  readonly dueDay: number;
+  readonly daysLeft: number;
+}
+
+const BLOCK = /perennial|orchard|vineyard|block|stand|tree|vine|strawberry/i;
+const FRUIT =
+  /fruit|orchard|vineyard|perennial|harvest|apple|grape|peach|cherry|strawberry|berry/i;
+const FROST = /frost|freeze/i;
+const COLD = /(min|low).?(temp|c\b)|tmin|temperature/i;
+const YEAR =
+  /^(vintage([_-]?year)?|year([_-]?index)?|harvest[_-]?year|crop[_-]?year|production[_-]?year)$/i;
+const STATUS = /^status$|state|stage|bearing|harvested|quality/i;
+const WINDOW_KEY =
+  /(prune|thin|harvest).*(due|day|window|start|end|deadline|date)|(due|day|window|start|end|deadline|date).*(prune|thin|harvest)/i;
+const HARVEST_WARNING_DAYS = 7;
+
+type FieldValue = string | number | boolean;
+
+function asNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function asText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.length === 0 ? undefined : value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+function findEntry(
+  fields: Readonly<Record<string, unknown>>,
+  pattern: RegExp,
+): [string, unknown] | undefined {
+  return Object.entries(fields).find(([key]) => pattern.test(key));
+}
+
+function findNumber(
+  fields: Readonly<Record<string, unknown>>,
+  pattern: RegExp,
+): number | undefined {
+  const entry = findEntry(fields, pattern);
+  return entry === undefined ? undefined : asNumber(entry[1]);
+}
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function daySpan(value: unknown): { start: number; end?: number } | undefined {
+  const [start, end] = String(value).match(/\d+/g) ?? [];
+  if (start === undefined) return undefined;
+  return end === undefined ? { start: +start } : { start: +start, end: +end };
+}
+
+/** Perennial, orchard, vineyard and block records with their reported fields. */
+export function blockChoices(
+  records: readonly EntityRecordView[],
+): BlockChoice[] {
+  const choices: BlockChoice[] = [];
+  for (const record of records) {
+    const hay = `${record.kind} ${record.id} ${record.label ?? ''}`;
+    if (!BLOCK.test(hay)) continue;
+    choices.push({
+      id: record.id,
+      kind: record.kind,
+      ...(record.label === undefined ? {} : { label: record.label }),
+      fields: asRecord(record.fields) as Record<string, FieldValue>,
+    });
+  }
+  return choices;
+}
+
+/** Block detail lines plus care warnings, all read from the record fields. */
+export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
+  const fields = asRecord(block.fields);
+  const lines: PerennialLine[] = [];
+  const warnings: string[] = [];
+
+  lines.push({ label: 'Block', value: block.id });
+  const crop = asText(
+    findEntry(
+      fields,
+      /crop(Id|Name|Type)?$|variety|cultivar|scion|rootstock|species/i,
+    )?.[1],
+  );
+  lines.push(
+    crop === undefined
+      ? { label: 'Crop', value: 'not reported', tone: 'muted' }
+      : { label: 'Crop', value: crop },
+  );
+  const acres = findNumber(fields, /acre|areaAcres|sizeAcres|hectare/i);
+  lines.push(
+    acres === undefined
+      ? { label: 'Acres', value: 'not reported', tone: 'muted' }
+      : { label: 'Acres', value: `${round(acres)} ac` },
+  );
+  const age = findNumber(
+    fields,
+    /^age|ageYears|age_years|standAge|treeAge|vineAge|blockAge|yearsSince/i,
+  );
+  lines.push(
+    age === undefined
+      ? { label: 'Age', value: 'not reported', tone: 'muted' }
+      : { label: 'Age', value: `${round(age)} yr` },
+  );
+
+  let chillHours: number | undefined;
+  let chillRequired: number | undefined;
+  let chillFraction: number | undefined;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!/chill/i.test(key)) continue;
+    const n = asNumber(value);
+    if (n === undefined) continue;
+    if (/(requir|need|target)/i.test(key)) chillRequired ??= n;
+    else if (/(fraction|pct|percent|progress)/i.test(key)) chillFraction ??= n;
+    else chillHours ??= n;
+  }
+  const chillShort =
+    chillHours !== undefined && chillRequired !== undefined
+      ? Math.max(0, chillRequired - chillHours)
+      : undefined;
+  const chillPct =
+    chillFraction === undefined
+      ? undefined
+      : Math.round(chillFraction <= 1 ? chillFraction * 100 : chillFraction);
+  if (
+    chillHours !== undefined ||
+    chillRequired !== undefined ||
+    chillPct !== undefined
+  ) {
+    const parts: string[] = [];
+    if (chillHours !== undefined) parts.push(`${round(chillHours)} h`);
+    if (chillRequired !== undefined) parts.push(`of ${round(chillRequired)} h`);
+    if (chillPct !== undefined) parts.push(`${chillPct}%`);
+    const short = (chillShort ?? 0) > 0 || (chillPct ?? 100) < 100;
+    lines.push({
+      label: 'Chill hours',
+      value: parts.join(' '),
+      ...(short ? { tone: 'warning' as const } : {}),
+    });
+  }
+  if (chillShort !== undefined && chillShort > 0) {
+    warnings.push(
+      `Chill shortfall: ${round(chillShort)} h short of ${round(chillRequired ?? 0)} h.`,
+    );
+  } else if (chillPct !== undefined && chillPct < 100) {
+    warnings.push(`Chill shortfall: ${chillPct}% of required chill reached.`);
+  }
+
+  let cropLoad: number | undefined;
+  let cropLoadCap: number | undefined;
+  for (const [key, value] of Object.entries(fields)) {
+    if (!/crop.?load/i.test(key)) continue;
+    const n = asNumber(value);
+    if (n === undefined) continue;
+    if (/(target|max|cap|ideal)/i.test(key)) cropLoadCap ??= n;
+    else cropLoad ??= n;
+  }
+  if (cropLoad !== undefined || cropLoadCap !== undefined) {
+    const parts = [
+      cropLoad === undefined ? 'not reported' : `${round(cropLoad)}%`,
+      ...(cropLoadCap === undefined ? [] : [`cap ${round(cropLoadCap)}%`]),
+    ];
+    const over =
+      cropLoad !== undefined &&
+      cropLoadCap !== undefined &&
+      cropLoad > cropLoadCap;
+    lines.push({
+      label: 'Crop load',
+      value: parts.join(' · '),
+      ...(over ? { tone: 'warning' as const } : {}),
+    });
+    if (over && cropLoad !== undefined && cropLoadCap !== undefined) {
+      warnings.push(
+        `Crop load ${round(cropLoad)}% is above the ${round(cropLoadCap)}% cap; thin fruit.`,
+      );
+    }
+  }
+
+  const navEntry = findEntry(fields, /nav|resale|assetValue|valueCents/i);
+  const nav = navEntry === undefined ? undefined : asNumber(navEntry[1]);
+  if (navEntry !== undefined && nav !== undefined) {
+    lines.push({
+      label: 'NAV / resale',
+      value: /cents|value/i.test(navEntry[0]) ? money(nav) : String(round(nav)),
+    });
+  }
+
+  const yearsToBearing = findNumber(fields, /years.?to.?bearing|toBearing/i);
+  const bearingAge = findNumber(fields, /bearing.?age|age.?at.?bearing/i);
+  const statusText = asText(
+    findEntry(fields, /bearing|status|stage|maturity/i)?.[1],
+  );
+  let bearing: boolean | undefined;
+  let bearingText: string;
+  if (yearsToBearing !== undefined) {
+    bearing = yearsToBearing <= 0;
+    bearingText = bearing
+      ? 'Bearing'
+      : `Not bearing (${round(yearsToBearing)} yr to bearing)`;
+  } else if (age !== undefined && bearingAge !== undefined) {
+    bearing = age >= bearingAge;
+    bearingText = bearing
+      ? 'Bearing'
+      : `Not bearing (bearing age ${round(bearingAge)} yr)`;
+  } else if (statusText !== undefined) {
+    if (/not.?bear|juvenile|young|immature|establish/i.test(statusText)) {
+      bearing = false;
+      bearingText = `Not bearing (${titleCase(statusText)})`;
+    } else if (/bear|ready|mature|harvest/i.test(statusText)) {
+      bearing = true;
+      bearingText = `Bearing (${titleCase(statusText)})`;
+    } else {
+      bearingText = titleCase(statusText);
+    }
+  } else {
+    bearingText = 'not reported';
+  }
+  lines.push({
+    label: 'Bearing',
+    value: bearingText,
+    ...(bearing === undefined
+      ? { tone: 'muted' as const }
+      : bearing
+        ? { tone: 'success' as const }
+        : { tone: 'warning' as const }),
+  });
+  if (bearing === false) warnings.push(`Block ${block.id} is not bearing yet.`);
+
+  let frost: string | undefined;
+  for (const [key, value] of Object.entries(fields)) {
+    if (FROST.test(key)) {
+      if (value === true) {
+        frost = key;
+        break;
+      }
+      if (typeof value === 'number' && value > 0) {
+        frost = `${key} ${round(value)}`;
+        break;
+      }
+      if (
+        typeof value === 'string' &&
+        value.length > 0 &&
+        !/^(no|none|false|0)$/i.test(value)
+      ) {
+        frost = `${key} ${value}`;
+        break;
+      }
+    }
+    const n = asNumber(value);
+    if (n !== undefined && COLD.test(key) && n <= 0) {
+      frost = `${key} ${round(n)}`;
+      break;
+    }
+  }
+  if (frost !== undefined) {
+    warnings.push(`Frost risk: cold forecast (${frost}).`);
+  }
+
+  const harvestEntry = findEntry(
+    fields,
+    /harvest.*(due|end|deadline|close)|due.*harvest|harvestDay|harvestWindow|harvestDate/i,
+  );
+  const harvestSpan =
+    harvestEntry === undefined ? undefined : daySpan(harvestEntry[1]);
+  if (harvestSpan !== undefined) {
+    const dueDay = harvestSpan.end ?? harvestSpan.start;
+    const daysLeft = dueDay - currentDay;
+    if (daysLeft < 0) {
+      warnings.push(
+        `Harvest window closed ${Math.abs(daysLeft)} day(s) ago (day ${dueDay}).`,
+      );
+    } else if (daysLeft <= HARVEST_WARNING_DAYS) {
+      warnings.push(
+        `Harvest window closes in ${daysLeft} day(s) (day ${dueDay}).`,
+      );
+    }
+  }
+
+  return { lines, warnings };
+}
+
+/** One row per record that reports a year or vintage, oldest first. */
+export function vintageTimeline(
+  records: readonly EntityRecordView[],
+): VintageRow[] {
+  const rows: VintageRow[] = [];
+  for (const record of records) {
+    const fields = asRecord(record.fields);
+    const yearEntry = findEntry(fields, YEAR);
+    const year = yearEntry === undefined ? undefined : asNumber(yearEntry[1]);
+    if (year === undefined) continue;
+    const status = asText(findEntry(fields, STATUS)?.[1]) ?? 'reported';
+    const yieldValue = findNumber(fields, /yield|production/i);
+    const priceEntry = findEntry(fields, /price/i);
+    const price =
+      priceEntry === undefined ? undefined : asNumber(priceEntry[1]);
+    rows.push({
+      year,
+      status,
+      ...(yieldValue === undefined ? {} : { yield: yieldValue }),
+      ...(price === undefined ? {} : { price }),
+      ...(price === undefined || !/cents/i.test(priceEntry?.[0] ?? '')
+        ? {}
+        : { priceCents: true }),
+    });
+  }
+  return rows.sort((left, right) => left.year - right.year);
+}
+
+/** Harvest and fruit lots with the fields the record actually reports. */
+export function fruitLots(records: readonly EntityRecordView[]): FruitLot[] {
+  const lots: FruitLot[] = [];
+  for (const record of records) {
+    const fields = asRecord(record.fields);
+    const productId = asText(
+      findEntry(
+        fields,
+        /^product(Id|_id)?$|^crop(Id|_id)?$|product|crop/i,
+      )?.[1],
+    );
+    const hay = `${record.kind} ${record.id} ${record.label ?? ''} ${productId ?? ''}`;
+    if (!FRUIT.test(hay)) continue;
+    const quantity = findNumber(fields, /^(quantity|qty)$|quantity|qty/i);
+    const unit = asText(findEntry(fields, /unit/i)?.[1]);
+    const grade = asText(findEntry(fields, /^grade$|grade|quality/i)?.[1]);
+    const valueCents = findNumber(fields, /value.*cents|cents.*value|^value$/i);
+    lots.push({
+      id: record.id,
+      ...(productId === undefined ? {} : { productId }),
+      ...(quantity === undefined ? {} : { quantity }),
+      ...(unit === undefined ? {} : { unit }),
+      ...(grade === undefined ? {} : { grade }),
+      ...(valueCents === undefined ? {} : { valueCents }),
+    });
+  }
+  return lots;
+}
+
+/** Upcoming prune, thin and harvest windows with the days left. */
+export function windowAlerts(
+  records: readonly EntityRecordView[],
+  currentDay: number,
+): WindowAlert[] {
+  const alerts: WindowAlert[] = [];
+  for (const record of records) {
+    const fields = asRecord(record.fields);
+    for (const [key, value] of Object.entries(fields)) {
+      const match = key.match(WINDOW_KEY);
+      if (match === null) continue;
+      const span = daySpan(value);
+      if (span === undefined) continue;
+      const dueDay = span.end ?? span.start;
+      const daysLeft = dueDay - currentDay;
+      if (daysLeft < 0) continue;
+      const kind = (match[1] ?? match[2] ?? match[0] ?? '').toLowerCase();
+      if (kind !== 'prune' && kind !== 'thin' && kind !== 'harvest') {
+        continue;
+      }
+      alerts.push({
+        id: `${record.id}:${key}`,
+        window: kind,
+        label: `${titleCase(kind)} · ${record.label ?? record.id}`,
+        ...(span.end === undefined ? {} : { startDay: span.start }),
+        dueDay,
+        daysLeft,
+      });
+    }
+  }
+  return alerts.sort(
+    (left, right) =>
+      left.daysLeft - right.daysLeft || left.label.localeCompare(right.label),
+  );
+}

@@ -67,6 +67,14 @@ function SettingsScreenInner() {
                 }
               />
               <Row
+                label="opencode"
+                value={
+                  config.data.providerConfigured.opencode
+                    ? 'configured'
+                    : 'not configured'
+                }
+              />
+              <Row
                 label="Ollama base URL"
                 value={config.data.ollamaBaseUrl}
                 mono

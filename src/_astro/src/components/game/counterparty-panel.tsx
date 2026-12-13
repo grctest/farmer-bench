@@ -1,0 +1,372 @@
+import { useState } from 'react';
+import type { EntityRecordView } from '@/api/types.ts';
+import {
+  MetricGauge,
+  RiskBadge,
+  StatusCard,
+  type Tone,
+} from '@/components/common/game-ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import {
+  bandFor,
+  type CounterpartyRow,
+  counterparties,
+  counterpartyGroups,
+  counterpartyHistory,
+  counterpartyPlan,
+} from '@/game/counterparty-plan';
+import type { GameActionView } from '@/game/types';
+import { titleCase } from '@/lib/format';
+
+const MUTED = 'text-muted-foreground';
+const HEADING =
+  'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+const ROW =
+  'flex w-full flex-wrap items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted';
+
+const PREFILL_KEYS = [
+  'counterparty_id',
+  'counterpartyId',
+  'neighbour_id',
+  'neighbourId',
+  'organization_id',
+  'coop_id',
+  'buyer_id',
+  'supplier_id',
+  'landlord_id',
+  'regulator_id',
+  'processor_id',
+  'elevator_id',
+] as const;
+
+export interface CounterpartyPanelProps {
+  readonly records: readonly EntityRecordView[];
+  readonly community?: unknown;
+  readonly actions: readonly GameActionView[];
+  readonly onOpenAction: (
+    id: string,
+    prefill?: Record<string, unknown>,
+  ) => void;
+}
+
+function kindPattern(kind: string): RegExp {
+  if (/neighbour/i.test(kind)) return /neighbo[u]?r/i;
+  if (/food.?bank/i.test(kind)) return /food.?bank/i;
+  if (/coop|organization/i.test(kind)) return /coop|co-?op|organization/i;
+  return new RegExp(kind.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+}
+
+function prefillFor(
+  action: GameActionView,
+  row: CounterpartyRow,
+): Record<string, unknown> {
+  const candidates: readonly string[] = [
+    `${row.kind}_id`,
+    `${row.kind}Id`,
+    ...PREFILL_KEYS,
+  ];
+  const key = action.propertyKeys.find((entry) => candidates.includes(entry));
+  return key === undefined ? {} : { [key]: row.id };
+}
+
+function matchesQuery(row: CounterpartyRow, needle: string): boolean {
+  if (needle.length === 0) return true;
+  return `${row.id} ${row.kind} ${row.role ?? ''} ${row.band ?? ''}`
+    .toLowerCase()
+    .includes(needle);
+}
+
+function standingTone(row: CounterpartyRow): Tone {
+  if (row.blacklisted === true) return 'danger';
+  if (row.standing === undefined) return 'muted';
+  if (row.standing < 35) return 'danger';
+  if (row.standing < 65) return 'warning';
+  return 'success';
+}
+
+function RowButton({
+  row,
+  active,
+  onPick,
+}: {
+  row: CounterpartyRow;
+  active: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={onPick}
+        className={`${ROW} ${active ? 'bg-muted' : ''}`}
+      >
+        <span className="font-mono">{row.id}</span>
+        <span className={MUTED}>{row.role ?? row.kind}</span>
+        {row.standing === undefined ? null : (
+          <span className={`ml-auto tabular-nums ${MUTED}`}>
+            {row.standing}
+          </span>
+        )}
+        {row.blacklisted === true ? (
+          <RiskBadge level="critical" />
+        ) : row.standing !== undefined && row.standing < 35 ? (
+          <RiskBadge level="high" />
+        ) : null}
+      </button>
+    </li>
+  );
+}
+
+function SelectedCounterparty({
+  row,
+  records,
+  actions,
+  onOpenAction,
+}: {
+  row: CounterpartyRow;
+  records: readonly EntityRecordView[];
+  actions: readonly GameActionView[];
+  onOpenAction: CounterpartyPanelProps['onOpenAction'];
+}) {
+  const plan = counterpartyPlan(row);
+  const history = counterpartyHistory(records, row.id);
+  const band =
+    row.band ??
+    (row.standing === undefined ? undefined : bandFor(row.standing));
+  const pattern = kindPattern(row.kind);
+  const quickActions = actions
+    .filter((action) =>
+      pattern.test(
+        `${action.toolName} ${action.label} ${action.description ?? ''}`,
+      ),
+    )
+    .slice(0, 8);
+  const standingLines = plan.lines.filter((line) =>
+    /standing|band|reputation|blacklist|role|kind|counterparty/i.test(
+      line.label,
+    ),
+  );
+  const termLines = plan.lines.filter((line) => !standingLines.includes(line));
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-sm">
+          {row.kind} · {row.id}
+        </span>
+        {row.role === undefined ? null : (
+          <Badge variant="outline">{row.role}</Badge>
+        )}
+        {band === undefined ? null : <Badge variant="outline">{band}</Badge>}
+      </div>
+
+      <StatusCard
+        title="Standing"
+        status={band ?? 'not reported'}
+        tone={standingTone(row)}
+        hint={
+          row.standing === undefined
+            ? 'No standing value is published for this counterparty.'
+            : undefined
+        }
+      >
+        {row.standing === undefined ? null : (
+          <MetricGauge
+            label="Standing"
+            value={row.standing}
+            tone={
+              row.standing < 35
+                ? 'danger'
+                : row.standing < 65
+                  ? 'warning'
+                  : 'success'
+            }
+          />
+        )}
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+          {standingLines.map((line) => (
+            <div key={line.label} className="contents">
+              <dt className={MUTED}>{line.label}</dt>
+              <dd className="text-right tabular-nums">{line.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </StatusCard>
+
+      {termLines.length === 0 ? null : (
+        <StatusCard title="Terms & payments" tone="warning">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+            {termLines.map((line) => (
+              <div key={line.label} className="contents">
+                <dt className={MUTED}>{line.label}</dt>
+                <dd className="text-right tabular-nums">{line.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </StatusCard>
+      )}
+
+      {plan.warnings.length === 0 ? null : (
+        <StatusCard
+          title="Warnings"
+          status={`${plan.warnings.length}`}
+          tone={row.blacklisted === true ? 'danger' : 'warning'}
+        >
+          <ul className="list-disc space-y-0.5 pl-4 text-xs">
+            {plan.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </StatusCard>
+      )}
+
+      <StatusCard
+        title="History"
+        status={`${history.length}`}
+        tone={history.length === 0 ? 'muted' : 'info'}
+      >
+        {history.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>
+            No linked or mentioning records for this counterparty.
+          </p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full text-xs">
+              <caption className="sr-only">
+                Linked history for counterparty {row.id}
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Day
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Event
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((entry, index) => (
+                  <tr
+                    key={`${entry.day ?? 'unknown'}-${index}`}
+                    className="border-t border-border/50"
+                  >
+                    <td className="py-1 text-right tabular-nums">
+                      {entry.day ?? '–'}
+                    </td>
+                    <th scope="row" className="py-1 text-left font-normal">
+                      {entry.text}
+                    </th>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </StatusCard>
+
+      <StatusCard
+        title="Quick actions"
+        status={`${quickActions.length}`}
+        tone={quickActions.length === 0 ? 'muted' : 'info'}
+        hint={`Actions whose tool text mentions ${row.kind}.`}
+      >
+        <div className="flex flex-wrap gap-1.5">
+          {quickActions.map((action) => (
+            <Button
+              key={action.id}
+              variant="outline"
+              disabled={!action.available}
+              title={action.reason}
+              onClick={() => onOpenAction(action.id, prefillFor(action, row))}
+            >
+              {action.label}
+            </Button>
+          ))}
+          {quickActions.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>No matching actions.</p>
+          ) : null}
+        </div>
+      </StatusCard>
+    </div>
+  );
+}
+
+export function CounterpartyPanel({
+  records,
+  community,
+  actions,
+  onOpenAction,
+}: CounterpartyPanelProps) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<CounterpartyRow | undefined>();
+  const needle = query.trim().toLowerCase();
+  const rows = counterparties(records, community).filter((row) =>
+    matchesQuery(row, needle),
+  );
+  const groups = counterpartyGroups(rows);
+
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-medium">Counterparties</h2>
+          <Badge variant="outline">
+            {rows.length} of {records.length} records
+          </Badge>
+        </div>
+        <Input
+          aria-label="Search counterparties"
+          placeholder="Search counterparties by id, kind, role or band…"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="max-h-96 space-y-2 overflow-auto">
+            {groups.length === 0 ? (
+              <p className={`text-sm ${MUTED}`}>
+                No counterparties match this search.
+              </p>
+            ) : (
+              groups.map((group) => (
+                <section key={group.kind}>
+                  <h3 className={HEADING}>
+                    {titleCase(group.kind)} ({group.rows.length})
+                  </h3>
+                  <ul className="space-y-0.5">
+                    {group.rows.map((row) => (
+                      <RowButton
+                        key={`${row.kind}:${row.id}`}
+                        row={row}
+                        active={selected?.id === row.id}
+                        onPick={() => setSelected(row)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
+          <div>
+            {selected === undefined ? (
+              <p className={`text-sm ${MUTED}`}>
+                Select a counterparty to see standing, warnings and history.
+              </p>
+            ) : (
+              <SelectedCounterparty
+                row={selected}
+                records={records}
+                actions={actions}
+                onOpenAction={onOpenAction}
+              />
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

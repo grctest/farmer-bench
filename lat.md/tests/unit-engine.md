@@ -748,6 +748,14 @@ Verifies grain drying: preserves dry matter while shrinking wet bushels to targe
 
 Covers [[tests/unit/engine/drying.test.ts]] with 7 tests.
 
+## drying batch queue
+
+Verifies the persisted drying batch queue: a batch survives start/progress/finish across serialize/restore, the cap keeps the newest work, the invariant rejects corruption, `dry_batch` and the Night dryer settle once on replay, and the moisture-discount helper stays preview-only.
+
+Covers [[tests/unit/engine/enh-drying-batch-queue.test.ts]] with 6 tests.
+
+Fuel and fee postings are once-keyed by [[src/farmbench/engine/drying.ts#dryerBatchOnceKey]], and [[src/farmbench/engine/drying.ts#assertDryingBatchState]] is the restore gate; settlement moisture uses elevator shrink, not [[src/farmbench/engine/harvest.ts#moistureDiscountCents]].
+
 ## E2-01 persisted herd condition, feed/water and movement state
 
 Verifies E2-01 persisted herd condition, feed/water and movement state: feeding and water tests persist quality while purchases record movements; movement paperwork issues a certificate and the report exposes it.
@@ -3044,7 +3052,13 @@ Covers [[tests/unit/engine/forage.test.ts]] with 10 tests.
 
 Verifies neutral absent state, species-gated registration, paid incubation, deterministic hatch and placement, larger housing caps, photoperiod effects, forced molt dip and recovery, alerts, invariant rejection and tool reachability.
 
-Covers [[tests/unit/engine/poultry.test.ts]] with 10 tests.
+Covers [[tests/unit/engine/poultry.test.ts]] with 13 tests.
+
+## Livestock husbandry closure
+
+Verifies incubator-cap accounting of active batches, per-batch lighting and molt targeting, a three-year herd run, and husbandry safety guards for depopulation, colostrum and copper.
+
+Covers [[tests/unit/engine/enh-livestock-closure.test.ts]] with 16 tests.
 
 ## Predation and barn hygiene
 
@@ -3106,6 +3120,8 @@ Verifies neutral absent state, priced session booking, seeded weigh updates, dre
 
 Covers [[tests/unit/engine/herd-work.test.ts]] with 5 tests.
 
+[[tests/unit/engine/herd-work-session-cap.test.ts]] covers the session cap: completed musters are pruned so a later booking succeeds, while 24 active sessions still refuse a 25th.
+
 ## worker illness and reassignment
 
 Seeded short worker absences remove unavailable hands from assignments and allow queued work to move to qualified coworkers.
@@ -3163,3 +3179,15 @@ Covers [[tests/unit/manure-fixes-settlement.test.ts]] and [[tests/unit/manure-fi
 Verifies the engine audit fixes: pest-profile lot economics, field DON composition, NAV facility buckets, worker availability, combine/forage lot stamps, neutral grade discounts, failed-stand replant and all fourteen persona lenses.
 
 Covers [[tests/unit/engine/finaleng-pest-economics.test.ts]], [[tests/unit/engine/finaleng-don-risk.test.ts]], [[tests/unit/engine/finaleng-nav-buckets.test.ts]], [[tests/unit/engine/finaleng-lot-stamps.test.ts]], [[tests/unit/engine/finaleng-grade-discounts.test.ts]], [[tests/unit/engine/finaleng-failed-stand-replant.test.ts]] and [[tests/unit/engine/finaleng-lens-count.test.ts]].
+
+## Governing constraint authority
+
+Verifies a work order's governing-constraint label comes from the engine's own machine-capability verdict and slot formula: implement, tractor, crop-scope, fuel-buffer, crew, machine and implement pace all agree with `machineCapabilityVerdict`/`availableSlotsFor`, and `capacityTruthView` publishes the same slot bound dispatch resolves.
+
+Covers [[tests/unit/engine/enh-governing-constraint.test.ts]] with 9 tests.
+
+## Automation rule assets
+
+Verifies automation rules are engine assets: the status tool returns exactly `automationRuleAssets()`, its rule kinds equal `AUTOMATION_RULE_KINDS`, the camera and generator stay notice-only, and exchange reports only engine-backed verbs (no sensor resale or reassignment).
+
+Covers [[tests/unit/engine/enh-automation-rule-assets.test.ts]] with 4 tests.

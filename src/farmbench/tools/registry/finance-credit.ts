@@ -147,6 +147,23 @@ function deniedForRating(
   };
 }
 
+/** Next tool that can unblock a denied credit request, by underwriting reason. */
+function creditDenialEnablingTool(reason: string | undefined): string {
+  switch (reason) {
+    case 'SUPPLIER_HOLD':
+      return 'clear_supplier_hold';
+    case 'COMMERCIAL_DENIAL_REQUIRED':
+    case 'NO_COMMERCIAL_DENIAL':
+      return 'request_credit';
+    case 'FILING_REQUIRED':
+      return 'file_lender_package';
+    case 'NEW_STORAGE_REQUIRED':
+      return 'build_structure';
+    default:
+      return 'get_credit_status';
+  }
+}
+
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared finance-credit tool entries constant. */
 export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
@@ -198,6 +215,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'DUPLICATE_CREDIT_REQUEST',
             data: {
+              code: 'DUPLICATE_CREDIT_REQUEST',
               product,
               reason: 'one pending credit disbursement per product per year',
               pendingId: pending?.id ?? null,
@@ -341,6 +359,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             code: 'CREDIT_DENIED',
             data: {
               ...decision,
+              code: 'CREDIT_DENIED',
+              reason: decision.reason ?? 'CREDIT_DENIED',
+              enablingTool: creditDenialEnablingTool(decision.reason),
               denialOnRecord:
                 denialOnRecord || nextApplications.length > applications.length,
               ...(screen !== null ? { commercialScreen: screen } : {}),
@@ -370,6 +391,8 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'LEAD_TIME_EXCEEDS_HORIZON',
             data: {
+              code: 'LEAD_TIME_EXCEEDS_HORIZON',
+              reason: 'disbursement would settle after the crop-year cutoff',
               lagDays: decision.lagDays,
               disbursementYearIndex: beyond.yearIndex,
               disbursementDay: beyond.day,
@@ -431,7 +454,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 state,
                 code: 'INSUFFICIENT_FUNDS',
                 data: {
+                  code: 'INSUFFICIENT_FUNDS',
+                  reason: 'guarantee fee exceeds cash on hand',
                   requiredCents: feePaidCents,
+                  shortfallCents: Math.max(
+                    0,
+                    feePaidCents - state.finance.cashCents,
+                  ),
                   enablingTool: 'borrow_operating_line',
                 },
               };
@@ -624,10 +653,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'MISSING_DOCUMENT',
             data: {
+              code: 'MISSING_DOCUMENT',
               document: 'cash_flow_projection',
               reason:
                 'a verified accountant projection artifact id is required',
               artifactId: unverified?.artifactId ?? null,
+              enablingTool: 'manage_consultation',
             },
           };
         }
@@ -785,6 +816,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INELIGIBLE_COLLATERAL',
             data: {
+              code: 'INELIGIBLE_COLLATERAL',
               collateralId,
               reason: 'stored grain requires a live warehouse receipt',
               enablingTool: 'record_warehouse_receipt',
@@ -882,7 +914,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'NOT_PLEDGED',
-            data: { collateralId, released: false },
+            data: {
+              code: 'NOT_PLEDGED',
+              collateralId,
+              released: false,
+              reason: 'the collateral has no recorded pledge to release',
+              enablingTool: 'pledge_collateral',
+            },
           };
         }
         const sequence = nextCreditSequence(state.programsState?.funds);
@@ -905,9 +943,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'NOT_PLEDGED',
             data: {
+              code: 'NOT_PLEDGED',
               collateralId,
               reason: errorMessage(error),
               released: hasLienRelease(applications, collateralId),
+              enablingTool: 'pledge_collateral',
             },
           };
         }
@@ -971,7 +1011,16 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         }
         const applications = state.programsState?.applications ?? [];
         if (!isCollateralPledged(applications, collateralId)) {
-          return { state, code: 'NOT_PLEDGED', data: { collateralId } };
+          return {
+            state,
+            code: 'NOT_PLEDGED',
+            data: {
+              code: 'NOT_PLEDGED',
+              collateralId,
+              reason: 'the collateral has no recorded pledge to pay off',
+              enablingTool: 'pledge_collateral',
+            },
+          };
         }
         if (hasLienPayoff(applications, collateralId)) {
           return {
@@ -1016,8 +1065,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              code: 'INSUFFICIENT_FUNDS',
               collateralId,
+              reason: 'cash is below the operating-line payoff amount',
               requiredCents: payoffCents,
+              shortfallCents: Math.max(
+                0,
+                payoffCents - state.finance.cashCents,
+              ),
               enablingTool: 'borrow_operating_line',
             },
           };
@@ -1193,7 +1248,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'NO_HOLD',
-            data: { supplierHold: holdKey, cleared: 0 },
+            data: {
+              code: 'NO_HOLD',
+              supplierHold: holdKey,
+              cleared: 0,
+              reason: 'no supplier hold is recorded for this supplier',
+              enablingTool: 'get_credit_status',
+            },
           };
         }
         const reinstatementId = supplierId.length > 0 ? supplierId : undefined;
@@ -1210,7 +1271,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'INSUFFICIENT_FUNDS',
               data: {
+                code: 'INSUFFICIENT_FUNDS',
+                reason: 'reinstatement fee exceeds cash on hand',
                 requiredCents: reinstatementFeeCents,
+                shortfallCents: Math.max(
+                  0,
+                  reinstatementFeeCents - state.finance.cashCents,
+                ),
                 enablingTool: 'borrow_operating_line',
               },
             };

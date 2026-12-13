@@ -6,6 +6,7 @@ export interface EntityRecord {
   readonly label?: string;
   readonly detail?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
+  readonly links?: readonly string[];
 }
 
 const MAX_RECORDS = 800;
@@ -24,7 +25,6 @@ const SKIP_KEYS: ReadonlySet<string> = new Set([
   'climate',
   'runConfig',
   'clock',
-  'market',
   'configId',
   'schemaVersion',
 ]);
@@ -123,6 +123,28 @@ function labelOf(record: Record<string, unknown>): string | undefined {
 }
 
 const MAX_FIELDS = 14;
+const MAX_LINKS = 12;
+
+function linksOf(
+  record: Record<string, unknown>,
+  id: string,
+): string[] | undefined {
+  const links: string[] = [];
+  const push = (value: unknown): void => {
+    if (typeof value !== 'string' || value.length === 0 || value === id) return;
+    if (links.length >= MAX_LINKS || links.includes(value)) return;
+    links.push(value);
+  };
+  for (const [key, value] of Object.entries(record)) {
+    if (!/(^|_)ids?$/i.test(key) && !/Ids?$/.test(key)) continue;
+    if (Array.isArray(value)) {
+      for (const entry of value) push(entry);
+    } else {
+      push(value);
+    }
+  }
+  return links.length === 0 ? undefined : links;
+}
 
 function fieldsOf(
   record: Record<string, unknown>,
@@ -182,12 +204,14 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
         const label = labelOf(record);
         const detail = detailOf(record);
         const fields = fieldsOf(record);
+        const links = linksOf(record, id);
         out.push({
           kind,
           id,
           ...(label === undefined ? {} : { label }),
           ...(detail === undefined ? {} : { detail }),
           ...(fields === undefined ? {} : { fields }),
+          ...(links === undefined ? {} : { links }),
         });
       }
     }

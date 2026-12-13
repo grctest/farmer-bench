@@ -10,6 +10,8 @@ const settings: FarmBenchSettings = {
   seedMode: 'fixed',
   logLevel: 'info',
   openRouterApiKey: 'sk-super-secret',
+  opencodeApiKey: 'oc-super-secret',
+  opencodeBaseUrl: 'https://opencode.ai/inference/openai/v1',
   ollamaBaseUrl: 'http://localhost:11434',
   maxParallelRuns: 2,
   validateAlways: false,
@@ -19,7 +21,9 @@ describe('config redaction', () => {
   test('never serializes the provider key', () => {
     const view = configView(settings, '0.1.1');
     expect(JSON.stringify(view)).not.toContain('sk-super-secret');
+    expect(JSON.stringify(view)).not.toContain('oc-super-secret');
     expect(view.providerConfigured.openrouter).toBe(true);
+    expect(view.providerConfigured.opencode).toBe(true);
   });
 
   test('reports ollama as configured from its base url', () => {

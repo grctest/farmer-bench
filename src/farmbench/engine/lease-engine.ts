@@ -6,12 +6,12 @@ import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import {
+  CROP_SHARE_SETTLEMENT_KIND,
   LEASE_NOTICE_DAY,
   landlordStandingDelta,
   leaseInstallments,
   leaseNoticeRequiredDay,
   missedNoticeRecurrenceDay,
-  CROP_SHARE_SETTLEMENT_KIND,
 } from './lease-shared.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
@@ -350,6 +350,15 @@ export const LEASE_TERM_START_DAY = 1;
 
 /** Last calendar day of a one-year lease term. */
 export const LEASE_TERM_END_DAY = 365;
+
+/**
+ * Rent uplift applied to rollover terms after a missed termination notice.
+ * Purpose: a missed notice is a real deadline, so the landlord's automatic
+ * renewal carries a published penalty instead of the base terms. Owner:
+ * lease-engine.ts. Sync: `request_rent_renegotiation` is the recovery path
+ * named in the renewal notice.
+ */
+export const MISSED_NOTICE_RENT_UPLIFT_PCT = 5;
 
 /** Structured lease term window exchanged between lease engine callers. */
 export interface LeaseTermWindow {
@@ -714,17 +723,30 @@ export function leaseRenewalTerms(
   };
 }
 
-const COMMODITY_CYCLE_MIN = 0.6;
-const COMMODITY_CYCLE_MAX = 1.4;
-const AUCTION_CAP_RATE = 0.032;
+/**
+ * Published lease-auction pricing inputs. Purpose: lets readout and audit code
+ * reproduce a reserve without importing private constants. Owner:
+ * lease-engine.ts. Sync: `leaseAuctionReserveCentsPerAcre` clamps any caller
+ * cap rate to (0, 1) regardless of the value published here.
+ */
+export const LEASE_AUCTION_PRICING = {
+  commodityCycleMin: 0.6,
+  commodityCycleMax: 1.4,
+  auctionCapRate: 0.032,
+  soilRentMultiplier: {
+    'A+': 1.12,
+    A: 1.07,
+    'B+': 1.01,
+    B: 0.96,
+    C: 0.82,
+  } as Readonly<Record<string, number>>,
+} as const;
 
-const SOIL_RENT_MULTIPLIER: Readonly<Record<string, number>> = {
-  'A+': 1.12,
-  A: 1.07,
-  'B+': 1.01,
-  B: 0.96,
-  C: 0.82,
-};
+const COMMODITY_CYCLE_MIN = LEASE_AUCTION_PRICING.commodityCycleMin;
+const COMMODITY_CYCLE_MAX = LEASE_AUCTION_PRICING.commodityCycleMax;
+const AUCTION_CAP_RATE = LEASE_AUCTION_PRICING.auctionCapRate;
+
+const SOIL_RENT_MULTIPLIER = LEASE_AUCTION_PRICING.soilRentMultiplier;
 
 /**
  * Mean current commodity price divided by each crop's reference price,
@@ -1124,10 +1146,7 @@ function closeCropShareSchedule(
 ): FarmState {
   const released = releaseCropShareSchedule(state, scheduledId);
   const notice = {
-    id: uniqueNoticeId(
-      `NOTICE-${code}-${scheduledId}`,
-      released.notices,
-    ),
+    id: uniqueNoticeId(`NOTICE-${code}-${scheduledId}`, released.notices),
     day: clock.day,
     yearIndex: clock.yearIndex,
     phase: clock.phase,
@@ -1266,7 +1285,11 @@ export function settleDueCropShare(
             );
       const requested = item.quantity ?? 0;
       const sharePct = CROP_SHARE_FIFTY_FIFTY_PCT / 100;
-      if (lot === undefined || !Number.isSafeInteger(requested) || requested <= 0) {
+      if (
+        lot === undefined ||
+        !Number.isSafeInteger(requested) ||
+        requested <= 0
+      ) {
         next = closeCropShareSchedule(
           next,
           item.id,
@@ -1276,11 +1299,7 @@ export function settleDueCropShare(
         );
         continue;
       }
-      const reservedByOthers = cropShareReservedQuantity(
-        next,
-        lot.id,
-        item.id,
-      );
+      const reservedByOthers = cropShareReservedQuantity(next, lot.id, item.id);
       const availableForThisSettlement = Math.max(
         0,
         Math.floor(lot.quantity - reservedByOthers + 1e-9),
@@ -1322,6 +1341,10 @@ export function settleDueCropShare(
           delivered,
           `Crop-share delivery ${leaseId}: ${delivered}bu`,
           'cash',
+          false,
+          // cropShareLotPriceCents already settled the lot through the
+          // canonical reader; do not let the sale path re-derive the base.
+          true,
         );
       } catch (error) {
         if (!(error instanceof RangeError || error instanceof ToolInputError)) {
@@ -1388,6 +1411,174 @@ export function settleDueCropShare(
   return next;
 }
 
+/** One pending crop-share/flex settlement exposed by the lease status readout. */
+export interface PendingLeaseSettlement {
+  readonly scheduledId: string;
+  readonly leaseId: string;
+  readonly structure: 'flex' | 'crop_share';
+  readonly dueDay: number;
+  readonly dueYearIndex: number;
+  readonly quantity: number;
+  readonly inventoryLotId?: string;
+  /**
+   * Landlord cents the Night settlement would post at the current quote and
+   * reservation state, or null when it would block. It is a quote, not a
+   * promise: price moves, storage loss and other reservations can change the
+   * posted amount.
+   */
+  readonly quotedLandlordCents: number | null;
+}
+
+function storedFundsInteger(value: number | undefined): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+/**
+ * Pending crop-share/flex settlement line items for one lease or the whole
+ * farm. Purpose: the status readout shows the amount the Night pass will post
+ * instead of hiding it in scheduled-item bookkeeping. Owner: lease engine.
+ * Sync: mirrors the flex and crop-share branches of `settleDueCropShare`; a
+ * change to their stored inputs must change this projection.
+ */
+export function pendingLeaseSettlements(
+  state: FarmState,
+  leaseId?: string,
+): readonly PendingLeaseSettlement[] {
+  const funds = state.programsState?.funds ?? {};
+  const agreements = state.leases?.agreements ?? [];
+  return state.scheduled
+    .filter(
+      (item) =>
+        item.kind === CROP_SHARE_KIND &&
+        (leaseId === undefined || item.productId === leaseId),
+    )
+    .map((item): PendingLeaseSettlement => {
+      const agreement = agreements.find(
+        (candidate) => candidate.leaseId === item.productId,
+      );
+      const structure = item.unit === 'flex' ? 'flex' : 'crop_share';
+      const dueYearIndex = item.dueYearIndex ?? state.clock.yearIndex;
+      let quotedLandlordCents: number | null = null;
+      if (agreement !== undefined && !agreement.terminated) {
+        if (structure === 'flex') {
+          const storedYear = funds[`cropshare_${item.id}_yearIndex`];
+          const sameYear =
+            typeof storedYear !== 'number' ||
+            storedYear === state.clock.yearIndex;
+          if (sameYear) {
+            const revenueCents =
+              storedFundsInteger(funds[`cropshare_${item.id}_revenueCents`]) ??
+              0;
+            const triggerCents =
+              storedFundsInteger(funds[`cropshare_${item.id}_triggerCents`]) ??
+              agreement.annualRentCents;
+            const storedBonus = storedFundsInteger(
+              funds[`cropshare_${item.id}_bonusSharePct`],
+            );
+            const bonusSharePct =
+              storedBonus !== undefined && storedBonus <= 100
+                ? storedBonus
+                : 50;
+            let landlordCents = agreement.annualRentCents;
+            try {
+              landlordCents = Math.max(
+                leaseStructureSettlement({
+                  structure: 'flex',
+                  annualRentCents: agreement.annualRentCents,
+                  commodityCycleIndex: commodityCycleIndex(state.market),
+                  revenueCents,
+                  triggerCents,
+                  bonusSharePct,
+                }).landlordCents,
+                agreement.annualRentCents,
+              );
+            } catch {
+              landlordCents = agreement.annualRentCents;
+            }
+            quotedLandlordCents = landlordCents > 0 ? landlordCents : null;
+          }
+        } else {
+          const lot =
+            item.inventoryLotId === undefined
+              ? undefined
+              : state.inventory.find(
+                  (candidate) =>
+                    candidate.id === item.inventoryLotId &&
+                    candidate.unit === 'bu',
+                );
+          const requested = item.quantity ?? 0;
+          if (
+            lot !== undefined &&
+            Number.isSafeInteger(requested) &&
+            requested > 0
+          ) {
+            const priced = cropShareLotPriceCents(state, lot);
+            if (priced.priceCentsPerUnit > 0) {
+              const reservedByOthers = cropShareReservedQuantity(
+                state,
+                lot.id,
+                item.id,
+              );
+              const available = Math.max(
+                0,
+                Math.floor(lot.quantity - reservedByOthers + 1e-9),
+              );
+              const delivered = Math.min(requested, available);
+              if (delivered > 0) {
+                quotedLandlordCents = cropShareSettlement(
+                  delivered * priced.priceCentsPerUnit,
+                  CROP_SHARE_FIFTY_FIFTY_PCT / 100,
+                  0,
+                ).landlordCents;
+              }
+            }
+          }
+        }
+      }
+      return {
+        scheduledId: item.id,
+        leaseId: item.productId ?? '',
+        structure,
+        dueDay: item.dueDay,
+        dueYearIndex,
+        quantity: item.quantity ?? 0,
+        ...(item.inventoryLotId === undefined
+          ? {}
+          : { inventoryLotId: item.inventoryLotId }),
+        quotedLandlordCents,
+      };
+    });
+}
+
+/**
+ * True when no rent shortfall marker exists for the lease in the term being
+ * renewed (current or prior crop year). The Night rent pass writes
+ * `lease:<id>:late:<year>:<day>` on a late installment and
+ * `uncovered_obligation:lease_rent:<id>:<day>:<year>` for the unpaid remainder.
+ */
+function leaseRentPaidInFull(
+  applications: readonly string[],
+  leaseId: string,
+  yearIndex: number,
+): boolean {
+  const latePrefix = `lease:${leaseId}:late:`;
+  const uncoveredPrefix = `uncovered_obligation:lease_rent:${leaseId}:`;
+  const inTerm = (year: number): boolean =>
+    year === yearIndex || year === yearIndex - 1;
+  for (const entry of applications) {
+    if (entry.startsWith(latePrefix)) {
+      const year = Number(entry.slice(latePrefix.length).split(':')[0]);
+      if (inTerm(year)) return false;
+    } else if (entry.startsWith(uncoveredPrefix)) {
+      const year = Number(entry.slice(uncoveredPrefix.length).split(':')[1]);
+      if (inTerm(year)) return false;
+    }
+  }
+  return true;
+}
+
 /** Day-185 renewal: terms via leaseRenewalTerms, auto-renew +1yr on miss. */
 export function renewLeasesOnNoticeDay(
   state: FarmState,
@@ -1404,13 +1595,28 @@ export function renewLeasesOnNoticeDay(
   let changed = false;
   for (const agreement of agreements) {
     if (agreement.terminated) continue;
-    const noticeEntry = applications.find((entry) =>
-      entry.startsWith(`lease_notice:${agreement.leaseId}:`),
-    );
+    const noticePrefix = `lease_notice:${agreement.leaseId}:`;
+    const noticeEntry =
+      applications.find(
+        (entry) =>
+          entry.startsWith(noticePrefix) && entry.split(':')[3] !== undefined,
+      ) ?? applications.find((entry) => entry.startsWith(noticePrefix));
+    const noticeParts = noticeEntry === undefined ? [] : noticeEntry.split(':');
     const noticeDay =
-      noticeEntry === undefined ? null : Number(noticeEntry.split(':')[2]);
+      noticeParts[2] === undefined ? null : Number(noticeParts[2]);
+    const noticeYear =
+      noticeParts[3] === undefined ? undefined : Number(noticeParts[3]);
+    // A notice left over from an earlier term must not block (or excuse) this
+    // one: the year-stamped key is only authoritative for its own year, and a
+    // legacy 3-segment key belongs to the current term.
+    const staleNotice =
+      noticeYear !== undefined &&
+      Number.isSafeInteger(noticeYear) &&
+      noticeYear !== clock.yearIndex;
     const timely =
-      noticeDay === null || !Number.isSafeInteger(noticeDay) ? null : noticeDay;
+      staleNotice || noticeDay === null || !Number.isSafeInteger(noticeDay)
+        ? null
+        : noticeDay;
     if (
       agreement.parcelId === undefined &&
       (timely === null || timely > LEASE_NOTICE_DAY)
@@ -1421,8 +1627,15 @@ export function renewLeasesOnNoticeDay(
     const landlordScore =
       next.reputation?.counterparties?.[standingKey]?.score ?? 50;
     const terms = leaseRenewalTerms(agreement, landlordScore, timely);
+    const noticeMissed = timely === null || timely > leaseNoticeRequiredDay();
+    const renewalRentCents =
+      terms.renews && noticeMissed
+        ? Math.round(
+            terms.annualRentCents * (1 + MISSED_NOTICE_RENT_UPLIFT_PCT / 100),
+          )
+        : terms.annualRentCents;
     const delta = landlordStandingDelta(
-      next.finance.cashCents >= 0,
+      leaseRentPaidInFull(applications, agreement.leaseId, clock.yearIndex),
       !agreement.terminated,
     );
     if (delta !== 0) {
@@ -1436,7 +1649,7 @@ export function renewLeasesOnNoticeDay(
     if (terms.renews) {
       const renewed = withLeaseAnnualRent(
         agreement,
-        terms.annualRentCents,
+        renewalRentCents,
         clock.yearIndex,
         clock.day,
       );
@@ -1477,7 +1690,13 @@ export function renewLeasesOnNoticeDay(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'LEASE_RENEWAL',
-          message: `Lease ${agreement.leaseId} renewal: ${terms.renews ? `renews at ${terms.annualRentCents}c` : 'refused'} (discount ${terms.discountPct}%)`,
+          message: `Lease ${agreement.leaseId} renewal: ${
+            terms.renews ? `renews at ${renewalRentCents}c` : 'refused'
+          } (discount ${terms.discountPct}%)${
+            terms.renews && noticeMissed
+              ? ` - missed notice rollover (+${MISSED_NOTICE_RENT_UPLIFT_PCT}%); renegotiate via request_rent_renegotiation`
+              : ''
+          }`,
         },
       ],
     };

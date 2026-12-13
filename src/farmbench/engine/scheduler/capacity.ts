@@ -31,6 +31,14 @@ import {
   crewHoursAfterReserve,
   dutyHoursReservedForState,
 } from '../workforce.ts';
+import type { MachineCapabilityVerdict } from './machine-capability.ts';
+import {
+  boundMachineIds,
+  boundOperatorIds,
+  isResourceHoldingStatus,
+  orderHoldsOperator,
+  type WorkOrderState,
+} from './work-orders.ts';
 
 // @lat: [[scheduler#Work scheduling#Capacity]]
 /**
@@ -231,6 +239,25 @@ export function isTruckMachine(
 }
 
 /**
+ * Operations that occupy a truck from the grain-truck fleet.
+ *
+ * Purpose: haul, machine transport and grain-tank unloading all bind the same
+ * physical truck, so truck-slot accounting and double-booking refusal must use
+ * one list. Road-haul compliance (`isHaulOperation` in scheduler/index) stays a
+ * narrower predicate: unloading into a bin is not a road haul with a GVW.
+ */
+export const TRUCK_OPERATIONS = [
+  'haul',
+  'transport_machine',
+  'unload_grain',
+] as const;
+
+/** True when the operation occupies a truck slot. */
+export function isTruckOperation(operation: string): boolean {
+  return (TRUCK_OPERATIONS as readonly string[]).includes(operation);
+}
+
+/**
  * Refusal code when a caller binds a truck that already hauls another order.
  * Purpose: binding refusal (not single-binding) is the chosen capacity rule:
  * an explicit second bind fails closed with a named recovery instead of
@@ -241,10 +268,10 @@ export const TRUCK_DOUBLE_BOOKING_CODE = 'TRUCK_ALREADY_BOUND' as const;
 
 /**
  * Binding-refusal check for an explicit truck bind. Returns the refusal
- * when `machineId` is already bound to a different active haul/transport
- * order; null when the bind is legal (same order re-bind, idle truck, or
- * non-haul work). Binding refusal wins over queueing: the caller must
- * unbind or wait for the first haul to complete.
+ * when `machineId` is already bound to a different live truck order (haul,
+ * transport or unload); null when the bind is legal (same order re-bind, idle
+ * truck, or non-truck work). Binding refusal wins over queueing: the caller
+ * must unbind or wait for the first truck order to complete.
  */
 export function truckDoubleBookingRefusal(
   orders: readonly {
@@ -263,16 +290,8 @@ export function truckDoubleBookingRefusal(
   for (const order of orders) {
     if (order.id === orderId) continue;
     if (order.machineId !== machineId) continue;
-    if (order.operation !== 'haul' && order.operation !== 'transport_machine') {
-      continue;
-    }
-    if (
-      order.status !== 'active' &&
-      order.status !== 'reserved' &&
-      order.status !== 'paused_weather' &&
-      order.status !== 'paused_operator' &&
-      order.status !== 'paused_zone_blocked'
-    ) {
+    if (!isTruckOperation(order.operation)) continue;
+    if (!isResourceHoldingStatus(order.status)) {
       continue;
     }
     return {
@@ -314,6 +333,22 @@ export function isYardOnlyMachine(
 }
 
 /**
+ * Whether the farm has working lights for night field work.
+ *
+ * The installed `lighting` security control is the published illumination
+ * asset: it is bought, powered and maintained, and it lights the yard the
+ * fleet stages from. Night dispatch reads this state, so `nightLights` is no
+ * longer a knob no caller sets. A control worn to zero condition gives no
+ * light. Owner: scheduler/capacity; Sync: SECURITY_CONTROLS in farm-security.
+ */
+export function nightLightsForState(state: FarmState): boolean {
+  const controls = state.extendedSystems?.security?.controls ?? [];
+  return controls.some(
+    (control) => control.controlId === 'lighting' && control.conditionPct > 0,
+  );
+}
+
+/**
  * Derives live field capacity from farm state and a base resource set.
  *
  * Crew follows headcount (owner plus employed hands) and machines/trucks
@@ -321,7 +356,8 @@ export function isYardOnlyMachine(
  * actually raises the slots both reporting and dispatch see. `base` is a
  * fallback only when a farm owns no machines; a grounded fleet binds zero
  * slots. A supplied catalog excludes yard-only specialists from the generic
- * field-machine count.
+ * field-machine count. Night lights come from installed state, never a caller
+ * flag, so a caller cannot open a free night shift.
  */
 export function capacityResourcesForState(
   state: FarmState,
@@ -379,6 +415,8 @@ export function capacityResourcesForState(
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.
     trucks: serviceableTrucks,
+    // Night work needs lights, and lights are an installed asset.
+    nightLights: nightLightsForState(state),
     fatigueMultiplier: fatigueCapacityMultiplier(wellbeing),
     slipRisk: capacitySlipRisk(wellbeing),
     sleepDebt: Math.max(
@@ -423,6 +461,12 @@ export interface PhaseCapacity {
   readonly windowHours: number;
   readonly daylightHours: number;
   readonly fieldHours: number;
+  /**
+   * Field hours worked outside the standard day. Night field work (only
+   * possible with lights) is overtime by definition; interactive phases
+   * report zero here and their overtime is tracked per operator instead.
+   */
+  readonly overtimeHours: number;
   readonly crewHours: number;
   readonly machineHours: number;
   readonly truckHours: number;
@@ -468,6 +512,7 @@ export function phaseCapacity(
     windowHours,
     daylightHours,
     fieldHours,
+    overtimeHours: window.interactive ? 0 : fieldHours,
     crewHours:
       windowHours *
       ((resources.crew === 0 ? 0 : resources.crew - 1) * workerFactor +
@@ -541,12 +586,11 @@ export function ownerHoursForState(state: FarmState): {
 
 /** Projects owner hours after binding one more active order, state-derived. */
 export function ownerHoursAfterBinding(state: FarmState): number {
+  // Weather and zone-blocked pauses release the operator, so they must not be
+  // projected as owner hours just because the owner id is still stamped on
+  // the order. One binding authority decides.
   const ownerOrders = state.workOrders.filter(
-    (order) =>
-      (order.status === 'active' ||
-        order.status === 'paused_weather' ||
-        order.status === 'paused_operator') &&
-      order.operatorId === ORG_OWNER_ID,
+    (order) => orderHoldsOperator(order) && order.operatorId === ORG_OWNER_ID,
   ).length;
   return (
     ownerHoursForState(state).ownerHoursUsed +
@@ -613,6 +657,27 @@ export interface CrewAfterReserves {
 }
 
 /**
+ * Free crew/machine slots after existing bindings and the reserve.
+ *
+ * Purpose: the one dispatch-slot formula. The scheduler binds queued orders
+ * with it and the capacity truth view reports it, so a published slot can
+ * never disagree with what dispatch will actually bind. The machine bound and
+ * the crew bound are both applied; a reserve that leaves no productive hours
+ * yields zero slots.
+ */
+export function availableSlotsFor(
+  resources: CapacityResources,
+  usedMachines: number,
+  usedOperators: number,
+  crewSlots = resources.crew,
+): number {
+  return Math.max(
+    0,
+    Math.min(resources.machines - usedMachines, crewSlots - usedOperators),
+  );
+}
+
+/**
  * Derives schedulable slots from the hours left after reserve claims. A held
  * reserve reduces crew hours, not the headcount: a one-hand farm still gets
  * its single binding as long as productive hours remain.
@@ -665,8 +730,9 @@ export function choreReserveHours(state: FarmState): number {
 export function capacityWithChoreReserve(
   resources: CapacityResources,
   state: FarmState,
+  catalog?: CapacityMachineCatalog,
 ): CapacityResources {
-  const choreHours = capacityTruthView(state).choreReserveHours;
+  const choreHours = capacityTruthView(state, catalog).choreReserveHours;
   if (choreHours <= 0) return { ...resources };
   const base =
     resources.overheadReserveHours ?? overheadReserveHoursForState(state);
@@ -698,14 +764,230 @@ export function resolveOverheadReserveHours(
   return overheadReserveHoursForState(state) + Math.max(0, choreHours);
 }
 
+/** The engine factor that currently limits one work order. */
+export type GoverningConstraintKind =
+  | 'implement'
+  | 'tractor'
+  | 'crop-scope'
+  | 'fuel-buffer'
+  | 'crew'
+  | 'machine';
+
+/**
+ * One engine-resolved governing constraint for a work order.
+ *
+ * Purpose: explain *why* a job is paced or held instead of only publishing a
+ * number. Every value comes from the same resolution dispatch runs - the
+ * machine-capability verdict, `availableSlotsFor` and the crew-slot budget -
+ * never from a caller label or a UI guess.
+ */
+export interface GoverningConstraint {
+  readonly kind: GoverningConstraintKind;
+  /**
+   * The binding engine value: acres/hour for implement pace, offered hp for a
+   * tractor shortfall, a crop id, tank litres at the reserve, or free slots.
+   */
+  readonly limitingValue: number | string;
+  /** Plain-language engine explanation, derived from the verdict or slots. */
+  readonly detail: string;
+}
+
+/** Optional already-resolved inputs for the governing-constraint readout. */
+export interface GoverningConstraintOptions {
+  /** Crew slots dispatch may book (defaults to `resources.crew`). */
+  readonly crewSlots?: number;
+  /** Machine units already held by live orders (defaults to state bindings). */
+  readonly usedMachines?: number;
+  /** Operators already held by live orders (defaults to state bindings). */
+  readonly usedOperators?: number;
+}
+
+/** Maps a failing machine-capability verdict onto its governing kind. */
+function capabilityConstraint(
+  order: WorkOrderState,
+  verdict: MachineCapabilityVerdict,
+): GoverningConstraint {
+  const data = verdict.data;
+  switch (verdict.code) {
+    case 'CROP_SCOPE_MISMATCH':
+      return {
+        kind: 'crop-scope',
+        limitingValue: data.cropId ?? 'unknown-crop',
+        detail:
+          data.reason ??
+          `${order.operation} implement does not cover ${data.cropId ?? 'the crop'}`,
+      };
+    case 'FUEL_EMPTY':
+      return {
+        kind: 'fuel-buffer',
+        limitingValue: data.fuelTankL ?? 0,
+        detail:
+          `onboard tank holds ${data.fuelTankL ?? 0} L, at or below the ` +
+          `${data.reserveL ?? 0} L reserve; refuel before dispatch`,
+      };
+    case 'FUEL_REQUIRED':
+      return {
+        kind: 'fuel-buffer',
+        limitingValue: 0,
+        detail: `${order.operation} needs an onboard fuel tank; refuel before dispatch`,
+      };
+    case 'COLD_START_REFUSED':
+      return {
+        kind: 'fuel-buffer',
+        limitingValue: data.temperatureC ?? 0,
+        detail: data.reason ?? 'summer diesel cannot start a cold machine',
+      };
+    case 'IMPLEMENT_INCOMPATIBLE': {
+      // The verdict publishes no numeric hp field, so the offered hp comes
+      // from the engine's own reason string, never from a caller label.
+      const offeredHp = /offers (\d+(?:\.\d+)?) hp/.exec(data.reason ?? '');
+      if (offeredHp !== null) {
+        return {
+          kind: 'tractor',
+          limitingValue: Number(offeredHp[1]),
+          detail: data.reason ?? 'power unit cannot pull the implement',
+        };
+      }
+      return {
+        kind: 'implement',
+        limitingValue:
+          data.attachmentId ?? data.machineId ?? order.machineId ?? 'unbound',
+        detail:
+          data.reason ??
+          `configured implement cannot perform ${order.operation}`,
+      };
+    }
+    default:
+      return {
+        kind: 'machine',
+        limitingValue: data.machineId ?? order.machineId ?? 'unassigned',
+        detail: data.reason ?? verdict.code,
+      };
+  }
+}
+
+/** Explains the machine/crew slot bound with the same formula dispatch uses. */
+function slotConstraint(
+  resources: CapacityResources,
+  usedMachines: number,
+  usedOperators: number,
+  crewSlots: number,
+): GoverningConstraint {
+  const machineSlots = resources.machines - usedMachines;
+  const crewLeft = crewSlots - usedOperators;
+  const dispatchable = availableSlotsFor(
+    resources,
+    usedMachines,
+    usedOperators,
+    crewSlots,
+  );
+  return machineSlots <= crewLeft
+    ? {
+        kind: 'machine',
+        limitingValue: machineSlots,
+        detail:
+          `${resources.machines} serviceable machine(s) minus ` +
+          `${usedMachines} bound leaves ${dispatchable} dispatchable slot(s)`,
+      }
+    : {
+        kind: 'crew',
+        limitingValue: crewLeft,
+        detail:
+          `${crewSlots} crew slot(s) minus ${usedOperators} bound leaves ` +
+          `${dispatchable} dispatchable slot(s)`,
+      };
+}
+
+/**
+ * Returns the one engine factor governing a work order right now.
+ *
+ * Purpose: the capacity resolution already decides what limits a job; this
+ * readout names it so an equipment card can explain the decision instead of
+ * only showing numbers. Owner: scheduler/capacity; Sync: `verdict` must be the
+ * `machineCapabilityVerdict` output for this order and machine (the same gate
+ * activation and dispatch use), and the slot branch calls `availableSlotsFor`
+ * with the same bound counts and crew budget dispatch books against. A healthy
+ * order with free slots reports implement-governed pace from the order's
+ * persisted `areaRateAcH`; a self-propelled order with no implement reports its
+ * slot bound.
+ */
+export function governingConstraintForWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  resources: CapacityResources,
+  verdict: MachineCapabilityVerdict,
+  options: GoverningConstraintOptions = {},
+): GoverningConstraint {
+  if (!verdict.ok) return capabilityConstraint(order, verdict);
+  const usedMachines =
+    options.usedMachines ?? boundMachineIds(state.workOrders).length;
+  const usedOperators =
+    options.usedOperators ?? boundOperatorIds(state.workOrders).length;
+  const crewSlots = options.crewSlots ?? resources.crew;
+  const slots = availableSlotsFor(
+    resources,
+    usedMachines,
+    usedOperators,
+    crewSlots,
+  );
+  if (slots <= 0) {
+    return slotConstraint(resources, usedMachines, usedOperators, crewSlots);
+  }
+  const machine =
+    order.machineId === null
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === order.machineId,
+        );
+  const implementId =
+    order.configuredHeaderId ??
+    order.configuredAttachmentId ??
+    machine?.headerId ??
+    machine?.attachmentId ??
+    machine?.configure?.headerId ??
+    machine?.configure?.attachmentId;
+  if (implementId !== undefined) {
+    return {
+      kind: 'implement',
+      limitingValue: order.areaRateAcH,
+      detail:
+        'pace is implement-governed: the bound implement sets ' +
+        `${order.areaRateAcH} ac/h; the tractor supplies power only`,
+    };
+  }
+  return slotConstraint(resources, usedMachines, usedOperators, crewSlots);
+}
+
+/** Per-order readout accepted by `capacityTruthView`. */
+export interface CapacityOrderReadout extends GoverningConstraintOptions {
+  readonly order: WorkOrderState;
+  /** Engine verdict for the order's machine, from machineCapabilityVerdict. */
+  readonly verdict: MachineCapabilityVerdict;
+}
+
 export interface CapacityTruthView {
   readonly crewHours: number;
   readonly choreReserveHours: number;
   readonly slots: number;
+  /**
+   * Slots dispatch can actually bind right now: the shared machine/crew
+   * formula after live order bindings and the reserve. `slots` stays the raw
+   * crew bound for backward compatibility; this is the binding truth.
+   */
+  readonly dispatchSlots: number;
+  /**
+   * Why the supplied order is limited, when a readout is passed: the same
+   * machine-capability and slot resolution dispatch runs, named.
+   */
+  readonly governingConstraint?: GoverningConstraint;
 }
 
-export function capacityTruthView(state: FarmState): CapacityTruthView {
-  const resources = capacityResourcesForState(state);
+export function capacityTruthView(
+  state: FarmState,
+  catalog?: CapacityMachineCatalog,
+  orderReadout?: CapacityOrderReadout,
+): CapacityTruthView {
+  const resources = capacityResourcesForState(state, undefined, catalog);
   const capacity = phaseCapacity(state.clock, resources);
   const reserveHours = resolveOverheadReserveHours(state, resources);
   const afterReserves = crewSlotsAfterReserves(
@@ -714,10 +996,35 @@ export function capacityTruthView(state: FarmState): CapacityTruthView {
     resources.crew,
     reserveHours,
   );
-  return {
+  const view = {
     crewHours: afterReserves.crewHours,
     choreReserveHours: choreReserveHours(state),
     slots: afterReserves.slots,
+    dispatchSlots: availableSlotsFor(
+      resources,
+      boundMachineIds(state.workOrders).length,
+      boundOperatorIds(state.workOrders).length,
+      afterReserves.slots,
+    ),
+  };
+  if (orderReadout === undefined) return view;
+  return {
+    ...view,
+    governingConstraint: governingConstraintForWorkOrder(
+      state,
+      orderReadout.order,
+      resources,
+      orderReadout.verdict,
+      {
+        crewSlots: orderReadout.crewSlots ?? afterReserves.slots,
+        ...(orderReadout.usedMachines === undefined
+          ? {}
+          : { usedMachines: orderReadout.usedMachines }),
+        ...(orderReadout.usedOperators === undefined
+          ? {}
+          : { usedOperators: orderReadout.usedOperators }),
+      },
+    ),
   };
 }
 

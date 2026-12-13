@@ -26,9 +26,9 @@ import {
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
-  beneficialReleasedToday,
   beneficialFieldFactor,
   beneficialProvenanceId,
+  beneficialReleasedToday,
   cropRelevantBeneficialSuppression,
   isBeneficialId,
   releaseBeneficials,
@@ -44,8 +44,8 @@ import {
 import { sprayControlRecently } from '../../engine/crop-zones.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { winterRationForHousing } from '../../engine/grazing.ts';
-import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
+import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
@@ -353,7 +353,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   requiredDays,
                   elapsedDays: Math.max(0, elapsed),
                   carryover: field.herbicideCarryover ?? 0,
-                  enablingTool: 'wait',
+                  enablingTool: 'advance_one_day',
                 },
               };
             }
@@ -916,7 +916,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           id: observationId,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
-          focus: profile?.kind === 'weed' ? 'weed' as const : 'pest' as const,
+          focus:
+            profile?.kind === 'weed' ? ('weed' as const) : ('pest' as const),
           pressure:
             Math.round(
               Math.max(
@@ -1033,7 +1034,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'soil_test',
       phase: '*',
       description:
-        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker\'s daily shift-hour cap.',
+        "Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker's daily shift-hour cap.",
       inputSchema: schemaWithExtraArgs('soil_test', 'field_work', {
         samplingConditions: {
           type: 'object',
@@ -1232,6 +1233,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: test.costCents,
               cashCents: state.finance.cashCents,
             },
@@ -1449,6 +1451,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
+              enablingTool: 'borrow_operating_line',
               requiredCents: costCents,
               cashCents: state.finance.cashCents,
             },
@@ -1735,7 +1738,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_PRODUCT', data: { beneficialId } };
         }
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
-        const field = state.fields.find((candidate) => candidate.id === fieldId);
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
         if (
           field !== undefined &&
           beneficialReleasedToday(field, beneficialId, state.clock)

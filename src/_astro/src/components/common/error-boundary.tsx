@@ -22,6 +22,7 @@ export class ErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
+    // biome-ignore lint/suspicious/noConsole: an island crash must be reported
     console.error(
       `[${this.props.label}] island crashed`,
       error,
@@ -57,16 +58,16 @@ export class ErrorBoundary extends Component<BoundaryProps, BoundaryState> {
 }
 
 export function withErrorBoundary<P extends object>(
-  Component: ComponentType<P>,
+  View: ComponentType<P>,
   label: string,
 ): ComponentType<P> {
   function Wrapped(props: P) {
     return (
       <ErrorBoundary label={label}>
-        <Component {...props} />
+        <View {...props} />
       </ErrorBoundary>
     );
   }
-  Wrapped.displayName = `WithErrorBoundary(${Component.displayName ?? Component.name})`;
+  Wrapped.displayName = `WithErrorBoundary(${View.displayName ?? View.name})`;
   return Wrapped;
 }

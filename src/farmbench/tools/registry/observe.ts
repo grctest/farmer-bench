@@ -773,17 +773,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           (nitrateCredit?.creditedKgHa ?? 0) * KG_HA_TO_LB_ACRE;
         // Keep displayed credit provenance aligned with the shared rate
         // calculation, including soybean's embedded-credit no-double-count.
-        const rotationCredits =
-          rotationNitrogenCredits({ lastCropId: previousCropId });
+        const rotationCredits = rotationNitrogenCredits({
+          lastCropId: previousCropId,
+        });
         const manureRecords =
           state.extendedSystems?.compliance?.manureApplicationRecords ?? [];
         const manureLbAc =
           field === undefined
             ? 0
-            : recordedManureNitrogenCreditLbNPerAcre(
-                manureRecords,
-                field.id,
-              );
+            : recordedManureNitrogenCreditLbNPerAcre(manureRecords, field.id);
         const creditedRecommendation = authoritativeCreditedNRecommendation({
           previousCropId,
           ...(field === undefined
@@ -818,7 +816,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         const creditKinds = [
           ...(nitrateCreditLbAc > 0 ? ['soil_test_nitrate'] : []),
           ...(rotationCredits.totalLbNPerAcre +
-          appliedCredits.legumeLbNPerAcre >
+            appliedCredits.legumeLbNPerAcre >
           0
             ? ['legume_residue']
             : []),
@@ -858,7 +856,8 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                     activeGrowingConditions: field?.cropStand !== undefined,
                   },
                 }),
-            basis: 'MRTN band at the published 0.10 nitrogen-to-corn price ratio',
+            basis:
+              'MRTN band at the published 0.10 nitrogen-to-corn price ratio',
             nitrogenCredits: {
               residueOneTimeLbNPerAcre:
                 rotationCredits.totalLbNPerAcre +
@@ -1325,11 +1324,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           ),
         ).sort();
         const fsaPrograms = electionCrops.map((crop) => {
-          const eligibility = fsaEligibilityForState(
-            state,
-            crop,
-            fsaYearIndex,
-          );
+          const eligibility = fsaEligibilityForState(state, crop, fsaYearIndex);
           const payment = fsaPaymentReadout(state, { crop });
           return {
             programId: 'arc_plc',

@@ -49,6 +49,7 @@ import type { SimClock } from '../clock.ts';
 import { refinedRotationQualityFactor } from '../crop-quality.ts';
 import { fieldRollupCropId, type ZoneWithCrop } from '../crop-zones.ts';
 import { isEventActive } from '../events.ts';
+import { ZONE_ACRES_TOLERANCE } from '../field-zones.ts';
 import {
   cropNitrogenFixationFraction,
   cropNutrientYieldScale,
@@ -144,12 +145,13 @@ export const GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR;
 
 /**
  * Layer count used for the pre-alloc LOD estimate: 18 SoA layers +
- * 6 running-day accumulators + tickWeight/tickWeightThermal/qDay.
+ * 6 running-day accumulators + tickWeight/tickWeightThermal/qDay + the two
+ * entry-local thermal fallback arrays (`thermalUnweighted`/`thermalCount`).
  * (Bench docs count logical layers differently; the LOD DECISION at the
  * default 256MB cap is 1m either way — only tight caps downgrade.)
  */
 export const GRID_ESTIMATE_LAYERS =
-  LAYER_NAMES.length + QUALITY_CHANNELS.length + 3;
+  LAYER_NAMES.length + QUALITY_CHANNELS.length + 3 + 2;
 
 /** Notice code for a visible LOD downgrade (briefing warning). */
 export const GRID_LOD_NOTICE_CODE = 'GRID_LOD_DOWNGRADE';
@@ -243,8 +245,9 @@ export function gridQualityFactorFor(
 }
 
 /**
- * Live checksum over every raster in a world (or the shared default). Any
- * per-cell divergence changes it; callers can compare across sessions to
+ * Live checksum over every raster and accumulator in a world (or the shared
+ * default): SoA layers, tick weights, running-day accumulators and `qDay`.
+ * Any per-cell divergence changes it; callers can compare across sessions to
  * prove that zone commits / tick writes landed in the right world.
  */
 export function gridLiveChecksum(world?: GridWorld): string {
@@ -254,14 +257,17 @@ export function gridLiveChecksum(world?: GridWorld): string {
   for (const key of keys) {
     const entry = store.get(key);
     // Hash live bytes, not the nightly cached checksum: a dropped zone write
-    // must change this value immediately.
-    const live =
-      entry === undefined
-        ? ''
-        : hashCells(
-            entry.field.grid,
-            LAYER_NAMES.map((name) => entry.field.layers[name]),
-          );
+    // or a quality close must change this value immediately.
+    let live = '';
+    if (entry !== undefined) {
+      live = hashCells(entry.field.grid, [
+        ...LAYER_NAMES.map((name) => entry.field.layers[name]),
+        entry.field.tickWeight,
+        entry.field.tickWeightThermal,
+        ...QUALITY_CHANNELS.map((channel) => entry.field.runningDayQ[channel]),
+        entry.field.qDay,
+      ]);
+    }
     for (const character of `${key}:${live}`) {
       hash ^= character.charCodeAt(0);
       hash = Math.imul(hash, 0x01000193) >>> 0;
@@ -273,9 +279,15 @@ export function gridLiveChecksum(world?: GridWorld): string {
 /** Last tick's per-field stats (diagnostics; reset with the store). */
 let lastStats: readonly GridFieldStats[] = [];
 
-/** Per-field stats from the most recent `applyGridTickToState` call. */
-export function lastGridTickStats(): readonly GridFieldStats[] {
-  return lastStats;
+/**
+ * Per-field stats from the most recent `applyGridTickToState` call. Pass the
+ * tick's world to read that world's own stats; the no-argument form keeps the
+ * legacy process-global view for direct engine calls.
+ */
+export function lastGridTickStats(
+  world?: GridWorld,
+): readonly GridFieldStats[] {
+  return world?.lastStats ?? lastStats;
 }
 
 /**
@@ -290,13 +302,19 @@ export interface GridWorld {
   readonly store: Map<string, GridFieldEntry>;
   /** Roll-up memo scoped to this run; never share across concurrent runs. */
   readonly rollupCache: RollupCache;
+  /** Most recent per-field tick stats for this world (diagnostics only). */
+  lastStats: readonly GridFieldStats[];
 }
 
 /** Allocates an empty run-scoped grid world. */
 export function createGridWorld(
   rollupCache: RollupCache = createRollupCache(),
 ): GridWorld {
-  return { store: new Map<string, GridFieldEntry>(), rollupCache };
+  return {
+    store: new Map<string, GridFieldEntry>(),
+    rollupCache,
+    lastStats: [],
+  };
 }
 
 /** Run-scoped live store: key `${seed}::${fieldId}` (single run per key). */
@@ -316,6 +334,7 @@ function resolveStore(
 export function resetGridTickStore(world?: GridWorld): void {
   resolveStore(world).clear();
   lastStats = [];
+  if (world !== undefined) world.lastStats = [];
 }
 
 /** Store key for one run + field. */
@@ -351,7 +370,8 @@ function allocSoilsForField(field: FarmState['fields'][number]): AllocSoils {
  * rounding, so no zone (including the last) can absorb another zone's rows
  * or the headland. Remainder rows for a partially zoned field stay
  * unassigned (headland) at the tail; a zone rounded to zero rows contributes
- * no cells (neutral in roll-ups).
+ * no cells (neutral in roll-ups). Throws when zone acreage exceeds the field
+ * acreage beyond `ZONE_ACRES_TOLERANCE`.
  */
 export function zoneStripsForField(
   field: FieldGrid,
@@ -366,6 +386,11 @@ export function zoneStripsForField(
       : 0,
   );
   const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  if (weightTotal > fieldAcres + ZONE_ACRES_TOLERANCE) {
+    throw new RangeError(
+      `zone acres ${weightTotal} exceed field acres ${fieldAcres}`,
+    );
+  }
   const usableRows =
     weightTotal <= 0
       ? 0
@@ -435,6 +460,8 @@ export function ensureFieldGrid(input: {
     layers: GRID_ESTIMATE_LAYERS,
     requestedCellM: input.requestedCellM,
     maxGridMB,
+    widthM: input.widthM,
+    heightM: input.lengthM,
   };
   const decision =
     input.strictLODEnforcementEnabled === true
@@ -579,6 +606,8 @@ function updateDirtyChunks(input: {
   readonly dayEt0Mm: number;
   readonly dayTMinC: number;
   readonly dayTMaxC: number;
+  /** Day-level wet flag from the field weather (drives the precip split). */
+  readonly isWetDay: boolean;
   readonly windMs: number;
   readonly windDirectionDeg: number;
   readonly hailActive: boolean;
@@ -597,8 +626,9 @@ function updateDirtyChunks(input: {
   readonly microclimateLocationM?: FieldLocation;
   readonly microclimateHailRiskMultiplier?: number;
   readonly microclimateFrostPocketOffsetC?: number;
+  readonly microclimateRelativeElevationM?: number | undefined;
   readonly coverageDirtyChunks?: readonly number[];
-}): void {
+}): boolean {
   const { entry } = input;
   const dirtyChunks =
     input.coverageDirtyChunks === undefined
@@ -609,15 +639,20 @@ function updateDirtyChunks(input: {
             chunkId >= 0 &&
             chunkId < entry.field.grid.chunks,
         );
-  if (dirtyChunks.length === 0) return;
+  if (dirtyChunks.length === 0) return false;
   const centroidM = fieldLocationFromId(input.fieldId);
   const convectiveCell = convectiveCellForDay(input.seed, input.clock.day);
   const reservedInputs: ReservedCellInput[] = [];
   const cellDeltaOptions: CellDeltaOptions = {
     windDirectionDeg: input.windDirectionDeg,
+    isWetDay: input.isWetDay,
+    convectiveCellIntensity: Math.round(convectiveCell.intensity * 1000) / 1000,
     ...(input.microclimateLocationM === undefined
       ? {}
       : { locationM: input.microclimateLocationM }),
+    ...(input.microclimateRelativeElevationM === undefined
+      ? {}
+      : { relativeElevationM: input.microclimateRelativeElevationM }),
     ...(input.microclimateHailRiskMultiplier === undefined
       ? {}
       : { hailRiskMultiplier: input.microclimateHailRiskMultiplier }),
@@ -704,6 +739,18 @@ function updateDirtyChunks(input: {
         input.dayTMaxC,
         delta,
       );
+      // Mirror the scalar field state into the rasters the kernels read, so
+      // compaction actually penalizes infiltration and pH / organic matter
+      // are not frozen at allocation.
+      layers.compaction01[cellIndex] = clampQuality(field.compaction ?? 0);
+      layers.ph[cellIndex] = Number.isFinite(field.soil.ph)
+        ? field.soil.ph
+        : (layers.ph[cellIndex] ?? 0);
+      layers.organicMatterPct[cellIndex] = Number.isFinite(
+        field.soil.organicMatterPct,
+      )
+        ? field.soil.organicMatterPct
+        : (layers.organicMatterPct[cellIndex] ?? 0);
       const moisture = layers.moistureMm[cellIndex] ?? 0;
       const etPotentialMm = input.dayEt0Mm / 4;
       const water = waterCellTick({
@@ -736,12 +783,20 @@ function updateDirtyChunks(input: {
           totals.potassiumKgHa > 0)
       ) {
         const cellNitrogen = layers.nitrogenKgHa[cellIndex] ?? 0;
+        const cellPhosphorus = layers.phosphorusKgHa[cellIndex] ?? 0;
+        const cellPotassium = layers.potassiumKgHa[cellIndex] ?? 0;
         const demandN = totals.nitrogenKgHa / GRID_TICKS_PER_YEAR;
+        const mineralizedN =
+          Math.max(
+            0,
+            (layers.organicMatterPct[cellIndex] ?? 0) -
+              OM_MINERALIZATION_THRESHOLD_PCT,
+          ) * OM_MINERALIZATION_KG_HA_PER_POINT_TICK;
         const tick = nutrientCellTick(
           {
             nitrogenKgHa: cellNitrogen,
-            phosphorusKgHa: layers.phosphorusKgHa[cellIndex] ?? 0,
-            potassiumKgHa: layers.potassiumKgHa[cellIndex] ?? 0,
+            phosphorusKgHa: cellPhosphorus,
+            potassiumKgHa: cellPotassium,
             demandN,
             demandP: totals.phosphorusKgHa / GRID_TICKS_PER_YEAR,
             demandK: totals.potassiumKgHa / GRID_TICKS_PER_YEAR,
@@ -750,18 +805,29 @@ function updateDirtyChunks(input: {
                 ? demandN *
                   cropNitrogenFixationFraction(input.cropId, cellNitrogen)
                 : 0,
-            mineralizedN:
-              Math.max(
-                0,
-                (layers.organicMatterPct[cellIndex] ?? 0) -
-                  OM_MINERALIZATION_THRESHOLD_PCT,
-              ) * OM_MINERALIZATION_KG_HA_PER_POINT_TICK,
+            mineralizedN,
           },
           totals.nitrogenKgHa,
           totals.phosphorusKgHa,
           totals.potassiumKgHa,
         );
         nutrientQuality = tick.nutrientQuality;
+        // The rasters are the live pool: uptake debits each nutrient, clamped
+        // at zero so a short pool cannot go negative. (The mineralization
+        // credit has no OM-to-N conversion authority here, so OM mirrors the
+        // scalar field above rather than being spent by an invented rate.)
+        layers.nitrogenKgHa[cellIndex] = Math.max(
+          0,
+          cellNitrogen - tick.uptakeN,
+        );
+        layers.phosphorusKgHa[cellIndex] = Math.max(
+          0,
+          cellPhosphorus - tick.uptakeP,
+        );
+        layers.potassiumKgHa[cellIndex] = Math.max(
+          0,
+          cellPotassium - tick.uptakeK,
+        );
       }
       const gddTick =
         input.cropId === null
@@ -770,6 +836,13 @@ function updateDirtyChunks(input: {
               0,
               (cellInputs.tMinC + cellInputs.tMaxC) / 2 - input.baseTempC,
             ) / 4;
+      // The default path advances the thermal layer here; the reserved-kernel
+      // path below advances the same layer from this tick value, so only one
+      // of the two may write it.
+      if (!input.enableReservedKernels) {
+        layers.gddAccum[cellIndex] =
+          (layers.gddAccum[cellIndex] ?? 0) + gddTick;
+      }
       running.water = 0;
       running.nutrient = 0;
       running.thermal = 0;
@@ -874,6 +947,7 @@ function updateDirtyChunks(input: {
       layers.qManagement[patch.cellIndex] = patch.qManagement;
     }
   }
+  return true;
 }
 
 /**
@@ -1078,6 +1152,7 @@ export function applyGridTickToState(
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
+  let rasterChanged = false;
   const qualityFields: Record<string, GridQualityField> = {
     ...(state.gridQuality?.fields ?? {}),
   };
@@ -1219,33 +1294,39 @@ export function applyGridTickToState(
               activeCrop.yieldPotentialPerAcre,
               activeCrop.yieldUnit,
             );
-      updateDirtyChunks({
-        entry,
-        field,
-        seed,
-        clock,
-        dayPrecipMm: local.precipMm,
-        dayEt0Mm: local.et0Mm,
-        dayTMinC: local.tMinC,
-        dayTMaxC: local.tMaxC,
-        windMs: local.windMs,
-        windDirectionDeg: local.windDirectionDeg,
-        hailActive: isEventActive(state.events, 'hail', clock.ticks),
-        fieldId: field.id,
-        cropId: activeCrop?.cropId ?? null,
-        baseTempC: activeCrop?.baseTempC ?? 10,
-        upperTempC: activeCrop?.upperTempC ?? 32,
-        totals,
-        enableReservedKernels,
-        ...(microclimateGridCouplingEnabled
-          ? {
-              microclimateLocationM: profile.locationM,
-              microclimateHailRiskMultiplier: profile.hailRiskMultiplier,
-              microclimateFrostPocketOffsetC: profile.frostPocketOffsetC,
-            }
-          : {}),
-        ...(coverageDirtyChunks === undefined ? {} : { coverageDirtyChunks }),
-      });
+      if (
+        updateDirtyChunks({
+          entry,
+          field,
+          seed,
+          clock,
+          dayPrecipMm: local.precipMm,
+          dayEt0Mm: local.et0Mm,
+          dayTMinC: local.tMinC,
+          dayTMaxC: local.tMaxC,
+          isWetDay: local.isWetDay === true,
+          windMs: local.windMs,
+          windDirectionDeg: local.windDirectionDeg,
+          hailActive: isEventActive(state.events, 'hail', clock.ticks),
+          fieldId: field.id,
+          cropId: activeCrop?.cropId ?? null,
+          baseTempC: activeCrop?.baseTempC ?? 10,
+          upperTempC: activeCrop?.upperTempC ?? 32,
+          totals,
+          enableReservedKernels,
+          ...(microclimateGridCouplingEnabled
+            ? {
+                microclimateLocationM: profile.locationM,
+                microclimateHailRiskMultiplier: profile.hailRiskMultiplier,
+                microclimateFrostPocketOffsetC: profile.frostPocketOffsetC,
+                microclimateRelativeElevationM: profile.relativeElevationM,
+              }
+            : {}),
+          ...(coverageDirtyChunks === undefined ? {} : { coverageDirtyChunks }),
+        })
+      ) {
+        rasterChanged = true;
+      }
       // No checksum refresh here: the archive checksum refreshes at the
       // Night close (and inside explicit snapshot calls), so M/A/E ticks
       // never pay the full-raster hash. Reported M/A/E checksums are the
@@ -1266,11 +1347,16 @@ export function applyGridTickToState(
       checksum: entry.checksum,
     });
   }
-  markRollupDirty(
-    options.world?.rollupCache ?? globalRollupCache,
-    `tick:${clock.phase}:${clock.day}`,
-  );
+  // Memo invalidation follows real raster writes: a clean or Night tick
+  // leaves a warmed zone mean valid, so the cache can hit across ticks.
+  if (rasterChanged) {
+    markRollupDirty(
+      options.world?.rollupCache ?? globalRollupCache,
+      `tick:${clock.phase}:${clock.day}`,
+    );
+  }
   lastStats = stats;
+  if (options.world !== undefined) options.world.lastStats = stats;
   const gridQuality: GridQualityState = { fields: qualityFields };
   if (notices.length === 0) return { ...state, gridQuality };
   return { ...state, notices: [...state.notices, ...notices], gridQuality };
@@ -1359,6 +1445,11 @@ export function gridMemoryMBForEstimate(
 export interface GridTickSnapshot extends GridSnapshot {
   readonly thermalUnweighted: number[];
   readonly thermalCount: number[];
+  /** Last Night close recorded for the entry (resume orientation). */
+  readonly lastNightClosed?: {
+    readonly yearIndex: number;
+    readonly day: number;
+  } | null;
   /** Persistence wire format: per-layer dirty-chunk deltas beside the base. */
   readonly kind?: 'grid-chunk-delta-v1';
   readonly deltas?: readonly GridChunkDelta[];
@@ -1383,6 +1474,7 @@ export function snapshotFieldGrid(
     ...base,
     thermalUnweighted: Array.from(entry.thermalUnweighted),
     thermalCount: Array.from(entry.thermalCount),
+    lastNightClosed: entry.lastNightClosed,
   };
 }
 
@@ -1424,7 +1516,10 @@ export function restoreFieldGrid(
     cellM: field.grid.cellM,
     lodWarning: existing?.lodWarning ?? null,
     lodWarned: existing?.lodWarned ?? true,
-    lastNightClosed: existing?.lastNightClosed ?? null,
+    lastNightClosed:
+      tickSnapshot.lastNightClosed !== undefined
+        ? tickSnapshot.lastNightClosed
+        : (existing?.lastNightClosed ?? null),
     checksum: snapshot.checksum,
     thermalUnweighted,
     thermalCount,

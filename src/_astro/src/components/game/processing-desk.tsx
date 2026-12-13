@@ -8,6 +8,7 @@ import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { ProcessingBatchWizard } from './processing-batch-wizard';
 
 const PROCESSING_KIND =
   /lot|batch|line|processing|product|finished|output|shelf|cheese|butter|canning|freez|curing/i;
@@ -134,6 +135,7 @@ export function ProcessingDesk(props: DeskProps) {
   const { context, actions, onOpenAction: open } = props;
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView>();
+  const [wizardOpen, setWizardOpen] = useState(false);
   const records = context.records.filter((r) => PROCESSING_KIND.test(r.kind));
   const inventoryValueCents = context.inventory.reduce<number>((total, raw) => {
     const value = asRecord(raw)['valueCents'];
@@ -166,6 +168,21 @@ export function ProcessingDesk(props: DeskProps) {
 
   return (
     <div className="space-y-4">
+      {wizardOpen ? (
+        <ProcessingBatchWizard
+          context={context}
+          actions={actions}
+          onOpenAction={open}
+          onClose={() => setWizardOpen(false)}
+        />
+      ) : (
+        <div>
+          <Button size="sm" onClick={() => setWizardOpen(true)}>
+            Guided batch
+          </Button>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-1.5">
         <Badge variant="secondary">Processing records: {records.length}</Badge>
         <Badge variant="secondary">Finished lots: {finishedLots}</Badge>

@@ -1,0 +1,426 @@
+import type { EntityRecordView } from '@/api/types.ts';
+import { titleCase } from '@/lib/format';
+import { asRecord } from './format';
+
+type Scalar = string | number | boolean;
+type Facts = Readonly<Record<string, Scalar>>;
+
+const SENSOR_KIND = /sensor|station|probe/i;
+const SUBSCRIPTION_KIND = /subscription/i;
+const TRIAL_KIND = /trial/i;
+const FORECAST_KIND = /forecast/i;
+
+function factsOf(record: EntityRecordView): Facts {
+  return record.fields ?? {};
+}
+
+function toNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function firstString(facts: Facts, pattern: RegExp): string | undefined {
+  for (const [key, value] of Object.entries(facts)) {
+    if (!pattern.test(key)) continue;
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function firstNumber(facts: Facts, pattern: RegExp): number | undefined {
+  for (const [key, value] of Object.entries(facts)) {
+    if (!pattern.test(key)) continue;
+    const parsed = toNumber(value);
+    if (parsed !== undefined) return parsed;
+  }
+  return undefined;
+}
+
+function firstScalar(
+  facts: Facts,
+  pattern: RegExp,
+): string | number | undefined {
+  for (const [key, value] of Object.entries(facts)) {
+    if (!pattern.test(key)) continue;
+    if (typeof value === 'string' && value.length > 0) return value;
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+export interface SensorRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly fieldId?: string;
+  readonly status?: string;
+  readonly lastRead?: string;
+  readonly lifetimeDays?: number;
+  readonly value?: string | number;
+  readonly unit?: string;
+}
+
+/** Installed sensor, station and probe records with their published fields. */
+export function sensorRows(records: readonly EntityRecordView[]): SensorRow[] {
+  return records
+    .filter((record) => SENSOR_KIND.test(record.kind))
+    .map((record) => {
+      const facts = factsOf(record);
+      const fieldId = firstString(facts, /^field(_?id)?$|fieldId/i);
+      const status =
+        firstString(facts, /status|state/i) ??
+        (facts['active'] === true
+          ? 'active'
+          : facts['active'] === false
+            ? 'inactive'
+            : undefined);
+      const lastRead = firstScalar(
+        facts,
+        /last.*(read|reading)|reading.*day|observed(At|Day)?/i,
+      );
+      const lifetimeDays = firstNumber(
+        facts,
+        /lifetime.*day|life.*day|durationDays|termDays/i,
+      );
+      const value = firstScalar(facts, /^(value|lastValue|reading)$/i);
+      const unit = firstString(facts, /^unit$/i);
+      return {
+        id: record.id,
+        kind: record.kind,
+        ...(fieldId === undefined ? {} : { fieldId }),
+        ...(status === undefined ? {} : { status }),
+        ...(lastRead === undefined ? {} : { lastRead: String(lastRead) }),
+        ...(lifetimeDays === undefined ? {} : { lifetimeDays }),
+        ...(value === undefined ? {} : { value }),
+        ...(unit === undefined ? {} : { unit }),
+      };
+    });
+}
+
+export interface CoverageRow {
+  readonly fieldId: string;
+  readonly kinds: readonly string[];
+}
+
+/**
+ * Sensor kinds covering each field. A device without a field binding is
+ * farm-wide and covers every field.
+ */
+export function coverageMatrix(
+  sensors: readonly SensorRow[],
+  fields: readonly unknown[],
+): CoverageRow[] {
+  const fieldIds = fields
+    .map((raw) => {
+      const record = asRecord(raw);
+      for (const key of ['id', 'fieldId', 'field_id']) {
+        const value = record[key];
+        if (typeof value === 'string' && value.length > 0) return value;
+      }
+      return undefined;
+    })
+    .filter((id): id is string => id !== undefined);
+  return [...new Set(fieldIds)].map((fieldId) => ({
+    fieldId,
+    kinds: [
+      ...new Set(
+        sensors
+          .filter(
+            (sensor) =>
+              sensor.fieldId === undefined || sensor.fieldId === fieldId,
+          )
+          .map((sensor) => sensor.kind),
+      ),
+    ].sort(),
+  }));
+}
+
+export interface SubscriptionStatusRow {
+  readonly id: string;
+  readonly term?: number;
+  readonly expiresDay?: number;
+  readonly daysLeft?: number;
+  readonly active: boolean;
+}
+
+/**
+ * Subscription term and expiry. Days left use the published day-of-year
+ * calendar, the same 365-day basis as information dating.
+ */
+export function subscriptionStatus(
+  records: readonly EntityRecordView[],
+  currentDay: number,
+): SubscriptionStatusRow[] {
+  return records
+    .filter((record) => SUBSCRIPTION_KIND.test(record.kind))
+    .map((record) => {
+      const facts = factsOf(record);
+      const term = firstNumber(facts, /durationDays|termDays|^term$/i);
+      const expiresDay = firstNumber(facts, /expires?Day|expiryDay|endDay/i);
+      const daysLeft =
+        expiresDay === undefined ? undefined : expiresDay - currentDay;
+      const status = firstString(facts, /status|state/i);
+      const active =
+        (status === undefined ||
+          !/expired|cancelled|lapsed|ended/i.test(status)) &&
+        (daysLeft === undefined || daysLeft >= 0);
+      return {
+        id: record.id,
+        ...(term === undefined ? {} : { term }),
+        ...(expiresDay === undefined ? {} : { expiresDay }),
+        ...(daysLeft === undefined ? {} : { daysLeft }),
+        active,
+      };
+    });
+}
+
+export interface ReadBand {
+  readonly low?: number;
+  readonly high?: number;
+}
+
+export interface ReadBandRow {
+  readonly analyte: string;
+  readonly value: number;
+  readonly unit: string;
+  readonly band?: ReadBand;
+  readonly status: string;
+}
+
+const UNIT_SUFFIXES: readonly (readonly [RegExp, string])[] = [
+  [/KgHa$/i, 'kg/ha'],
+  [/Ppm$/i, 'ppm'],
+  [/Pct$|Percent$/i, '%'],
+  [/Mm$/i, 'mm'],
+  [/Cm$/i, 'cm'],
+  [/Ha$/i, 'ha'],
+  [/Kg$/i, 'kg'],
+  [/Lbs?$/i, 'lb'],
+  [/(Temperature|Temp|Air|Soil)C$/, '°C'],
+];
+
+function unitFor(key: string): string {
+  for (const [pattern, unit] of UNIT_SUFFIXES) {
+    if (pattern.test(key)) return unit;
+  }
+  return '';
+}
+
+function analyteFor(key: string): string {
+  const match = UNIT_SUFFIXES.map(([pattern]) => pattern.exec(key)).find(
+    (hit) => hit !== null,
+  );
+  const base =
+    match === undefined || match === null
+      ? key
+      : key.slice(0, key.length - match[0].length);
+  return titleCase(
+    base
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([A-Za-z])(\d)/g, '$1 $2'),
+  );
+}
+
+function bandFor(
+  fields: Readonly<Record<string, unknown>>,
+  key: string,
+): ReadBand | undefined {
+  const base = key.toLowerCase();
+  let low: number | undefined;
+  let high: number | undefined;
+  for (const [entryKey, entryValue] of Object.entries(fields)) {
+    const parsed = toNumber(entryValue);
+    if (parsed === undefined) continue;
+    const lower = entryKey.toLowerCase();
+    if (
+      lower === `${base}low` ||
+      lower === `${base}min` ||
+      lower === `low${base}`
+    ) {
+      low = parsed;
+    }
+    if (
+      lower === `${base}high` ||
+      lower === `${base}max` ||
+      lower === `high${base}`
+    ) {
+      high = parsed;
+    }
+  }
+  if (low === undefined && high === undefined) return undefined;
+  return {
+    ...(low === undefined ? {} : { low }),
+    ...(high === undefined ? {} : { high }),
+  };
+}
+
+function bandStatus(value: number, band: ReadBand | undefined): string {
+  if (band === undefined) return 'reported';
+  if (band.low !== undefined && value < band.low) return 'low';
+  if (band.high !== undefined && value > band.high) return 'high';
+  return 'in band';
+}
+
+function isBandEndpoint(
+  key: string,
+  fields: Readonly<Record<string, unknown>>,
+): boolean {
+  const match = /^(.*?)(Low|High|Min|Max)$/i.exec(key);
+  if (match?.[1] === undefined) return false;
+  return Object.hasOwn(fields, match[1]);
+}
+
+/**
+ * Analyte rows for present numeric values only. Units come from the field
+ * name suffix; a band is read from sibling low/high (or min/max) keys.
+ */
+export function readBands(
+  fields: Readonly<Record<string, unknown>> | undefined,
+): ReadBandRow[] {
+  const source = fields ?? {};
+  const rows: ReadBandRow[] = [];
+  for (const [key, raw] of Object.entries(source)) {
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw === 'object') {
+      const nested = asRecord(raw);
+      const value = toNumber(nested['value']);
+      if (value === undefined) continue;
+      const low = toNumber(nested['low']);
+      const high = toNumber(nested['high']);
+      const band =
+        low === undefined && high === undefined
+          ? undefined
+          : {
+              ...(low === undefined ? {} : { low }),
+              ...(high === undefined ? {} : { high }),
+            };
+      const unit =
+        typeof nested['unit'] === 'string' ? nested['unit'] : unitFor(key);
+      const status =
+        typeof nested['status'] === 'string'
+          ? nested['status']
+          : bandStatus(value, band);
+      rows.push({
+        analyte: analyteFor(key),
+        value,
+        unit,
+        ...(band === undefined ? {} : { band }),
+        status,
+      });
+      continue;
+    }
+    const value = toNumber(raw);
+    if (value === undefined) continue;
+    if (isBandEndpoint(key, source)) continue;
+    const band = bandFor(source, key);
+    rows.push({
+      analyte: analyteFor(key),
+      value,
+      unit: unitFor(key),
+      ...(band === undefined ? {} : { band }),
+      status: bandStatus(value, band),
+    });
+  }
+  return rows;
+}
+
+export interface StripTrialRow {
+  readonly id: string;
+  readonly subject: string;
+  readonly intervalLow?: number;
+  readonly intervalHigh?: number;
+  readonly confidence?: number;
+  readonly replicatesNeeded?: number;
+}
+
+/** Strip-trial records with a published interval and confidence when present. */
+export function stripTrial(
+  records: readonly EntityRecordView[],
+): StripTrialRow[] {
+  return records
+    .filter((record) => TRIAL_KIND.test(record.kind))
+    .map((record) => {
+      const facts = factsOf(record);
+      const subject =
+        firstString(facts, /subject|crop|variety/i) ??
+        record.label ??
+        record.id;
+      const intervalLow = firstNumber(
+        facts,
+        /intervalLow|p10|estimateLow|^low$/i,
+      );
+      const intervalHigh = firstNumber(
+        facts,
+        /intervalHigh|p90|estimateHigh|^high$/i,
+      );
+      const confidence = firstNumber(facts, /confidence/i);
+      const replicatesNeeded = firstNumber(
+        facts,
+        /replicatesNeeded|replicates/i,
+      );
+      return {
+        id: record.id,
+        subject,
+        ...(intervalLow === undefined ? {} : { intervalLow }),
+        ...(intervalHigh === undefined ? {} : { intervalHigh }),
+        ...(confidence === undefined ? {} : { confidence }),
+        ...(replicatesNeeded === undefined ? {} : { replicatesNeeded }),
+      };
+    });
+}
+
+export interface ForecastSkillRow {
+  readonly topic: string;
+  readonly forecasts: number;
+  readonly resolved: number;
+  readonly error?: number;
+}
+
+/** Forecast counts and mean absolute error per topic, from published records. */
+export function forecastSkill(
+  records: readonly EntityRecordView[],
+): ForecastSkillRow[] {
+  const groups = new Map<
+    string,
+    { forecasts: number; resolved: number; errors: number[] }
+  >();
+  for (const record of records) {
+    if (!FORECAST_KIND.test(record.kind)) continue;
+    const facts = factsOf(record);
+    const topic = firstString(facts, /^topic$/i) ?? record.kind;
+    const error = firstNumber(facts, /error/i);
+    const resolved =
+      facts['resolved'] === true ||
+      error !== undefined ||
+      firstNumber(facts, /actual/i) !== undefined;
+    const entry = groups.get(topic) ?? {
+      forecasts: 0,
+      resolved: 0,
+      errors: [],
+    };
+    entry.forecasts += 1;
+    if (resolved) entry.resolved += 1;
+    if (error !== undefined) entry.errors.push(Math.abs(error));
+    groups.set(topic, entry);
+  }
+  return [...groups.entries()].map(([topic, entry]) => ({
+    topic,
+    forecasts: entry.forecasts,
+    resolved: entry.resolved,
+    ...(entry.errors.length === 0
+      ? {}
+      : {
+          error:
+            Math.round(
+              (entry.errors.reduce((total, value) => total + value, 0) /
+                entry.errors.length) *
+                100,
+            ) / 100,
+        }),
+  }));
+}

@@ -5,7 +5,9 @@
  * 0001). Rule: if `estCells × layers × 4B > maxGridMB` escalate
  * `cellM 1 → 5 → 10` and ALWAYS emit a briefing warning (never silent).
  *
- * Cell-count scaling: cells at cellM m = base1mCells / m².
+ * Cell-count scaling: cells at cellM m = base1mCells / m²; when the caller
+ * supplies the field dimensions the estimate uses the same ceil geometry as
+ * allocation (`gridGeometryFor`).
  */
 
 import { gridGeometryFor } from '../grid.ts';
@@ -18,6 +20,13 @@ export interface LodInput {
   readonly layers: number;
   readonly requestedCellM: SpatialCellM;
   readonly maxGridMB: number;
+  /**
+   * Field dimensions when known. The estimate then uses the same
+   * `gridGeometryFor` ceil geometry as allocation instead of the
+   * `base1mCells / m²` floor approximation.
+   */
+  readonly widthM?: number;
+  readonly heightM?: number;
 }
 
 /** Structured lod decision exchanged between lod callers. */
@@ -45,8 +54,11 @@ export function estimateGridMB(cells: number, layers: number): number {
   return (cells * layers * LAYER_BYTES) / 1_048_576;
 }
 
-function cellsAt(base1mCells: number, cellM: SpatialCellM): number {
-  return Math.max(1, Math.floor(base1mCells / (cellM * cellM)));
+function cellsAt(input: LodInput, cellM: SpatialCellM): number {
+  if (input.widthM !== undefined && input.heightM !== undefined) {
+    return gridGeometryFor(input.widthM, input.heightM, cellM).cells;
+  }
+  return Math.max(1, Math.floor(input.base1mCells / (cellM * cellM)));
 }
 
 /**
@@ -100,7 +112,7 @@ export function decideLOD(input: LodInput): LodDecision {
     ladderIndex += 1
   ) {
     const cellM = ladder[ladderIndex] as SpatialCellM;
-    const estCells = cellsAt(base1mCells, cellM);
+    const estCells = cellsAt(input, cellM);
     const estMB = estimateGridMB(estCells, layers);
     if (estMB <= maxGridMB || cellM === 10) {
       const degraded = cellM !== requestedCellM;
@@ -110,7 +122,7 @@ export function decideLOD(input: LodInput): LodDecision {
         estMB,
         degraded,
         warning: degraded
-          ? `LOD guard: estimated ${estimateGridMB(cellsAt(base1mCells, requestedCellM), layers).toFixed(1)}MB exceeds maxGridMB ${maxGridMB}MB; cellM ${requestedCellM}m → ${cellM}m (${estCells.toLocaleString('en-US')} cells, ${estMB.toFixed(1)}MB). Fidelity reduced — see realism/08.`
+          ? `LOD guard: estimated ${estimateGridMB(cellsAt(input, requestedCellM), layers).toFixed(1)}MB exceeds maxGridMB ${maxGridMB}MB; cellM ${requestedCellM}m → ${cellM}m (${estCells.toLocaleString('en-US')} cells, ${estMB.toFixed(1)}MB). Fidelity reduced — see realism/08.`
           : null,
       };
     }
@@ -130,9 +142,12 @@ export interface LodEstimateParityNote {
 export function lodEstimateParityNote(input: LodInput): LodEstimateParityNote {
   const decision = decideLOD(input);
   const cellM = decision.cellM;
-  const estimateCells = cellsAt(input.base1mCells, cellM);
+  const estimateCells = cellsAt(input, cellM);
   const sideM = Math.max(1, Math.sqrt(input.base1mCells));
-  const allocationCells = gridGeometryFor(sideM, sideM, cellM).cells;
+  const allocationCells =
+    input.widthM !== undefined && input.heightM !== undefined
+      ? gridGeometryFor(input.widthM, input.heightM, cellM).cells
+      : gridGeometryFor(sideM, sideM, cellM).cells;
   return {
     cellM,
     estimateCells,

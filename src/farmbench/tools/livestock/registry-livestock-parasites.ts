@@ -39,7 +39,10 @@ export function handleParasiteActions(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: FEE_CENTS },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          requiredCents: FEE_CENTS,
+        },
       };
     }
     const seedValue =
@@ -117,7 +120,10 @@ export function handleParasiteActions(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: FEE_CENTS },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          requiredCents: FEE_CENTS,
+        },
       };
     }
     const programme = herd.parasiteProgramme;
@@ -192,7 +198,10 @@ export function handleParasiteActions(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: FEE_CENTS },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          requiredCents: FEE_CENTS,
+        },
       };
     }
     const rotated =
@@ -255,7 +264,10 @@ export function handleParasiteActions(
       return {
         state,
         code: 'INSUFFICIENT_FUNDS',
-        data: { requiredCents: feeCents },
+        data: {
+          enablingTool: 'borrow_operating_line',
+          requiredCents: feeCents,
+        },
       };
     }
     const ledger = postLedgerEntry(

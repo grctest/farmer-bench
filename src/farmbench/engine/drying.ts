@@ -15,6 +15,7 @@ import {
 } from './crop-quality.ts';
 import { gradeDiscountTableCents } from './elevator.ts';
 import { lotBinTemperatureC } from './food-safety.ts';
+import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
@@ -51,6 +52,316 @@ export interface DryingEstimate {
   readonly dryingCostCents: number;
   readonly dryingHours: number;
   readonly fuelGallons: number;
+}
+
+/** Lifecycle state of one persisted drying batch. */
+export type DryingBatchStatus = 'queued' | 'drying' | 'finished';
+
+/**
+ * One persisted drying batch.
+ * Purpose: dryer work is recorded as state, not only as a tool response, so a
+ * batch can be started, progressed and finished across save/load.
+ * Owner: drying; Sync: `hours` is completed dryer hours and `fuelUsedL` is the
+ * metered fuel burned by those hours.
+ */
+export interface DryingBatchState {
+  readonly batchId: string;
+  readonly lotId: string;
+  readonly startMoisturePct: number;
+  readonly targetMoisturePct: number;
+  readonly hours: number;
+  readonly fuelUsedL: number;
+  readonly status: DryingBatchStatus;
+}
+
+/** Bounded persisted drying batch queue. */
+export interface DryingBatchQueue {
+  readonly batches: readonly DryingBatchState[];
+}
+
+/**
+ * Engine-owned cap on retained drying batch records.
+ * Purpose: the queue is history plus live work, so it must not grow without
+ * bound across a long run; the oldest finished record is dropped first.
+ */
+export const MAX_DRYING_BATCHES = 24;
+
+/** Prefix for engine-minted drying batch ids. */
+export const DRYING_BATCH_ID_PREFIX = 'DRY-BATCH';
+
+/** Ledger once key binding one drying batch's fuel settlement. */
+export function dryerBatchOnceKey(batchId: string): string {
+  if (batchId.length === 0) {
+    throw new RangeError('drying batch id must not be empty');
+  }
+  return `dryer-batch:${batchId}`;
+}
+
+/** Ledger once key binding one drying batch's commercial fee settlement. */
+export function dryerBatchFeeOnceKey(batchId: string): string {
+  return `${dryerBatchOnceKey(batchId)}:fee`;
+}
+
+/** Reads the persisted queue, defaulting an old save to an empty queue. */
+export function dryingBatchQueueOf(
+  state: Pick<FarmState, 'dryingBatches'>,
+): DryingBatchQueue {
+  return { batches: state.dryingBatches ?? [] };
+}
+
+/**
+ * Deterministic id for one drying operation.
+ * Purpose: a replayed call mints the same id from the same pre-state, so the
+ * ledger once key can block a second settlement; a later batch on the same lot
+ * differs because the lot moisture or clock moved.
+ */
+export function dryingBatchId(input: {
+  readonly lotId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly ticks: number;
+  readonly startMoisturePct: number;
+  readonly targetMoisturePct: number;
+}): string {
+  return [
+    DRYING_BATCH_ID_PREFIX,
+    input.lotId,
+    input.yearIndex,
+    input.day,
+    input.ticks,
+    input.startMoisturePct,
+    input.targetMoisturePct,
+  ].join('-');
+}
+
+/** Rejects one malformed drying batch record. */
+function assertDryingBatchRecord(batch: DryingBatchState): void {
+  if (
+    typeof batch.batchId !== 'string' ||
+    !batch.batchId.startsWith(`${DRYING_BATCH_ID_PREFIX}-`)
+  ) {
+    throw new TypeError('drying batch id must use the engine prefix');
+  }
+  if (typeof batch.lotId !== 'string' || batch.lotId.length === 0) {
+    throw new TypeError(`drying batch ${batch.batchId} has no lot reference`);
+  }
+  for (const [label, value] of [
+    ['start moisture', batch.startMoisturePct],
+    ['target moisture', batch.targetMoisturePct],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new TypeError(
+        `drying batch ${batch.batchId} ${label} must be between 0 and 100`,
+      );
+    }
+  }
+  if (batch.targetMoisturePct > batch.startMoisturePct) {
+    throw new TypeError(
+      `drying batch ${batch.batchId} target moisture exceeds its start`,
+    );
+  }
+  if (!Number.isFinite(batch.hours) || batch.hours < 0) {
+    throw new TypeError(
+      `drying batch ${batch.batchId} hours must be finite and non-negative`,
+    );
+  }
+  if (!Number.isFinite(batch.fuelUsedL) || batch.fuelUsedL < 0) {
+    throw new TypeError(
+      `drying batch ${batch.batchId} fuel must be finite and non-negative`,
+    );
+  }
+  if (
+    batch.status !== 'queued' &&
+    batch.status !== 'drying' &&
+    batch.status !== 'finished'
+  ) {
+    throw new TypeError(`drying batch ${batch.batchId} has an unknown status`);
+  }
+  if (
+    batch.status === 'queued' &&
+    (batch.hours !== 0 || batch.fuelUsedL !== 0)
+  ) {
+    throw new TypeError(
+      `queued drying batch ${batch.batchId} cannot carry progress`,
+    );
+  }
+  if (batch.status === 'finished' && batch.hours <= 0) {
+    throw new TypeError(
+      `finished drying batch ${batch.batchId} must record completed hours`,
+    );
+  }
+}
+
+/** Trims a queue to the cap, dropping the oldest finished record first. */
+function trimDryingBatchQueue(
+  batches: readonly DryingBatchState[],
+): readonly DryingBatchState[] {
+  const kept = [...batches];
+  while (kept.length > MAX_DRYING_BATCHES) {
+    const finishedIndex = kept.findIndex(
+      (candidate) => candidate.status === 'finished',
+    );
+    kept.splice(Math.max(finishedIndex, 0), 1);
+  }
+  return kept;
+}
+
+/** Starts (or returns) one queued drying batch. */
+export function startDryingBatch(
+  queue: DryingBatchQueue,
+  input: {
+    readonly batchId: string;
+    readonly lotId: string;
+    readonly startMoisturePct: number;
+    readonly targetMoisturePct: number;
+  },
+): { readonly queue: DryingBatchQueue; readonly batch: DryingBatchState } {
+  const existing = queue.batches.find(
+    (candidate) => candidate.batchId === input.batchId,
+  );
+  if (existing !== undefined) return { queue, batch: existing };
+  const batch: DryingBatchState = {
+    batchId: input.batchId,
+    lotId: input.lotId,
+    startMoisturePct: input.startMoisturePct,
+    targetMoisturePct: input.targetMoisturePct,
+    hours: 0,
+    fuelUsedL: 0,
+    status: 'queued',
+  };
+  assertDryingBatchRecord(batch);
+  return {
+    queue: { batches: trimDryingBatchQueue([...queue.batches, batch]) },
+    batch,
+  };
+}
+
+/** Adds completed hours and fuel to one queued/drying batch. */
+export function progressDryingBatch(
+  queue: DryingBatchQueue,
+  batchId: string,
+  hours: number,
+  fuelUsedL: number,
+): DryingBatchQueue {
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new RangeError(
+      'drying progress hours must be finite and non-negative',
+    );
+  }
+  if (!Number.isFinite(fuelUsedL) || fuelUsedL < 0) {
+    throw new RangeError(
+      'drying progress fuel must be finite and non-negative',
+    );
+  }
+  const index = queue.batches.findIndex(
+    (candidate) => candidate.batchId === batchId,
+  );
+  const batch = queue.batches[index];
+  if (batch === undefined) {
+    throw new RangeError(`unknown drying batch ${batchId}`);
+  }
+  if (batch.status === 'finished') {
+    throw new RangeError(`finished drying batch ${batchId} cannot progress`);
+  }
+  const next: DryingBatchState = {
+    ...batch,
+    hours: batch.hours + hours,
+    fuelUsedL: batch.fuelUsedL + fuelUsedL,
+    status: 'drying',
+  };
+  assertDryingBatchRecord(next);
+  return {
+    batches: queue.batches.map((candidate, position) =>
+      position === index ? next : candidate,
+    ),
+  };
+}
+
+/** Finishes one drying batch; a second finish is a no-op. */
+export function finishDryingBatch(
+  queue: DryingBatchQueue,
+  batchId: string,
+): DryingBatchQueue {
+  const index = queue.batches.findIndex(
+    (candidate) => candidate.batchId === batchId,
+  );
+  const batch = queue.batches[index];
+  if (batch === undefined) {
+    throw new RangeError(`unknown drying batch ${batchId}`);
+  }
+  if (batch.status === 'finished') return queue;
+  if (batch.status !== 'drying') {
+    throw new RangeError(`drying batch ${batchId} has not started drying`);
+  }
+  const next: DryingBatchState = { ...batch, status: 'finished' };
+  assertDryingBatchRecord(next);
+  return {
+    batches: queue.batches.map((candidate, position) =>
+      position === index ? next : candidate,
+    ),
+  };
+}
+
+/** Records one fully settled batch, reusing an existing finished record. */
+export function recordFinishedDryingBatch(
+  queue: DryingBatchQueue,
+  input: {
+    readonly batchId: string;
+    readonly lotId: string;
+    readonly startMoisturePct: number;
+    readonly targetMoisturePct: number;
+    readonly hours: number;
+    readonly fuelUsedL: number;
+  },
+): { readonly queue: DryingBatchQueue; readonly batch: DryingBatchState } {
+  const started = startDryingBatch(queue, input);
+  if (started.batch.status === 'finished') {
+    return { queue: started.queue, batch: started.batch };
+  }
+  const progressed = progressDryingBatch(
+    started.queue,
+    input.batchId,
+    input.hours,
+    input.fuelUsedL,
+  );
+  const finished = finishDryingBatch(progressed, input.batchId);
+  const batch = finished.batches.find(
+    (candidate) => candidate.batchId === input.batchId,
+  );
+  if (batch === undefined) {
+    throw new RangeError(`drying batch ${input.batchId} was not recorded`);
+  }
+  return { queue: finished, batch };
+}
+
+/**
+ * Validates the persisted drying queue.
+ * Purpose: a corrupt save must fail before it can settle a batch twice or
+ * point a live batch at a missing lot. Finished records are immutable history,
+ * so they may name a lot that has since been sold.
+ */
+export function assertDryingBatchState(
+  state: Pick<FarmState, 'inventory' | 'dryingBatches'>,
+): void {
+  const batches = state.dryingBatches;
+  if (batches === undefined) return;
+  if (!Array.isArray(batches) || batches.length > MAX_DRYING_BATCHES) {
+    throw new TypeError('drying batch queue must be a bounded array');
+  }
+  const lotIds = new Set(state.inventory.map((lot) => lot.id));
+  const batchIds = new Set<string>();
+  for (const batch of batches) {
+    assertDryingBatchRecord(batch);
+    if (batchIds.has(batch.batchId)) {
+      throw new TypeError(`drying batch ${batch.batchId} is duplicated`);
+    }
+    batchIds.add(batch.batchId);
+    if (batch.status !== 'finished' && !lotIds.has(batch.lotId)) {
+      throw new TypeError(
+        `drying batch ${batch.batchId} references missing lot ${batch.lotId}`,
+      );
+    }
+  }
 }
 
 /** Provisional single-shift dryer throughput used when no dryer state is supplied. */
@@ -281,6 +592,15 @@ export function openAirExposureLossBu(
 /** Maximum airflow a single aeration call may apply, in hours (one fan-day). */
 export const AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24;
 
+/**
+ * Engine-owned hourly air-exchange rate for aeration. Purpose: how fast a bin
+ * approaches equilibrium is a property of the fan and bin, not a caller knob;
+ * a request may shorten the airflow window but never raise the exchange rate.
+ * Owner: drying; Sync: one published rate shared by the engine seam and the
+ * `manage_storage` aeration handler.
+ */
+export const AERATION_EXCHANGE_RATE_PER_HOUR = 0.1;
+
 /** Provisional hourly wet-bin spoilage rate used when a lot is aerated out of the wet window. */
 export const WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001;
 
@@ -299,6 +619,19 @@ export interface GrainNightShrinkInput {
   readonly moistureSpreadPct: number;
   readonly stagedOutdoor: boolean;
   readonly storageSensitive?: boolean;
+}
+
+/**
+ * Wet-bin hours priced by one Night shrink. Purpose: the wet clock advances by
+ * every phase window (about 24 h per day) while the Night pass settles once per
+ * day, so charging a flat single hour under-prices long-held grain by roughly a
+ * day. Owner: drying; Sync: each Night settles at most one day of accumulation,
+ * and a lot that only just turned wet is charged the hours it has actually held.
+ */
+function wetBinNightHours(lot: InventoryLotState): number {
+  const hours = lot.wetHoldingHours;
+  if (typeof hours !== 'number' || !Number.isFinite(hours)) return 1;
+  return Math.min(24, Math.max(1, hours));
 }
 
 /**
@@ -348,7 +681,7 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
       loss:
         wetBinSpoilageBu(
           input.lot.quantity,
-          1,
+          wetBinNightHours(input.lot),
           WET_BIN_SPOILAGE_RATE_PER_HOUR,
           input.prepMultiplier,
         ) + mixingLoss,
@@ -483,8 +816,40 @@ export function dryGrainLot(
     (typeof priorPaid === 'number' && Number.isFinite(priorPaid)
       ? priorPaid
       : 0) + estimate.dryingCostCents;
+  // Drying is the remedy for accumulated storage loss: once a batch actually
+  // removes moisture the persisted loss share resets, so downstream loss reads
+  // do not keep pricing a condition the dryer already fixed. A no-op dry
+  // (already at/below target) leaves the recorded loss untouched.
+  const clearedStorageLoss =
+    estimate.moisturePointsRemoved > 0 && lot.storageQuality !== undefined
+      ? {
+          storageQuality: {
+            ...lot.storageQuality,
+            storageLossPct: 0,
+            // The record's moisture copy moves with the dried lot; a stale
+            // pre-dry value would keep driving forage holding loss at Night.
+            moisturePct: estimate.targetMoisturePct,
+          },
+        }
+      : {};
+  // A moisture-removing batch also ends any aeration approach: the lot no
+  // longer tracks the equilibrium air it was fanning toward, and keeping the
+  // old target would let a lower stale value under-price later mould risk.
+  // The field is declared by storage-logistics' module augmentation, so it is
+  // read through an explicit intersection like the other lot seams here.
+  type LotWithAerationTarget = InventoryLotState & {
+    readonly aerationEquilibriumTargetPct?: number;
+  };
+  const storedEquilibrium = (lot as LotWithAerationTarget)
+    .aerationEquilibriumTargetPct;
+  let reconditionedLot: InventoryLotState = lot;
+  if (estimate.moisturePointsRemoved > 0 && storedEquilibrium !== undefined) {
+    const { aerationEquilibriumTargetPct: _staleEquilibrium, ...rest } =
+      lot as LotWithAerationTarget;
+    reconditionedLot = rest;
+  }
   const updatedLot: InventoryLotState & { dryingFeePaidCents?: number } = {
-    ...clearWetClockIfDry(lot, estimate.targetMoisturePct),
+    ...clearWetClockIfDry(reconditionedLot, estimate.targetMoisturePct),
     quantity: quantityBu,
     moisturePct: estimate.targetMoisturePct,
     valueCents: Math.round(pricePerBu * quantityBu),
@@ -495,6 +860,7 @@ export function dryGrainLot(
         ? grainMoistureBandsForCrop(lot.productId).safeMaxPct
         : undefined,
     ),
+    ...clearedStorageLoss,
     ...(dryingFeePaidCents > 0 ? { dryingFeePaidCents } : {}),
   };
   // Dry-bean overheat enforcement: air above 35 C on a wet bean lot applies
@@ -667,6 +1033,24 @@ export function dryerBatchFuelGallons(
     moisturePointsRemoved,
     gallonsPerBuPerPoint,
   );
+}
+
+/** Litres in one US gallon, used only to price a metered propane burn. */
+export const DRYER_LITRES_PER_GALLON = 3.785411784;
+
+/**
+ * Prices a dryer fuel burn in integer cents.
+ * Purpose: the single drying-side cost authority for metered fuel, so every
+ * batch - including one with no persisted dryer - burns the documented
+ * default fuel instead of drying for free. Owner: drying; Sync: gallons
+ * convert to whole litres and settle at the delivered-fuel price.
+ */
+export function dryerFuelCostCents(fuelGallons: number): number {
+  if (!Number.isFinite(fuelGallons) || fuelGallons < 0) {
+    throw new RangeError('dryer fuel gallons must be finite and non-negative');
+  }
+  const litres = Math.round(fuelGallons * DRYER_LITRES_PER_GALLON);
+  return litres > 0 ? fuelDeliveryCostCents(litres) : 0;
 }
 
 /** Shared batch drying hours constant used across drying calculations. */
@@ -881,6 +1265,35 @@ export interface MycotoxinRiskContext {
 }
 
 /**
+ * Catalog context for a stored lot's mould-risk curve: its published handling
+ * profile, any recorded aeration equilibrium target, and field DON. Purpose:
+ * every risk readout and safety gate derives the context the same way instead
+ * of scoring a lot against a flat coefficient. Owner: drying; Sync: the
+ * profile lookup uses the same crop-id alias as harvest settlement.
+ */
+export function mycotoxinRiskContextForLot(lot: {
+  readonly productId: string;
+  readonly donRiskPct?: number | null | undefined;
+  readonly aerationEquilibriumTargetPct?: number | null | undefined;
+}): MycotoxinRiskContext {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) => candidate.crop_id === grainHandlingCropIdFor(lot.productId),
+  );
+  return {
+    profile: profile ?? null,
+    // Aeration persists the equilibrium it approached; the risk curve reads it
+    // so an aerated lot is priced on the air it actually saw, not only on the
+    // moisture snapshot. Equilibrium can only lower the realized moisture.
+    ...(typeof lot.aerationEquilibriumTargetPct === 'number'
+      ? { equilibriumMoisturePct: lot.aerationEquilibriumTargetPct }
+      : {}),
+    ...(typeof lot.donRiskPct === 'number'
+      ? { donRiskPct: lot.donRiskPct }
+      : {}),
+  };
+}
+
+/**
  * Catalog-derived mould multiplier. A lower safe-moisture ceiling or a lighter
  * test weight marks a more mould-prone lot (oats' limited hull protection is
  * the published example). Corn's 15% / 56 lb profile resolves to 1, so the
@@ -995,10 +1408,7 @@ export function effectiveGradeForLot(
       : 'US No. 1';
   // Persisted refusal and bruise/chilling truth cap the grade at every outlet
   // before the bin-air risk readout; a caller grade label cannot clear them.
-  if (
-    typeof lot.refusalReason === 'string' &&
-    lot.refusalReason.length > 0
-  ) {
+  if (typeof lot.refusalReason === 'string' && lot.refusalReason.length > 0) {
     return 'sample';
   }
   const cropRefusal = cropQualityRefusal({
@@ -1115,7 +1525,11 @@ export function coStoredContagionUplift(
   }
   if (peak <= 0) return 0;
   const uplift = peak * CO_STORAGE_CONTAGION_SHARE;
-  return Math.round(Math.max(0, Math.min(CO_STORAGE_CONTAGION_CAP_POINTS, uplift)) * 100) / 100;
+  return (
+    Math.round(
+      Math.max(0, Math.min(CO_STORAGE_CONTAGION_CAP_POINTS, uplift)) * 100,
+    ) / 100
+  );
 }
 
 /**
@@ -1131,7 +1545,10 @@ export function coStoredMycotoxinRisk(
   const own = Number.isFinite(ownRiskIndex)
     ? Math.max(0, Math.min(100, ownRiskIndex))
     : 0;
-  return Math.max(0, Math.min(100, own + coStoredContagionUplift(mateRiskIndexes)));
+  return Math.max(
+    0,
+    Math.min(100, own + coStoredContagionUplift(mateRiskIndexes)),
+  );
 }
 
 /**
@@ -1146,15 +1563,14 @@ export function ownMycotoxinRiskIndexForCoStorage(
 ): number | null {
   if (typeof lot.moisturePct !== 'number') return null;
   const profile = grainHandlingCatalog.profiles.find(
-    (candidate) =>
-      candidate.crop_id === grainHandlingCropIdFor(lot.productId),
+    (candidate) => candidate.crop_id === grainHandlingCropIdFor(lot.productId),
   );
   if (profile?.handling_class === 'produce') return null;
   return mycotoxinRiskIndex(
     lot.moisturePct,
     lotBinTemperatureC(lot),
     lot.wetHoldingHours ?? 0,
-    { profile: profile ?? null, donRiskPct: lot.donRiskPct },
+    mycotoxinRiskContextForLot(lot),
   );
 }
 
@@ -1176,7 +1592,9 @@ declare module './state/types.ts' {
 
 /** Bounded two-decimal risk index used in a co-storage stamp. */
 function clampMateRiskIndex(index: number): number {
-  const bounded = Number.isFinite(index) ? Math.max(0, Math.min(100, index)) : 0;
+  const bounded = Number.isFinite(index)
+    ? Math.max(0, Math.min(100, index))
+    : 0;
   return Math.round(bounded * 100) / 100;
 }
 
@@ -1349,6 +1767,8 @@ export function grainStorageRiskReadout(
   > & {
     readonly productId?: string;
     readonly heatDamageShare?: number;
+    readonly donRiskPct?: number | null;
+    readonly aerationEquilibriumTargetPct?: number | null;
   },
   grainTemperatureC: number = 25,
   storageSensitive: boolean = false,
@@ -1363,10 +1783,18 @@ export function grainStorageRiskReadout(
       : null;
   const hours = lot.wetHoldingHours ?? 0;
   const limit = lot.wetHoldingLimitHours ?? null;
+  // One context builder for every risk readout: the status view scores the
+  // lot with the same catalog profile, field DON and aeration equilibrium the
+  // sale-grade gate reads, instead of a second bare moisture curve.
+  const riskContext = mycotoxinRiskContextForLot({
+    productId: lot.productId ?? lot.storageQuality?.cropId ?? '',
+    donRiskPct: lot.donRiskPct,
+    aerationEquilibriumTargetPct: lot.aerationEquilibriumTargetPct,
+  });
   const riskIndex =
     moisturePct === null
       ? 0
-      : mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours);
+      : mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours, riskContext);
   const heating =
     moisturePct !== null &&
     siloHeatingRisk(moisturePct, grainTemperatureC, hours, oilseed);
@@ -1410,10 +1838,10 @@ export function grainStorageRiskReadout(
     ...(storageSensitive ? { storageSensitive: true as const } : {}),
     ...(oilseed ? { oilseed: true as const } : {}),
     sampleGradeSuspected: riskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
-    ...(stampedHeatShare === undefined ? {} : { heatDamageShare: stampedHeatShare }),
-    ...(isDryBean
-      ? { maxDryingAirTempC: DRY_BEAN_MAX_DRYING_AIR_TEMP_C }
-      : {}),
+    ...(stampedHeatShare === undefined
+      ? {}
+      : { heatDamageShare: stampedHeatShare }),
+    ...(isDryBean ? { maxDryingAirTempC: DRY_BEAN_MAX_DRYING_AIR_TEMP_C } : {}),
     status,
   };
 }
@@ -1748,6 +2176,12 @@ export function aerateGrainLot(
     AERATION_MAX_AIRFLOW_HOURS_PER_CALL,
     input.airflowHours,
   );
+  // The exchange rate is engine-owned: callers may ask for a slower approach
+  // but can never exceed the published rate to dry a bin in one cheap call.
+  const exchangeRatePerHour = Math.min(
+    input.exchangeRatePerHour,
+    AERATION_EXCHANGE_RATE_PER_HOUR,
+  );
   const relativeHumidityPct = input.relativeHumidityPct ?? 50;
   const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
     input.airTemperatureC,
@@ -1759,7 +2193,7 @@ export function aerateGrainLot(
         lot.moisturePct,
         equilibriumMoisturePct,
         airflowHours,
-        input.exchangeRatePerHour,
+        exchangeRatePerHour,
       ) * 10,
     ) / 10;
   const fanCostCents = Math.round(airflowHours * input.fanCostCentsPerHour);
@@ -1813,6 +2247,18 @@ export function aerateGrainLot(
               valueCents,
               moisturePct,
               grade: aeratedGrade ?? lot.grade ?? null,
+              // The storage-quality record is a second copy of the lot's
+              // moisture (forage holding loss reads it). Aeration changes the
+              // physical lot, so the copy must move with it or Night keeps
+              // pricing the pre-fan moisture.
+              ...(candidate.storageQuality === undefined
+                ? {}
+                : {
+                    storageQuality: {
+                      ...candidate.storageQuality,
+                      moisturePct,
+                    },
+                  }),
             }
           : candidate,
       ),
@@ -1830,6 +2276,7 @@ export function aerateGrainLot(
       relativeHumidityPct,
       airTemperatureC: input.airTemperatureC,
       airflowHours,
+      exchangeRatePerHour,
       fanCostCents,
       quantity,
       valueCents,

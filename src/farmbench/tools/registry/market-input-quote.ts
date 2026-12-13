@@ -6,21 +6,21 @@ import type {
 } from '../../catalog/products.ts';
 import { uniform } from '../../core/rng.ts';
 import {
-  getInputSupplierReputationScore,
-  reputationServiceFeeMultiplier,
-} from '../../engine/reputation.ts';
-import {
   bulkDiscountCents,
   INPUT_STOCK_CAPS,
   inputAvailability,
   inputDeliveryEtaTick,
-  macroCouplingReadout,
   macroAdjustedUnitPriceCents,
-  SUPPLIER_PRICE_SHOCK_PROBABILITY,
+  macroCouplingReadout,
   SUPPLIER_PRICE_SHOCK_PCT,
+  SUPPLIER_PRICE_SHOCK_PROBABILITY,
   SUPPLIER_STRIKE_PROBABILITY,
   supplierQuotedUnitPriceCents,
 } from '../../engine/input-market.ts';
+import {
+  getInputSupplierReputationScore,
+  reputationServiceFeeMultiplier,
+} from '../../engine/reputation.ts';
 import type {
   FarmState,
   ScheduledItemState,
@@ -28,9 +28,9 @@ import type {
 } from '../../engine/state/types.ts';
 import {
   rationedSupplyQuantity,
+  supplyShockAffectsProduct,
   supplyShockPriceMultiplier,
   supplyShockRationingPct,
-  supplyShockAffectsProduct,
   supplyShockSubstitutes,
 } from '../../engine/supply-shocks.ts';
 
@@ -78,9 +78,7 @@ export function inputMarketQuote(
       ? 50
       : getInputSupplierReputationScore(state, supplier.id);
   const supplierStandingPriceMultiplier =
-    supplier === undefined
-      ? 1
-      : reputationServiceFeeMultiplier(supplierScore);
+    supplier === undefined ? 1 : reputationServiceFeeMultiplier(supplierScore);
   const shockCategory = product.category as SupplyShockRecordState['category'];
   const priceMultiplier = supplyShockPriceMultiplier(
     activeShocks,
@@ -187,6 +185,9 @@ export function inputMarketQuote(
     supplierId: supplier?.id ?? product.supplier_id,
     delivery: supplier?.delivery ?? 'unspecified',
     basePriceCents: product.base_price.amount_cents,
+    // The catalog is the real source of the base price: the badge shows this
+    // provenance instead of a hard-coded number.
+    basePriceProvenance: product.provenance,
     unitPriceCents: finalUnitPriceCents,
     supplierStandingPriceMultiplier,
     priceShockApplied,

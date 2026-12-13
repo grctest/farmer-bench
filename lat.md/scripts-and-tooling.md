@@ -30,6 +30,12 @@ Optional flags bound the reference-year verifier to a subset of loops for quick 
 
 With no flags the full check is unchanged: it recomputes all seeds, scenarios and 120 lens counterfactuals and fails on hash, outcome or profitability drift. The partial flags change only which results are compared — `REFERENCE_SEEDS`, artifact contents, years, hashes, profitability flags and full-check semantics stay untouched — so a partial pass is explicitly not a substitute for `reference:check`.
 
+### Enabling-tool coverage gate
+
+Tool refusals must name the tool that unblocks them, and the gate ratchets the remaining debt.
+
+[[scripts/check-enabling-tools.ts#scanEnablingToolRefusals]] parses every handler under `src/farmbench/tools/**` and inspects object literals shaped like a tool result (`state` plus `code`). A literal is a refusal when any code maps to a non-accepted status through [[src/farmbench/tools/registry-types.ts#toolStatusForCode]], and it is covered only when `data` exposes `enablingTool` or `enablingTools`. [[scripts/check-enabling-tools.ts#ALLOWLISTED_REFUSAL_CODES]] documents the codes that genuinely have no next tool (malformed input, unknown identifiers, terminal run limits, harness faults), while [[scripts/enabling-tools-baseline.json]] records accepted actionable debt as a ratchet that may shrink but never grow. Literal hints are resolved with [[src/farmbench/engine/enabling-tool-integrity.ts#parseToolReference]] and [[src/farmbench/engine/enabling-tool-aliases.ts#resolveEnablingTool]] before [[src/farmbench/tools/registry.ts#findTool]], so a hint can never point at a phantom tool; `--update` rewrites the baseline after fixes.
+
 ## Catalog and methodology
 
 Catalog lint, methodology checks, validity gates, and the realities matrix keep data and claims consistent.

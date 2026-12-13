@@ -8,6 +8,16 @@ export type {
 } from '../providers/ollama.ts';
 export { OllamaProvider } from '../providers/ollama.ts';
 export type {
+  OpencodeHttp,
+  OpencodeHttpRequest,
+  OpencodeHttpResponse,
+  OpencodeProviderOptions,
+} from '../providers/opencode.ts';
+export {
+  OPENCODE_DEFAULT_BASE_URL,
+  OpencodeProvider,
+} from '../providers/opencode.ts';
+export type {
   OpenRouterClient,
   OpenRouterProviderOptions,
 } from '../providers/openrouter.ts';

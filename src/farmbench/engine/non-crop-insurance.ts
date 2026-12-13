@@ -594,6 +594,40 @@ function insuredAssetValueCents(
   return null;
 }
 
+/** Replacement book value of the asset a policy insures, or null when unknown. */
+function nonCropAssetValueCents(
+  state: FarmState,
+  policyId: string,
+): number | null {
+  return insuredAssetValueCents(state, policyId)?.valueCents ?? null;
+}
+
+/**
+ * Coinsurance requirement for a policy: the published share of the insured
+ * asset's replacement value. Purpose: `requiredCents` stored at enrollment can
+ * equal `sumInsured × 80%`, which never penalises under-insurance against the
+ * real asset. Owner: engine/non-crop-insurance.ts. Sync: `perilBacked: false`
+ * (the bare book-value fallback) and an unknown asset value keep the persisted
+ * requirement, so already-encoded policies still price deterministically.
+ */
+export function nonCropRequiredCents(
+  state: FarmState,
+  policy: NonCropPolicyRecord,
+  options: { readonly perilBacked?: boolean } = {},
+): number {
+  if (options.perilBacked === false) {
+    return policy.requiredCents > 0
+      ? policy.requiredCents
+      : Math.round(policy.sumInsuredCents * COINSURANCE_REQUIRED_PCT);
+  }
+  const assetValueCents = nonCropAssetValueCents(state, policy.policyId);
+  if (assetValueCents !== null && assetValueCents > 0) {
+    return Math.max(1, Math.round(assetValueCents * COINSURANCE_REQUIRED_PCT));
+  }
+  if (policy.requiredCents > 0) return policy.requiredCents;
+  return Math.round(policy.sumInsuredCents * COINSURANCE_REQUIRED_PCT);
+}
+
 /** Derives the documented loss for a policy from an incident, event or asset. */
 export function deriveNonCropLossCents(
   state: FarmState,

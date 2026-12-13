@@ -25,6 +25,7 @@ import {
 import { CONTRACTOR_SERVICE_IDS } from '../contractor-capacity.ts';
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
+import { type AidFiling, DISASTER_AID_DOCUMENT_IDS } from '../disaster-aid.ts';
 import {
   MAX_AGRITOURISM_EVENTS,
   MAX_ENERGY_SITES,
@@ -356,7 +357,34 @@ export function assertLeverageState(state: FarmState): void {
       !Number.isFinite(power.generatorKw) ||
       power.generatorKw < 0 ||
       !Number.isFinite(power.generatorFuelL) ||
-      power.generatorFuelL < 0
+      power.generatorFuelL < 0 ||
+      (power.exportMeterKwh !== undefined &&
+        (!Number.isFinite(power.exportMeterKwh) || power.exportMeterKwh < 0)) ||
+      (power.exportedKwh !== undefined &&
+        (!Number.isFinite(power.exportedKwh) || power.exportedKwh < 0)) ||
+      (power.exportCreditCents !== undefined &&
+        (!Number.isSafeInteger(power.exportCreditCents) ||
+          power.exportCreditCents < 0)) ||
+      (power.exportCreditTotalCents !== undefined &&
+        (!Number.isSafeInteger(power.exportCreditTotalCents) ||
+          power.exportCreditTotalCents < 0)) ||
+      (power.lastExportYearIndex !== undefined &&
+        (!Number.isSafeInteger(power.lastExportYearIndex) ||
+          power.lastExportYearIndex < 0)) ||
+      (power.lastExportDay !== undefined &&
+        (!Number.isSafeInteger(power.lastExportDay) ||
+          power.lastExportDay < 1 ||
+          power.lastExportDay > 365)) ||
+      (power.lastExportYearIndex === undefined) !==
+        (power.lastExportDay === undefined) ||
+      (power.exportCreditSequence !== undefined &&
+        (!Number.isSafeInteger(power.exportCreditSequence) ||
+          power.exportCreditSequence < 0)) ||
+      (power.lastExportSequence !== undefined &&
+        (!Number.isSafeInteger(power.lastExportSequence) ||
+          power.lastExportSequence < 0 ||
+          power.exportCreditSequence === undefined ||
+          power.lastExportSequence > power.exportCreditSequence))
     ) {
       throw new TypeError('power seam is invalid');
     }
@@ -706,7 +734,7 @@ export function assertDelegationState(state: FarmState): void {
 }
 
 // @lat: [[invariants#Invariants#Foundation and extra]]
-/** Validates scheduled input deliveries and locked contractor bookings. */
+/** Validates scheduled input deliveries, grant payments and locked contractor bookings. */
 export function assertScheduledItems(state: FarmState): void {
   for (const item of state.scheduled) {
     if (item.kind === 'contractor_booking') {
@@ -725,6 +753,23 @@ export function assertScheduledItems(state: FarmState): void {
         throw new TypeError(
           `scheduled contractor booking ${item.id} is invalid`,
         );
+      }
+      continue;
+    }
+    if (item.kind === 'grant_payment') {
+      if (
+        item.amountCents === null ||
+        !Number.isSafeInteger(item.amountCents) ||
+        item.amountCents <= 0 ||
+        item.productId === undefined ||
+        item.productId.length === 0 ||
+        !Number.isSafeInteger(item.dueDay) ||
+        item.dueDay < 1 ||
+        item.dueDay > 365 ||
+        (item.dueYearIndex !== undefined &&
+          (!Number.isSafeInteger(item.dueYearIndex) || item.dueYearIndex < 0))
+      ) {
+        throw new TypeError(`scheduled grant payment ${item.id} is invalid`);
       }
       continue;
     }
@@ -753,6 +798,56 @@ export function assertScheduledItems(state: FarmState): void {
     ) {
       throw new TypeError(`scheduled input delivery ${item.id} is invalid`);
     }
+  }
+}
+
+/**
+ * Validates disaster-aid filings persisted on the extended-systems seam.
+ * Purpose: a filing anchors a claim to a real loss, so a malformed or
+ * duplicated event+year record must fail closed instead of changing the notice
+ * clock or the recovery cap. Owner: state invariants; Sync: the aid filing tool
+ * writes at most 24 documents-backed filings from the closed document set.
+ */
+export function assertAidFilings(state: FarmState): void {
+  const extended = state.extendedSystems as
+    | (FarmState['extendedSystems'] & {
+        readonly aidFilings?: readonly AidFiling[];
+      })
+    | undefined;
+  const filings = extended?.aidFilings;
+  if (filings === undefined) return;
+  if (!Array.isArray(filings) || filings.length > 24) {
+    throw new TypeError('aidFilings must be a bounded array');
+  }
+  const keys = new Set<string>();
+  for (const filing of filings) {
+    const key = `${filing.eventId}:${filing.yearIndex}`;
+    if (
+      typeof filing.eventId !== 'string' ||
+      filing.eventId.length === 0 ||
+      keys.has(key) ||
+      !Number.isSafeInteger(filing.yearIndex) ||
+      filing.yearIndex < 0 ||
+      filing.yearIndex > state.clock.yearIndex ||
+      !Number.isSafeInteger(filing.lossDay) ||
+      filing.lossDay < 1 ||
+      filing.lossDay > 365 ||
+      (filing.filedDay !== undefined &&
+        (!Number.isSafeInteger(filing.filedDay) ||
+          filing.filedDay < 1 ||
+          filing.filedDay > 365)) ||
+      !Number.isFinite(filing.acres) ||
+      filing.acres <= 0 ||
+      !Array.isArray(filing.documents) ||
+      filing.documents.some(
+        (document: unknown) =>
+          typeof document !== 'string' ||
+          !(DISASTER_AID_DOCUMENT_IDS as readonly string[]).includes(document),
+      )
+    ) {
+      throw new TypeError(`aid filing ${filing.eventId} is invalid`);
+    }
+    keys.add(key);
   }
 }
 
@@ -866,16 +961,33 @@ export function assertValueAddedState(state: FarmState): void {
   ) {
     throw new TypeError('value-added line is invalid');
   }
+  const batchIds = new Set<string>();
+  let highestBatchSequence = 0;
+  for (const batch of valueAdded.batches) {
+    const match = /^VAL-BATCH-(\d+)$/.exec(batch.id);
+    if (match !== null) {
+      const sequence = Number(match[1]);
+      if (Number.isSafeInteger(sequence) && sequence > highestBatchSequence) {
+        highestBatchSequence = sequence;
+      }
+    }
+    if (
+      batch.id.length === 0 ||
+      batchIds.has(batch.id) ||
+      batch.producedDay < 1 ||
+      batch.producedDay > 365 ||
+      batch.shelfLifeDays < 1 ||
+      typeof batch.spoiled !== 'boolean'
+    ) {
+      throw new TypeError('value-added batch is invalid');
+    }
+    batchIds.add(batch.id);
+  }
   if (
-    valueAdded.batches.some(
-      (batch) =>
-        batch.producedDay < 1 ||
-        batch.producedDay > 365 ||
-        batch.shelfLifeDays < 1 ||
-        typeof batch.spoiled !== 'boolean',
-    )
+    valueAdded.batchSequence !== undefined &&
+    valueAdded.batchSequence < highestBatchSequence
   ) {
-    throw new TypeError('value-added batch is invalid');
+    throw new TypeError('value-added batch sequence is behind live IDs');
   }
 }
 
@@ -1160,11 +1272,8 @@ export function assertManureStorageState(state: FarmState): void {
   if (
     storage.facilities.length > MAX_MANURE_FACILITIES ||
     storage.windrows.length > MAX_COMPOST_WINDROWS ||
-    storage.hauls.length >
-      MAX_MANURE_HAULS * (state.clock.yearIndex + 1) ||
-    [...haulCountsByYear.values()].some(
-      (count) => count > MAX_MANURE_HAULS,
-    ) ||
+    storage.hauls.length > MAX_MANURE_HAULS * (state.clock.yearIndex + 1) ||
+    [...haulCountsByYear.values()].some((count) => count > MAX_MANURE_HAULS) ||
     windrowIds.size !== storage.windrows.length
   ) {
     throw new TypeError('manure storage collections exceed their caps');
@@ -1181,6 +1290,14 @@ export function assertManureStorageState(state: FarmState): void {
   const facilityIds = new Set(storage.facilities.map((item) => item.id));
   if (facilityIds.size !== storage.facilities.length) {
     throw new TypeError('manure facility ids must be unique');
+  }
+  const overflowMarks = state.extendedSystems?.manureOverflowMarks ?? [];
+  if (
+    !Array.isArray(overflowMarks) ||
+    new Set(overflowMarks).size !== overflowMarks.length ||
+    overflowMarks.some((mark) => !facilityIds.has(mark))
+  ) {
+    throw new TypeError('manure overflow marks must name live facilities');
   }
   if (
     storage.facilities.some(
@@ -1425,10 +1542,9 @@ export function assertForageState(state: FarmState): void {
     throw new TypeError('forage field ids must be unique');
   }
   if (
-    forage.fields.some(
-      (item) => {
-        const field = fieldsById.get(item.fieldId);
-        return (
+    forage.fields.some((item) => {
+      const field = fieldsById.get(item.fieldId);
+      return (
         field === undefined ||
         !(FORAGE_CROP_IDS as readonly string[]).includes(item.cropId) ||
         item.moisturePct < 0 ||
@@ -1443,9 +1559,8 @@ export function assertForageState(state: FarmState): void {
             item.cutAcres > field.acres)) ||
         (item.cutYieldKgHa !== undefined &&
           (!Number.isFinite(item.cutYieldKgHa) || item.cutYieldKgHa <= 0))
-        );
-      },
-    )
+      );
+    })
   ) {
     throw new TypeError('forage windrow is invalid');
   }
@@ -1651,15 +1766,18 @@ export function assertLandEnterpriseState(state: FarmState): void {
     throw new TypeError('landEnterprises must be a bounded array');
   }
   const ids = new Set<string>();
-  const fieldIds = new Set(state.fields.map((field) => field.id));
+  const fieldsById = new Map(state.fields.map((field) => [field.id, field]));
+  const activeFields = new Set<string>();
   for (const entry of enrollments) {
+    const field = fieldsById.get(entry.fieldId);
     if (
       entry.id.length === 0 ||
       ids.has(entry.id) ||
       !isLandEnterpriseId(entry.kind) ||
-      !fieldIds.has(entry.fieldId) ||
+      field === undefined ||
       !Number.isFinite(entry.acres) ||
       entry.acres <= 0 ||
+      entry.acres > field.acres ||
       entry.enrolledDay < 1 ||
       entry.enrolledDay > 365 ||
       !Number.isSafeInteger(entry.expiresYearIndex) ||
@@ -1668,7 +1786,59 @@ export function assertLandEnterpriseState(state: FarmState): void {
     ) {
       throw new TypeError(`land enrollment ${entry.id} is invalid`);
     }
+    if (entry.expiresYearIndex >= state.clock.yearIndex) {
+      if (activeFields.has(entry.fieldId)) {
+        throw new TypeError(
+          `land enrollment ${entry.id} duplicates an active field`,
+        );
+      }
+      activeFields.add(entry.fieldId);
+    }
     ids.add(entry.id);
+  }
+}
+
+/**
+ * Validates the persisted program application keys and fund balances.
+ * Purpose: a malformed or duplicated application key, or a negative/NaN fund
+ * value, silently changes CRP, disaster-pool and credit behaviour, so it must
+ * fail at the state boundary. Owner: state invariants; Sync: fund values are
+ * cents, sequences and share percentages, so they are checked finite and
+ * non-negative rather than forced to integers.
+ */
+export function assertProgramsState(state: FarmState): void {
+  const programs = state.programsState;
+  if (programs === undefined) return;
+  if (!Array.isArray(programs.applications)) {
+    throw new TypeError('program applications must be an array');
+  }
+  const applications = new Set<string>();
+  for (const application of programs.applications) {
+    if (
+      typeof application !== 'string' ||
+      application.length === 0 ||
+      applications.has(application) ||
+      (application.startsWith('crp:') && application.slice(4).length === 0)
+    ) {
+      throw new TypeError(
+        `program application ${String(application)} is invalid`,
+      );
+    }
+    applications.add(application);
+  }
+  const funds: unknown = programs.funds;
+  if (typeof funds !== 'object' || funds === null || Array.isArray(funds)) {
+    throw new TypeError('program funds must be an object');
+  }
+  for (const [key, value] of Object.entries(funds as Record<string, unknown>)) {
+    if (
+      key.length === 0 ||
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      value < 0
+    ) {
+      throw new TypeError(`program fund ${key} is invalid`);
+    }
   }
 }
 
@@ -1686,14 +1856,26 @@ export function assertImageryState(state: FarmState): void {
     'nitrogen',
   ];
   for (const order of orders) {
+    // Expiry may wrap into the next year, so compare absolute days rather than
+    // day-of-year alone.
+    const orderedAbsoluteDay = order.orderedYearIndex * 365 + order.orderedDay;
+    const validUntilYearIndex =
+      order.validUntilYearIndex ?? order.orderedYearIndex;
+    const validUntilAbsoluteDay =
+      validUntilYearIndex * 365 + order.validUntilDay;
     if (
       order.id.length === 0 ||
       ids.has(order.id) ||
       !isImageryProductId(order.productId) ||
+      !Number.isSafeInteger(order.orderedYearIndex) ||
+      order.orderedYearIndex < 0 ||
+      !Number.isSafeInteger(validUntilYearIndex) ||
+      validUntilYearIndex < order.orderedYearIndex ||
       order.orderedDay < 1 ||
       order.orderedDay > 365 ||
-      order.validUntilDay < order.orderedDay ||
+      order.validUntilDay < 1 ||
       order.validUntilDay > 365 ||
+      validUntilAbsoluteDay < orderedAbsoluteDay ||
       order.confidence < 0 ||
       order.confidence > 1 ||
       bands.some(

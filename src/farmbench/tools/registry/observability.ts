@@ -66,7 +66,6 @@ import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { herdWithdrawalActive } from '../../engine/food-safety.ts';
 import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
-import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import {
   cropUptakeBaseline,
   nutrientUptakeProfile,
@@ -115,6 +114,7 @@ import {
 import {
   coverFractionForField,
   dailyDenitrificationLossKgHa,
+  dailyNitrogenMineralizationKgHa,
   nitrateLeachingKgHa,
   nitrogenStress,
   projectWeedSeedbank,
@@ -125,6 +125,7 @@ import {
   waterStress,
 } from '../../engine/soil.ts';
 import { FRUIT_STONE_SENSITIVE_CROPS } from '../../engine/soil-grading.ts';
+import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import { kgHaToLbAc } from '../../engine/soil-variable-rate.ts';
 import { SPECIALTY_PROGRAMME_TERMS } from '../../engine/specialty-contracts.ts';
 import {
@@ -179,6 +180,7 @@ import {
 } from '../registry-types.ts';
 import { sprayResistanceDecision } from './field-work-resistance.ts';
 import { observeToolEntries } from './observe.ts';
+import { storageIntakeRuleReadout } from './storage.ts';
 import {
   aquacultureForField,
   establishmentBlockFor,
@@ -222,6 +224,15 @@ function fieldList(state: FarmState, input: Record<string, unknown>) {
     : state.fields.filter((field) => wanted.includes(field.id));
 }
 
+/**
+ * Provisional warm-grain temperature (C) when a lot has no recorded bin
+ * temperature. Purpose: the storage-status readout scores each lot on its own
+ * grain temperature, falling back to the same 25 C assumption the Night pass
+ * and `preSaleStorageRiskView` use, never on the day's air temperature.
+ * Shared with the storage registry readout; never declare another copy.
+ */
+export const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
+
 const getStorageStatus: OrderedToolDefinition = {
   order: 1.4,
   tool: {
@@ -259,6 +270,38 @@ const getStorageStatus: OrderedToolDefinition = {
         airTemperatureC,
         relativeHumidityPct,
       );
+      const storageSensitive = (cropId: string): boolean =>
+        context?.catalog === undefined
+          ? false
+          : (findCropDefinition(context.catalog.crops, cropId)?.flags.includes(
+              'storage_sensitive',
+            ) ?? false);
+      const grainLots = lots.flatMap((lot) => {
+        const recordedTemperature =
+          typeof lot.grainTemperatureC === 'number' &&
+          Number.isFinite(lot.grainTemperatureC)
+            ? lot.grainTemperatureC
+            : undefined;
+        const grainTemperatureC =
+          recordedTemperature ?? PROVISIONAL_WARM_GRAIN_TEMP_C;
+        const grainTemperatureSource =
+          recordedTemperature === undefined
+            ? ('provisional_assumption' as const)
+            : ('lot_reading' as const);
+        return preSaleStorageRiskView(
+          [lot],
+          grainTemperatureC,
+          storageSensitive,
+        ).map((readout) => ({
+          ...readout,
+          grainTemperatureC,
+          grainTemperatureSource,
+          grainTemperatureIsEstimate:
+            grainTemperatureSource === 'provisional_assumption',
+          equilibriumMoisturePct:
+            readout.moisturePct === null ? null : equilibriumMoisturePct,
+        }));
+      });
       const rootLots = lots.flatMap((lot) => {
         if (!isRootWeightUnit(lot.unit) || lot.storageQuality === undefined) {
           return [];
@@ -334,21 +377,18 @@ const getStorageStatus: OrderedToolDefinition = {
           relativeHumidityPct,
           equilibriumMoisturePct,
           mycotoxinSampleGradeThreshold: SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+          // The heating estimate is scored on a lot's own grain temperature
+          // (P66-M1); when no bin reading is recorded it assumes a warm 25 C
+          // and says so. The day's air temperature only sets the aeration
+          // equilibrium shown alongside, never the grain a stored lot holds.
+          provisionalGrainTemperatureC: PROVISIONAL_WARM_GRAIN_TEMP_C,
+          grainTemperatureBasis:
+            'lot grainTemperatureC when recorded, else the labelled provisional warm-grain assumption; never air temperature',
           ...(input['grainTemperatureC'] === undefined
             ? {}
             : { ignoredArgs: ['grainTemperatureC'] }),
-          lots: preSaleStorageRiskView(lots, airTemperatureC, (cropId) =>
-            context?.catalog === undefined
-              ? false
-              : (findCropDefinition(
-                  context.catalog.crops,
-                  cropId,
-                )?.flags.includes('storage_sensitive') ?? false),
-          ).map((lot) => ({
-            ...lot,
-            equilibriumMoisturePct:
-              lot.moisturePct === null ? null : equilibriumMoisturePct,
-          })),
+          lots: grainLots,
+          intakeRules: storageIntakeRuleReadout(state),
           rootLots,
           flowerLots,
           ...(flowerLots.length > 0
@@ -520,14 +560,14 @@ const getFieldStatus: OrderedToolDefinition = {
         const prescriptions =
           includeZones && !prescriptionsPending
             ? (
-              (field.prescriptions ?? []) as readonly {
-                readonly id: string;
-                readonly zoneId: string;
-                readonly productId: string;
-                readonly ratePerAcre: number;
-                readonly status: string;
-              }[]
-            ).map((prescription) => ({ ...prescription }))
+                (field.prescriptions ?? []) as readonly {
+                  readonly id: string;
+                  readonly zoneId: string;
+                  readonly productId: string;
+                  readonly ratePerAcre: number;
+                  readonly status: string;
+                }[]
+              ).map((prescription) => ({ ...prescription }))
             : undefined;
         const sensors = ((
           state.extendedSystems?.infoNetwork as
@@ -1222,7 +1262,10 @@ const getZoneDetail: OrderedToolDefinition = {
       let pendingZone:
         | {
             readonly fieldId: string;
-            readonly availableAt: { readonly yearIndex: number; readonly day: number };
+            readonly availableAt: {
+              readonly yearIndex: number;
+              readonly day: number;
+            };
           }
         | undefined;
       for (const field of fields) {
@@ -2350,11 +2393,8 @@ const getFieldMicroclimate: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       }
       const regional = weatherForRead(state, context);
-      const workWindow = assessWorkWindow(
-        state,
-        state.fields.some((field) => field.trafficable),
-      );
       const rows = fields.map((field) => {
+        const workWindow = assessWorkWindow(state, field.trafficable);
         const profile = fieldWeatherProfileForField(field);
         const local =
           context?.seed === undefined
@@ -2392,13 +2432,15 @@ const getFieldMicroclimate: OrderedToolDefinition = {
             spray: {
               status: workWindow.spray.status,
               code: workWindow.spray.code,
+              enablingTool: workWindow.spray.enablingTool,
             },
             outdoor: {
               status: workWindow.outdoor.status,
               code: workWindow.outdoor.code,
+              enablingTool: workWindow.outdoor.enablingTool,
             },
           },
-          enablingTool: 'manage_work_windows',
+          enablingTool: 'set_field_microclimate',
         };
       });
       return { state, code: 'OK', data: { microclimates: rows } };
@@ -2643,6 +2685,15 @@ const getNitrogenBalance: OrderedToolDefinition = {
         soilTemperatureC: field.soil.temperatureC,
         waterFilledPoreSpace: wfps,
       });
+      const mineralization = dailyNitrogenMineralizationKgHa({
+        activeOrganicNitrogenKgHa: field.soil.activeOrganicNitrogenKgHa,
+        soilTemperatureC: field.soil.temperatureC,
+        waterContent: field.soil.waterMm / 1000,
+        wiltingPoint: field.soil.wiltingPointMm / 1000,
+        fieldCapacity: field.soil.fieldCapacityMm / 1000,
+        saturation: field.soil.saturation,
+      });
+      const ledger = field.soil.nitrogenProcessLedger;
       return {
         state,
         code: 'OK',
@@ -2651,6 +2702,7 @@ const getNitrogenBalance: OrderedToolDefinition = {
           soilNitrateKgHa: nitrate,
           waterFilledPoreSpace: Math.round(wfps * 1000) / 1000,
           denitrificationKgHaToday: Math.round(denitrification * 1000) / 1000,
+          mineralizationKgHaToday: Math.round(mineralization * 1000) / 1000,
           leachingKgHa:
             Math.round(
               nitrateLeachingKgHa({
@@ -2666,6 +2718,16 @@ const getNitrogenBalance: OrderedToolDefinition = {
                 denitrificationKgHa: denitrification,
               }) * 1000,
             ) / 1000,
+          ...(ledger === undefined
+            ? {}
+            : {
+                seasonMineralizedKgHa:
+                  Math.round(ledger.mineralizedKgHa * 1000) / 1000,
+                seasonDenitrifiedKgHa:
+                  Math.round(ledger.denitrifiedKgHa * 1000) / 1000,
+                seasonLeachedKgHa: Math.round(ledger.leachedKgHa * 1000) / 1000,
+                processEvents: ledger.events,
+              }),
           anaerobicGateOpen: wfps > 0.6,
           seasonPrecipMm:
             (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
@@ -2769,7 +2831,7 @@ const getSprayStopStatus: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id and an optional stopRule with windKphMax/rainRisk.',
+      'Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), and an optional stopRule with windKphMax/rainRisk.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -2790,6 +2852,15 @@ const getSprayStopStatus: OrderedToolDefinition = {
           ? { rainRisk: rule['rainRisk'] }
           : {}),
       };
+      const requestedDay = numberArg(
+        input,
+        'completionDay',
+        numberArg(input, 'completion_day', state.clock.day),
+      );
+      const weatherDay =
+        Number.isSafeInteger(requestedDay) && requestedDay >= 1
+          ? requestedDay
+          : state.clock.day;
       const breach =
         context?.seed === undefined
           ? { breached: false, reasons: [] as readonly string[] }
@@ -2798,7 +2869,7 @@ const getSprayStopStatus: OrderedToolDefinition = {
               weather: weatherForSprayStop({
                 seed: context.seed,
                 fieldId: field.id,
-                day: state.clock.day,
+                day: weatherDay,
               }),
             });
       return {
@@ -2806,6 +2877,7 @@ const getSprayStopStatus: OrderedToolDefinition = {
         code: 'OK',
         data: {
           fieldId: field.id,
+          weatherDay,
           workWindow: {
             spray: {
               status: workWindow.spray.status,

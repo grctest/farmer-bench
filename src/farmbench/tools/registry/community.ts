@@ -51,15 +51,10 @@ import {
   elevatorDryingFeeCents,
   elevatorScaleShrink,
 } from '../../engine/elevator.ts';
-import { lotConsumptionBlock } from '../../engine/food-safety.ts';
 import { isFlowerLot } from '../../engine/flower-contract.ts';
 import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
 import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
-import {
-  disposePerennialFruitLot,
-  FRUIT_REFUSED_GRADES,
-  isPerennialCropId,
-} from '../../engine/perennial-blocks.ts';
+import { lotConsumptionBlock } from '../../engine/food-safety.ts';
 import { rentRenegotiationDeadline } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { deliveryMissKey } from '../../engine/market-system.ts';
@@ -69,6 +64,11 @@ import {
   spotQuoteForLot,
 } from '../../engine/markets.ts';
 import { counterpartyKind } from '../../engine/negotiation.ts';
+import {
+  disposePerennialFruitLot,
+  FRUIT_REFUSED_GRADES,
+  isPerennialCropId,
+} from '../../engine/perennial-blocks.ts';
 import {
   COUNTERPARTY,
   getCounterpartyReputation,
@@ -222,7 +222,11 @@ function disposeRefusedLotForDonation(
   state: FarmState,
   lotId: string,
 ):
-  | { readonly ok: true; readonly state: FarmState; readonly data: Record<string, unknown> }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: Record<string, unknown>;
+    }
   | { readonly ok: false; readonly code: string }
   | null {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
@@ -240,7 +244,10 @@ function disposeRefusedLotForDonation(
     };
   }
   if (isFlowerLot(lot) && persistedFlowerSaleGrade(lot) === 'cull') {
-    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(lot.quantity)));
+    const bunches = Math.max(
+      1,
+      Math.min(lot.quantity, Math.floor(lot.quantity)),
+    );
     const disposed = disposeFlowerLot(state, lot.id, bunches);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
     return {
@@ -343,9 +350,10 @@ function commitDonation(
     DonationRecord,
     'lotId' | 'productId' | 'quantity' | 'amountCents'
   >,
-): FarmState {
+): { readonly state: FarmState; readonly appliedGain: number } {
   const intake = foodBankIntakeOf(state);
   const points = intake?.donationStandingPoints[neighbourId] ?? 0;
+  const appliedGain = Math.min(gain, Math.max(0, 100 - points));
   const nextIntake: FoodBankIntakeState = {
     dailyCapUnits: intake?.dailyCapUnits ?? FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
     remainingUnits:
@@ -355,7 +363,7 @@ function commitDonation(
     resetDay: intake?.resetDay ?? state.clock.day,
     donationStandingPoints: {
       ...(intake?.donationStandingPoints ?? {}),
-      [neighbourId]: Math.min(100, points + gain),
+      [neighbourId]: Math.min(100, points + appliedGain),
     },
     donations: [
       ...(intake?.donations ?? []),
@@ -364,23 +372,26 @@ function commitDonation(
         neighbourId,
         yearIndex: state.clock.yearIndex,
         day: state.clock.day,
-        standingGain: gain,
+        standingGain: appliedGain,
         ...detail,
       },
     ],
   };
-  return mirrorNeighbourStanding(
-    {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        foodBank: nextIntake,
+  return {
+    state: mirrorNeighbourStanding(
+      {
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          foodBank: nextIntake,
+        },
       },
-    },
-    neighbourId,
-    gain,
-    reason,
-  );
+      neighbourId,
+      appliedGain,
+      reason,
+    ),
+    appliedGain,
+  };
 }
 
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
@@ -722,6 +733,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           dryingFeeCents,
           conformingBushels,
           `Co-op delivery: ${lot.id}`,
+          'cash',
+          false,
+          // quotedPrice comes from the canonical lot quote plus the documented
+          // co-op premium, so settlement must not re-derive a second base.
+          true,
         );
         const patronage = patronageSplitCents(
           patronageCents(conformingBushels, COOP_PATRONAGE_CENTS_PER_BU),
@@ -913,7 +929,10 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'INSUFFICIENT_FUNDS',
-              data: { requiredCents: totalCents },
+              data: {
+                enablingTool: 'borrow_operating_line',
+                requiredCents: totalCents,
+              },
             };
           }
           const lotId = `NB-${neighbour.id}-${state.clock.yearIndex}-${state.clock.day}-${state.inventory.length + 1}`;
@@ -1084,6 +1103,10 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             dryingFeeCents,
             quantity,
             `Sell ${productId} to ${neighbour.name}`,
+            'cash',
+            false,
+            // settlementPriceCents is the engine ticket net, not a caller mark.
+            true,
           );
         }
         const sold =
@@ -1237,12 +1260,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           },
         };
         return {
-          state: mirrorNeighbourStanding(
-            withLoan,
-            neighbourId,
-            5,
-            'shared equipment returned',
-          ),
+          state: withLoan,
           code: 'OK',
           data: {
             neighbourId,
@@ -1254,7 +1272,8 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             dueDay,
             yearIndex,
             ignoredArgs,
-            standingGain: 5,
+            standingGain: 0,
+            standingGainOnReturn: 5,
             cashDeltaCents: direction === 'lend' ? feeCents : -feeCents,
           },
         };
@@ -1319,15 +1338,28 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             ? { ...candidate, status: 'returned' as const }
             : candidate,
         );
-        return {
-          state: {
-            ...state,
-            machinery: { ...state.machinery, machines },
-            extendedSystems: {
-              ...state.extendedSystems,
-              communityEquipmentLoans: updatedLoans,
-            },
+        const overdue =
+          state.clock.yearIndex * 365 + state.clock.day >
+          loan.yearIndex * 365 + loan.dueDay;
+        const standingGain = overdue ? 0 : 5;
+        const closed: FarmState = {
+          ...state,
+          machinery: { ...state.machinery, machines },
+          extendedSystems: {
+            ...state.extendedSystems,
+            communityEquipmentLoans: updatedLoans,
           },
+        };
+        return {
+          state:
+            standingGain > 0
+              ? mirrorNeighbourStanding(
+                  closed,
+                  loan.neighbourId,
+                  standingGain,
+                  'shared equipment returned',
+                )
+              : closed,
           code: 'OK',
           data: {
             loanId: loan.id,
@@ -1335,6 +1367,8 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             neighbourId: loan.neighbourId,
             direction: loan.direction,
             status: 'returned',
+            standingGain,
+            overdue,
           },
         };
       },
@@ -1387,12 +1421,6 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               data: { productId, lotId, quantity },
             };
           }
-          const refusedDisposal = disposeRefusedLotForDonation(state, lot.id);
-          if (refusedDisposal !== null) {
-            return refusedDisposal.ok
-              ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
-              : { state, code: refusedDisposal.code, data: { lotId: lot.id } };
-          }
           const transferId = deriveDonationTransferId(
             state,
             neighbourId,
@@ -1405,6 +1433,16 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             transferId,
           );
           if (rejected !== null) return { state, ...rejected };
+          const refusedDisposal = disposeRefusedLotForDonation(state, lot.id);
+          if (refusedDisposal !== null) {
+            return refusedDisposal.ok
+              ? {
+                  state: refusedDisposal.state,
+                  code: 'OK',
+                  data: refusedDisposal.data,
+                }
+              : { state, code: refusedDisposal.code, data: { lotId: lot.id } };
+          }
           const remaining =
             foodBankIntakeOf(state)?.remainingUnits ??
             FOOD_BANK_DAILY_INTAKE_CAP_UNITS;
@@ -1461,7 +1499,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             { lotId: lot.id, productId, quantity },
           );
           return {
-            state: donated,
+            state: donated.state,
             code: 'OK',
             data: {
               neighbourId,
@@ -1469,7 +1507,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               quantity,
               lotId: lot.id,
               transferId,
-              standingGain: 8,
+              standingGain: donated.appliedGain,
               droughtOutletAdvisory: resolveDroughtOutlets(
                 state,
                 state.clock,
@@ -1495,7 +1533,10 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: amountCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: amountCents,
+            },
           };
         }
         const transferId = deriveDonationTransferId(state, neighbourId, 'cash');
@@ -1532,22 +1573,23 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           'debit',
         );
         const gain = Math.min(12, 2 + Math.round(amountCents / 25_000));
+        const donated = commitDonation(
+          paid,
+          neighbourId,
+          gain,
+          'cash donated',
+          transferId,
+          intakeUnits,
+          { lotId: 'cash', amountCents },
+        );
         return {
-          state: commitDonation(
-            paid,
-            neighbourId,
-            gain,
-            'cash donated',
-            transferId,
-            intakeUnits,
-            { lotId: 'cash', amountCents },
-          ),
+          state: donated.state,
           code: 'OK',
           data: {
             neighbourId,
             amountCents,
             transferId,
-            standingGain: gain,
+            standingGain: donated.appliedGain,
             intakeUnits,
             intakeRateCents,
             remainingUnits: remaining - intakeUnits,
@@ -1601,12 +1643,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           magnitude,
         });
         return {
-          state: recordCommunityReputation(
-            next,
-            neighbourId,
-            standingDelta,
-            `complaint filed: ${kind}`,
-          ),
+          state: next,
           code: 'OK',
           data: {
             neighbourId,
@@ -1777,7 +1814,10 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: costCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: costCents,
+            },
           };
         }
         const paid = applyCashLedger(
@@ -1833,12 +1873,20 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const weather = dailyWeather(seed, state.clock.day);
         const sprayedCropId = stringArgAny(input, 'cropId', 'crop');
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const windDirectionDeg = numberArg(
+        const callerWindMs = numberArg(input, 'windMs', Number.NaN);
+        const callerWindDirectionDeg = numberArg(
           input,
           'windDirectionDeg',
-          weather.windDirectionDeg,
+          Number.NaN,
         );
-        const windMs = numberArg(input, 'windMs', weather.windMs);
+        const ignoredArgs = {
+          ...(Number.isFinite(callerWindMs) ? { windMs: callerWindMs } : {}),
+          ...(Number.isFinite(callerWindDirectionDeg)
+            ? { windDirectionDeg: callerWindDirectionDeg }
+            : {}),
+        };
+        const windMs = weather.windMs;
+        const windDirectionDeg = weather.windDirectionDeg;
         const risk = driftComplaintRisk(
           state,
           { windMs, windDirectionDeg },
@@ -1851,6 +1899,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             day: state.clock.day,
             windMs,
             windDirectionDeg,
+            ...(Object.keys(ignoredArgs).length > 0 ? { ignoredArgs } : {}),
             driftComplaintRisk: risk,
             sprayDriftDecision: sprayDriftDecision(risk),
             sprayedCropId: sprayedCropId.length > 0 ? sprayedCropId : null,

@@ -8,7 +8,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { INSPECTION_FINE_CENTS } from '../compliance.ts';
-import { applyEffects } from '../effects.ts';
+import { accountBalanceCents, payOrAccrue } from '../ledger.ts';
 import { recordViolationReputation } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -60,33 +60,25 @@ export function inspectionLotteryNight(
       caught += 1;
       priorCounts.set(entry.kind, repeat + 1);
       const fineMultiplier = 1 + 0.25 * repeat;
-      const fineCents = Math.min(
-        Math.max(0, next.finance.cashCents),
-        Math.round(INSPECTION_FINE_CENTS[entry.kind] * fineMultiplier),
+      const fineCents = Math.round(
+        INSPECTION_FINE_CENTS[entry.kind] * fineMultiplier,
       );
       if (fineCents > 0) {
-        next = applyEffects(
-          next,
-          [
-            {
-              type: 'post',
-              memo: `Inspection fine: ${entry.kind} (${entry.id})`,
-              entries: [
-                {
-                  accountId: 'fines',
-                  direction: 'debit',
-                  amountCents: fineCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: fineCents,
-                },
-              ],
-            },
-          ],
+        const ledger = payOrAccrue(
+          next.ledger,
           clock,
+          `Inspection fine: ${entry.kind} (${entry.id})`,
+          'fines',
+          fineCents,
         );
+        next = {
+          ...next,
+          ledger,
+          finance: {
+            ...next.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        };
       }
       next = {
         ...next,

@@ -6,9 +6,9 @@ import {
   withColonyHighWater,
 } from '../../engine/apiary-gates.ts';
 import {
+  apiaryExtractionLabour,
   apiaryGeographyFromLandscape,
   BLOOM_CROPS,
-  apiaryExtractionLabour,
   buyerStanding,
   buyerStandingPriceMultiplier,
   forageIndex,
@@ -81,9 +81,7 @@ export function beeChoreBlocked(
       ...(employedWorkers.length === 0
         ? {}
         : { workerIds: employedWorkers.map((worker) => worker.id) }),
-      recoveryTools: [
-        ...(employedWorkers.length > 0 ? ['rest_worker'] : []),
-      ],
+      recoveryTools: [...(employedWorkers.length > 0 ? ['rest_worker'] : [])],
     },
   };
 }
@@ -162,7 +160,10 @@ export function manageBeesPlace(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: moveCost.costCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: moveCost.costCents,
+      },
     };
   }
   const seamFromPlan =
@@ -510,7 +511,13 @@ export function manageBeesWater(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { colonyId, quantityL, costCents, requiredCents: costCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        colonyId,
+        quantityL,
+        costCents,
+        requiredCents: costCents,
+      },
     };
   }
   const newWater = Math.min(maxWaterL, (colony.colony.waterL ?? 0) + quantityL);
@@ -1299,7 +1306,10 @@ export function manageBeesReposition(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: cost.costCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: cost.costCents,
+      },
     };
   }
   const ledger = postLedgerEntry(
@@ -1481,7 +1491,10 @@ export function manageBeesCleanStorage(
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: costCents },
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: costCents,
+      },
     };
   }
   const apiary = state.apiary.map((entry) => {

@@ -732,7 +732,11 @@ export const GRADE_MULTIPLIERS: Readonly<Record<string, number>> =
     ),
   );
 
-/** Bounded multiplier for a product lot grade; unknown grades stay neutral. */
+/**
+ * Bounded multiplier for a product lot grade. A missing grade is neutral
+ * (1); an unrecognised label takes the canonical default haircut rather than
+ * being silently treated as sound.
+ */
 export function gradeMultiplier(grade: string | null | undefined): number {
   if (typeof grade !== 'string' || grade.length === 0) return 1;
   const value = GRADE_MULTIPLIERS[grade] ?? 1 - gradeDiscountRate(grade);

@@ -9,6 +9,7 @@ import type {
   LogLine,
 } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
+import { ModeBadge } from '@/components/common/game-ui';
 import { ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -275,7 +276,12 @@ function AIScreenInner() {
         .filter((entry) => entry.length > 0);
       body = {
         kind: 'season',
-        provider: provider as 'mock' | 'scripted' | 'openrouter' | 'ollama',
+        provider: provider as
+          | 'mock'
+          | 'scripted'
+          | 'openrouter'
+          | 'opencode'
+          | 'ollama',
         models: modelList,
         ...(seasonId.trim() === '' ? {} : { seasonId: seasonId.trim() }),
         ...(runCount.trim() === '' ? {} : { runs: Number(runCount) }),
@@ -352,7 +358,9 @@ function AIScreenInner() {
             Configure a model, run it, and watch its decisions stream in.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <ModeBadge mode="ai" />
+          <Badge variant="outline">autonomous</Badge>
           <Badge variant="secondary">{running} running</Badge>
           <Badge variant="outline">{queued} queued</Badge>
           <Badge variant="outline">{aiRuns.length} recent AI runs</Badge>
@@ -368,6 +376,66 @@ function AIScreenInner() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
+            <div>
+              <span className="mb-1 block text-xs text-muted-foreground">
+                Presets
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  {
+                    id: 'smoke',
+                    label: 'Quick smoke',
+                    apply: () => {
+                      setKind('season');
+                      setProvider('mock');
+                      setModels('mock-model');
+                      setYears('1');
+                      setRunCount('1');
+                      setDays('5');
+                    },
+                  },
+                  {
+                    id: 'season',
+                    label: 'Season · mock',
+                    apply: () => {
+                      setKind('season');
+                      setProvider('mock');
+                      setModels('mock-model');
+                      setRunCount('1');
+                      setDays('');
+                    },
+                  },
+                  {
+                    id: 'full',
+                    label: 'Full year',
+                    apply: () => {
+                      setKind('season');
+                      setRunCount('1');
+                      setDays('365');
+                    },
+                  },
+                  {
+                    id: 'sweep',
+                    label: 'Multi-seed sweep',
+                    apply: () => {
+                      setKind('season');
+                      setSeeds('1,2,3');
+                      setDays('');
+                    },
+                  },
+                ].map((preset) => (
+                  <Button
+                    key={preset.id}
+                    size="sm"
+                    variant="outline"
+                    onClick={preset.apply}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex gap-1">
               {(['season', 'run'] as const).map((entry) => (
                 <button
@@ -424,9 +492,16 @@ function AIScreenInner() {
                         <option value="mock">mock</option>
                         <option value="scripted">scripted</option>
                         <option value="openrouter">openrouter</option>
+                        <option value="opencode">opencode</option>
                         <option value="ollama">ollama</option>
                       </select>
                     </label>
+                    {provider === 'opencode' ? (
+                      <p className="text-xs text-muted-foreground">
+                        Use plain model ids from farmbench models --provider
+                        opencode (not provider/model).
+                      </p>
+                    ) : null}
                     <div className="block text-sm">
                       <span className="mb-1 block text-muted-foreground">
                         Model
@@ -472,9 +547,16 @@ function AIScreenInner() {
                     <option value="mock">mock</option>
                     <option value="scripted">scripted</option>
                     <option value="openrouter">openrouter</option>
+                    <option value="opencode">opencode</option>
                     <option value="ollama">ollama</option>
                   </select>
                 </label>
+                {provider === 'opencode' ? (
+                  <p className="text-xs text-muted-foreground">
+                    Use plain model ids from farmbench models --provider
+                    opencode (not provider/model).
+                  </p>
+                ) : null}
                 <div className="block text-sm">
                   <span className="mb-1 block text-muted-foreground">
                     Models (comma separated)
@@ -771,6 +853,78 @@ function AIScreenInner() {
         </Card>
 
         <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Strategy brief</CardTitle>
+              <CardDescription>
+                What this configuration will do.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+                <dt className="text-muted-foreground">Mode</dt>
+                <dd className="text-right">AI-controlled</dd>
+                <dt className="text-muted-foreground">Kind</dt>
+                <dd className="text-right">{kind}</dd>
+                {kind === 'season' ? (
+                  <>
+                    <dt className="text-muted-foreground">Provider</dt>
+                    <dd className="text-right">{provider}</dd>
+                    <dt className="text-muted-foreground">Models</dt>
+                    <dd className="truncate text-right">{models || 'none'}</dd>
+                    <dt className="text-muted-foreground">Horizon</dt>
+                    <dd className="text-right">
+                      {days === '' ? 'season default' : `${days} days`}
+                    </dd>
+                    <dt className="text-muted-foreground">Seeds</dt>
+                    <dd className="text-right">{seeds || 'default'}</dd>
+                  </>
+                ) : (
+                  <>
+                    <dt className="text-muted-foreground">Driver</dt>
+                    <dd className="text-right">{driver}</dd>
+                    <dt className="text-muted-foreground">Model</dt>
+                    <dd className="text-right">{model || 'unset'}</dd>
+                    <dt className="text-muted-foreground">Horizon</dt>
+                    <dd className="text-right">{years} years</dd>
+                  </>
+                )}
+              </dl>
+              <ul className="space-y-0.5 text-muted-foreground">
+                <li>
+                  AI runs are labelled and scored on the AI leaderboard; human
+                  sessions are kept separate.
+                </li>
+                <li>
+                  Watch the decision timeline for tool errors and empty rounds.
+                </li>
+                <li>Compare this run against a human session in Compare.</li>
+              </ul>
+              <div className="flex flex-wrap gap-1">
+                <a
+                  className="rounded border px-2 py-1 hover:bg-muted"
+                  href="/runs"
+                >
+                  Runs
+                </a>
+                <a
+                  className="rounded border px-2 py-1 hover:bg-muted"
+                  href="/compare"
+                >
+                  Compare
+                </a>
+                {aiRuns[0] === undefined ? null : (
+                  <a
+                    className="rounded border px-2 py-1 hover:bg-muted"
+                    href={`/runs?run=${encodeURIComponent(aiRuns[0].runRef)}&tab=transcript`}
+                  >
+                    Latest transcript
+                  </a>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>Jobs</CardTitle>

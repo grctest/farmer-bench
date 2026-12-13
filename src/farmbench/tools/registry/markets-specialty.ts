@@ -24,10 +24,10 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
+  lotQualityPricingInputs,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
   MAX_IP_PREMIUM_CENTS_PER_BU,
-  lotQualityPricingInputs,
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
 } from '../../engine/market-sale-paths.ts';
@@ -56,8 +56,11 @@ import {
   OFF_TYPE_TOLERANCE_PCT,
   offTypePctFromSeedPurity,
   plantingBlocked,
+  type SignedSpecialtyContract,
   SPECIALTY_PROGRAMME_TERMS,
+  type SpecialtyContractsState,
   type SpecialtyIdentityRecord,
+  signedSpecialtyContractsFor,
   specialtyIdentityFailures,
   specialtyIdentityGates,
   specialtyProgrammeAcceptsCrop,
@@ -68,9 +71,6 @@ import {
   specialtyProgrammeUnit,
   specialtyShortfallCents,
   stewardshipAudit,
-  signedSpecialtyContractsFor,
-  type SignedSpecialtyContract,
-  type SpecialtyContractsState,
 } from '../../engine/specialty-contracts.ts';
 import { hygieneFor } from '../../engine/sprayer-hygiene.ts';
 import type { InventoryLotState } from '../../engine/state/storage-state.ts';
@@ -818,6 +818,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         priceCentsPerUnit: { type: 'number' },
         feedPriceCentsPerBu: { type: 'number' },
         maltingPriceCentsPerBu: { type: 'number' },
+        // Accepted for compatibility but never authority: the malting branch
+        // is selected by a persisted malting contract, not this flag.
+        malting: { type: 'boolean' },
         diversion: { type: 'string' },
       }),
       invoke: (state, args, context) => {
@@ -1325,6 +1328,14 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         const ignoredArgs: string[] = [
           ...(callerPrice > 0 ? ['priceCentsPerUnit'] : []),
         ];
+        // The malting branch is contract-only, so a caller `malting` flag is
+        // never authority for it; echo it rather than silently dropping it.
+        if (
+          input['malting'] !== undefined &&
+          !ignoredArgs.includes('malting')
+        ) {
+          ignoredArgs.push('malting');
+        }
         // A recurring florist contract has no caller discount or grade/variety
         // knob: the premium is state-derived and shortfall-priced only.
         const floristProgramme = isFloristProgramme(programmeId ?? undefined);
@@ -1406,11 +1417,18 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         );
         // Malting-barley contract wiring: the published 9-12.5% protein band,
         // moisture and germination decide premium vs feed fallback; a claim
-        // without spec is rejected instead of paid as malting.
+        // without spec is rejected instead of paid as malting. Only a persisted
+        // signed malting-barley contract selects this branch: a caller
+        // `malting` flag or `contractKind` label is echoed as ignored.
         const wantsMalting =
-          contractKind === 'malting_barley' ||
-          contractKind === 'barley' ||
-          input['malting'] === true;
+          contract !== undefined && contract.programmeId === 'malting_barley';
+        if (
+          !wantsMalting &&
+          (contractKind === 'malting_barley' || contractKind === 'barley') &&
+          !ignoredArgs.includes('contractKind')
+        ) {
+          ignoredArgs.push('contractKind');
+        }
         const contractLabel =
           typeof contractKind === 'string' && contractKind.length > 0
             ? contractKind

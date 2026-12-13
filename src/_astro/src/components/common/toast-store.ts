@@ -7,6 +7,8 @@ export interface ToastItem {
   readonly title: string;
   readonly description?: string;
   readonly variant: ToastVariant;
+  /** Milestone celebration; the toaster adds the level-3 motion class. */
+  readonly celebrate?: boolean;
 }
 
 export const toasts = atom<readonly ToastItem[]>([]);
@@ -21,6 +23,7 @@ export function pushToast(input: {
   readonly title: string;
   readonly description?: string;
   readonly variant?: ToastVariant;
+  readonly celebrate?: boolean;
 }): string {
   const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   toasts.set([
@@ -32,6 +35,7 @@ export function pushToast(input: {
         ? {}
         : { description: input.description }),
       variant: input.variant ?? 'default',
+      ...(input.celebrate === true ? { celebrate: true } : {}),
     },
   ]);
   if (typeof window !== 'undefined') {

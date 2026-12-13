@@ -555,7 +555,11 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { seedLotId, requiredCents: fineCents },
+            data: {
+              enablingTool: 'borrow_operating_line',
+              seedLotId,
+              requiredCents: fineCents,
+            },
           };
         }
         const ledger = postLedgerEntry(

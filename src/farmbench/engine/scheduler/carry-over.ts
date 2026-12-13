@@ -381,8 +381,10 @@ export function pausedDays(
   if (!Number.isSafeInteger(currentDay) || currentDay < 0) {
     throw new RangeError('current day must be a non-negative safe integer');
   }
-  if (order.pausedDay === null || order.pausedYearIndex === null) return 0;
-  if (currentYearIndex === undefined) {
+  // Legacy/restored orders may carry an absent year index with a set day;
+  // treat it like the two-argument same-crop-year form instead of yielding NaN.
+  if (order.pausedDay == null) return 0;
+  if (order.pausedYearIndex == null || currentYearIndex === undefined) {
     return Math.max(0, currentDay - order.pausedDay);
   }
   return Math.max(
@@ -451,6 +453,29 @@ export function reassignStaleMachine(
     return order;
   }
   return { ...order, machineId, stale: true };
+}
+
+/**
+ * Carry-over bookkeeping for an owner pause while the owner is unavailable.
+ *
+ * Keeps the original pause stamp so the auto-cancel TTL keeps ageing; only a
+ * recovered owner clears the exhausted reason. Returns the same reference when
+ * nothing changes, so a Night pass over an exhausted owner writes nothing.
+ */
+export function carryOverOwnerPause(
+  order: WorkOrderState,
+  ownerUnavailable: boolean,
+): WorkOrderState {
+  if (
+    order.operatorId !== 'W-owner' ||
+    order.status !== 'paused_operator' ||
+    order.pausedReason !== 'operator_exhausted'
+  ) {
+    return order;
+  }
+  return ownerUnavailable
+    ? order
+    : { ...order, pausedReason: 'owner recovered' };
 }
 
 /**

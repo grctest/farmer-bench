@@ -24,7 +24,9 @@ import {
   FROST_TENDER_CROPS,
   frostGuardActiveOn,
   frostProtectionOutcome,
+  hasIrrigationSystem,
   LITRES_PER_ACRE_MM,
+  parcelSupportsIrrigation,
 } from './water-rights.ts';
 import {
   assertFrostHarvestGateParity,
@@ -157,6 +159,29 @@ export function waterOpsFor(state: FarmState): WaterOpsState {
 }
 
 /**
+ * One heater authority for a herd's trough: the herd's own heating flag, a
+ * heated housing paddock, the water-ops heated-trough list, or a same-day thaw
+ * stamp. Purpose: the stock-water round and the herd tick must agree on whether
+ * a trough is protected. Owner: engine/water-operations.ts.
+ */
+function stockWaterHeated(
+  state: FarmState,
+  herd: {
+    readonly id: string;
+    readonly waterQuality?: { readonly heated?: boolean } | undefined;
+    readonly stockWaterClearDay?: number;
+  },
+  day: number,
+): boolean {
+  return (
+    herd.waterQuality?.heated === true ||
+    (state.paddocks ?? []).some((paddock) => paddock.waterHeated === true) ||
+    waterOpsFor(state).heatedTroughs.includes(herd.id) ||
+    herd.stockWaterClearDay === day
+  );
+}
+
+/**
  * Stamps one completed field water round on the land-water seam.
  * Purpose: gives a foreman `water_round` chore a real, inspectable land-water
  * effect instead of a ticket-only chore. It is an oversight round, so no water
@@ -257,10 +282,7 @@ export function waterSystemStatus(
   fieldId?: string,
 ): WaterSystemStatus {
   const structure = state.structures.find((item) => item.id === 'water_system');
-  const heaterEffective =
-    waterOpsFor(state).heatedTroughs.includes(herd.id) ||
-    herd.waterQuality?.heated === true ||
-    herd.stockWaterClearDay === day;
+  const heaterEffective = stockWaterHeated(state, herd, day);
   const freezeFraction = waterFreezeFraction(
     dailyWeather(seed, day).tMinC,
     heaterEffective,
@@ -535,7 +557,7 @@ export function checkStockWater(
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const ops = waterOpsFor(state);
   const weather = dailyWeather(seed, clock.day);
-  const heated = ops.heatedTroughs.includes(herdId);
+  const heated = stockWaterHeated(state, herd, clock.day);
   const frozen = waterFreezeFraction(weather.tMinC, heated);
   const clear = frozen < 0.25;
   const record: StockWaterRecord = {
@@ -556,23 +578,27 @@ export function checkStockWater(
           `Ice-breaking stock-water round: ${herdId}`,
           'utilities',
         );
-  const notices =
-    clear || paid === state
-      ? state.notices
-      : [
-          ...state.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-STOCK-WATER-FROZEN-${clock.yearIndex}-${clock.day}-${herdId}`,
-              state.notices,
-            ),
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'STOCK_WATER_FROZEN',
-            message: `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking charged, use heat_trough or thaw`,
-          },
-        ];
+  const iceBreakingCharged = !clear && paid !== state;
+  // A frozen trough is always disclosed, even when ice-breaking could not be
+  // charged, so short cash never turns a freeze into a silent OK.
+  const notices = clear
+    ? state.notices
+    : [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-STOCK-WATER-FROZEN-${clock.yearIndex}-${clock.day}-${herdId}`,
+            state.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'STOCK_WATER_FROZEN',
+          message: iceBreakingCharged
+            ? `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking charged, use manage_water_ops heater or manage_livestock thaw`
+            : `${herdId} trough is frozen (${Math.round(frozen * 100)}%); ice-breaking NOT charged (insufficient cash), use manage_water_ops heater or manage_livestock thaw`,
+        },
+      ];
   return {
     ok: true,
     state: {
@@ -589,12 +615,19 @@ export function checkStockWater(
     },
     data: {
       id: record.id,
-      costCents: !clear && paid !== state ? STOCK_WATER_ICE_BREAKING_CENTS : 0,
+      costCents: iceBreakingCharged ? STOCK_WATER_ICE_BREAKING_CENTS : 0,
       clear,
       frozenFraction: frozen,
     },
   };
 }
+
+/**
+ * Uniformity one service restores on an unmetered pivot: the maintained band
+ * where `pivotUniformityFactor` delivers the full pass, never a fabricated
+ * below-threshold baseline.
+ */
+const PIVOT_MAINTAINED_UNIFORMITY_PCT = 95;
 
 /** Pivot service improves uniformity through the existing field factor. */
 export function servicePivot(
@@ -604,11 +637,44 @@ export function servicePivot(
 ): WaterOpsResult {
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
+  // Servicing a dryland field would manufacture irrigation state: a pivot
+  // marker makes `hasIrrigationSystem` true and exposes the field to the
+  // winterisation/burst liability it never had. Require a real system first.
+  const hasSystem =
+    hasIrrigationSystem({
+      ...(state.water === undefined ? {} : { water: state.water }),
+      fieldId,
+      ...(field.pivotUniformityPct === undefined
+        ? {}
+        : { pivotUniformityPct: field.pivotUniformityPct }),
+    }) ||
+    (field.parcelFeatures !== undefined &&
+      parcelSupportsIrrigation(field.parcelFeatures));
+  if (!hasSystem) {
+    return {
+      ok: false,
+      state,
+      code: 'NO_IRRIGATION_SYSTEM',
+      data: {
+        fieldId,
+        reason: 'field has no irrigation system to service',
+        enablingTool: 'buy_water_right',
+      },
+    };
+  }
   if (state.finance.cashCents < PIVOT_SERVICE_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
-  const current = field.pivotUniformityPct ?? 70;
-  if (current >= 100) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const current = field.pivotUniformityPct;
+  if (current !== undefined && current >= 100) {
+    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  }
+  // An unmetered pivot is serviced up to the maintained band instead of being
+  // seeded from an invented 70% baseline that a single service leaves clogged.
+  const serviced =
+    current === undefined
+      ? PIVOT_MAINTAINED_UNIFORMITY_PCT
+      : Math.min(100, current + PIVOT_SERVICE_GAIN);
   const paid = pay(
     state,
     clock,
@@ -621,12 +687,7 @@ export function servicePivot(
     state: {
       ...paid,
       fields: paid.fields.map((item) =>
-        item.id === fieldId
-          ? {
-              ...item,
-              pivotUniformityPct: Math.min(100, current + PIVOT_SERVICE_GAIN),
-            }
-          : item,
+        item.id === fieldId ? { ...item, pivotUniformityPct: serviced } : item,
       ),
     },
     data: { id: fieldId, costCents: PIVOT_SERVICE_COST_CENTS },
@@ -1027,7 +1088,11 @@ export function waterOpsAlerts(state: FarmState): readonly {
       message: `Frost protection due on ${arm.fieldId}`,
       severity: 'high' as const,
     }));
-  for (const check of ops.troughChecks.slice(-3)) {
+  // One alert per herd from its latest check, so a later round for another
+  // herd cannot evict an unresolved frozen trough from the bounded history.
+  const latestByHerd = new Map<string, StockWaterRecord>();
+  for (const check of ops.troughChecks) latestByHerd.set(check.herdId, check);
+  for (const check of latestByHerd.values()) {
     if (!check.clear) {
       alerts.push({
         id: `waterops:trough:${check.id}`,

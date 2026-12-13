@@ -17,6 +17,7 @@ import {
   assertLedgerBalanced,
   postLedgerEntry,
 } from '../src/farmbench/engine/ledger.ts';
+import { recordLienRelease } from '../src/farmbench/engine/lender.ts';
 import { createNegotiationSession } from '../src/farmbench/engine/negotiation.ts';
 import { createCropStand } from '../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
@@ -271,6 +272,20 @@ describe('lease settlement', () => {
         `cropshare_${scheduledId}_revenueCents`
       ],
     ).toBe(500_000);
+    const status = tool('get_lease_status').invoke(result.state, {
+      leaseId: 'LEASE-FLEX',
+    });
+    expect(status.code).toBe('OK');
+    const flexRow = (
+      status.data as { leases: readonly Record<string, unknown>[] }
+    ).leases[0];
+    expect(flexRow?.['settlements']).toEqual([
+      expect.objectContaining({
+        scheduledId,
+        structure: 'flex',
+        quotedLandlordCents: 300_000,
+      }),
+    ]);
 
     state = withSale(
       result.state,
@@ -328,5 +343,160 @@ describe('lease settlement', () => {
       (reopened.data as Record<string, number | undefined>)['expiresYearIndex'],
     );
     expect(clockAtTick(CURRENT_TICK).yearIndex).toBe(YEAR);
+  });
+
+  test('crop-share settlement is a status line item that reconciles to the ledger', () => {
+    const lease = createLeaseAgreement({
+      leaseId: 'LEASE-CS',
+      acres: 35,
+      annualRentCentsPerAcre: 1000,
+      annualRentCents: 35_000,
+      parcelId: 'LEASE-CS-PARCEL',
+      structure: 'crop_share',
+    });
+    const state: FarmState = {
+      ...base(),
+      clock: {
+        ...base().clock,
+        yearIndex: YEAR,
+        day: 100,
+        ticks: CURRENT_TICK,
+      },
+      leases: { agreements: [lease] },
+      inventory: [
+        ...base().inventory,
+        {
+          id: 'L-CS',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 50_000,
+        },
+      ],
+    };
+    const scheduled = tool('settle_crop_share').invoke(state, {
+      leaseId: 'LEASE-CS',
+      lotId: 'L-CS',
+      quantity: 100,
+    });
+    expect(scheduled.code).toBe('OK');
+    const scheduledData = scheduled.data as Record<string, unknown>;
+    const scheduledId = scheduledData['scheduledId'] as string;
+    const landlordCents = scheduledData['landlordCents'] as number;
+    expect(landlordCents).toBeGreaterThan(0);
+
+    const status = tool('get_lease_status').invoke(scheduled.state, {
+      leaseId: 'LEASE-CS',
+    });
+    expect(status.code).toBe('OK');
+    const row = (status.data as { leases: readonly Record<string, unknown>[] })
+      .leases[0];
+    expect(row?.['settlements']).toEqual([
+      expect.objectContaining({
+        scheduledId,
+        structure: 'crop_share',
+        inventoryLotId: 'L-CS',
+        quantity: 100,
+        quotedLandlordCents: landlordCents,
+      }),
+    ]);
+
+    const beforeRent = accountBalanceCents(scheduled.state.ledger, 'rent');
+    const settled = settleDueCropShare(scheduled.state, scheduled.state.clock);
+    expect(accountBalanceCents(settled.ledger, 'rent') - beforeRent).toBe(
+      landlordCents,
+    );
+    expect(
+      settled.ledger.postings.some(
+        (posting) =>
+          posting.memo === 'Crop-share landlord LEASE-CS' &&
+          posting.entries.some(
+            (entry) =>
+              entry.accountId === 'rent' && entry.amountCents === landlordCents,
+          ),
+      ),
+    ).toBe(true);
+    expect(settled.scheduled.some((item) => item.id === scheduledId)).toBe(
+      false,
+    );
+    assertLedgerBalanced(settled.ledger);
+  });
+
+  test('release_lien refuses without a posted payoff and names pay_off_lien', () => {
+    const state = base();
+    const parcelId = state.land.parcels[0]?.parcelId ?? 'PARCEL-LEASE';
+    const pledged: FarmState = {
+      ...state,
+      programsState: {
+        applications: [`collateral_pledge:${parcelId}`],
+        funds: {},
+      },
+    };
+    const refused = tool('release_lien').invoke(pledged, {
+      collateralId: parcelId,
+    });
+    expect(refused.code).toBe('PAYOFF_REQUIRED');
+    expect(refused.data).toMatchObject({
+      collateralId: parcelId,
+      enablingTool: 'pay_off_lien',
+    });
+    expect(refused.state).toBe(pledged);
+    expect(() =>
+      recordLienRelease([`collateral_pledge:${parcelId}`], parcelId),
+    ).toThrow(/payoff artifact required/);
+    expect(
+      recordLienRelease(
+        [`collateral_pledge:${parcelId}`, `lender_payoff:${parcelId}`],
+        parcelId,
+      ),
+    ).toContain(`lien_release:${parcelId}`);
+  });
+
+  test('sell_land names pay_off_lien before payoff and release_lien after', () => {
+    const state = base();
+    const parcelId = 'PARCEL-OWNED-PAYOFF';
+    const owned: FarmState = {
+      ...state,
+      land: {
+        parcels: [
+          ...state.land.parcels,
+          {
+            parcelId,
+            acres: 10,
+            soilClass: 'loam',
+            tenure: 'owned' as const,
+            annualRentCents: null,
+            marketValueCents: 5_000_000,
+          },
+        ],
+      },
+      programsState: {
+        applications: [`collateral_pledge:${parcelId}`],
+        funds: {},
+      },
+    };
+    const beforePayoff = tool('sell_land').invoke(owned, { parcelId });
+    expect(beforePayoff.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    expect(beforePayoff.data).toMatchObject({
+      parcelId,
+      enablingTool: 'pay_off_lien',
+    });
+
+    const payoffPosted: FarmState = {
+      ...owned,
+      programsState: {
+        applications: [
+          `collateral_pledge:${parcelId}`,
+          `lender_payoff:${parcelId}`,
+        ],
+        funds: {},
+      },
+    };
+    const afterPayoff = tool('sell_land').invoke(payoffPosted, { parcelId });
+    expect(afterPayoff.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    expect(afterPayoff.data).toMatchObject({
+      parcelId,
+      enablingTool: 'release_lien',
+    });
   });
 });

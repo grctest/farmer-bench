@@ -11,10 +11,7 @@
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
 import { buyerStanding } from './apiary-quality.ts';
 import type { SimClock } from './clock.ts';
-import {
-  MALTING_DON_REJECT_RISK_PCT,
-  MALTING_PROTEIN_BAND_PCT,
-} from './crop-quality.ts';
+import { maltingBarleyQuality } from './crop-quality.ts';
 import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -457,7 +454,7 @@ export interface MaltingContractClaim {
   readonly donRiskPct?: number;
   readonly fusariumRejected?: boolean;
 }
-/** Validates a malting contract claim against the published spec. */
+/** Validates a malting contract claim against the shared malting quality spec. */
 export function maltingContractClaimStatus(input: MaltingContractClaim): {
   readonly missingSpec: boolean;
   readonly specsMet: boolean | null;
@@ -475,42 +472,28 @@ export function maltingContractClaimStatus(input: MaltingContractClaim): {
         'malting contract requires protein, moisture and germination spec',
     };
   }
-  if (
-    input.fusariumRejected === true ||
-    (input.donRiskPct !== undefined &&
-      input.donRiskPct >= MALTING_DON_REJECT_RISK_PCT)
-  ) {
+  const values = [input.proteinPct, input.moisturePct, input.germinationPct];
+  if (values.some((value) => !Number.isFinite(value) || value < 0)) {
     return {
       missingSpec: false,
       specsMet: false,
-      reason: 'Fusarium/DON risk rejects the lot to feed',
+      reason: 'malting spec values must be finite and non-negative',
     };
   }
-  if (
-    input.proteinPct < MALTING_PROTEIN_BAND_PCT.min ||
-    input.proteinPct > MALTING_PROTEIN_BAND_PCT.max
-  ) {
-    return {
-      missingSpec: false,
-      specsMet: false,
-      reason: `protein outside malting band (${MALTING_PROTEIN_BAND_PCT.min}-${MALTING_PROTEIN_BAND_PCT.max}%)`,
-    };
-  }
-  if (input.moisturePct > 13.5) {
-    return {
-      missingSpec: false,
-      specsMet: false,
-      reason: 'moisture above malting storage limit',
-    };
-  }
-  if (input.germinationPct < 95) {
-    return {
-      missingSpec: false,
-      specsMet: false,
-      reason: 'germination energy below malting standard',
-    };
-  }
-  return { missingSpec: false, specsMet: true, reason: 'malting spec met' };
+  const quality = maltingBarleyQuality({
+    proteinPct: input.proteinPct,
+    moisturePct: input.moisturePct,
+    germinationPct: input.germinationPct,
+    ...(input.donRiskPct === undefined ? {} : { donRiskPct: input.donRiskPct }),
+    ...(input.fusariumRejected === undefined
+      ? {}
+      : { fusariumRejected: input.fusariumRejected }),
+  });
+  return {
+    missingSpec: false,
+    specsMet: quality.accepted,
+    reason: quality.reason ?? 'malting spec met',
+  };
 }
 
 /** Malting barley settles at the contract price when spec is met. */
@@ -546,6 +529,8 @@ export interface SpecialtyProgrammeTerms {
   readonly documents: readonly string[];
   /** Seed SKUs eligible for the programme's premium; empty when seed is not gated. */
   readonly approvedSkuIds: readonly string[];
+  /** True when the premium requires a passed stewardship audit (seed programmes). */
+  readonly requiresStewardshipAudit?: boolean;
   /** Engine-derived per-bushel premium paid on a conforming lot. */
   readonly premiumCentsPerBu?: number;
   readonly premiumText: string;
@@ -603,12 +588,8 @@ export function isApprovedSeedSku(
     (entry) => entry.programmeId === programmeId,
   );
   if (terms === undefined) return false;
-  const normalized =
-    skuId === 'seed-corn_early'
-      ? 'seed-corn'
-      : skuId.startsWith('seed-corn_early::')
-        ? `seed-corn${skuId.slice('seed-corn_early'.length)}`
-        : skuId;
+  const [baseSku = skuId] = skuId.split('::');
+  const normalized = baseSku === 'seed-corn_early' ? 'seed-corn' : baseSku;
   return terms.approvedSkuIds.includes(normalized);
 }
 
@@ -639,11 +620,15 @@ export function seedSkuGateMet(
   programmeId: string | undefined,
   skuId: string | undefined,
 ): boolean {
-  if (programmeId === undefined || skuId === undefined) return true;
+  if (programmeId === undefined) return true;
   const terms = SPECIALTY_PROGRAMME_TERMS.find(
     (entry) => entry.programmeId === programmeId,
   );
-  if (terms === undefined || terms.approvedSkuIds.length === 0) return true;
+  // A named programme that the terms table does not know cannot be checked,
+  // so it fails closed instead of waving the seed through.
+  if (terms === undefined) return false;
+  if (terms.approvedSkuIds.length === 0) return true;
+  if (skuId === undefined) return false;
   return isApprovedSeedSku(programmeId, skuId.split('::')[0]);
 }
 
@@ -692,6 +677,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
     ],
     approvedSkuIds: ['seed-corn'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 50,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -717,6 +703,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
     ],
     approvedSkuIds: ['seed-soybean'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 50,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -742,6 +729,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'malting_spec',
     ],
     approvedSkuIds: ['seed-barley'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 150,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -765,6 +753,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
     ],
     approvedSkuIds: ['seed-soybean'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 75,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -785,6 +774,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'cleanout_log',
     ],
     approvedSkuIds: ['seed-oats'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 75,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -810,6 +800,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'grade_certificate',
     ],
     approvedSkuIds: ['seed-dry_bean'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 90,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -836,6 +827,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'moisture_record',
     ],
     approvedSkuIds: ['seed-sorghum'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 40,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -864,6 +856,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'oil_spec',
     ],
     approvedSkuIds: ['seed-sunflower'],
+    requiresStewardshipAudit: true,
     premiumCentsPerBu: 120,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
@@ -930,6 +923,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'oil_quality_spec',
     ],
     approvedSkuIds: ['seed-canola'],
+    requiresStewardshipAudit: true,
     // Provisional (estimate/low): the premium mechanics and identity gates are
     // the contract, while the 120 cents/bu spread awaits a buyer quote.
     premiumCentsPerBu: 120,
@@ -1239,7 +1233,12 @@ export function specialtyIdentityGates(
     record.cleanoutHoursLogged ?? 0,
     record.cleanoutHoursRequired ?? 0,
   );
-  const cleanout = !has('cleanout_log') || cleanoutEvidence === 'met';
+  const cleanout =
+    !has('cleanout_log') ||
+    cleanoutComplete(
+      record.cleanoutHoursLogged ?? 0,
+      record.cleanoutHoursRequired ?? 0,
+    );
   const offType =
     !has('off_type_sample') ||
     (record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct));
@@ -1253,7 +1252,8 @@ export function specialtyIdentityGates(
       record.refugeTotalAcres !== undefined &&
       refugeComplianceMet(record.refugeAcres, record.refugeTotalAcres));
   const audit =
-    terms.approvedSkuIds.length === 0 || record.stewardshipAuditPassed === true;
+    terms.requiresStewardshipAudit !== true ||
+    record.stewardshipAuditPassed === true;
   const gates = {
     approvedSku,
     isolation,
